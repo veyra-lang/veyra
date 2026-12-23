@@ -4,7 +4,7 @@ Read [LICENSE](LICENSE) before contributing. For a sensitive report, follow [SEC
 
 ## Local setup
 
-Use Node.js 22.18 or newer, npm, Python 3, a C11 toolchain, an archiver and `zip`. This preview was tested on Apple Silicon. No registry login is required for local development.
+Use Node.js 22.18 or newer, npm, Python 3, a C11 toolchain and a static library archiver. This preview was tested on Apple Silicon. No registry login is required for local development.
 
 ```sh
 npm ci --ignore-scripts

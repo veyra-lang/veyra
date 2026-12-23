@@ -50,7 +50,7 @@ ${family('Manrope','manrope',800)}${family('Manrope','manrope',600)}${family('Pl
   }
   if(files.every(f=>existsSync(folder+f))){
     copyFileSync('LICENSE',folder+'LICENSE.txt')
-    execFileSync('zip',['-q','-X','veyra-motion.zip',...files,'LICENSE.txt'],{cwd:resolve(folder)})
+    execFileSync(process.env.PYTHON||'python3',[resolve('tools/archive.py'),'veyra-motion.zip',...files,'LICENSE.txt'],{cwd:resolve(folder)})
   }
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))await buildMotion()

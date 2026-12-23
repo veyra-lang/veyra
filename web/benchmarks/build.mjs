@@ -69,6 +69,6 @@ export async function buildCharts(){
   </section>`
   page('benchmarks/index.html',{title:'Benchmarks',active:'Benchmarks',description:'Raw results and source for 120 algorithms on WebAssembly and native code, with Rust, C++, Go, TypeScript and Python comparisons.',body,styles:text('web/benchmarks/style.css'),js})
   mkdirSync('docs/downloads',{recursive:true})
-  execFileSync('zip',['-q','-X','-r','docs/downloads/benchmark-inputs.zip','bench/atlas','results/atlas.json','src','package.json','LICENSE','-x','*/__pycache__/*','*.pyc','.DS_Store'])
+  execFileSync(process.env.PYTHON||'python3',['tools/archive.py','docs/downloads/benchmark-inputs.zip','bench/atlas','results/atlas.json','src','package.json','LICENSE'])
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))await buildCharts()
