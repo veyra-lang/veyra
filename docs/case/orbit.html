@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Gravitation / 17</span></div>
       <section class="top"><div><h1>Tidal Arms</h1><p class="intro">Change the orbit of two galactic cores and watch them pull stars into tidal tails.</p><div class="row"><a class="btn" href="../d/orbit/index.html">Open Tidal Arms ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/orbit/index.html" aria-label="Launch Tidal Arms"><img width="1120" height="630" alt="Tidal Arms in a browser" src="../assets/orbit.jpg"></a></section>
-      <div class="numbers"><div><b>65</b><small>Veyra code lines</small></div><div><b>4,563 B</b><small>Wasm with metadata</small></div><div><b>3.50 MiB</b><small>Declared array data</small></div><div><b>3.50 MiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>66</b><small>Veyra code lines</small></div><div><b>4,563 B</b><small>Wasm with metadata</small></div><div><b>3.50 MiB</b><small>Declared array data</small></div><div><b>3.50 MiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>step · one equation per tracer</h2><p>The two moving cores are external inputs. Each of 131,072 tracer rows reads only its own state and those inputs. The checker can lower this loop to Wasm SIMD or generate a WebGPU compute shader.</p><h2>What to try</h2><p>Compare the same orbit and rate with the two backends. Pause before rewinding. Look at the tails after increasing the core separation.</p>
           <h2>When to choose it</h2><p>On the GPU, uploading fields and reading positions back can cost more than the arithmetic. The live milliseconds per step include those transfers on that path. The browser remains responsible for drawing.</p><h2>Limits</h2><p>Tracers do not attract one another. This is restricted gravity with prescribed core orbits. CPU and GPU floating-point trajectories can diverge over time.</p>
@@ -41,7 +41,9 @@
 <span class="lit-keyword">const</span> N = <span class="lit-value">131_072</span>
 <span class="lit-keyword">const</span> GM = <span class="lit-value">12_500.0</span>
 <span class="lit-keyword">const</span> SOFT2 = <span class="lit-value">49.0</span>
+
 <span class="lit-keyword">field</span> star[N] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, z: <span class="lit-type">real</span>, vx: <span class="lit-type">real</span>, vy: <span class="lit-type">real</span>, vz: <span class="lit-type">real</span>, tone: <span class="lit-type">real</span> }
+
 <span class="lit-keyword">state</span> seed = <span class="lit-value">1933</span>
 <span class="lit-keyword">state</span> time = <span class="lit-value">0.0</span>
 <span class="lit-keyword">state</span> cx = <span class="lit-value">0.0</span>
@@ -68,22 +70,23 @@
     seed = <span class="lit-value">1933</span>
     <span class="lit-call">centres</span>(<span class="lit-value">0.0</span>)
     <span class="lit-keyword">each</span> s <span class="lit-keyword">in</span> star {
-        <span class="lit-keyword">let</span> side = s.index &lt; N/<span class="lit-value">2</span> ? <span class="lit-value">1.0</span> : -<span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> side = s.index &lt; N / <span class="lit-value">2</span> ? <span class="lit-value">1.0</span> : -<span class="lit-value">1.0</span>
         <span class="lit-keyword">let</span> outer = s.index % <span class="lit-value">7</span> == <span class="lit-value">0</span>
         <span class="lit-keyword">let</span> r = <span class="lit-value">2.0</span> + (outer ? <span class="lit-value">98.0</span> : <span class="lit-value">77.0</span>) * <span class="lit-call">pow</span>(<span class="lit-call">rand</span>(), <span class="lit-value">1.63</span>)
-        <span class="lit-keyword">let</span> a = <span class="lit-type">real</span>(s.index % <span class="lit-value">3</span>) * tau / <span class="lit-value">3.0</span> + <span class="lit-value">2.24</span> * <span class="lit-call">log</span>(<span class="lit-value">1.0</span> + r * .<span class="lit-value">19</span>) + (<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()-<span class="lit-value">1.0</span>) * .<span class="lit-value">78</span>
-        <span class="lit-keyword">let</span> angle = outer ? <span class="lit-call">rand</span>()*tau : a
-        <span class="lit-keyword">let</span> x = <span class="lit-call">cos</span>(angle)*r
-        <span class="lit-keyword">let</span> y = <span class="lit-call">sin</span>(angle)*r
+        <span class="lit-keyword">let</span> a = <span class="lit-type">real</span>(s.index % <span class="lit-value">3</span>) * tau / <span class="lit-value">3.0</span> +
+            <span class="lit-value">2.24</span> * <span class="lit-call">log</span>(<span class="lit-value">1.0</span> + r * .<span class="lit-value">19</span>) + (<span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() - <span class="lit-value">1.0</span>) * .<span class="lit-value">78</span>
+        <span class="lit-keyword">let</span> angle = outer ? <span class="lit-call">rand</span>() * tau : a
+        <span class="lit-keyword">let</span> x = <span class="lit-call">cos</span>(angle) * r
+        <span class="lit-keyword">let</span> y = <span class="lit-call">sin</span>(angle) * r
         <span class="lit-keyword">let</span> tilt = side * <span class="lit-value">0.51</span>
-        <span class="lit-keyword">let</span> q = r*r + SOFT2
+        <span class="lit-keyword">let</span> q = r * r + SOFT2
         <span class="lit-keyword">let</span> omega = <span class="lit-call">sqrt</span>(GM / (q * <span class="lit-call">sqrt</span>(q)))
-        s.x = side*cx + x
-        s.y = side*cy + y * <span class="lit-call">cos</span>(tilt)
-        s.z = y * <span class="lit-call">sin</span>(tilt) + (<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()-<span class="lit-value">1.5</span>) * (outer ? <span class="lit-value">15.0</span> : <span class="lit-value">5.0</span>)
-        s.vx = -y*omega - side*reach*.<span class="lit-value">103</span>*<span class="lit-call">sin</span>(.<span class="lit-value">41</span>)
-        s.vy = x*omega * <span class="lit-call">cos</span>(tilt) + side*<span class="lit-value">53.0</span>*.<span class="lit-value">103</span>*<span class="lit-call">cos</span>(.<span class="lit-value">41</span>)
-        s.vz = x*omega * <span class="lit-call">sin</span>(tilt)
+        s.x = side * cx + x
+        s.y = side * cy + y * <span class="lit-call">cos</span>(tilt)
+        s.z = y * <span class="lit-call">sin</span>(tilt) + (<span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() - <span class="lit-value">1.5</span>) * (outer ? <span class="lit-value">15.0</span> : <span class="lit-value">5.0</span>)
+        s.vx = -y * omega - side * reach * .<span class="lit-value">103</span> * <span class="lit-call">sin</span>(.<span class="lit-value">41</span>)
+        s.vy = x * omega * <span class="lit-call">cos</span>(tilt) + side * <span class="lit-value">53.0</span> * .<span class="lit-value">103</span> * <span class="lit-call">cos</span>(.<span class="lit-value">41</span>)
+        s.vz = x * omega * <span class="lit-call">sin</span>(tilt)
         s.tone = side * (<span class="lit-value">0.28</span> + .<span class="lit-value">72</span> * <span class="lit-call">rand</span>())
     }
 }
@@ -100,9 +103,9 @@
         <span class="lit-keyword">let</span> r2 = <span class="lit-call">sqr</span>(x2) + <span class="lit-call">sqr</span>(y2) + sq
         <span class="lit-keyword">let</span> a = GM * gravity / (r1 * <span class="lit-call">sqrt</span>(r1))
         <span class="lit-keyword">let</span> b = GM * gravity / (r2 * <span class="lit-call">sqrt</span>(r2))
-        p.vx += (x1*a + x2*b) * dt
-        p.vy += (y1*a + y2*b) * dt
-        p.vz -= p.z * (a+b) * dt
+        p.vx += (x1 * a + x2 * b) * dt
+        p.vy += (y1 * a + y2 * b) * dt
+        p.vz -= p.z * (a + b) * dt
         p.x += p.vx * dt
         p.y += p.vy * dt
         p.z += p.vz * dt

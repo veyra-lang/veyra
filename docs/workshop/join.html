@@ -94,43 +94,69 @@ result.rows       <span class="lit-comment">// 6</span>
 result.left[<span class="lit-value">0</span>]    <span class="lit-comment">// 0</span></code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>join.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Count before materialising. Keys are dense IDs shared by both relations.</span>
 <span class="lit-comment">// -1 is missing, never a match, even against another missing key.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">128</span>
-<span class="lit-keyword">buffer</span> left:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> right:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> head:<span class="lit-type">int</span>[CAP*<span class="lit-value">2</span>]
-<span class="lit-keyword">buffer</span> freq:<span class="lit-type">int</span>[CAP*<span class="lit-value">2</span>]
-<span class="lit-keyword">buffer</span> following:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">field</span> pairs[CAP] { l:<span class="lit-type">int</span>, r:<span class="lit-type">int</span> }
-<span class="lit-keyword">buffer</span> seen:<span class="lit-type">int</span>[CAP*<span class="lit-value">2</span>]
-<span class="lit-keyword">state</span> rows=<span class="lit-value">0</span>.0f64
-<span class="lit-keyword">state</span> unmatched=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> orphan=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> many=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> emitted=<span class="lit-value">0</span>
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">128</span>
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">join</span>(n:<span class="lit-type">int</span>,m:<span class="lit-type">int</span>,keys:<span class="lit-type">int</span>,limit:<span class="lit-type">int</span>) {
-    rows=<span class="lit-value">0.0</span> unmatched=<span class="lit-value">0</span> orphan=<span class="lit-value">0</span> many=<span class="lit-value">0</span> emitted=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..keys {head[j]=-<span class="lit-value">1</span> freq[j]=<span class="lit-value">0</span> seen[j]=<span class="lit-value">0</span>}
+<span class="lit-keyword">buffer</span> left: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> right: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> head: <span class="lit-type">int</span>[CAP * <span class="lit-value">2</span>]
+<span class="lit-keyword">buffer</span> freq: <span class="lit-type">int</span>[CAP * <span class="lit-value">2</span>]
+<span class="lit-keyword">buffer</span> following: <span class="lit-type">int</span>[CAP]
+
+<span class="lit-keyword">field</span> pairs[CAP] { l: <span class="lit-type">int</span>, r: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">buffer</span> seen: <span class="lit-type">int</span>[CAP * <span class="lit-value">2</span>]
+
+<span class="lit-keyword">state</span> rows = <span class="lit-value">0</span>.0f64
+<span class="lit-keyword">state</span> unmatched = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> orphan = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> many = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> emitted = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">join</span>(n: <span class="lit-type">int</span>, m: <span class="lit-type">int</span>, keys: <span class="lit-type">int</span>, limit: <span class="lit-type">int</span>) {
+    rows = <span class="lit-value">0.0</span>
+    unmatched = <span class="lit-value">0</span>
+    orphan = <span class="lit-value">0</span>
+    many = <span class="lit-value">0</span>
+    emitted = <span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..keys {
+        head[j] = -<span class="lit-value">1</span>
+        freq[j] = <span class="lit-value">0</span>
+        seen[j] = <span class="lit-value">0</span>
+    }
     <span class="lit-keyword">for</span> t <span class="lit-keyword">in</span> <span class="lit-value">0</span>..m {
-        <span class="lit-keyword">let</span> i=m-t-<span class="lit-value">1</span>
-        <span class="lit-keyword">let</span> k=right[i]
-        <span class="lit-keyword">if</span> k&lt;<span class="lit-value">0</span> {orphan+=<span class="lit-value">1</span> <span class="lit-keyword">continue</span>}
-        following[i]=head[k] head[k]=i freq[k]+=<span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> i = m - t - <span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> k = right[i]
+        <span class="lit-keyword">if</span> k &lt; <span class="lit-value">0</span> {
+            orphan += <span class="lit-value">1</span>
+            <span class="lit-keyword">continue</span>
+        }
+        following[i] = head[k]
+        head[k] = i
+        freq[k] += <span class="lit-value">1</span>
     }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> k=left[i]
-        <span class="lit-keyword">if</span> k&lt;<span class="lit-value">0</span> || freq[k]==<span class="lit-value">0</span> {unmatched+=<span class="lit-value">1</span> <span class="lit-keyword">continue</span>}
-        rows+=<span class="lit-type">double</span>(freq[k])
-        seen[k]+=<span class="lit-value">1</span>
-        <span class="lit-keyword">var</span> j=head[k]
-        <span class="lit-keyword">while</span> j&gt;=<span class="lit-value">0</span> &amp;&amp; emitted&lt;limit {
-            pairs[emitted].l=i pairs[emitted].r=j
-            emitted+=<span class="lit-value">1</span> j=following[j]
+        <span class="lit-keyword">let</span> k = left[i]
+        <span class="lit-keyword">if</span> k &lt; <span class="lit-value">0</span> || freq[k] == <span class="lit-value">0</span> {
+            unmatched += <span class="lit-value">1</span>
+            <span class="lit-keyword">continue</span>
+        }
+        rows += <span class="lit-type">double</span>(freq[k])
+        seen[k] += <span class="lit-value">1</span>
+        <span class="lit-keyword">var</span> j = head[k]
+        <span class="lit-keyword">while</span> j &gt;= <span class="lit-value">0</span> &amp;&amp; emitted &lt; limit {
+            pairs[emitted].l = i
+            pairs[emitted].r = j
+            emitted += <span class="lit-value">1</span>
+            j = following[j]
         }
     }
     <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..keys {
-        <span class="lit-keyword">if</span> seen[k]==<span class="lit-value">0</span> {orphan+=freq[k]}
-        <span class="lit-keyword">if</span> seen[k]&gt;<span class="lit-value">1</span> &amp;&amp; freq[k]&gt;<span class="lit-value">1</span> {many+=<span class="lit-value">1</span>}
+        <span class="lit-keyword">if</span> seen[k] == <span class="lit-value">0</span> {
+            orphan += freq[k]
+        }
+        <span class="lit-keyword">if</span> seen[k] &gt; <span class="lit-value">1</span> &amp;&amp; freq[k] &gt; <span class="lit-value">1</span> {
+            many += <span class="lit-value">1</span>
+        }
     }
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools</code></pre></div>

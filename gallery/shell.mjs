@@ -1,3 +1,4 @@
+import {listing} from './source.mjs'
 import {instantiate} from '../src/index.mjs'
 import {icon} from '../game/icons.mjs'
 import {clamp,download} from './paint.mjs'
@@ -107,7 +108,8 @@ export async function boot({meta,source,bytes,create,proof}) {
     $('heading').textContent=title+'  /  '+tr(...desc[code?'code':'study'])
     $('program').hidden=!code;$('info').hidden=code
     $('drawer').showModal()
-    $('program').scrollTop=$('info').scrollTop=0
+    $('info').scrollTop=0
+    sourceView.open(code)
   }
   function draw(dt) {
     now+=dt
@@ -139,12 +141,11 @@ export async function boot({meta,source,bytes,create,proof}) {
   $('resume').textContent=tr('▶  Продолжить','▶  Resume')
   $('resume').onclick=()=>setMode('live')
   $('dismiss').onclick=()=>$('drawer').close()
-  $('drawer').onclose=()=>setMode(before)
+  $('drawer').onclose=()=>{sourceView.close();setMode(before)}
   $('openGuide').textContent=tr('Подробный разбор ↗','Read the case study ↗')
   $('saveSource').onclick=()=>download(source,meta.id+'.vey','text/plain')
   $('saveModule').onclick=()=>download(bytes,meta.id+'.wasm','application/wasm')
-  $('program').innerHTML=escape(source).replace(/(\/\/.*$|#[^\n]*|\b(?:pub|kernel|fn|let|var|state|const|buffer|field|mask|each|in|if|else|guard|unless|match|for|repeat|while|return|break|continue|true|false|net|tensor)\b|\b(?:int|real|double|bool|f32|f64|i32)\b)/gm,
-    s=>/^[#/]/.test(s)?'<span>'+s+'</span>':/^(int|real|double|bool|f32|f64|i32)$/.test(s)?'<u>'+s+'</u>':'<i>'+s+'</i>')
+  const sourceView=listing(source,tr)
   $('info').innerHTML='<p><b>'+escape(tr(meta.hint,meta.pitch))+'</b></p>'
     +'<p>'+bytes.length+' B Wasm · '+(vm.manifest.memory/65536)+' × 64 KiB</p>'
     +(proof||[]).map(([title,body])=>'<h3>'+escape(title)+'</h3><p>'+escape(body)+'</p>').join('')
@@ -177,6 +178,13 @@ export async function boot({meta,source,bytes,create,proof}) {
   await document.fonts.ready
   resize()
   if(fixed||search.has('test'))window.sample={app,scene,draw,reset,resize,get frames(){return activity}}
+  function followSource(){
+    if(!sourceView.fromHash())return
+    if($('drawer').open)$('drawer').close()
+    panel(true)
+  }
+  if(sourceView.fromHash())panel(true)
+  window.addEventListener('hashchange',followSource)
   document.body.dataset.ready='true'
   if(!fixed)requestAnimationFrame(step)
 }

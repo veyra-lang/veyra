@@ -4,97 +4,134 @@ const FRAMES = 720
 const ACTORS = 5
 const WIDTH = 960.0
 const HEIGHT = 392.0
-field film[FRAMES*ACTORS] { x:real, y:real }
-field actor[ACTORS] { x:real, y:real }
-field plate[3] { x:real, y:real, wall:real, gap:real, open:bool }
-state take=0
-state tick=0
-state stage=1
-state gates=2
-state won=false
-state recording=false
-state alarm=false
-state failed=false
-state lootX=887.0
-state lootY=196.0
+
+field film[FRAMES * ACTORS] { x: real, y: real }
+field actor[ACTORS] { x: real, y: real }
+field plate[3] { x: real, y: real, wall: real, gap: real, open: bool }
+
+state take = 0
+state tick = 0
+state stage = 1
+state gates = 2
+state won = false
+state recording = false
+state alarm = false
+state failed = false
+state lootX = 887.0
+state lootY = 196.0
 
 fn rewind() {
-    tick=0 recording=false alarm=false
-    each a in actor { a.x=53.0 a.y=196.0 }
-    each p in plate { p.open=false }
+    tick = 0
+    recording = false
+    alarm = false
+    each a in actor {
+        a.x = 53.0
+        a.y = 196.0
+    }
+    each p in plate {
+        p.open = false
+    }
 }
 
-pub fn init(scene:int=1) {
-    stage=clamp(scene,1,3)
-    take=0 won=false failed=false
-    gates=stage==3?3:2
-    lootY=stage==1?196.0:stage==2?88.0:302.0
+pub fn init(scene: int = 1) {
+    stage = clamp(scene, 1, 3)
+    take = 0
+    won = false
+    failed = false
+    gates = stage == 3 ? 3 : 2
+    lootY = stage == 1 ? 196.0 : stage == 2 ? 88.0 : 302.0
     for i in 0..gates {
-        let span=WIDTH / real(gates+1)
-        plate[i].x=span * (.52+real(i))
-        plate[i].y=i%2==0?79.0:313.0
-        plate[i].wall=span*real(i+1)
-        plate[i].gap=stage==1?196.0:i%2==0?271.0:119.0
+        let span = WIDTH / real(gates + 1)
+        plate[i].x = span * (.52 + real(i))
+        plate[i].y = i % 2 == 0 ? 79.0 : 313.0
+        plate[i].wall = span * real(i + 1)
+        plate[i].gap = stage == 1 ? 196.0 : i % 2 == 0 ? 271.0 : 119.0
     }
     rewind()
 }
 
 pub fn cut() {
-    guard !won && tick>0 && !failed else { return }
-    if take+1==ACTORS { failed=true recording=false return }
-    for i in tick..FRAMES {
-        let j=take*FRAMES+i
-        film[j].x=actor[take].x
-        film[j].y=actor[take].y
+    guard !won && tick > 0 && !failed else {
+        return
     }
-    take+=1
+    if take + 1 == ACTORS {
+        failed = true
+        recording = false
+        return
+    }
+    for i in tick..FRAMES {
+        let j = take * FRAMES + i
+        film[j].x = actor[take].x
+        film[j].y = actor[take].y
+    }
+    take += 1
     rewind()
 }
 
 pub fn undo() {
-    if won { return }
-    if tick==0 && take>0 { take-=1 }
-    failed=false
+    if won {
+        return
+    }
+    if tick == 0 && take > 0 {
+        take -= 1
+    }
+    failed = false
     rewind()
 }
 
-fn clear(px:real,py:real)->bool {
+fn clear(px: real, py: real) -> bool {
     for i in 0..gates {
-        if abs(px-plate[i].wall)<19.0 {
-            if !plate[i].open || abs(py-plate[i].gap)>54.0 {return false}
+        if abs(px - plate[i].wall) < 19.0 {
+            if !plate[i].open || abs(py - plate[i].gap) > 54.0 {
+                return false
+            }
         }
     }
     return true
 }
 
-pub fn step(dx:real,dy:real) {
-    guard !won && !failed else { return }
-    let mag=sqrt(sqr(dx)+sqr(dy))
-    if mag>0.0 { recording=true }
-    guard recording else { return }
+pub fn step(dx: real, dy: real) {
+    guard !won && !failed else {
+        return
+    }
+    let mag = sqrt(sqr(dx) + sqr(dy))
+    if mag > 0.0 {
+        recording = true
+    }
+    guard recording else {
+        return
+    }
     for j in 0..take {
-        let frame=j*FRAMES+tick
-        actor[j].x=film[frame].x
-        actor[j].y=film[frame].y
+        let frame = j * FRAMES + tick
+        actor[j].x = film[frame].x
+        actor[j].y = film[frame].y
     }
     for i in 0..gates {
-        var down=false
+        var down = false
         for j in 0..=take {
-            if sqr(actor[j].x-plate[i].x)+sqr(actor[j].y-plate[i].y)<sqr(32.0) { down=true }
+            if sqr(actor[j].x - plate[i].x) + sqr(actor[j].y - plate[i].y) < sqr(32.0) {
+                down = true
+            }
         }
-        plate[i].open=down
+        plate[i].open = down
     }
-    let nx=actor[take].x+dx/max(mag,1.0)*3.6 |> clamp(16.0,WIDTH-16.0)
-    let ny=actor[take].y+dy/max(mag,1.0)*3.6 |> clamp(16.0,HEIGHT-16.0)
-    if clear(nx,actor[take].y) { actor[take].x=nx }
-    if clear(actor[take].x,ny) { actor[take].y=ny }
-    let idx=take*FRAMES+tick
-    film[idx].x=actor[take].x
-    film[idx].y=actor[take].y
-    tick+=1
-    if sqr(actor[take].x-lootX)+sqr(actor[take].y-lootY)<sqr(34.0) {
-        won=true
-        recording=false
+    let nx = actor[take].x + dx / max(mag, 1.0) * 3.6 |> clamp(16.0, WIDTH - 16.0)
+    let ny = actor[take].y + dy / max(mag, 1.0) * 3.6 |> clamp(16.0, HEIGHT - 16.0)
+    if clear(nx, actor[take].y) {
+        actor[take].x = nx
     }
-    if tick==FRAMES && !won { cut() }
+    if clear(actor[take].x, ny) {
+        actor[take].y = ny
+    }
+    let idx = take * FRAMES + tick
+    film[idx].x = actor[take].x
+    film[idx].y = actor[take].y
+    tick += 1
+    if sqr(actor[take].x - lootX) + sqr(actor[take].y - lootY) < sqr(34.0) {
+        won = true
+        recording = false
+    }
+    if tick == FRAMES && !won {
+        cut()
+    }
 }

@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Voxel sandbox / 02</span></div>
       <section class="top"><div><h1>Skyloam</h1><p class="intro">Bridge the gaps between floating islands, harness the wind and rekindle three beacons.</p><div class="row"><a class="btn" href="../d/islands/index.html">Play Skyloam ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/islands/index.html" aria-label="Launch Skyloam"><img width="1120" height="630" alt="Skyloam in a browser" src="../assets/islands.jpg"></a></section>
-      <div class="numbers"><div><b>571</b><small>Veyra code lines</small></div><div><b>25,074 B</b><small>Wasm with metadata</small></div><div><b>4.29 MiB</b><small>Declared array data</small></div><div><b>4.31 MiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>812</b><small>Veyra code lines</small></div><div><b>25,074 B</b><small>Wasm with metadata</small></div><div><b>4.29 MiB</b><small>Declared array data</small></div><div><b>4.31 MiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>Land.mesh · surface first</h2><p>A material takes one byte. A write marks its chunk and, at a shared boundary, the affected neighbour. Greedy meshing merges adjacent faces of equal material. A solid chunk surrounded by air can leave the mesher as six quads.</p><h2>What to try</h2><p>Bridge two islands, place a turbine and connect a beacon with cable. Break a link, watch the network update, then load the saved world. In creative mode the same grid supports volume brushes.</p>
           <h2>When to choose it</h2><p>A cube mesh per cell is easy to prototype. A packed engine in Rust or C++ can also do greedy meshing. Here the declaration supplies the palette, storage, dirty mask, box queries and ray traversal as one checked interface.</p><h2>Limits</h2><p>The 2,048,000-cell world is bounded. Geometry must be copied out before the next mesh call. The full rebuild below is a stress case. Ordinary edits visit a subset.</p>
@@ -39,7 +39,7 @@
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/islands/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/islands/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// SKYLOAM</span>
 <span class="lit-comment">// A compact world. All physical coordinates are measured in block widths.</span>
 <span class="lit-comment">// Positive Y points up. The horizontal axes are X and Z.</span>
-<span class="lit-keyword">world</span> Land[<span class="lit-value">160</span>,<span class="lit-value">80</span>,<span class="lit-value">160</span>] chunk <span class="lit-value">16</span> {
+<span class="lit-keyword">world</span> Land[<span class="lit-value">160</span>, <span class="lit-value">80</span>, <span class="lit-value">160</span>] chunk <span class="lit-value">16</span> {
     air, meadow, clay, basalt, timber, pine, autumn, copper, prism, deck,
     brick, cable, turbine, beacon, lantern, roof, plaster, sand, bloom, pad,
     foliage, seedling, blueTile, chalk, ember, root
@@ -49,607 +49,853 @@
 <span class="lit-keyword">const</span> MACHINES = <span class="lit-value">8192</span>
 <span class="lit-keyword">const</span> STEP = <span class="lit-value">1.0</span> / <span class="lit-value">120.0</span>
 <span class="lit-keyword">const</span> FLOOR = <span class="lit-value">34</span>
-<span class="lit-keyword">buffer</span> bag:<span class="lit-type">int</span>[THINGS]
-<span class="lit-keyword">buffer</span> energized:<span class="lit-type">byte</span>[<span class="lit-value">160</span>*<span class="lit-value">80</span>*<span class="lit-value">160</span>]
-<span class="lit-keyword">buffer</span> queue:<span class="lit-type">int</span>[MACHINES]
-<span class="lit-keyword">field</span> machine[MACHINES] { x:<span class="lit-type">int</span>, y:<span class="lit-type">int</span>, z:<span class="lit-type">int</span>, cell:<span class="lit-type">int</span>, kind:<span class="lit-type">int</span> }
-<span class="lit-keyword">field</span> garden[<span class="lit-value">128</span>] { x:<span class="lit-type">int</span>, y:<span class="lit-type">int</span>, z:<span class="lit-type">int</span>, seconds:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> hub[<span class="lit-value">5</span>] { x:<span class="lit-type">int</span>, z:<span class="lit-type">int</span>, radius:<span class="lit-type">int</span>, biome:<span class="lit-type">int</span> }
-<span class="lit-keyword">state</span> machines=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> awake=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> connected=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> generators=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> buried=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> grown=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> activeBeds=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> edits=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> worldSeed=<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> salt=<span class="lit-value">14703</span>
-<span class="lit-keyword">state</span> creative=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> canFly=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> pickLevel=<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> glider=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> sail=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> daylight=<span class="lit-value">0.135</span>
-<span class="lit-keyword">state</span> elapsed=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> wind=<span class="lit-value">1.0</span>
-<span class="lit-keyword">state</span> fallCount=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> travel=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> built=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> harvested=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> recipes=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> revision=<span class="lit-value">0</span>
 
-<span class="lit-keyword">state</span> px=<span class="lit-value">80.5</span>
-<span class="lit-keyword">state</span> py=<span class="lit-value">35.01</span>
-<span class="lit-keyword">state</span> pz=<span class="lit-value">81.5</span>
-<span class="lit-keyword">state</span> vx=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> vy=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> vz=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> yaw=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> pitch=-<span class="lit-value">0.26</span>
-<span class="lit-keyword">state</span> onGround=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> coyote=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> jumpQueue=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> held=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> stride=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> mining=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> focus=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> brush=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> lastDrop=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> notice=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> highlight=<span class="lit-value">0</span>
+<span class="lit-keyword">buffer</span> bag: <span class="lit-type">int</span>[THINGS]
+<span class="lit-keyword">buffer</span> energized: <span class="lit-type">byte</span>[<span class="lit-value">160</span> * <span class="lit-value">80</span> * <span class="lit-value">160</span>]
+<span class="lit-keyword">buffer</span> queue: <span class="lit-type">int</span>[MACHINES]
 
-<span class="lit-keyword">fn</span> <span class="lit-call">random</span>()-&gt;<span class="lit-type">real</span> {
+<span class="lit-keyword">field</span> machine[MACHINES] { x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, cell: <span class="lit-type">int</span>, kind: <span class="lit-type">int</span> }
+<span class="lit-keyword">field</span> garden[<span class="lit-value">128</span>] { x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, seconds: <span class="lit-type">real</span> }
+<span class="lit-keyword">field</span> hub[<span class="lit-value">5</span>] { x: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, radius: <span class="lit-type">int</span>, biome: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">state</span> machines = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> awake = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> connected = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> generators = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> buried = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> grown = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> activeBeds = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> edits = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> worldSeed = <span class="lit-value">1</span>
+<span class="lit-keyword">state</span> salt = <span class="lit-value">14703</span>
+<span class="lit-keyword">state</span> creative = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> canFly = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> pickLevel = <span class="lit-value">1</span>
+<span class="lit-keyword">state</span> glider = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> sail = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> daylight = <span class="lit-value">0.135</span>
+<span class="lit-keyword">state</span> elapsed = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> wind = <span class="lit-value">1.0</span>
+<span class="lit-keyword">state</span> fallCount = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> travel = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> built = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> harvested = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> recipes = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> revision = <span class="lit-value">0</span>
+
+<span class="lit-keyword">state</span> px = <span class="lit-value">80.5</span>
+<span class="lit-keyword">state</span> py = <span class="lit-value">35.01</span>
+<span class="lit-keyword">state</span> pz = <span class="lit-value">81.5</span>
+<span class="lit-keyword">state</span> vx = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> vy = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> vz = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> yaw = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> pitch = -<span class="lit-value">0.26</span>
+<span class="lit-keyword">state</span> onGround = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> coyote = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> jumpQueue = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> held = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> stride = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> mining = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> focus = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> brush = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> lastDrop = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> notice = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> highlight = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">random</span>() -&gt; <span class="lit-type">real</span> {
     salt ^= salt &lt;&lt; <span class="lit-value">13</span>
     salt ^= salt &gt;&gt;&gt; <span class="lit-value">17</span>
     salt ^= salt &lt;&lt; <span class="lit-value">5</span>
-    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(salt &gt;&gt;&gt; <span class="lit-value">8</span>)*(<span class="lit-value">1.0</span>/<span class="lit-value">16777216.0</span>)
+    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(salt &gt;&gt;&gt; <span class="lit-value">8</span>) * (<span class="lit-value">1.0</span> / <span class="lit-value">16777216.0</span>)
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">bounds</span>(x:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> = x&gt;=<span class="lit-value">0</span> &amp;&amp; x&lt;Land.width &amp;&amp; z&gt;=<span class="lit-value">0</span> &amp;&amp; z&lt;Land.depth
+<span class="lit-keyword">fn</span> <span class="lit-call">bounds</span>(x: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> = x &gt;= <span class="lit-value">0</span> &amp;&amp; x &lt; Land.width &amp;&amp; z &gt;= <span class="lit-value">0</span> &amp;&amp; z &lt; Land.depth
 
-<span class="lit-keyword">fn</span> <span class="lit-call">device</span>(id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> =
-    id==Land.turbine || id==Land.cable || id==Land.beacon || id==Land.lantern
+<span class="lit-keyword">fn</span> <span class="lit-call">device</span>(id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> =
+    id == Land.turbine || id == Land.cable || id == Land.beacon || id == Land.lantern
 
-<span class="lit-keyword">fn</span> <span class="lit-call">addDevice</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,id:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">guard</span> machines&lt;MACHINES <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    machine[machines].x=x
-    machine[machines].y=y
-    machine[machines].z=z
-    machine[machines].cell=Land.<span class="lit-call">index</span>(x,y,z)
-    machine[machines].kind=id
-    machines+=<span class="lit-value">1</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">addDevice</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, id: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">guard</span> machines &lt; MACHINES <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    machine[machines].x = x
+    machine[machines].y = y
+    machine[machines].z = z
+    machine[machines].cell = Land.<span class="lit-call">index</span>(x, y, z)
+    machine[machines].kind = id
+    machines += <span class="lit-value">1</span>
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">forgetDevice</span>(cell:<span class="lit-type">int</span>) {
+<span class="lit-keyword">fn</span> <span class="lit-call">forgetDevice</span>(cell: <span class="lit-type">int</span>) {
     <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines {
-        <span class="lit-keyword">if</span> machine[k].cell==cell {
-            machines-=<span class="lit-value">1</span>
-            machine[k].x=machine[machines].x
-            machine[k].y=machine[machines].y
-            machine[k].z=machine[machines].z
-            machine[k].cell=machine[machines].cell
-            machine[k].kind=machine[machines].kind
-            energized[cell]=<span class="lit-value">0</span>
+        <span class="lit-keyword">if</span> machine[k].cell == cell {
+            machines -= <span class="lit-value">1</span>
+            machine[k].x = machine[machines].x
+            machine[k].y = machine[machines].y
+            machine[k].z = machine[machines].z
+            machine[k].cell = machine[machines].cell
+            machine[k].kind = machine[machines].kind
+            energized[cell] = <span class="lit-value">0</span>
             <span class="lit-keyword">return</span>
         }
     }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">feed</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">guard</span> Land.<span class="lit-call">inside</span>(x,y,z) &amp;&amp; connected&lt;MACHINES <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">let</span> i=Land.<span class="lit-call">index</span>(x,y,z)
-    <span class="lit-keyword">if</span> energized[i]==<span class="lit-value">0</span> &amp;&amp; <span class="lit-call">device</span>(Land.cells[i]) {
-        energized[i]=<span class="lit-value">1</span>
-        queue[connected]=i
-        connected+=<span class="lit-value">1</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">feed</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">guard</span> Land.<span class="lit-call">inside</span>(x, y, z) &amp;&amp; connected &lt; MACHINES <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">let</span> i = Land.<span class="lit-call">index</span>(x, y, z)
+    <span class="lit-keyword">if</span> energized[i] == <span class="lit-value">0</span> &amp;&amp; <span class="lit-call">device</span>(Land.cells[i]) {
+        energized[i] = <span class="lit-value">1</span>
+        queue[connected] = i
+        connected += <span class="lit-value">1</span>
     }
 }
 
 <span class="lit-comment">// Multi-source flood. Disconnecting one link removes stale power, even in a cycle.</span>
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">network</span>() {
-    connected=<span class="lit-value">0</span>
-    generators=<span class="lit-value">0</span>
-    buried=<span class="lit-value">0</span>
-    <span class="lit-keyword">let</span> previous=awake
-    awake=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines { energized[machine[j].cell]=<span class="lit-value">0</span> }
+    connected = <span class="lit-value">0</span>
+    generators = <span class="lit-value">0</span>
+    buried = <span class="lit-value">0</span>
+    <span class="lit-keyword">let</span> previous = awake
+    awake = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines {
-        <span class="lit-keyword">if</span> machine[j].kind==Land.turbine {
-            <span class="lit-keyword">if</span> Land.<span class="lit-call">top</span>(machine[j].x,machine[j].z)==machine[j].y {
-                <span class="lit-call">feed</span>(machine[j].x,machine[j].y,machine[j].z)
-                generators+=<span class="lit-value">1</span>
-            } <span class="lit-keyword">else</span> { buried+=<span class="lit-value">1</span> }
+        energized[machine[j].cell] = <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines {
+        <span class="lit-keyword">if</span> machine[j].kind == Land.turbine {
+            <span class="lit-keyword">if</span> Land.<span class="lit-call">top</span>(machine[j].x, machine[j].z) == machine[j].y {
+                <span class="lit-call">feed</span>(machine[j].x, machine[j].y, machine[j].z)
+                generators += <span class="lit-value">1</span>
+            } <span class="lit-keyword">else</span> {
+                buried += <span class="lit-value">1</span>
+            }
         }
     }
-    <span class="lit-keyword">var</span> cursor=<span class="lit-value">0</span>
-    <span class="lit-keyword">while</span> cursor&lt;connected {
-        <span class="lit-keyword">let</span> i=queue[cursor]
-        <span class="lit-keyword">let</span> x=i%<span class="lit-value">160</span>
-        <span class="lit-keyword">let</span> z=(i/<span class="lit-value">160</span>)%<span class="lit-value">160</span>
-        <span class="lit-keyword">let</span> y=i/<span class="lit-value">25600</span>
-        <span class="lit-keyword">if</span> Land.cells[i]==Land.beacon {awake+=<span class="lit-value">1</span>}
-        <span class="lit-call">feed</span>(x+<span class="lit-value">1</span>,y,z) <span class="lit-call">feed</span>(x-<span class="lit-value">1</span>,y,z)
-        <span class="lit-call">feed</span>(x,y,z+<span class="lit-value">1</span>) <span class="lit-call">feed</span>(x,y,z-<span class="lit-value">1</span>)
-        <span class="lit-call">feed</span>(x,y+<span class="lit-value">1</span>,z) <span class="lit-call">feed</span>(x,y-<span class="lit-value">1</span>,z)
-        cursor+=<span class="lit-value">1</span>
+    <span class="lit-keyword">var</span> cursor = <span class="lit-value">0</span>
+    <span class="lit-keyword">while</span> cursor &lt; connected {
+        <span class="lit-keyword">let</span> i = queue[cursor]
+        <span class="lit-keyword">let</span> x = i % <span class="lit-value">160</span>
+        <span class="lit-keyword">let</span> z = (i / <span class="lit-value">160</span>) % <span class="lit-value">160</span>
+        <span class="lit-keyword">let</span> y = i / <span class="lit-value">25600</span>
+        <span class="lit-keyword">if</span> Land.cells[i] == Land.beacon {
+            awake += <span class="lit-value">1</span>
+        }
+        <span class="lit-call">feed</span>(x + <span class="lit-value">1</span>, y, z)
+        <span class="lit-call">feed</span>(x - <span class="lit-value">1</span>, y, z)
+        <span class="lit-call">feed</span>(x, y, z + <span class="lit-value">1</span>)
+        <span class="lit-call">feed</span>(x, y, z - <span class="lit-value">1</span>)
+        <span class="lit-call">feed</span>(x, y + <span class="lit-value">1</span>, z)
+        <span class="lit-call">feed</span>(x, y - <span class="lit-value">1</span>, z)
+        cursor += <span class="lit-value">1</span>
     }
-    <span class="lit-keyword">if</span> awake&gt;previous { notice=<span class="lit-value">1</span> }
-    <span class="lit-keyword">if</span> awake&lt;previous { notice=<span class="lit-value">2</span> }
-    <span class="lit-keyword">if</span> awake==<span class="lit-value">3</span> &amp;&amp; previous!=<span class="lit-value">3</span> { notice=<span class="lit-value">3</span> }
-    revision+=<span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> awake &gt; previous {
+        notice = <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> awake &lt; previous {
+        notice = <span class="lit-value">2</span>
+    }
+    <span class="lit-keyword">if</span> awake == <span class="lit-value">3</span> &amp;&amp; previous != <span class="lit-value">3</span> {
+        notice = <span class="lit-value">3</span>
+    }
+    revision += <span class="lit-value">1</span>
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reindex</span>() {
-    <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines {energized[machine[k].cell]=<span class="lit-value">0</span>}
-    machines=<span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines {
+        energized[machine[k].cell] = <span class="lit-value">0</span>
+    }
+    machines = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> y <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">80</span> {
         <span class="lit-keyword">for</span> z <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">160</span> {
             <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">160</span> {
-                <span class="lit-keyword">let</span> id=Land[x,y,z]
-                <span class="lit-keyword">if</span> <span class="lit-call">device</span>(id) {<span class="lit-call">addDevice</span>(x,y,z,id)}
+                <span class="lit-keyword">let</span> id = Land[x, y, z]
+                <span class="lit-keyword">if</span> <span class="lit-call">device</span>(id) {
+                    <span class="lit-call">addDevice</span>(x, y, z, id)
+                }
             }
         }
     }
     <span class="lit-call">network</span>()
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">column</span>(x:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,h:<span class="lit-type">int</span>,depth:<span class="lit-type">int</span>,biome:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">let</span> topsoil=<span class="lit-keyword">match</span> biome {<span class="lit-value">1</span>=&gt;Land.chalk,<span class="lit-value">2</span>=&gt;Land.sand,_=&gt;Land.meadow}
-    Land.<span class="lit-call">fill</span>(x,<span class="lit-call">max</span>(<span class="lit-value">1</span>,h-depth),z,x+<span class="lit-value">1</span>,h-<span class="lit-value">2</span>,z+<span class="lit-value">1</span>,Land.basalt)
-    Land.<span class="lit-call">fill</span>(x,h-<span class="lit-value">2</span>,z,x+<span class="lit-value">1</span>,h,z+<span class="lit-value">1</span>,Land.clay)
-    Land[x,h,z]=topsoil
-    <span class="lit-keyword">if</span> <span class="lit-call">random</span>()&lt;.<span class="lit-value">28</span> {Land[x,h-<span class="lit-value">3</span>-<span class="lit-type">int</span>(<span class="lit-call">random</span>()*<span class="lit-type">real</span>(<span class="lit-call">min</span>(<span class="lit-value">7</span>,depth-<span class="lit-value">3</span>))),z]=Land.copper}
-    <span class="lit-keyword">if</span> <span class="lit-call">random</span>()&lt;.<span class="lit-value">06</span> {Land[x,h-<span class="lit-value">4</span>,z]=Land.prism}
+<span class="lit-keyword">fn</span> <span class="lit-call">column</span>(x: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, h: <span class="lit-type">int</span>, depth: <span class="lit-type">int</span>, biome: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">let</span> topsoil = <span class="lit-keyword">match</span> biome { <span class="lit-value">1</span> =&gt; Land.chalk, <span class="lit-value">2</span> =&gt; Land.sand, _ =&gt; Land.meadow }
+    Land.<span class="lit-call">fill</span>(x, <span class="lit-call">max</span>(<span class="lit-value">1</span>, h - depth), z, x + <span class="lit-value">1</span>, h - <span class="lit-value">2</span>, z + <span class="lit-value">1</span>, Land.basalt)
+    Land.<span class="lit-call">fill</span>(x, h - <span class="lit-value">2</span>, z, x + <span class="lit-value">1</span>, h, z + <span class="lit-value">1</span>, Land.clay)
+    Land[x, h, z] = topsoil
+    <span class="lit-keyword">if</span> <span class="lit-call">random</span>() &lt; .<span class="lit-value">28</span> {
+        Land[x, h - <span class="lit-value">3</span> - <span class="lit-type">int</span>(<span class="lit-call">random</span>() * <span class="lit-type">real</span>(<span class="lit-call">min</span>(<span class="lit-value">7</span>, depth - <span class="lit-value">3</span>))), z] = Land.copper
+    }
+    <span class="lit-keyword">if</span> <span class="lit-call">random</span>() &lt; .<span class="lit-value">06</span> {
+        Land[x, h - <span class="lit-value">4</span>, z] = Land.prism
+    }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">crown</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,r:<span class="lit-type">int</span>,id:<span class="lit-type">int</span>) {
+<span class="lit-keyword">fn</span> <span class="lit-call">crown</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, r: <span class="lit-type">int</span>, id: <span class="lit-type">int</span>) {
     <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> -r..=r {
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> -r..=r {
-            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(k)+<span class="lit-call">sqr</span>(j) &lt;= r*r+<span class="lit-value">1</span> &amp;&amp; Land[x+k,y,z+j]==<span class="lit-value">0</span> {
-                Land[x+k,y,z+j]=id
+            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(k) + <span class="lit-call">sqr</span>(j) &lt;= r * r + <span class="lit-value">1</span> &amp;&amp; Land[x + k, y, z + j] == <span class="lit-value">0</span> {
+                Land[x + k, y, z + j] = id
             }
         }
     }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">tree</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,h:<span class="lit-type">int</span>,style:<span class="lit-type">int</span>) {
-    Land.<span class="lit-call">line</span>(x,y,z,x,y+h,z,Land.timber)
-    <span class="lit-keyword">if</span> style==<span class="lit-value">1</span> {
+<span class="lit-keyword">fn</span> <span class="lit-call">tree</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, h: <span class="lit-type">int</span>, style: <span class="lit-type">int</span>) {
+    Land.<span class="lit-call">line</span>(x, y, z, x, y + h, z, Land.timber)
+    <span class="lit-keyword">if</span> style == <span class="lit-value">1</span> {
         <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">5</span> {
-            <span class="lit-call">crown</span>(x,y+h-<span class="lit-value">5</span>+i,z,(i%<span class="lit-value">2</span>==<span class="lit-value">0</span>?<span class="lit-value">3</span>:<span class="lit-value">2</span>) - i/<span class="lit-value">3</span>,Land.pine)
+            <span class="lit-call">crown</span>(x, y + h - <span class="lit-value">5</span> + i, z, (i % <span class="lit-value">2</span> == <span class="lit-value">0</span> ? <span class="lit-value">3</span> : <span class="lit-value">2</span>) - i / <span class="lit-value">3</span>, Land.pine)
         }
-        <span class="lit-call">crown</span>(x,y+h+<span class="lit-value">1</span>,z,<span class="lit-value">1</span>,Land.pine)
-        Land[x,y+h+<span class="lit-value">2</span>,z]=Land.pine
+        <span class="lit-call">crown</span>(x, y + h + <span class="lit-value">1</span>, z, <span class="lit-value">1</span>, Land.pine)
+        Land[x, y + h + <span class="lit-value">2</span>, z] = Land.pine
     } <span class="lit-keyword">else</span> {
-        <span class="lit-keyword">let</span> leaf=style==<span class="lit-value">2</span>?Land.autumn:Land.foliage
-        <span class="lit-call">crown</span>(x,y+h-<span class="lit-value">2</span>,z,<span class="lit-value">2</span>,leaf)
-        <span class="lit-call">crown</span>(x,y+h-<span class="lit-value">1</span>,z,<span class="lit-value">3</span>,leaf)
-        <span class="lit-call">crown</span>(x,y+h,z,<span class="lit-value">3</span>,leaf)
-        <span class="lit-call">crown</span>(x,y+h+<span class="lit-value">1</span>,z,<span class="lit-value">2</span>,leaf)
-        <span class="lit-call">crown</span>(x-<span class="lit-value">1</span>,y+h+<span class="lit-value">2</span>,z,<span class="lit-value">1</span>,leaf)
-        Land[x+<span class="lit-value">1</span>,y+h-<span class="lit-value">3</span>,z]=Land.timber
-        <span class="lit-call">crown</span>(x+<span class="lit-value">2</span>,y+h-<span class="lit-value">2</span>,z,<span class="lit-value">2</span>,leaf)
+        <span class="lit-keyword">let</span> leaf = style == <span class="lit-value">2</span> ? Land.autumn : Land.foliage
+        <span class="lit-call">crown</span>(x, y + h - <span class="lit-value">2</span>, z, <span class="lit-value">2</span>, leaf)
+        <span class="lit-call">crown</span>(x, y + h - <span class="lit-value">1</span>, z, <span class="lit-value">3</span>, leaf)
+        <span class="lit-call">crown</span>(x, y + h, z, <span class="lit-value">3</span>, leaf)
+        <span class="lit-call">crown</span>(x, y + h + <span class="lit-value">1</span>, z, <span class="lit-value">2</span>, leaf)
+        <span class="lit-call">crown</span>(x - <span class="lit-value">1</span>, y + h + <span class="lit-value">2</span>, z, <span class="lit-value">1</span>, leaf)
+        Land[x + <span class="lit-value">1</span>, y + h - <span class="lit-value">3</span>, z] = Land.timber
+        <span class="lit-call">crown</span>(x + <span class="lit-value">2</span>, y + h - <span class="lit-value">2</span>, z, <span class="lit-value">2</span>, leaf)
     }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">island</span>(centreX:<span class="lit-type">int</span>,centreZ:<span class="lit-type">int</span>,r:<span class="lit-type">int</span>,level:<span class="lit-type">int</span>,biome:<span class="lit-type">int</span>,primary:<span class="lit-type">bool</span>) {
-    <span class="lit-keyword">for</span> z <span class="lit-keyword">in</span> centreZ-r-<span class="lit-value">4</span>..centreZ+r+<span class="lit-value">5</span> {
-        <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> centreX-r-<span class="lit-value">4</span>..centreX+r+<span class="lit-value">5</span> {
-            <span class="lit-keyword">if</span> !<span class="lit-call">bounds</span>(x,z) {<span class="lit-keyword">continue</span>}
-            <span class="lit-keyword">let</span> dx=x-centreX
-            <span class="lit-keyword">let</span> dz=z-centreZ
-            <span class="lit-keyword">let</span> dist=<span class="lit-call">sqrt</span>(<span class="lit-type">real</span>(dx*dx+dz*dz))
-            <span class="lit-keyword">let</span> grain=Land.<span class="lit-call">noise</span>(<span class="lit-type">real</span>(x)*.<span class="lit-value">255</span>,<span class="lit-type">real</span>(z)*.<span class="lit-value">255</span>,worldSeed)
-            <span class="lit-keyword">let</span> shape=dist/<span class="lit-type">real</span>(r)+(grain-.<span class="lit-value">5</span>)*.<span class="lit-value">24</span>
-            <span class="lit-keyword">if</span> shape&gt;<span class="lit-value">1.0</span> { <span class="lit-keyword">continue</span> }
-            <span class="lit-keyword">let</span> clear=primary &amp;&amp; (<span class="lit-call">abs</span>(dx)&lt;=<span class="lit-value">2</span> || <span class="lit-call">abs</span>(dz)&lt;=<span class="lit-value">2</span> || (<span class="lit-call">abs</span>(dx)&lt;=<span class="lit-value">8</span> &amp;&amp; <span class="lit-call">abs</span>(dz)&lt;=<span class="lit-value">6</span>))
-            <span class="lit-keyword">let</span> n=Land.<span class="lit-call">noise</span>(<span class="lit-type">real</span>(x)*.<span class="lit-value">112</span>,<span class="lit-type">real</span>(z)*.<span class="lit-value">112</span>,worldSeed+<span class="lit-value">2</span>)
-            <span class="lit-keyword">let</span> high=clear?<span class="lit-value">0</span>:<span class="lit-type">int</span>(<span class="lit-call">round</span>((n-.<span class="lit-value">40</span>)*<span class="lit-value">7.0</span>))
-            <span class="lit-keyword">let</span> h=level+high
-            <span class="lit-keyword">let</span> depth=<span class="lit-value">5</span>+<span class="lit-type">int</span>((<span class="lit-value">1.0</span>-shape)*<span class="lit-type">real</span>(r)*<span class="lit-value">1.12</span>+grain*<span class="lit-value">5.0</span>)
-            <span class="lit-call">column</span>(x,z,h,depth,biome)
-            <span class="lit-keyword">if</span> !clear &amp;&amp; <span class="lit-call">random</span>()&lt;.<span class="lit-value">009</span> &amp;&amp; shape&lt;.<span class="lit-value">88</span> &amp;&amp; !(centreX==<span class="lit-value">80</span> &amp;&amp; centreZ==<span class="lit-value">80</span> &amp;&amp; dx&gt; -<span class="lit-value">10</span> &amp;&amp; dz&gt; -<span class="lit-value">4</span>) {
-                <span class="lit-keyword">let</span> height=biome==<span class="lit-value">1</span>?<span class="lit-value">7</span>:<span class="lit-value">4</span>+<span class="lit-type">int</span>(<span class="lit-call">random</span>()*<span class="lit-value">3.0</span>)
-                <span class="lit-call">tree</span>(x,h+<span class="lit-value">1</span>,z,height,biome)
+<span class="lit-keyword">fn</span> <span class="lit-call">island</span>(centreX: <span class="lit-type">int</span>, centreZ: <span class="lit-type">int</span>, r: <span class="lit-type">int</span>, level: <span class="lit-type">int</span>, biome: <span class="lit-type">int</span>, primary: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">for</span> z <span class="lit-keyword">in</span> centreZ - r - <span class="lit-value">4</span>..centreZ + r + <span class="lit-value">5</span> {
+        <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> centreX - r - <span class="lit-value">4</span>..centreX + r + <span class="lit-value">5</span> {
+            <span class="lit-keyword">if</span> !<span class="lit-call">bounds</span>(x, z) {
+                <span class="lit-keyword">continue</span>
             }
-            <span class="lit-keyword">if</span> !clear &amp;&amp; shape&gt;.<span class="lit-value">81</span> &amp;&amp; grain&gt;.<span class="lit-value">60</span> {
-                Land.<span class="lit-call">line</span>(x,h-depth,z,x,<span class="lit-call">max</span>(<span class="lit-value">1</span>,h-depth-<span class="lit-type">int</span>(<span class="lit-call">random</span>()*<span class="lit-value">6.0</span>)),z,Land.root)
+            <span class="lit-keyword">let</span> dx = x - centreX
+            <span class="lit-keyword">let</span> dz = z - centreZ
+            <span class="lit-keyword">let</span> dist = <span class="lit-call">sqrt</span>(<span class="lit-type">real</span>(dx * dx + dz * dz))
+            <span class="lit-keyword">let</span> grain = Land.<span class="lit-call">noise</span>(<span class="lit-type">real</span>(x) * .<span class="lit-value">255</span>, <span class="lit-type">real</span>(z) * .<span class="lit-value">255</span>, worldSeed)
+            <span class="lit-keyword">let</span> shape = dist / <span class="lit-type">real</span>(r) + (grain - .<span class="lit-value">5</span>) * .<span class="lit-value">24</span>
+            <span class="lit-keyword">if</span> shape &gt; <span class="lit-value">1.0</span> {
+                <span class="lit-keyword">continue</span>
+            }
+            <span class="lit-keyword">let</span> clear = primary &amp;&amp;
+                (<span class="lit-call">abs</span>(dx) &lt;= <span class="lit-value">2</span> || <span class="lit-call">abs</span>(dz) &lt;= <span class="lit-value">2</span> || (<span class="lit-call">abs</span>(dx) &lt;= <span class="lit-value">8</span> &amp;&amp; <span class="lit-call">abs</span>(dz) &lt;= <span class="lit-value">6</span>))
+            <span class="lit-keyword">let</span> n = Land.<span class="lit-call">noise</span>(<span class="lit-type">real</span>(x) * .<span class="lit-value">112</span>, <span class="lit-type">real</span>(z) * .<span class="lit-value">112</span>, worldSeed + <span class="lit-value">2</span>)
+            <span class="lit-keyword">let</span> high = clear ? <span class="lit-value">0</span> : <span class="lit-type">int</span>(<span class="lit-call">round</span>((n - .<span class="lit-value">40</span>) * <span class="lit-value">7.0</span>))
+            <span class="lit-keyword">let</span> h = level + high
+            <span class="lit-keyword">let</span> depth = <span class="lit-value">5</span> + <span class="lit-type">int</span>((<span class="lit-value">1.0</span> - shape) * <span class="lit-type">real</span>(r) * <span class="lit-value">1.12</span> + grain * <span class="lit-value">5.0</span>)
+            <span class="lit-call">column</span>(x, z, h, depth, biome)
+            <span class="lit-keyword">if</span> !clear &amp;&amp; <span class="lit-call">random</span>() &lt; .<span class="lit-value">009</span> &amp;&amp; shape &lt; .<span class="lit-value">88</span> &amp;&amp;
+                !(centreX == <span class="lit-value">80</span> &amp;&amp; centreZ == <span class="lit-value">80</span> &amp;&amp; dx &gt; -<span class="lit-value">10</span> &amp;&amp; dz &gt; -<span class="lit-value">4</span>) {
+                <span class="lit-keyword">let</span> height = biome == <span class="lit-value">1</span> ? <span class="lit-value">7</span> : <span class="lit-value">4</span> + <span class="lit-type">int</span>(<span class="lit-call">random</span>() * <span class="lit-value">3.0</span>)
+                <span class="lit-call">tree</span>(x, h + <span class="lit-value">1</span>, z, height, biome)
+            }
+            <span class="lit-keyword">if</span> !clear &amp;&amp; shape &gt; .<span class="lit-value">81</span> &amp;&amp; grain &gt; .<span class="lit-value">60</span> {
+                Land.<span class="lit-call">line</span>(x, h - depth, z, x,
+                    <span class="lit-call">max</span>(<span class="lit-value">1</span>, h - depth - <span class="lit-type">int</span>(<span class="lit-call">random</span>() * <span class="lit-value">6.0</span>)), z, Land.root)
             }
         }
     }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">cottage</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,paint:<span class="lit-type">int</span>) {
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">4</span>,y-<span class="lit-value">4</span>,z-<span class="lit-value">3</span>,x+<span class="lit-value">5</span>,y,z+<span class="lit-value">4</span>,Land.brick)
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">4</span>,y,z-<span class="lit-value">3</span>,x+<span class="lit-value">5</span>,y+<span class="lit-value">5</span>,z+<span class="lit-value">4</span>,Land.plaster)
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">3</span>,y,z-<span class="lit-value">2</span>,x+<span class="lit-value">4</span>,y+<span class="lit-value">4</span>,z+<span class="lit-value">3</span>,Land.air)
+<span class="lit-keyword">fn</span> <span class="lit-call">cottage</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, paint: <span class="lit-type">int</span>) {
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">4</span>, y - <span class="lit-value">4</span>, z - <span class="lit-value">3</span>, x + <span class="lit-value">5</span>, y, z + <span class="lit-value">4</span>, Land.brick)
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">4</span>, y, z - <span class="lit-value">3</span>, x + <span class="lit-value">5</span>, y + <span class="lit-value">5</span>, z + <span class="lit-value">4</span>, Land.plaster)
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">3</span>, y, z - <span class="lit-value">2</span>, x + <span class="lit-value">4</span>, y + <span class="lit-value">4</span>, z + <span class="lit-value">3</span>, Land.air)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2</span> {
-        <span class="lit-keyword">let</span> d=i*<span class="lit-value">2</span>-<span class="lit-value">1</span>
-        Land.<span class="lit-call">fill</span>(x+<span class="lit-value">4</span>*d,y,z-<span class="lit-value">3</span>,x+<span class="lit-value">4</span>*d+<span class="lit-value">1</span>,y+<span class="lit-value">5</span>,z-<span class="lit-value">2</span>,Land.timber)
-        Land.<span class="lit-call">fill</span>(x+<span class="lit-value">4</span>*d,y,z+<span class="lit-value">3</span>,x+<span class="lit-value">4</span>*d+<span class="lit-value">1</span>,y+<span class="lit-value">5</span>,z+<span class="lit-value">4</span>,Land.timber)
-        Land.<span class="lit-call">fill</span>(x+<span class="lit-value">2</span>*d,y+<span class="lit-value">1</span>,z+<span class="lit-value">3</span>,x+<span class="lit-value">2</span>*d+<span class="lit-value">1</span>,y+<span class="lit-value">3</span>,z+<span class="lit-value">4</span>,Land.ember)
-        Land.<span class="lit-call">fill</span>(x+<span class="lit-value">4</span>*d,y+<span class="lit-value">1</span>,z,x+<span class="lit-value">4</span>*d+<span class="lit-value">1</span>,y+<span class="lit-value">3</span>,z+<span class="lit-value">2</span>,Land.ember)
+        <span class="lit-keyword">let</span> d = i * <span class="lit-value">2</span> - <span class="lit-value">1</span>
+        Land.<span class="lit-call">fill</span>(x + <span class="lit-value">4</span> * d, y, z - <span class="lit-value">3</span>, x + <span class="lit-value">4</span> * d + <span class="lit-value">1</span>, y + <span class="lit-value">5</span>, z - <span class="lit-value">2</span>, Land.timber)
+        Land.<span class="lit-call">fill</span>(x + <span class="lit-value">4</span> * d, y, z + <span class="lit-value">3</span>, x + <span class="lit-value">4</span> * d + <span class="lit-value">1</span>, y + <span class="lit-value">5</span>, z + <span class="lit-value">4</span>, Land.timber)
+        Land.<span class="lit-call">fill</span>(x + <span class="lit-value">2</span> * d, y + <span class="lit-value">1</span>, z + <span class="lit-value">3</span>, x + <span class="lit-value">2</span> * d + <span class="lit-value">1</span>, y + <span class="lit-value">3</span>, z + <span class="lit-value">4</span>, Land.ember)
+        Land.<span class="lit-call">fill</span>(x + <span class="lit-value">4</span> * d, y + <span class="lit-value">1</span>, z, x + <span class="lit-value">4</span> * d + <span class="lit-value">1</span>, y + <span class="lit-value">3</span>, z + <span class="lit-value">2</span>, Land.ember)
     }
-    Land.<span class="lit-call">fill</span>(x,y,z+<span class="lit-value">3</span>,x+<span class="lit-value">1</span>,y+<span class="lit-value">3</span>,z+<span class="lit-value">4</span>,Land.air)
+    Land.<span class="lit-call">fill</span>(x, y, z + <span class="lit-value">3</span>, x + <span class="lit-value">1</span>, y + <span class="lit-value">3</span>, z + <span class="lit-value">4</span>, Land.air)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">6</span> {
-        <span class="lit-keyword">let</span> step=<span class="lit-call">abs</span>(i-<span class="lit-value">5</span>)
+        <span class="lit-keyword">let</span> step = <span class="lit-call">abs</span>(i - <span class="lit-value">5</span>)
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2</span> {
-            <span class="lit-keyword">let</span> tx=x+step*(j*<span class="lit-value">2</span>-<span class="lit-value">1</span>)
-            Land.<span class="lit-call">fill</span>(tx,y+<span class="lit-value">4</span>+i,z-<span class="lit-value">4</span>,tx+<span class="lit-value">1</span>,y+<span class="lit-value">5</span>+i,z+<span class="lit-value">5</span>,paint)
-            <span class="lit-keyword">if</span> i&gt;=<span class="lit-value">1</span> { Land.<span class="lit-call">fill</span>(tx,y+<span class="lit-value">4</span>,z-<span class="lit-value">3</span>,tx+<span class="lit-value">1</span>,y+<span class="lit-value">4</span>+i,z+<span class="lit-value">4</span>,Land.plaster) }
+            <span class="lit-keyword">let</span> tx = x + step * (j * <span class="lit-value">2</span> - <span class="lit-value">1</span>)
+            Land.<span class="lit-call">fill</span>(tx, y + <span class="lit-value">4</span> + i, z - <span class="lit-value">4</span>, tx + <span class="lit-value">1</span>, y + <span class="lit-value">5</span> + i, z + <span class="lit-value">5</span>, paint)
+            <span class="lit-keyword">if</span> i &gt;= <span class="lit-value">1</span> {
+                Land.<span class="lit-call">fill</span>(tx, y + <span class="lit-value">4</span>, z - <span class="lit-value">3</span>, tx + <span class="lit-value">1</span>, y + <span class="lit-value">4</span> + i, z + <span class="lit-value">4</span>, Land.plaster)
+            }
         }
     }
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">2</span>,y+<span class="lit-value">7</span>,z-<span class="lit-value">2</span>,x-<span class="lit-value">1</span>,y+<span class="lit-value">12</span>,z-<span class="lit-value">1</span>,Land.brick)
-    Land[x-<span class="lit-value">2</span>,y+<span class="lit-value">12</span>,z-<span class="lit-value">2</span>]=Land.basalt
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">2</span>, y + <span class="lit-value">7</span>, z - <span class="lit-value">2</span>, x - <span class="lit-value">1</span>, y + <span class="lit-value">12</span>, z - <span class="lit-value">1</span>, Land.brick)
+    Land[x - <span class="lit-value">2</span>, y + <span class="lit-value">12</span>, z - <span class="lit-value">2</span>] = Land.basalt
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">station</span>(i:<span class="lit-type">int</span>,x:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>) {
+<span class="lit-keyword">fn</span> <span class="lit-call">station</span>(i: <span class="lit-type">int</span>, x: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) {
     <span class="lit-comment">// Foundation, central gap and the two marked sockets.</span>
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">7</span>,<span class="lit-value">35</span>,z-<span class="lit-value">2</span>,x+<span class="lit-value">8</span>,<span class="lit-value">45</span>,z+<span class="lit-value">3</span>,Land.air)
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">6</span>,<span class="lit-value">33</span>,z-<span class="lit-value">1</span>,x+<span class="lit-value">7</span>,<span class="lit-value">35</span>,z+<span class="lit-value">2</span>,Land.brick)
-    Land.<span class="lit-call">line</span>(x-<span class="lit-value">4</span>,<span class="lit-value">34</span>,z,x+<span class="lit-value">4</span>,<span class="lit-value">34</span>,z,Land.pad)
-    Land[x+<span class="lit-value">4</span>,<span class="lit-value">35</span>,z]=Land.beacon
-    <span class="lit-keyword">if</span> i==<span class="lit-value">0</span> {
-        Land[x-<span class="lit-value">4</span>,<span class="lit-value">35</span>,z]=Land.turbine
-        Land.<span class="lit-call">line</span>(x-<span class="lit-value">3</span>,<span class="lit-value">35</span>,z,x-<span class="lit-value">1</span>,<span class="lit-value">35</span>,z,Land.cable)
-        Land.<span class="lit-call">line</span>(x+<span class="lit-value">1</span>,<span class="lit-value">35</span>,z,x+<span class="lit-value">3</span>,<span class="lit-value">35</span>,z,Land.cable)
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">7</span>, <span class="lit-value">35</span>, z - <span class="lit-value">2</span>, x + <span class="lit-value">8</span>, <span class="lit-value">45</span>, z + <span class="lit-value">3</span>, Land.air)
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">6</span>, <span class="lit-value">33</span>, z - <span class="lit-value">1</span>, x + <span class="lit-value">7</span>, <span class="lit-value">35</span>, z + <span class="lit-value">2</span>, Land.brick)
+    Land.<span class="lit-call">line</span>(x - <span class="lit-value">4</span>, <span class="lit-value">34</span>, z, x + <span class="lit-value">4</span>, <span class="lit-value">34</span>, z, Land.pad)
+    Land[x + <span class="lit-value">4</span>, <span class="lit-value">35</span>, z] = Land.beacon
+    <span class="lit-keyword">if</span> i == <span class="lit-value">0</span> {
+        Land[x - <span class="lit-value">4</span>, <span class="lit-value">35</span>, z] = Land.turbine
+        Land.<span class="lit-call">line</span>(x - <span class="lit-value">3</span>, <span class="lit-value">35</span>, z, x - <span class="lit-value">1</span>, <span class="lit-value">35</span>, z, Land.cable)
+        Land.<span class="lit-call">line</span>(x + <span class="lit-value">1</span>, <span class="lit-value">35</span>, z, x + <span class="lit-value">3</span>, <span class="lit-value">35</span>, z, Land.cable)
     } <span class="lit-keyword">else</span> {
-        Land[x-<span class="lit-value">5</span>,<span class="lit-value">34</span>,z]=Land.pad
-        Land[x-<span class="lit-value">4</span>,<span class="lit-value">34</span>,z]=Land.ember
+        Land[x - <span class="lit-value">5</span>, <span class="lit-value">34</span>, z] = Land.pad
+        Land[x - <span class="lit-value">4</span>, <span class="lit-value">34</span>, z] = Land.ember
     }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">quarry</span>(x:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>) {
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">2</span>,<span class="lit-value">34</span>,z-<span class="lit-value">1</span>,x+<span class="lit-value">3</span>,<span class="lit-value">37</span>,z+<span class="lit-value">2</span>,Land.basalt)
-    Land.<span class="lit-call">fill</span>(x-<span class="lit-value">1</span>,<span class="lit-value">37</span>,z,x+<span class="lit-value">2</span>,<span class="lit-value">38</span>,z+<span class="lit-value">2</span>,Land.basalt)
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {Land[x-<span class="lit-value">2</span>+j,<span class="lit-value">36</span>,z+<span class="lit-value">1</span>]=Land.copper}
-    Land[x,<span class="lit-value">37</span>,z]=Land.prism
-    Land[x+<span class="lit-value">1</span>,<span class="lit-value">35</span>,z]=Land.copper
+<span class="lit-keyword">fn</span> <span class="lit-call">quarry</span>(x: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) {
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">2</span>, <span class="lit-value">34</span>, z - <span class="lit-value">1</span>, x + <span class="lit-value">3</span>, <span class="lit-value">37</span>, z + <span class="lit-value">2</span>, Land.basalt)
+    Land.<span class="lit-call">fill</span>(x - <span class="lit-value">1</span>, <span class="lit-value">37</span>, z, x + <span class="lit-value">2</span>, <span class="lit-value">38</span>, z + <span class="lit-value">2</span>, Land.basalt)
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
+        Land[x - <span class="lit-value">2</span> + j, <span class="lit-value">36</span>, z + <span class="lit-value">1</span>] = Land.copper
+    }
+    Land[x, <span class="lit-value">37</span>, z] = Land.prism
+    Land[x + <span class="lit-value">1</span>, <span class="lit-value">35</span>, z] = Land.copper
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">point</span>(i:<span class="lit-type">int</span>,x:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,r:<span class="lit-type">int</span>,biome:<span class="lit-type">int</span>) {
-    hub[i].x=x hub[i].z=z hub[i].radius=r hub[i].biome=biome
-    <span class="lit-call">island</span>(x,z,r,FLOOR,biome,<span class="lit-keyword">true</span>)
+<span class="lit-keyword">fn</span> <span class="lit-call">point</span>(i: <span class="lit-type">int</span>, x: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, r: <span class="lit-type">int</span>, biome: <span class="lit-type">int</span>) {
+    hub[i].x = x
+    hub[i].z = z
+    hub[i].radius = r
+    hub[i].biome = biome
+    <span class="lit-call">island</span>(x, z, r, FLOOR, biome, <span class="lit-keyword">true</span>)
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">terrain</span>(key:<span class="lit-type">int</span>) {
-    worldSeed=key
-    salt=key==<span class="lit-value">0</span>?<span class="lit-value">159</span>:key
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..Land.cells.len {Land.cells[i]=<span class="lit-value">0</span>}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">terrain</span>(key: <span class="lit-type">int</span>) {
+    worldSeed = key
+    salt = key == <span class="lit-value">0</span> ? <span class="lit-value">159</span> : key
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..Land.cells.len {
+        Land.cells[i] = <span class="lit-value">0</span>
+    }
     Land.<span class="lit-call">rebuild</span>()
-    <span class="lit-call">point</span>(<span class="lit-value">0</span>,<span class="lit-value">80</span>,<span class="lit-value">80</span>,<span class="lit-value">20</span>,<span class="lit-value">0</span>)
-    <span class="lit-call">point</span>(<span class="lit-value">1</span>,<span class="lit-value">80</span>,<span class="lit-value">37</span>,<span class="lit-value">13</span>,<span class="lit-value">1</span>)
-    <span class="lit-call">point</span>(<span class="lit-value">2</span>,<span class="lit-value">124</span>,<span class="lit-value">80</span>,<span class="lit-value">14</span>,<span class="lit-value">2</span>)
-    <span class="lit-call">point</span>(<span class="lit-value">3</span>,<span class="lit-value">37</span>,<span class="lit-value">80</span>,<span class="lit-value">13</span>,<span class="lit-value">2</span>)
-    <span class="lit-call">point</span>(<span class="lit-value">4</span>,<span class="lit-value">80</span>,<span class="lit-value">124</span>,<span class="lit-value">12</span>,<span class="lit-value">1</span>)
-    <span class="lit-call">island</span>(<span class="lit-value">39</span>,<span class="lit-value">44</span>,<span class="lit-value">12</span>,<span class="lit-value">43</span>,<span class="lit-value">0</span>,<span class="lit-keyword">false</span>)
-    <span class="lit-call">island</span>(<span class="lit-value">125</span>,<span class="lit-value">40</span>,<span class="lit-value">9</span>,<span class="lit-value">47</span>,<span class="lit-value">2</span>,<span class="lit-keyword">false</span>)
-    <span class="lit-call">island</span>(<span class="lit-value">35</span>,<span class="lit-value">120</span>,<span class="lit-value">8</span>,<span class="lit-value">32</span>,<span class="lit-value">1</span>,<span class="lit-keyword">false</span>)
-    <span class="lit-call">island</span>(<span class="lit-value">117</span>,<span class="lit-value">119</span>,<span class="lit-value">12</span>,<span class="lit-value">41</span>,<span class="lit-value">0</span>,<span class="lit-keyword">false</span>)
+    <span class="lit-call">point</span>(<span class="lit-value">0</span>, <span class="lit-value">80</span>, <span class="lit-value">80</span>, <span class="lit-value">20</span>, <span class="lit-value">0</span>)
+    <span class="lit-call">point</span>(<span class="lit-value">1</span>, <span class="lit-value">80</span>, <span class="lit-value">37</span>, <span class="lit-value">13</span>, <span class="lit-value">1</span>)
+    <span class="lit-call">point</span>(<span class="lit-value">2</span>, <span class="lit-value">124</span>, <span class="lit-value">80</span>, <span class="lit-value">14</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">point</span>(<span class="lit-value">3</span>, <span class="lit-value">37</span>, <span class="lit-value">80</span>, <span class="lit-value">13</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">point</span>(<span class="lit-value">4</span>, <span class="lit-value">80</span>, <span class="lit-value">124</span>, <span class="lit-value">12</span>, <span class="lit-value">1</span>)
+    <span class="lit-call">island</span>(<span class="lit-value">39</span>, <span class="lit-value">44</span>, <span class="lit-value">12</span>, <span class="lit-value">43</span>, <span class="lit-value">0</span>, <span class="lit-keyword">false</span>)
+    <span class="lit-call">island</span>(<span class="lit-value">125</span>, <span class="lit-value">40</span>, <span class="lit-value">9</span>, <span class="lit-value">47</span>, <span class="lit-value">2</span>, <span class="lit-keyword">false</span>)
+    <span class="lit-call">island</span>(<span class="lit-value">35</span>, <span class="lit-value">120</span>, <span class="lit-value">8</span>, <span class="lit-value">32</span>, <span class="lit-value">1</span>, <span class="lit-keyword">false</span>)
+    <span class="lit-call">island</span>(<span class="lit-value">117</span>, <span class="lit-value">119</span>, <span class="lit-value">12</span>, <span class="lit-value">41</span>, <span class="lit-value">0</span>, <span class="lit-keyword">false</span>)
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">18</span> {
-        <span class="lit-keyword">let</span> angle=<span class="lit-type">real</span>(j)*tau/<span class="lit-value">18.0</span>
-        <span class="lit-keyword">let</span> x=<span class="lit-type">int</span>(<span class="lit-value">80.0</span>+<span class="lit-value">71.0</span>*<span class="lit-call">cos</span>(angle))
-        <span class="lit-keyword">let</span> z=<span class="lit-type">int</span>(<span class="lit-value">80.0</span>+<span class="lit-value">71.0</span>*<span class="lit-call">sin</span>(angle))
-        <span class="lit-call">island</span>(x,z,<span class="lit-value">3</span>+j%<span class="lit-value">3</span>,<span class="lit-value">24</span>+(j*<span class="lit-value">13</span>)%<span class="lit-value">26</span>,j%<span class="lit-value">3</span>,<span class="lit-keyword">false</span>)
+        <span class="lit-keyword">let</span> angle = <span class="lit-type">real</span>(j) * tau / <span class="lit-value">18.0</span>
+        <span class="lit-keyword">let</span> x = <span class="lit-type">int</span>(<span class="lit-value">80.0</span> + <span class="lit-value">71.0</span> * <span class="lit-call">cos</span>(angle))
+        <span class="lit-keyword">let</span> z = <span class="lit-type">int</span>(<span class="lit-value">80.0</span> + <span class="lit-value">71.0</span> * <span class="lit-call">sin</span>(angle))
+        <span class="lit-call">island</span>(x, z, <span class="lit-value">3</span> + j % <span class="lit-value">3</span>, <span class="lit-value">24</span> + (j * <span class="lit-value">13</span>) % <span class="lit-value">26</span>, j % <span class="lit-value">3</span>, <span class="lit-keyword">false</span>)
     }
     <span class="lit-comment">// Keep the four walking lanes open even beside tall trees.</span>
-    Land.<span class="lit-call">fill</span>(<span class="lit-value">78</span>,<span class="lit-value">35</span>,<span class="lit-value">25</span>,<span class="lit-value">83</span>,<span class="lit-value">53</span>,<span class="lit-value">137</span>,Land.air)
-    Land.<span class="lit-call">fill</span>(<span class="lit-value">23</span>,<span class="lit-value">35</span>,<span class="lit-value">78</span>,<span class="lit-value">139</span>,<span class="lit-value">53</span>,<span class="lit-value">83</span>,Land.air)
-    Land.<span class="lit-call">fill</span>(<span class="lit-value">73</span>,<span class="lit-value">35</span>,<span class="lit-value">70</span>,<span class="lit-value">88</span>,<span class="lit-value">49</span>,<span class="lit-value">87</span>,Land.air)
-    <span class="lit-call">cottage</span>(<span class="lit-value">69</span>,<span class="lit-value">35</span>,<span class="lit-value">70</span>,Land.roof)
-    <span class="lit-call">cottage</span>(<span class="lit-value">85</span>,<span class="lit-value">35</span>,<span class="lit-value">30</span>,Land.blueTile)
-    <span class="lit-call">cottage</span>(<span class="lit-value">130</span>,<span class="lit-value">35</span>,<span class="lit-value">87</span>,Land.roof)
-    <span class="lit-call">cottage</span>(<span class="lit-value">37</span>,<span class="lit-value">35</span>,<span class="lit-value">74</span>,Land.roof)
-    <span class="lit-call">station</span>(<span class="lit-value">0</span>,<span class="lit-value">80</span>,<span class="lit-value">76</span>)
-    <span class="lit-call">station</span>(<span class="lit-value">1</span>,<span class="lit-value">80</span>,<span class="lit-value">37</span>)
-    <span class="lit-call">station</span>(<span class="lit-value">2</span>,<span class="lit-value">124</span>,<span class="lit-value">80</span>)
-    <span class="lit-call">tree</span>(<span class="lit-value">68</span>,<span class="lit-value">35</span>,<span class="lit-value">84</span>,<span class="lit-value">5</span>,<span class="lit-value">2</span>)
-    <span class="lit-call">tree</span>(<span class="lit-value">88</span>,<span class="lit-value">35</span>,<span class="lit-value">73</span>,<span class="lit-value">6</span>,<span class="lit-value">0</span>)
-    <span class="lit-call">tree</span>(<span class="lit-value">94</span>,<span class="lit-value">35</span>,<span class="lit-value">83</span>,<span class="lit-value">4</span>,<span class="lit-value">0</span>)
-    <span class="lit-call">tree</span>(<span class="lit-value">90</span>,<span class="lit-value">35</span>,<span class="lit-value">68</span>,<span class="lit-value">6</span>,<span class="lit-value">1</span>)
-    <span class="lit-call">quarry</span>(<span class="lit-value">86</span>,<span class="lit-value">85</span>)
-    <span class="lit-call">quarry</span>(<span class="lit-value">74</span>,<span class="lit-value">70</span>)
-    <span class="lit-call">quarry</span>(<span class="lit-value">86</span>,<span class="lit-value">44</span>)
-    <span class="lit-call">quarry</span>(<span class="lit-value">117</span>,<span class="lit-value">85</span>)
-    <span class="lit-call">quarry</span>(<span class="lit-value">39</span>,<span class="lit-value">84</span>)
+    Land.<span class="lit-call">fill</span>(<span class="lit-value">78</span>, <span class="lit-value">35</span>, <span class="lit-value">25</span>, <span class="lit-value">83</span>, <span class="lit-value">53</span>, <span class="lit-value">137</span>, Land.air)
+    Land.<span class="lit-call">fill</span>(<span class="lit-value">23</span>, <span class="lit-value">35</span>, <span class="lit-value">78</span>, <span class="lit-value">139</span>, <span class="lit-value">53</span>, <span class="lit-value">83</span>, Land.air)
+    Land.<span class="lit-call">fill</span>(<span class="lit-value">73</span>, <span class="lit-value">35</span>, <span class="lit-value">70</span>, <span class="lit-value">88</span>, <span class="lit-value">49</span>, <span class="lit-value">87</span>, Land.air)
+    <span class="lit-call">cottage</span>(<span class="lit-value">69</span>, <span class="lit-value">35</span>, <span class="lit-value">70</span>, Land.roof)
+    <span class="lit-call">cottage</span>(<span class="lit-value">85</span>, <span class="lit-value">35</span>, <span class="lit-value">30</span>, Land.blueTile)
+    <span class="lit-call">cottage</span>(<span class="lit-value">130</span>, <span class="lit-value">35</span>, <span class="lit-value">87</span>, Land.roof)
+    <span class="lit-call">cottage</span>(<span class="lit-value">37</span>, <span class="lit-value">35</span>, <span class="lit-value">74</span>, Land.roof)
+    <span class="lit-call">station</span>(<span class="lit-value">0</span>, <span class="lit-value">80</span>, <span class="lit-value">76</span>)
+    <span class="lit-call">station</span>(<span class="lit-value">1</span>, <span class="lit-value">80</span>, <span class="lit-value">37</span>)
+    <span class="lit-call">station</span>(<span class="lit-value">2</span>, <span class="lit-value">124</span>, <span class="lit-value">80</span>)
+    <span class="lit-call">tree</span>(<span class="lit-value">68</span>, <span class="lit-value">35</span>, <span class="lit-value">84</span>, <span class="lit-value">5</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">tree</span>(<span class="lit-value">88</span>, <span class="lit-value">35</span>, <span class="lit-value">73</span>, <span class="lit-value">6</span>, <span class="lit-value">0</span>)
+    <span class="lit-call">tree</span>(<span class="lit-value">94</span>, <span class="lit-value">35</span>, <span class="lit-value">83</span>, <span class="lit-value">4</span>, <span class="lit-value">0</span>)
+    <span class="lit-call">tree</span>(<span class="lit-value">90</span>, <span class="lit-value">35</span>, <span class="lit-value">68</span>, <span class="lit-value">6</span>, <span class="lit-value">1</span>)
+    <span class="lit-call">quarry</span>(<span class="lit-value">86</span>, <span class="lit-value">85</span>)
+    <span class="lit-call">quarry</span>(<span class="lit-value">74</span>, <span class="lit-value">70</span>)
+    <span class="lit-call">quarry</span>(<span class="lit-value">86</span>, <span class="lit-value">44</span>)
+    <span class="lit-call">quarry</span>(<span class="lit-value">117</span>, <span class="lit-value">85</span>)
+    <span class="lit-call">quarry</span>(<span class="lit-value">39</span>, <span class="lit-value">84</span>)
     <span class="lit-call">reindex</span>()
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">home</span>() {
-    px=<span class="lit-value">80.5</span> py=<span class="lit-value">35.01</span> pz=<span class="lit-value">81.5</span>
-    <span class="lit-keyword">if</span> Land.<span class="lit-call">overlaps</span>(px-.<span class="lit-value">31</span>,py,pz-.<span class="lit-value">31</span>,px+.<span class="lit-value">31</span>,py+<span class="lit-value">1.79</span>,pz+.<span class="lit-value">31</span>) {
-        py=<span class="lit-type">real</span>(Land.<span class="lit-call">top</span>(<span class="lit-value">80</span>,<span class="lit-value">81</span>))+<span class="lit-value">1.01</span>
+    px = <span class="lit-value">80.5</span>
+    py = <span class="lit-value">35.01</span>
+    pz = <span class="lit-value">81.5</span>
+    <span class="lit-keyword">if</span> Land.<span class="lit-call">overlaps</span>(px - .<span class="lit-value">31</span>, py, pz - .<span class="lit-value">31</span>, px + .<span class="lit-value">31</span>, py + <span class="lit-value">1.79</span>, pz + .<span class="lit-value">31</span>) {
+        py = <span class="lit-type">real</span>(Land.<span class="lit-call">top</span>(<span class="lit-value">80</span>, <span class="lit-value">81</span>)) + <span class="lit-value">1.01</span>
     }
-    vx=<span class="lit-value">0.0</span> vy=<span class="lit-value">0.0</span> vz=<span class="lit-value">0.0</span>
-    yaw=<span class="lit-value">0.0</span> pitch=-.<span class="lit-value">306</span>
-    onGround=<span class="lit-keyword">false</span> held=<span class="lit-keyword">false</span>
-    jumpQueue=<span class="lit-value">0.0</span> coyote=<span class="lit-value">0.0</span>
-    wind=<span class="lit-value">1.0</span> sail=<span class="lit-keyword">false</span> mining=<span class="lit-value">0.0</span> focus=-<span class="lit-value">1</span>
+    vx = <span class="lit-value">0.0</span>
+    vy = <span class="lit-value">0.0</span>
+    vz = <span class="lit-value">0.0</span>
+    yaw = <span class="lit-value">0.0</span>
+    pitch = -.<span class="lit-value">306</span>
+    onGround = <span class="lit-keyword">false</span>
+    held = <span class="lit-keyword">false</span>
+    jumpQueue = <span class="lit-value">0.0</span>
+    coyote = <span class="lit-value">0.0</span>
+    wind = <span class="lit-value">1.0</span>
+    sail = <span class="lit-keyword">false</span>
+    mining = <span class="lit-value">0.0</span>
+    focus = -<span class="lit-value">1</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(key:<span class="lit-type">int</span>,free:<span class="lit-type">bool</span>) {
-    creative=free canFly=free
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(key: <span class="lit-type">int</span>, free: <span class="lit-type">bool</span>) {
+    creative = free
+    canFly = free
     <span class="lit-call">terrain</span>(key)
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..THINGS {bag[i]=<span class="lit-value">0</span>}
-    bag[Land.deck]=<span class="lit-value">14</span>
-    bag[Land.brick]=<span class="lit-value">6</span>
-    bag[Land.cable]=<span class="lit-value">2</span>
-    bag[Land.timber]=<span class="lit-value">1</span>
-    bag[Land.lantern]=<span class="lit-value">1</span>
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">128</span> {garden[j].seconds=<span class="lit-value">0.0</span>}
-    elapsed=<span class="lit-value">0.0</span> daylight=.<span class="lit-value">135</span> stride=<span class="lit-value">0.0</span>
-    fallCount=<span class="lit-value">0</span> recipes=<span class="lit-value">0</span> grown=<span class="lit-value">0</span> activeBeds=<span class="lit-value">0</span>
-    travel=<span class="lit-value">0.0</span> edits=<span class="lit-value">0</span> harvested=<span class="lit-value">0</span> built=<span class="lit-value">0</span> notice=<span class="lit-value">0</span>
-    glider=free pickLevel=free?<span class="lit-value">3</span>:<span class="lit-value">1</span>
-    brush=<span class="lit-value">0</span> lastDrop=<span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..THINGS {
+        bag[i] = <span class="lit-value">0</span>
+    }
+    bag[Land.deck] = <span class="lit-value">14</span>
+    bag[Land.brick] = <span class="lit-value">6</span>
+    bag[Land.cable] = <span class="lit-value">2</span>
+    bag[Land.timber] = <span class="lit-value">1</span>
+    bag[Land.lantern] = <span class="lit-value">1</span>
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">128</span> {
+        garden[j].seconds = <span class="lit-value">0.0</span>
+    }
+    elapsed = <span class="lit-value">0.0</span>
+    daylight = .<span class="lit-value">135</span>
+    stride = <span class="lit-value">0.0</span>
+    fallCount = <span class="lit-value">0</span>
+    recipes = <span class="lit-value">0</span>
+    grown = <span class="lit-value">0</span>
+    activeBeds = <span class="lit-value">0</span>
+    travel = <span class="lit-value">0.0</span>
+    edits = <span class="lit-value">0</span>
+    harvested = <span class="lit-value">0</span>
+    built = <span class="lit-value">0</span>
+    notice = <span class="lit-value">0</span>
+    glider = free
+    pickLevel = free ? <span class="lit-value">3</span> : <span class="lit-value">1</span>
+    brush = <span class="lit-value">0</span>
+    lastDrop = <span class="lit-value">0</span>
     <span class="lit-call">home</span>()
 }
 
 <span class="lit-comment">// A recipe commits under one check. No partial payment on failure.</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">craft</span>(recipe:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> !creative <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">if</span> recipe==<span class="lit-value">0</span> &amp;&amp; bag[Land.timber]&gt;=<span class="lit-value">1</span> {
-        bag[Land.timber]-=<span class="lit-value">1</span> bag[Land.deck]+=<span class="lit-value">8</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">1</span> &amp;&amp; bag[Land.copper]&gt;=<span class="lit-value">1</span> {
-        bag[Land.copper]-=<span class="lit-value">1</span> bag[Land.cable]+=<span class="lit-value">6</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">2</span> &amp;&amp; bag[Land.timber]&gt;=<span class="lit-value">2</span> &amp;&amp; bag[Land.basalt]&gt;=<span class="lit-value">2</span> &amp;&amp; bag[Land.copper]&gt;=<span class="lit-value">1</span> {
-        bag[Land.timber]-=<span class="lit-value">2</span> bag[Land.basalt]-=<span class="lit-value">2</span> bag[Land.copper]-=<span class="lit-value">1</span> bag[Land.turbine]+=<span class="lit-value">1</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">3</span> &amp;&amp; bag[Land.prism]&gt;=<span class="lit-value">1</span> &amp;&amp; bag[Land.timber]&gt;=<span class="lit-value">1</span> {
-        bag[Land.prism]-=<span class="lit-value">1</span> bag[Land.timber]-=<span class="lit-value">1</span> bag[Land.lantern]+=<span class="lit-value">3</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">4</span> &amp;&amp; pickLevel==<span class="lit-value">1</span> &amp;&amp; bag[Land.basalt]&gt;=<span class="lit-value">3</span> &amp;&amp; bag[Land.copper]&gt;=<span class="lit-value">1</span> {
-        bag[Land.basalt]-=<span class="lit-value">3</span> bag[Land.copper]-=<span class="lit-value">1</span> pickLevel=<span class="lit-value">2</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">5</span> &amp;&amp; pickLevel==<span class="lit-value">2</span> &amp;&amp; bag[Land.prism]&gt;=<span class="lit-value">2</span> &amp;&amp; bag[Land.copper]&gt;=<span class="lit-value">2</span> {
-        bag[Land.prism]-=<span class="lit-value">2</span> bag[Land.copper]-=<span class="lit-value">2</span> pickLevel=<span class="lit-value">3</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">6</span> &amp;&amp; !glider &amp;&amp; bag[Land.prism]&gt;=<span class="lit-value">1</span> &amp;&amp; bag[Land.timber]&gt;=<span class="lit-value">2</span> &amp;&amp; bag[Land.foliage]&gt;=<span class="lit-value">3</span> {
-        bag[Land.prism]-=<span class="lit-value">1</span> bag[Land.timber]-=<span class="lit-value">2</span> bag[Land.foliage]-=<span class="lit-value">3</span> glider=<span class="lit-keyword">true</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">7</span> &amp;&amp; bag[Land.basalt]&gt;=<span class="lit-value">2</span> {
-        bag[Land.basalt]-=<span class="lit-value">2</span> bag[Land.brick]+=<span class="lit-value">6</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">8</span> &amp;&amp; bag[Land.foliage]&gt;=<span class="lit-value">2</span> {
-        bag[Land.foliage]-=<span class="lit-value">2</span> bag[Land.seedling]+=<span class="lit-value">1</span>
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe==<span class="lit-value">9</span> &amp;&amp; bag[Land.clay]&gt;=<span class="lit-value">2</span> {
-        bag[Land.clay]-=<span class="lit-value">2</span> bag[Land.roof]+=<span class="lit-value">4</span>
-    } <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    recipes+=<span class="lit-value">1</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">craft</span>(recipe: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> !creative <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> recipe == <span class="lit-value">0</span> &amp;&amp; bag[Land.timber] &gt;= <span class="lit-value">1</span> {
+        bag[Land.timber] -= <span class="lit-value">1</span>
+        bag[Land.deck] += <span class="lit-value">8</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">1</span> &amp;&amp; bag[Land.copper] &gt;= <span class="lit-value">1</span> {
+        bag[Land.copper] -= <span class="lit-value">1</span>
+        bag[Land.cable] += <span class="lit-value">6</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">2</span> &amp;&amp; bag[Land.timber] &gt;= <span class="lit-value">2</span> &amp;&amp;
+        bag[Land.basalt] &gt;= <span class="lit-value">2</span> &amp;&amp; bag[Land.copper] &gt;= <span class="lit-value">1</span> {
+        bag[Land.timber] -= <span class="lit-value">2</span>
+        bag[Land.basalt] -= <span class="lit-value">2</span>
+        bag[Land.copper] -= <span class="lit-value">1</span>
+        bag[Land.turbine] += <span class="lit-value">1</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">3</span> &amp;&amp; bag[Land.prism] &gt;= <span class="lit-value">1</span> &amp;&amp; bag[Land.timber] &gt;= <span class="lit-value">1</span> {
+        bag[Land.prism] -= <span class="lit-value">1</span>
+        bag[Land.timber] -= <span class="lit-value">1</span>
+        bag[Land.lantern] += <span class="lit-value">3</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">4</span> &amp;&amp; pickLevel == <span class="lit-value">1</span> &amp;&amp;
+        bag[Land.basalt] &gt;= <span class="lit-value">3</span> &amp;&amp; bag[Land.copper] &gt;= <span class="lit-value">1</span> {
+        bag[Land.basalt] -= <span class="lit-value">3</span>
+        bag[Land.copper] -= <span class="lit-value">1</span>
+        pickLevel = <span class="lit-value">2</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">5</span> &amp;&amp; pickLevel == <span class="lit-value">2</span> &amp;&amp;
+        bag[Land.prism] &gt;= <span class="lit-value">2</span> &amp;&amp; bag[Land.copper] &gt;= <span class="lit-value">2</span> {
+        bag[Land.prism] -= <span class="lit-value">2</span>
+        bag[Land.copper] -= <span class="lit-value">2</span>
+        pickLevel = <span class="lit-value">3</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">6</span> &amp;&amp; !glider &amp;&amp; bag[Land.prism] &gt;= <span class="lit-value">1</span> &amp;&amp;
+        bag[Land.timber] &gt;= <span class="lit-value">2</span> &amp;&amp; bag[Land.foliage] &gt;= <span class="lit-value">3</span> {
+        bag[Land.prism] -= <span class="lit-value">1</span>
+        bag[Land.timber] -= <span class="lit-value">2</span>
+        bag[Land.foliage] -= <span class="lit-value">3</span>
+        glider = <span class="lit-keyword">true</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">7</span> &amp;&amp; bag[Land.basalt] &gt;= <span class="lit-value">2</span> {
+        bag[Land.basalt] -= <span class="lit-value">2</span>
+        bag[Land.brick] += <span class="lit-value">6</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">8</span> &amp;&amp; bag[Land.foliage] &gt;= <span class="lit-value">2</span> {
+        bag[Land.foliage] -= <span class="lit-value">2</span>
+        bag[Land.seedling] += <span class="lit-value">1</span>
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> recipe == <span class="lit-value">9</span> &amp;&amp; bag[Land.clay] &gt;= <span class="lit-value">2</span> {
+        bag[Land.clay] -= <span class="lit-value">2</span>
+        bag[Land.roof] += <span class="lit-value">4</span>
+    } <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    recipes += <span class="lit-value">1</span>
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">touches</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> =
-    <span class="lit-type">real</span>(x)&lt;px+.<span class="lit-value">306</span> &amp;&amp; <span class="lit-type">real</span>(x+<span class="lit-value">1</span>)&gt;px-.<span class="lit-value">306</span> &amp;&amp; <span class="lit-type">real</span>(z)&lt;pz+.<span class="lit-value">306</span> &amp;&amp; <span class="lit-type">real</span>(z+<span class="lit-value">1</span>)&gt;pz-.<span class="lit-value">306</span> &amp;&amp;
-    <span class="lit-type">real</span>(y)&lt;py+<span class="lit-value">1.79</span> &amp;&amp; <span class="lit-type">real</span>(y+<span class="lit-value">1</span>)&gt;py+.<span class="lit-value">001</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">touches</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> =
+    <span class="lit-type">real</span>(x) &lt; px + .<span class="lit-value">306</span> &amp;&amp; <span class="lit-type">real</span>(x + <span class="lit-value">1</span>) &gt; px - .<span class="lit-value">306</span> &amp;&amp;
+    <span class="lit-type">real</span>(z) &lt; pz + .<span class="lit-value">306</span> &amp;&amp; <span class="lit-type">real</span>(z + <span class="lit-value">1</span>) &gt; pz - .<span class="lit-value">306</span> &amp;&amp;
+    <span class="lit-type">real</span>(y) &lt; py + <span class="lit-value">1.79</span> &amp;&amp; <span class="lit-type">real</span>(y + <span class="lit-value">1</span>) &gt; py + .<span class="lit-value">001</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">reachable</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">return</span> <span class="lit-call">sqr</span>(<span class="lit-type">real</span>(x)+.<span class="lit-value">5</span>-px)+<span class="lit-call">sqr</span>(<span class="lit-type">real</span>(y)+.<span class="lit-value">5</span>-py-<span class="lit-value">1.6</span>)+<span class="lit-call">sqr</span>(<span class="lit-type">real</span>(z)+.<span class="lit-value">5</span>-pz) &lt;= (creative?<span class="lit-value">400.0</span>:<span class="lit-value">64.0</span>)
+<span class="lit-keyword">fn</span> <span class="lit-call">reachable</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">return</span> <span class="lit-call">sqr</span>(<span class="lit-type">real</span>(x) + .<span class="lit-value">5</span> - px) + <span class="lit-call">sqr</span>(<span class="lit-type">real</span>(y) + .<span class="lit-value">5</span> - py - <span class="lit-value">1.6</span>) +
+        <span class="lit-call">sqr</span>(<span class="lit-type">real</span>(z) + .<span class="lit-value">5</span> - pz) &lt;= (creative ? <span class="lit-value">400.0</span> : <span class="lit-value">64.0</span>)
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">nearBeacon</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
+<span class="lit-keyword">fn</span> <span class="lit-call">nearBeacon</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..machines {
-        <span class="lit-keyword">if</span> machine[j].kind==Land.beacon &amp;&amp;
-            <span class="lit-call">abs</span>(machine[j].x-x)+<span class="lit-call">abs</span>(machine[j].y-y)+<span class="lit-call">abs</span>(machine[j].z-z)&lt;<span class="lit-value">5</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">true</span>}
-    }
-    <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
-}
-
-<span class="lit-keyword">fn</span> <span class="lit-call">plant</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> Land[x,y-<span class="lit-value">1</span>,z]==Land.meadow || Land[x,y-<span class="lit-value">1</span>,z]==Land.clay <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">128</span> {
-        <span class="lit-keyword">if</span> garden[i].seconds&lt;=<span class="lit-value">0.0</span> {
-            garden[i].x=x garden[i].y=y garden[i].z=z garden[i].seconds=<span class="lit-value">18.0</span>
-            activeBeds+=<span class="lit-value">1</span>
+        <span class="lit-keyword">if</span> machine[j].kind == Land.beacon &amp;&amp;
+            <span class="lit-call">abs</span>(machine[j].x - x) + <span class="lit-call">abs</span>(machine[j].y - y) + <span class="lit-call">abs</span>(machine[j].z - z) &lt; <span class="lit-value">5</span> {
             <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
         }
     }
     <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">grow</span>(dt:<span class="lit-type">real</span>) {
-    <span class="lit-keyword">if</span> activeBeds==<span class="lit-value">0</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">each</span> seed <span class="lit-keyword">in</span> garden {
-        <span class="lit-keyword">if</span> seed.seconds&lt;=<span class="lit-value">0.0</span> {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">let</span> x=seed.x <span class="lit-keyword">let</span> y=seed.y <span class="lit-keyword">let</span> z=seed.z
-        <span class="lit-keyword">if</span> Land[x,y,z]!=Land.seedling {
-            seed.seconds=<span class="lit-value">0.0</span> activeBeds-=<span class="lit-value">1</span> <span class="lit-keyword">continue</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">plant</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> Land[x, y - <span class="lit-value">1</span>, z] == Land.meadow || Land[x, y - <span class="lit-value">1</span>, z] == Land.clay <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">128</span> {
+        <span class="lit-keyword">if</span> garden[i].seconds &lt;= <span class="lit-value">0.0</span> {
+            garden[i].x = x
+            garden[i].y = y
+            garden[i].z = z
+            garden[i].seconds = <span class="lit-value">18.0</span>
+            activeBeds += <span class="lit-value">1</span>
+            <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
         }
-        seed.seconds-=dt
-        <span class="lit-keyword">if</span> seed.seconds&lt;=<span class="lit-value">0.0</span> {
-            <span class="lit-keyword">if</span> Land.<span class="lit-call">overlaps</span>(<span class="lit-type">real</span>(x),<span class="lit-type">real</span>(y+<span class="lit-value">1</span>),<span class="lit-type">real</span>(z),<span class="lit-type">real</span>(x+<span class="lit-value">1</span>),<span class="lit-type">real</span>(y+<span class="lit-value">7</span>),<span class="lit-type">real</span>(z+<span class="lit-value">1</span>)) ||
-              <span class="lit-call">sqr</span>(px-<span class="lit-type">real</span>(x))+<span class="lit-call">sqr</span>(pz-<span class="lit-type">real</span>(z))&lt;<span class="lit-value">20.0</span> {
-                seed.seconds=<span class="lit-value">1.0</span>
+    }
+    <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">grow</span>(dt: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">if</span> activeBeds == <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">each</span> seed <span class="lit-keyword">in</span> garden {
+        <span class="lit-keyword">if</span> seed.seconds &lt;= <span class="lit-value">0.0</span> {
+            <span class="lit-keyword">continue</span>
+        }
+        <span class="lit-keyword">let</span> x = seed.x
+        <span class="lit-keyword">let</span> y = seed.y
+        <span class="lit-keyword">let</span> z = seed.z
+        <span class="lit-keyword">if</span> Land[x, y, z] != Land.seedling {
+            seed.seconds = <span class="lit-value">0.0</span>
+            activeBeds -= <span class="lit-value">1</span>
+            <span class="lit-keyword">continue</span>
+        }
+        seed.seconds -= dt
+        <span class="lit-keyword">if</span> seed.seconds &lt;= <span class="lit-value">0.0</span> {
+            <span class="lit-keyword">if</span> Land.<span class="lit-call">overlaps</span>(<span class="lit-type">real</span>(x), <span class="lit-type">real</span>(y + <span class="lit-value">1</span>), <span class="lit-type">real</span>(z),
+                <span class="lit-type">real</span>(x + <span class="lit-value">1</span>), <span class="lit-type">real</span>(y + <span class="lit-value">7</span>), <span class="lit-type">real</span>(z + <span class="lit-value">1</span>)) ||
+                <span class="lit-call">sqr</span>(px - <span class="lit-type">real</span>(x)) + <span class="lit-call">sqr</span>(pz - <span class="lit-type">real</span>(z)) &lt; <span class="lit-value">20.0</span> {
+                seed.seconds = <span class="lit-value">1.0</span>
                 <span class="lit-keyword">continue</span>
             }
-            <span class="lit-call">tree</span>(x,y,z,<span class="lit-value">5</span>,<span class="lit-value">0</span>)
-            activeBeds-=<span class="lit-value">1</span> grown+=<span class="lit-value">1</span>
+            <span class="lit-call">tree</span>(x, y, z, <span class="lit-value">5</span>, <span class="lit-value">0</span>)
+            activeBeds -= <span class="lit-value">1</span>
+            grown += <span class="lit-value">1</span>
             <span class="lit-call">network</span>()
         }
     }
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">change</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">let</span> old=Land[x,y,z]
-    <span class="lit-keyword">if</span> old==id || old==Land.beacon || old==Land.pad || id==Land.beacon || id==Land.pad {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">if</span> <span class="lit-call">device</span>(id) &amp;&amp; machines&gt;=MACHINES {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">guard</span> Land.<span class="lit-call">set</span>(x,y,z,id) <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">if</span> <span class="lit-call">device</span>(old) {<span class="lit-call">forgetDevice</span>(Land.<span class="lit-call">index</span>(x,y,z))}
-    <span class="lit-keyword">if</span> <span class="lit-call">device</span>(id) {<span class="lit-call">addDevice</span>(x,y,z,id)}
-    edits+=<span class="lit-value">1</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">change</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">let</span> old = Land[x, y, z]
+    <span class="lit-keyword">if</span> old == id || old == Land.beacon || old == Land.pad ||
+        id == Land.beacon || id == Land.pad {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> <span class="lit-call">device</span>(id) &amp;&amp; machines &gt;= MACHINES {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">guard</span> Land.<span class="lit-call">set</span>(x, y, z, id) <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> <span class="lit-call">device</span>(old) {
+        <span class="lit-call">forgetDevice</span>(Land.<span class="lit-call">index</span>(x, y, z))
+    }
+    <span class="lit-keyword">if</span> <span class="lit-call">device</span>(id) {
+        <span class="lit-call">addDevice</span>(x, y, z, id)
+    }
+    edits += <span class="lit-value">1</span>
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">place</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">if</span> !Land.<span class="lit-call">inside</span>(x,y,z) || id&lt;<span class="lit-value">1</span> || id&gt;=THINGS || Land[x,y,z]!=<span class="lit-value">0</span> { <span class="lit-keyword">return</span> -<span class="lit-value">1</span> }
-    <span class="lit-keyword">if</span> !<span class="lit-call">reachable</span>(x,y,z) || (!creative &amp;&amp; Land.<span class="lit-call">neighbors</span>(x,y,z)==<span class="lit-value">0</span>) {<span class="lit-keyword">return</span> -<span class="lit-value">2</span>}
-    <span class="lit-keyword">if</span> <span class="lit-call">touches</span>(x,y,z) {<span class="lit-keyword">return</span> -<span class="lit-value">3</span>}
-    <span class="lit-keyword">if</span> !creative &amp;&amp; bag[id]&lt;=<span class="lit-value">0</span> {<span class="lit-keyword">return</span> -<span class="lit-value">4</span>}
-    <span class="lit-keyword">if</span> id==Land.turbine {
-        <span class="lit-keyword">if</span> Land.<span class="lit-call">top</span>(x,z)!=y-<span class="lit-value">1</span> {<span class="lit-keyword">return</span> -<span class="lit-value">5</span>}
-        <span class="lit-keyword">if</span> <span class="lit-call">nearBeacon</span>(x,y,z){<span class="lit-keyword">return</span> -<span class="lit-value">6</span>}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">place</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> !Land.<span class="lit-call">inside</span>(x, y, z) || id &lt; <span class="lit-value">1</span> || id &gt;= THINGS || Land[x, y, z] != <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
     }
-    <span class="lit-keyword">if</span> id==Land.seedling &amp;&amp; !<span class="lit-call">plant</span>(x,y,z) {<span class="lit-keyword">return</span> -<span class="lit-value">7</span>}
-    <span class="lit-keyword">guard</span> <span class="lit-call">change</span>(x,y,z,id) <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
-    <span class="lit-keyword">if</span> !creative {bag[id]-=<span class="lit-value">1</span>}
-    built+=<span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> !<span class="lit-call">reachable</span>(x, y, z) || (!creative &amp;&amp; Land.<span class="lit-call">neighbors</span>(x, y, z) == <span class="lit-value">0</span>) {
+        <span class="lit-keyword">return</span> -<span class="lit-value">2</span>
+    }
+    <span class="lit-keyword">if</span> <span class="lit-call">touches</span>(x, y, z) {
+        <span class="lit-keyword">return</span> -<span class="lit-value">3</span>
+    }
+    <span class="lit-keyword">if</span> !creative &amp;&amp; bag[id] &lt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">4</span>
+    }
+    <span class="lit-keyword">if</span> id == Land.turbine {
+        <span class="lit-keyword">if</span> Land.<span class="lit-call">top</span>(x, z) != y - <span class="lit-value">1</span> {
+            <span class="lit-keyword">return</span> -<span class="lit-value">5</span>
+        }
+        <span class="lit-keyword">if</span> <span class="lit-call">nearBeacon</span>(x, y, z) {
+            <span class="lit-keyword">return</span> -<span class="lit-value">6</span>
+        }
+    }
+    <span class="lit-keyword">if</span> id == Land.seedling &amp;&amp; !<span class="lit-call">plant</span>(x, y, z) {
+        <span class="lit-keyword">return</span> -<span class="lit-value">7</span>
+    }
+    <span class="lit-keyword">guard</span> <span class="lit-call">change</span>(x, y, z, id) <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> !creative {
+        bag[id] -= <span class="lit-value">1</span>
+    }
+    built += <span class="lit-value">1</span>
     <span class="lit-call">network</span>()
     <span class="lit-keyword">return</span> <span class="lit-value">1</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">hardness</span>(id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">real</span> {
-    <span class="lit-keyword">if</span> creative {<span class="lit-keyword">return</span> .<span class="lit-value">032</span>}
-    <span class="lit-keyword">if</span> id==Land.beacon || id==Land.pad {<span class="lit-keyword">return</span> <span class="lit-value">100000.0</span>}
-    <span class="lit-keyword">let</span> t=<span class="lit-keyword">match</span> id {
-        <span class="lit-value">3</span>=&gt;.<span class="lit-value">77</span>, <span class="lit-value">4</span>=&gt;.<span class="lit-value">39</span>, <span class="lit-value">5</span>=&gt;.<span class="lit-value">14</span>, <span class="lit-value">6</span>=&gt;.<span class="lit-value">14</span>, <span class="lit-value">7</span>=&gt;.<span class="lit-value">86</span>, <span class="lit-value">8</span>=&gt;<span class="lit-value">1.15</span>,
-        <span class="lit-value">9</span>=&gt;.<span class="lit-value">18</span>, <span class="lit-value">11</span>=&gt;.<span class="lit-value">1</span>, <span class="lit-value">13</span>=&gt;<span class="lit-value">100000.0</span>, <span class="lit-value">20</span>=&gt;.<span class="lit-value">14</span>, _=&gt;.<span class="lit-value">32</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">hardness</span>(id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">real</span> {
+    <span class="lit-keyword">if</span> creative {
+        <span class="lit-keyword">return</span> .<span class="lit-value">032</span>
     }
-    <span class="lit-keyword">return</span> t/<span class="lit-type">real</span>(pickLevel)
+    <span class="lit-keyword">if</span> id == Land.beacon || id == Land.pad {
+        <span class="lit-keyword">return</span> <span class="lit-value">100000.0</span>
+    }
+    <span class="lit-keyword">let</span> t = <span class="lit-keyword">match</span> id {
+        <span class="lit-value">3</span> =&gt; .<span class="lit-value">77</span>, <span class="lit-value">4</span> =&gt; .<span class="lit-value">39</span>, <span class="lit-value">5</span> =&gt; .<span class="lit-value">14</span>, <span class="lit-value">6</span> =&gt; .<span class="lit-value">14</span>, <span class="lit-value">7</span> =&gt; .<span class="lit-value">86</span>, <span class="lit-value">8</span> =&gt; <span class="lit-value">1.15</span>,
+        <span class="lit-value">9</span> =&gt; .<span class="lit-value">18</span>, <span class="lit-value">11</span> =&gt; .<span class="lit-value">1</span>, <span class="lit-value">13</span> =&gt; <span class="lit-value">100000.0</span>, <span class="lit-value">20</span> =&gt; .<span class="lit-value">14</span>, _ =&gt; .<span class="lit-value">32</span>
+    }
+    <span class="lit-keyword">return</span> t / <span class="lit-type">real</span>(pickLevel)
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">mine</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,dt:<span class="lit-type">real</span>)-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">let</span> id=Land[x,y,z]
-    <span class="lit-keyword">if</span> id==<span class="lit-value">0</span> || !<span class="lit-call">reachable</span>(x,y,z) {mining=<span class="lit-value">0.0</span> focus=-<span class="lit-value">1</span> <span class="lit-keyword">return</span> <span class="lit-value">0</span>}
-    <span class="lit-keyword">if</span> id==Land.beacon || id==Land.pad {mining=<span class="lit-value">0.0</span> <span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
-    <span class="lit-keyword">let</span> i=Land.<span class="lit-call">index</span>(x,y,z)
-    <span class="lit-keyword">if</span> focus!=i { mining=<span class="lit-value">0.0</span> focus=i }
-    mining+=<span class="lit-call">max</span>(dt,<span class="lit-value">0.0</span>)/<span class="lit-call">hardness</span>(id)
-    <span class="lit-keyword">if</span> mining&lt;<span class="lit-value">1.0</span> {<span class="lit-keyword">return</span> <span class="lit-value">0</span>}
-    mining=<span class="lit-value">0.0</span> focus=-<span class="lit-value">1</span>
-    <span class="lit-keyword">guard</span> <span class="lit-call">change</span>(x,y,z,<span class="lit-value">0</span>) <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-value">0</span>}
-    <span class="lit-keyword">let</span> drop=<span class="lit-keyword">match</span> id { <span class="lit-value">5</span>=&gt;Land.foliage, <span class="lit-value">6</span>=&gt;Land.foliage, <span class="lit-value">25</span>=&gt;Land.timber, _=&gt;id }
-    <span class="lit-keyword">if</span> !creative {bag[drop]+=id==Land.copper?<span class="lit-value">2</span>:<span class="lit-value">1</span>}
-    lastDrop=drop harvested+=<span class="lit-value">1</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">mine</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, dt: <span class="lit-type">real</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">let</span> id = Land[x, y, z]
+    <span class="lit-keyword">if</span> id == <span class="lit-value">0</span> || !<span class="lit-call">reachable</span>(x, y, z) {
+        mining = <span class="lit-value">0.0</span>
+        focus = -<span class="lit-value">1</span>
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">if</span> id == Land.beacon || id == Land.pad {
+        mining = <span class="lit-value">0.0</span>
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">let</span> i = Land.<span class="lit-call">index</span>(x, y, z)
+    <span class="lit-keyword">if</span> focus != i {
+        mining = <span class="lit-value">0.0</span>
+        focus = i
+    }
+    mining += <span class="lit-call">max</span>(dt, <span class="lit-value">0.0</span>) / <span class="lit-call">hardness</span>(id)
+    <span class="lit-keyword">if</span> mining &lt; <span class="lit-value">1.0</span> {
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
+    mining = <span class="lit-value">0.0</span>
+    focus = -<span class="lit-value">1</span>
+    <span class="lit-keyword">guard</span> <span class="lit-call">change</span>(x, y, z, <span class="lit-value">0</span>) <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">let</span> drop = <span class="lit-keyword">match</span> id {
+        <span class="lit-value">5</span> =&gt; Land.foliage,
+        <span class="lit-value">6</span> =&gt; Land.foliage,
+        <span class="lit-value">25</span> =&gt; Land.timber,
+        _ =&gt; id
+    }
+    <span class="lit-keyword">if</span> !creative {
+        bag[drop] += id == Land.copper ? <span class="lit-value">2</span> : <span class="lit-value">1</span>
+    }
+    lastDrop = drop
+    harvested += <span class="lit-value">1</span>
     <span class="lit-call">network</span>()
     <span class="lit-keyword">return</span> drop
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">bridge</span>()-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">let</span> sx=<span class="lit-call">sin</span>(yaw)
-    <span class="lit-keyword">let</span> sz=-<span class="lit-call">cos</span>(yaw)
-    <span class="lit-keyword">let</span> dx=<span class="lit-call">abs</span>(sx)&gt;<span class="lit-call">abs</span>(sz)?(sx&gt;<span class="lit-value">0.0</span>?<span class="lit-value">1</span>:-<span class="lit-value">1</span>):<span class="lit-value">0</span>
-    <span class="lit-keyword">let</span> dz=dx!=<span class="lit-value">0</span>?<span class="lit-value">0</span>:(sz&gt;<span class="lit-value">0.0</span>?<span class="lit-value">1</span>:-<span class="lit-value">1</span>)
-    <span class="lit-keyword">var</span> x=<span class="lit-type">int</span>(<span class="lit-call">floor</span>(px))
-    <span class="lit-keyword">var</span> z=<span class="lit-type">int</span>(<span class="lit-call">floor</span>(pz))
-    <span class="lit-keyword">let</span> y=<span class="lit-type">int</span>(<span class="lit-call">floor</span>(py+.<span class="lit-value">05</span>))-<span class="lit-value">1</span>
-    <span class="lit-call">guard</span> (onGround || creative) &amp;&amp; Land[x,y,z]!=<span class="lit-value">0</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
-    <span class="lit-keyword">var</span> n=<span class="lit-value">0</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">bridge</span>() -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">let</span> sx = <span class="lit-call">sin</span>(yaw)
+    <span class="lit-keyword">let</span> sz = -<span class="lit-call">cos</span>(yaw)
+    <span class="lit-keyword">let</span> dx = <span class="lit-call">abs</span>(sx) &gt; <span class="lit-call">abs</span>(sz) ? (sx &gt; <span class="lit-value">0.0</span> ? <span class="lit-value">1</span> : -<span class="lit-value">1</span>) : <span class="lit-value">0</span>
+    <span class="lit-keyword">let</span> dz = dx != <span class="lit-value">0</span> ? <span class="lit-value">0</span> : (sz &gt; <span class="lit-value">0.0</span> ? <span class="lit-value">1</span> : -<span class="lit-value">1</span>)
+    <span class="lit-keyword">var</span> x = <span class="lit-type">int</span>(<span class="lit-call">floor</span>(px))
+    <span class="lit-keyword">var</span> z = <span class="lit-type">int</span>(<span class="lit-call">floor</span>(pz))
+    <span class="lit-keyword">let</span> y = <span class="lit-type">int</span>(<span class="lit-call">floor</span>(py + .<span class="lit-value">05</span>)) - <span class="lit-value">1</span>
+    <span class="lit-call">guard</span> (onGround || creative) &amp;&amp; Land[x, y, z] != <span class="lit-value">0</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">var</span> n = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">7</span> {
-        x+=dx z+=dz
-        <span class="lit-keyword">if</span> Land[x,y,z]!=<span class="lit-value">0</span> {
-            <span class="lit-keyword">if</span> n&gt;<span class="lit-value">0</span> {<span class="lit-keyword">break</span>}
+        x += dx
+        z += dz
+        <span class="lit-keyword">if</span> Land[x, y, z] != <span class="lit-value">0</span> {
+            <span class="lit-keyword">if</span> n &gt; <span class="lit-value">0</span> {
+                <span class="lit-keyword">break</span>
+            }
             <span class="lit-keyword">continue</span>
         }
-        <span class="lit-keyword">if</span> !Land.<span class="lit-call">inside</span>(x,y,z) || (!creative &amp;&amp; bag[Land.deck]&lt;=<span class="lit-value">0</span>) {<span class="lit-keyword">break</span>}
-        <span class="lit-keyword">if</span> !<span class="lit-call">change</span>(x,y,z,Land.deck){<span class="lit-keyword">break</span>}
-        <span class="lit-keyword">if</span> !creative {bag[Land.deck]-=<span class="lit-value">1</span>}
-        n+=<span class="lit-value">1</span> built+=<span class="lit-value">1</span>
+        <span class="lit-keyword">if</span> !Land.<span class="lit-call">inside</span>(x, y, z) || (!creative &amp;&amp; bag[Land.deck] &lt;= <span class="lit-value">0</span>) {
+            <span class="lit-keyword">break</span>
+        }
+        <span class="lit-keyword">if</span> !<span class="lit-call">change</span>(x, y, z, Land.deck) {
+            <span class="lit-keyword">break</span>
+        }
+        <span class="lit-keyword">if</span> !creative {
+            bag[Land.deck] -= <span class="lit-value">1</span>
+        }
+        n += <span class="lit-value">1</span>
+        built += <span class="lit-value">1</span>
     }
-    <span class="lit-keyword">if</span> n&gt;<span class="lit-value">0</span> {<span class="lit-call">network</span>()}
+    <span class="lit-keyword">if</span> n &gt; <span class="lit-value">0</span> {
+        <span class="lit-call">network</span>()
+    }
     <span class="lit-keyword">return</span> n
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">aim</span>()-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">let</span> cp=<span class="lit-call">cos</span>(pitch)
-    <span class="lit-keyword">return</span> Land.<span class="lit-call">pick</span>(px,py+<span class="lit-value">1.57</span>,pz,<span class="lit-call">sin</span>(yaw)*cp,<span class="lit-call">sin</span>(pitch),-<span class="lit-call">cos</span>(yaw)*cp,creative?<span class="lit-value">18.0</span>:<span class="lit-value">7.0</span>)
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">aim</span>() -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">let</span> cp = <span class="lit-call">cos</span>(pitch)
+    <span class="lit-keyword">return</span> Land.<span class="lit-call">pick</span>(px, py + <span class="lit-value">1.57</span>, pz, <span class="lit-call">sin</span>(yaw) * cp,
+        <span class="lit-call">sin</span>(pitch), -<span class="lit-call">cos</span>(yaw) * cp, creative ? <span class="lit-value">18.0</span> : <span class="lit-value">7.0</span>)
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">blocked</span>(x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,z:<span class="lit-type">real</span>)-&gt;<span class="lit-type">bool</span> = Land.<span class="lit-call">overlaps</span>(x-.<span class="lit-value">305</span>,y+.<span class="lit-value">001</span>,z-.<span class="lit-value">305</span>,x+.<span class="lit-value">305</span>,y+<span class="lit-value">1.78</span>,z+.<span class="lit-value">305</span>)
-<span class="lit-keyword">fn</span> <span class="lit-call">foot</span>(x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,z:<span class="lit-type">real</span>)-&gt;<span class="lit-type">bool</span> = Land.<span class="lit-call">overlaps</span>(x-.<span class="lit-value">255</span>,y-.<span class="lit-value">08</span>,z-.<span class="lit-value">255</span>,x+.<span class="lit-value">255</span>,y+.<span class="lit-value">003</span>,z+.<span class="lit-value">255</span>)
+<span class="lit-keyword">fn</span> <span class="lit-call">blocked</span>(x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, z: <span class="lit-type">real</span>) -&gt; <span class="lit-type">bool</span> =
+    Land.<span class="lit-call">overlaps</span>(x - .<span class="lit-value">305</span>, y + .<span class="lit-value">001</span>, z - .<span class="lit-value">305</span>, x + .<span class="lit-value">305</span>, y + <span class="lit-value">1.78</span>, z + .<span class="lit-value">305</span>)
 
-<span class="lit-keyword">fn</span> <span class="lit-call">walk</span>(ax:<span class="lit-type">real</span>,az:<span class="lit-type">real</span>,safe:<span class="lit-type">bool</span>) {
-    <span class="lit-keyword">let</span> tx=px+ax <span class="lit-keyword">let</span> tz=pz+az
-    <span class="lit-keyword">if</span> safe &amp;&amp; onGround &amp;&amp; !<span class="lit-call">foot</span>(tx,py,tz) {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">if</span> !<span class="lit-call">blocked</span>(tx,py,tz) {
-        px=tx pz=tz
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> onGround &amp;&amp; !canFly &amp;&amp; !<span class="lit-call">blocked</span>(tx,py+<span class="lit-value">1.01</span>,tz) &amp;&amp; !<span class="lit-call">blocked</span>(px,py+<span class="lit-value">1.01</span>,pz) {
-        px=tx pz=tz py=<span class="lit-call">floor</span>(py+.<span class="lit-value">05</span>)+<span class="lit-value">1.005</span>
-    } <span class="lit-keyword">else</span> {
-        <span class="lit-keyword">if</span> ax!=<span class="lit-value">0.0</span> {vx=<span class="lit-value">0.0</span>}
-        <span class="lit-keyword">if</span> az!=<span class="lit-value">0.0</span> {vz=<span class="lit-value">0.0</span>}
-    }
-}
+<span class="lit-keyword">fn</span> <span class="lit-call">foot</span>(x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, z: <span class="lit-type">real</span>) -&gt; <span class="lit-type">bool</span> =
+    Land.<span class="lit-call">overlaps</span>(x - .<span class="lit-value">255</span>, y - .<span class="lit-value">08</span>, z - .<span class="lit-value">255</span>, x + .<span class="lit-value">255</span>, y + .<span class="lit-value">003</span>, z + .<span class="lit-value">255</span>)
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">move</span>(strafe:<span class="lit-type">real</span>,forward:<span class="lit-type">real</span>,jump:<span class="lit-type">bool</span>,fast:<span class="lit-type">bool</span>,safe:<span class="lit-type">bool</span>) {
-    <span class="lit-keyword">let</span> dt=STEP
-    elapsed+=dt
-    daylight=<span class="lit-call">fract</span>(daylight+dt/<span class="lit-value">420.0</span>)
-    <span class="lit-call">grow</span>(dt)
-    onGround=<span class="lit-call">foot</span>(px,py,pz) &amp;&amp; vy&lt;=<span class="lit-value">0.0</span>
-    <span class="lit-keyword">if</span> onGround {coyote=.<span class="lit-value">105</span>} <span class="lit-keyword">else</span> {coyote=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,coyote-dt)}
-    <span class="lit-keyword">if</span> jump &amp;&amp; !held {jumpQueue=.<span class="lit-value">125</span>} <span class="lit-keyword">else</span> {jumpQueue=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,jumpQueue-dt)}
-    held=jump
-    <span class="lit-keyword">if</span> !canFly &amp;&amp; jumpQueue&gt;<span class="lit-value">0.0</span> &amp;&amp; coyote&gt;<span class="lit-value">0.0</span> {
-        vy=<span class="lit-value">8.65</span>
-        onGround=<span class="lit-keyword">false</span> coyote=<span class="lit-value">0.0</span> jumpQueue=<span class="lit-value">0.0</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">walk</span>(ax: <span class="lit-type">real</span>, az: <span class="lit-type">real</span>, safe: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">let</span> tx = px + ax
+    <span class="lit-keyword">let</span> tz = pz + az
+    <span class="lit-keyword">if</span> safe &amp;&amp; onGround &amp;&amp; !<span class="lit-call">foot</span>(tx, py, tz) {
+        <span class="lit-keyword">return</span>
     }
-    sail=!canFly &amp;&amp; glider &amp;&amp; jump &amp;&amp; !onGround &amp;&amp; vy&lt;<span class="lit-value">0.0</span> &amp;&amp; wind&gt;<span class="lit-value">0.0</span>
-    <span class="lit-keyword">let</span> run=fast &amp;&amp; wind&gt;.<span class="lit-value">04</span> &amp;&amp; !safe
-    <span class="lit-keyword">let</span> speed=canFly?(fast?<span class="lit-value">20.0</span>:<span class="lit-value">10.0</span>):sail?<span class="lit-value">10.4</span>:safe?<span class="lit-value">2.16</span>:run?<span class="lit-value">8.3</span>:<span class="lit-value">5.25</span>
-    <span class="lit-keyword">let</span> length=<span class="lit-call">max</span>(<span class="lit-value">1.0</span>,<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(strafe)+<span class="lit-call">sqr</span>(forward)))
-    <span class="lit-keyword">let</span> dx=(strafe*<span class="lit-call">cos</span>(yaw)+forward*<span class="lit-call">sin</span>(yaw))*speed/length
-    <span class="lit-keyword">let</span> dz=(strafe*<span class="lit-call">sin</span>(yaw)-forward*<span class="lit-call">cos</span>(yaw))*speed/length
-    <span class="lit-keyword">let</span> response=dt*(canFly?<span class="lit-value">12.0</span>:onGround?<span class="lit-value">20.0</span>:<span class="lit-value">6.0</span>)
-    vx=<span class="lit-call">mix</span>(vx,dx,response)
-    vz=<span class="lit-call">mix</span>(vz,dz,response)
-    <span class="lit-keyword">if</span> canFly {
-        vy=<span class="lit-call">mix</span>(vy,<span class="lit-type">real</span>(<span class="lit-type">int</span>(jump)-<span class="lit-type">int</span>(safe))*speed,dt*<span class="lit-value">12.0</span>)
+    <span class="lit-keyword">if</span> !<span class="lit-call">blocked</span>(tx, py, tz) {
+        px = tx
+        pz = tz
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> onGround &amp;&amp; !canFly &amp;&amp; !<span class="lit-call">blocked</span>(tx, py + <span class="lit-value">1.01</span>, tz) &amp;&amp;
+        !<span class="lit-call">blocked</span>(px, py + <span class="lit-value">1.01</span>, pz) {
+        px = tx
+        pz = tz
+        py = <span class="lit-call">floor</span>(py + .<span class="lit-value">05</span>) + <span class="lit-value">1.005</span>
     } <span class="lit-keyword">else</span> {
-        vy=<span class="lit-call">max</span>(vy-<span class="lit-value">22.0</span>*dt,sail?-<span class="lit-value">1.42</span>:-<span class="lit-value">31.0</span>)
-        <span class="lit-keyword">if</span> sail {wind=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,wind-dt*.<span class="lit-value">17</span>)}
-        <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> run &amp;&amp; length&gt;<span class="lit-value">0.0</span> &amp;&amp; (forward!=<span class="lit-value">0.0</span> || strafe!=<span class="lit-value">0.0</span>) {wind=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,wind-dt*.<span class="lit-value">099</span>)}
-        <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> onGround {wind=<span class="lit-call">min</span>(<span class="lit-value">1.0</span>,wind+dt*.<span class="lit-value">22</span>)}
-    }
-    <span class="lit-keyword">let</span> oldX=px <span class="lit-keyword">let</span> oldZ=pz
-    <span class="lit-call">walk</span>(vx*dt,<span class="lit-value">0.0</span>,safe &amp;&amp; !canFly)
-    <span class="lit-call">walk</span>(<span class="lit-value">0.0</span>,vz*dt,safe &amp;&amp; !canFly)
-    <span class="lit-keyword">let</span> ny=py+vy*dt
-    <span class="lit-keyword">if</span> <span class="lit-call">blocked</span>(px,ny,pz) {
-        <span class="lit-keyword">if</span> vy&lt;<span class="lit-value">0.0</span> {
-            py=<span class="lit-call">floor</span>(py+.<span class="lit-value">004</span>)+.<span class="lit-value">002</span>
-            onGround=<span class="lit-keyword">true</span>
+        <span class="lit-keyword">if</span> ax != <span class="lit-value">0.0</span> {
+            vx = <span class="lit-value">0.0</span>
         }
-        vy=<span class="lit-value">0.0</span>
-    } <span class="lit-keyword">else</span> {py=ny}
-    <span class="lit-keyword">let</span> ds=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(px-oldX)+<span class="lit-call">sqr</span>(pz-oldZ))
-    travel+=ds
-    <span class="lit-keyword">if</span> onGround {stride+=ds}
-    px=<span class="lit-call">clamp</span>(px,.<span class="lit-value">31</span>,<span class="lit-value">159.69</span>) pz=<span class="lit-call">clamp</span>(pz,.<span class="lit-value">31</span>,<span class="lit-value">159.69</span>)
-    py=<span class="lit-call">min</span>(<span class="lit-value">99.0</span>,py)
-    <span class="lit-keyword">if</span> py&lt;<span class="lit-value">0.0</span> {<span class="lit-call">home</span>() fallCount+=<span class="lit-value">1</span> notice=<span class="lit-value">4</span>}
+        <span class="lit-keyword">if</span> az != <span class="lit-value">0.0</span> {
+            vz = <span class="lit-value">0.0</span>
+        }
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">move</span>(strafe: <span class="lit-type">real</span>, forward: <span class="lit-type">real</span>, jump: <span class="lit-type">bool</span>, fast: <span class="lit-type">bool</span>, safe: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">let</span> dt = STEP
+    elapsed += dt
+    daylight = <span class="lit-call">fract</span>(daylight + dt / <span class="lit-value">420.0</span>)
+    <span class="lit-call">grow</span>(dt)
+    onGround = <span class="lit-call">foot</span>(px, py, pz) &amp;&amp; vy &lt;= <span class="lit-value">0.0</span>
+    <span class="lit-keyword">if</span> onGround {
+        coyote = .<span class="lit-value">105</span>
+    } <span class="lit-keyword">else</span> {
+        coyote = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, coyote - dt)
+    }
+    <span class="lit-keyword">if</span> jump &amp;&amp; !held {
+        jumpQueue = .<span class="lit-value">125</span>
+    } <span class="lit-keyword">else</span> {
+        jumpQueue = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, jumpQueue - dt)
+    }
+    held = jump
+    <span class="lit-keyword">if</span> !canFly &amp;&amp; jumpQueue &gt; <span class="lit-value">0.0</span> &amp;&amp; coyote &gt; <span class="lit-value">0.0</span> {
+        vy = <span class="lit-value">8.65</span>
+        onGround = <span class="lit-keyword">false</span>
+        coyote = <span class="lit-value">0.0</span>
+        jumpQueue = <span class="lit-value">0.0</span>
+    }
+    sail = !canFly &amp;&amp; glider &amp;&amp; jump &amp;&amp; !onGround &amp;&amp; vy &lt; <span class="lit-value">0.0</span> &amp;&amp; wind &gt; <span class="lit-value">0.0</span>
+    <span class="lit-keyword">let</span> run = fast &amp;&amp; wind &gt; .<span class="lit-value">04</span> &amp;&amp; !safe
+    <span class="lit-keyword">let</span> speed = canFly ? (
+        fast ? <span class="lit-value">20.0</span> : <span class="lit-value">10.0</span>) : sail ? <span class="lit-value">10.4</span> : safe ? <span class="lit-value">2.16</span> : run ? <span class="lit-value">8.3</span> : <span class="lit-value">5.25</span>
+    <span class="lit-keyword">let</span> length = <span class="lit-call">max</span>(<span class="lit-value">1.0</span>, <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(strafe) + <span class="lit-call">sqr</span>(forward)))
+    <span class="lit-keyword">let</span> dx = (strafe * <span class="lit-call">cos</span>(yaw) + forward * <span class="lit-call">sin</span>(yaw)) * speed / length
+    <span class="lit-keyword">let</span> dz = (strafe * <span class="lit-call">sin</span>(yaw) - forward * <span class="lit-call">cos</span>(yaw)) * speed / length
+    <span class="lit-keyword">let</span> response = dt * (canFly ? <span class="lit-value">12.0</span> : onGround ? <span class="lit-value">20.0</span> : <span class="lit-value">6.0</span>)
+    vx = <span class="lit-call">mix</span>(vx, dx, response)
+    vz = <span class="lit-call">mix</span>(vz, dz, response)
+    <span class="lit-keyword">if</span> canFly {
+        vy = <span class="lit-call">mix</span>(vy, <span class="lit-type">real</span>(<span class="lit-type">int</span>(jump) - <span class="lit-type">int</span>(safe)) * speed, dt * <span class="lit-value">12.0</span>)
+    } <span class="lit-keyword">else</span> {
+        vy = <span class="lit-call">max</span>(vy - <span class="lit-value">22.0</span> * dt, sail ? -<span class="lit-value">1.42</span> : -<span class="lit-value">31.0</span>)
+        <span class="lit-keyword">if</span> sail {
+            wind = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, wind - dt * .<span class="lit-value">17</span>)
+        }
+        <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> run &amp;&amp; length &gt; <span class="lit-value">0.0</span> &amp;&amp; (forward != <span class="lit-value">0.0</span> || strafe != <span class="lit-value">0.0</span>) {
+            wind = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, wind - dt * .<span class="lit-value">099</span>)
+        }
+        <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> onGround {
+            wind = <span class="lit-call">min</span>(<span class="lit-value">1.0</span>, wind + dt * .<span class="lit-value">22</span>)
+        }
+    }
+    <span class="lit-keyword">let</span> oldX = px
+    <span class="lit-keyword">let</span> oldZ = pz
+    <span class="lit-call">walk</span>(vx * dt, <span class="lit-value">0.0</span>, safe &amp;&amp; !canFly)
+    <span class="lit-call">walk</span>(<span class="lit-value">0.0</span>, vz * dt, safe &amp;&amp; !canFly)
+    <span class="lit-keyword">let</span> ny = py + vy * dt
+    <span class="lit-keyword">if</span> <span class="lit-call">blocked</span>(px, ny, pz) {
+        <span class="lit-keyword">if</span> vy &lt; <span class="lit-value">0.0</span> {
+            py = <span class="lit-call">floor</span>(py + .<span class="lit-value">004</span>) + .<span class="lit-value">002</span>
+            onGround = <span class="lit-keyword">true</span>
+        }
+        vy = <span class="lit-value">0.0</span>
+    } <span class="lit-keyword">else</span> {
+        py = ny
+    }
+    <span class="lit-keyword">let</span> ds = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(px - oldX) + <span class="lit-call">sqr</span>(pz - oldZ))
+    travel += ds
+    <span class="lit-keyword">if</span> onGround {
+        stride += ds
+    }
+    px = <span class="lit-call">clamp</span>(px, .<span class="lit-value">31</span>, <span class="lit-value">159.69</span>)
+    pz = <span class="lit-call">clamp</span>(pz, .<span class="lit-value">31</span>, <span class="lit-value">159.69</span>)
+    py = <span class="lit-call">min</span>(<span class="lit-value">99.0</span>, py)
+    <span class="lit-keyword">if</span> py &lt; <span class="lit-value">0.0</span> {
+        <span class="lit-call">home</span>()
+        fallCount += <span class="lit-value">1</span>
+        notice = <span class="lit-value">4</span>
+    }
 }
 
 <span class="lit-comment">// Creative edit log. One call commits a stamp containing up to 125 cells.</span>
-<span class="lit-keyword">field</span> patch[<span class="lit-value">125</span>] { x:<span class="lit-type">int</span>, y:<span class="lit-type">int</span>, z:<span class="lit-type">int</span>, old:<span class="lit-type">int</span>, id:<span class="lit-type">int</span> }
-<span class="lit-keyword">state</span> patches=<span class="lit-value">0</span>
+<span class="lit-keyword">field</span> patch[<span class="lit-value">125</span>] { x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, old: <span class="lit-type">int</span>, id: <span class="lit-type">int</span> }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">stamp</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,z:<span class="lit-type">int</span>,r:<span class="lit-type">int</span>,id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> {
-    patches=<span class="lit-value">0</span>
-    <span class="lit-keyword">guard</span> creative &amp;&amp; id&gt;=<span class="lit-value">0</span> &amp;&amp; id&lt;THINGS &amp;&amp; id!=Land.seedling &amp;&amp; <span class="lit-call">reachable</span>(x,y,z) <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-value">0</span>}
-    <span class="lit-keyword">let</span> radius=<span class="lit-call">clamp</span>(r,<span class="lit-value">0</span>,<span class="lit-value">2</span>)
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> y-radius..=y+radius {
-        <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> z-radius..=z+radius {
-            <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> x-radius..=x+radius {
-                <span class="lit-keyword">if</span> id!=<span class="lit-value">0</span> &amp;&amp; (<span class="lit-call">touches</span>(i,j,k) || Land[i,j,k]!=<span class="lit-value">0</span>) {<span class="lit-keyword">continue</span>}
-                <span class="lit-keyword">let</span> old=Land[i,j,k]
-                <span class="lit-keyword">if</span> <span class="lit-call">change</span>(i,j,k,id){
-                    patch[patches].x=i patch[patches].y=j patch[patches].z=k
-                    patch[patches].old=old patch[patches].id=id
-                    patches+=<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> patches = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">stamp</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, z: <span class="lit-type">int</span>, r: <span class="lit-type">int</span>, id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    patches = <span class="lit-value">0</span>
+    <span class="lit-keyword">guard</span> creative &amp;&amp; id &gt;= <span class="lit-value">0</span> &amp;&amp; id &lt; THINGS &amp;&amp;
+        id != Land.seedling &amp;&amp; <span class="lit-call">reachable</span>(x, y, z) <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">let</span> radius = <span class="lit-call">clamp</span>(r, <span class="lit-value">0</span>, <span class="lit-value">2</span>)
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> y - radius..=y + radius {
+        <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> z - radius..=z + radius {
+            <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> x - radius..=x + radius {
+                <span class="lit-keyword">if</span> id != <span class="lit-value">0</span> &amp;&amp; (<span class="lit-call">touches</span>(i, j, k) || Land[i, j, k] != <span class="lit-value">0</span>) {
+                    <span class="lit-keyword">continue</span>
+                }
+                <span class="lit-keyword">let</span> old = Land[i, j, k]
+                <span class="lit-keyword">if</span> <span class="lit-call">change</span>(i, j, k, id) {
+                    patch[patches].x = i
+                    patch[patches].y = j
+                    patch[patches].z = k
+                    patch[patches].old = old
+                    patch[patches].id = id
+                    patches += <span class="lit-value">1</span>
                 }
             }
         }
     }
-    <span class="lit-keyword">if</span> patches&gt;<span class="lit-value">0</span> {<span class="lit-call">network</span>()}
+    <span class="lit-keyword">if</span> patches &gt; <span class="lit-value">0</span> {
+        <span class="lit-call">network</span>()
+    }
     <span class="lit-keyword">return</span> patches
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">replayStamp</span>(n:<span class="lit-type">int</span>,backward:<span class="lit-type">bool</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> creative &amp;&amp; n&gt;=<span class="lit-value">1</span> &amp;&amp; n&lt;=<span class="lit-value">125</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> expected=backward?patch[i].id:patch[i].old
-        <span class="lit-keyword">let</span> target=backward?patch[i].old:patch[i].id
-        <span class="lit-keyword">if</span> Land[patch[i].x,patch[i].y,patch[i].z]!=expected {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-        <span class="lit-keyword">if</span> target!=<span class="lit-value">0</span> &amp;&amp; <span class="lit-call">touches</span>(patch[i].x,patch[i].y,patch[i].z) {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">replayStamp</span>(n: <span class="lit-type">int</span>, backward: <span class="lit-type">bool</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> creative &amp;&amp; n &gt;= <span class="lit-value">1</span> &amp;&amp; n &lt;= <span class="lit-value">125</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
     }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-call">change</span>(patch[i].x,patch[i].y,patch[i].z,backward?patch[i].old:patch[i].id)
+        <span class="lit-keyword">let</span> expected = backward ? patch[i].id : patch[i].old
+        <span class="lit-keyword">let</span> target = backward ? patch[i].old : patch[i].id
+        <span class="lit-keyword">if</span> Land[patch[i].x, patch[i].y, patch[i].z] != expected {
+            <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+        }
+        <span class="lit-keyword">if</span> target != <span class="lit-value">0</span> &amp;&amp; <span class="lit-call">touches</span>(patch[i].x, patch[i].y, patch[i].z) {
+            <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+        }
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
+        <span class="lit-call">change</span>(patch[i].x, patch[i].y, patch[i].z,
+            backward ? patch[i].old : patch[i].id)
     }
     <span class="lit-call">network</span>()
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>

@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Plotter graphics / 16</span></div>
       <section class="top"><div><h1>Ink Engine</h1><p class="intro">Convert a photo into pen strokes and download a vector drawing sized for paper.</p><div class="row"><a class="btn" href="../d/ink/index.html">Open Ink Engine ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/ink/index.html" aria-label="Launch Ink Engine"><img width="1120" height="630" alt="Ink Engine in a browser" src="../assets/ink.jpg"></a></section>
-      <div class="numbers"><div><b>75</b><small>Veyra code lines</small></div><div><b>2,701 B</b><small>Wasm with metadata</small></div><div><b>4.58 MiB</b><small>Declared array data</small></div><div><b>4.63 MiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>111</b><small>Veyra code lines</small></div><div><b>2,701 B</b><small>Wasm with metadata</small></div><div><b>4.58 MiB</b><small>Declared array data</small></div><div><b>4.63 MiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>render · ink as segments</h2><p>The program converts RGBA values to one byte of tone and walks lines in four directions. Adjacent dark samples share a single pen-down segment. Separate ink IDs preserve a red highlight.</p><h2>What to try</h2><p>Compare the crane with a cobalt print. Increase the nib width, then the spacing. The number of segments changes with spacing, while the nib changes only their visual width.</p>
           <h2>When to choose it</h2><p>A thresholded bitmap is smaller for some images, but cannot drive a plotter directly. The segment buffer is useful to both a Path2D preview and a script-free SVG exporter.</p><h2>Limits</h2><p>The source is centre-cropped to a square. The print is 150 mm wide. The distance sums pen-down lengths only and the buffer stops at 150,000 strokes.</p>
@@ -38,81 +38,124 @@
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/ink/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/ink/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A 600 px plate maps to a 150 mm print. The normalised coordinates</span>
 <span class="lit-comment">// stay integral, so exporters need no knowledge of the raster source.</span>
-<span class="lit-keyword">const</span> N=<span class="lit-value">600</span>
-<span class="lit-keyword">const</span> MAX=<span class="lit-value">150000</span>
-<span class="lit-keyword">buffer</span> rgba:<span class="lit-type">byte</span>[N*N*<span class="lit-value">4</span>]
-<span class="lit-keyword">buffer</span> tone:<span class="lit-type">byte</span>[N*N]
-<span class="lit-keyword">field</span> pen[MAX] { x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,u:<span class="lit-type">int</span>,v:<span class="lit-type">int</span>,spot:<span class="lit-type">int</span> }
-<span class="lit-keyword">state</span> strokes=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> length=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> clipped=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> red=<span class="lit-keyword">true</span>
-<span class="lit-keyword">fn</span> <span class="lit-call">stroke</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,u:<span class="lit-type">int</span>,v:<span class="lit-type">int</span>,spot:<span class="lit-type">int</span>){
-    <span class="lit-keyword">if</span> strokes&gt;=MAX {clipped=<span class="lit-keyword">true</span> <span class="lit-keyword">return</span>}
-    pen[strokes].x=x pen[strokes].y=y pen[strokes].u=u pen[strokes].v=v pen[strokes].spot=spot
-    strokes+=<span class="lit-value">1</span>
-    length+=<span class="lit-call">sqrt</span>(<span class="lit-type">real</span>(<span class="lit-call">sqr</span>(x-u)+<span class="lit-call">sqr</span>(y-v)))
+<span class="lit-keyword">const</span> N = <span class="lit-value">600</span>
+<span class="lit-keyword">const</span> MAX = <span class="lit-value">150000</span>
+
+<span class="lit-keyword">buffer</span> rgba: <span class="lit-type">byte</span>[N * N * <span class="lit-value">4</span>]
+<span class="lit-keyword">buffer</span> tone: <span class="lit-type">byte</span>[N * N]
+
+<span class="lit-keyword">field</span> pen[MAX] { x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, u: <span class="lit-type">int</span>, v: <span class="lit-type">int</span>, spot: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">state</span> strokes = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> length = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> clipped = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> red = <span class="lit-keyword">true</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">stroke</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, u: <span class="lit-type">int</span>, v: <span class="lit-type">int</span>, spot: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> strokes &gt;= MAX {
+        clipped = <span class="lit-keyword">true</span>
+        <span class="lit-keyword">return</span>
+    }
+    pen[strokes].x = x
+    pen[strokes].y = y
+    pen[strokes].u = u
+    pen[strokes].v = v
+    pen[strokes].spot = spot
+    strokes += <span class="lit-value">1</span>
+    length += <span class="lit-call">sqrt</span>(<span class="lit-type">real</span>(<span class="lit-call">sqr</span>(x - u) + <span class="lit-call">sqr</span>(y - v)))
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">prepare</span>(){
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N*N {
-        <span class="lit-keyword">let</span> j=i*<span class="lit-value">4</span>
-        tone[i]=(<span class="lit-value">54</span>*rgba[j]+<span class="lit-value">183</span>*rgba[j+<span class="lit-value">1</span>]+<span class="lit-value">19</span>*rgba[j+<span class="lit-value">2</span>])&gt;&gt;<span class="lit-value">8</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">prepare</span>() {
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N * N {
+        <span class="lit-keyword">let</span> j = i * <span class="lit-value">4</span>
+        tone[i] = (<span class="lit-value">54</span> * rgba[j] + <span class="lit-value">183</span> * rgba[j + <span class="lit-value">1</span>] + <span class="lit-value">19</span> * rgba[j + <span class="lit-value">2</span>]) &gt;&gt; <span class="lit-value">8</span>
     }
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">shade</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,layer:<span class="lit-type">int</span>,turn:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span>{
-    <span class="lit-keyword">let</span> i=y*N+x
-    <span class="lit-keyword">if</span> tone[i]&gt;layer {<span class="lit-keyword">return</span> <span class="lit-value">0</span>}
-    <span class="lit-keyword">let</span> j=<span class="lit-value">4</span>*i
-    <span class="lit-keyword">if</span> red &amp;&amp; rgba[j]&gt;rgba[j+<span class="lit-value">1</span>]+<span class="lit-value">52</span> &amp;&amp; rgba[j]&gt;rgba[j+<span class="lit-value">2</span>]+<span class="lit-value">45</span> {<span class="lit-keyword">return</span> <span class="lit-value">2</span>}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">shade</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, layer: <span class="lit-type">int</span>, turn: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">let</span> i = y * N + x
+    <span class="lit-keyword">if</span> tone[i] &gt; layer {
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">let</span> j = <span class="lit-value">4</span> * i
+    <span class="lit-keyword">if</span> red &amp;&amp; rgba[j] &gt; rgba[j + <span class="lit-value">1</span>] + <span class="lit-value">52</span> &amp;&amp; rgba[j] &gt; rgba[j + <span class="lit-value">2</span>] + <span class="lit-value">45</span> {
+        <span class="lit-keyword">return</span> <span class="lit-value">2</span>
+    }
     <span class="lit-keyword">return</span> <span class="lit-value">1</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">render</span>(space:<span class="lit-type">int</span>,exposure:<span class="lit-type">int</span>,mode:<span class="lit-type">int</span>,spot:<span class="lit-type">bool</span>) {
-    <span class="lit-keyword">let</span> pitch=<span class="lit-call">clamp</span>(space,<span class="lit-value">3</span>,<span class="lit-value">14</span>)
-    length=<span class="lit-value">0.0</span> strokes=<span class="lit-value">0</span> clipped=<span class="lit-keyword">false</span> red=spot
-    <span class="lit-keyword">if</span> mode==<span class="lit-value">1</span> {
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">render</span>(space: <span class="lit-type">int</span>, exposure: <span class="lit-type">int</span>, mode: <span class="lit-type">int</span>, spot: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">let</span> pitch = <span class="lit-call">clamp</span>(space, <span class="lit-value">3</span>, <span class="lit-value">14</span>)
+    length = <span class="lit-value">0.0</span>
+    strokes = <span class="lit-value">0</span>
+    clipped = <span class="lit-keyword">false</span>
+    red = spot
+    <span class="lit-keyword">if</span> mode == <span class="lit-value">1</span> {
         <span class="lit-keyword">for</span> y <span class="lit-keyword">in</span> <span class="lit-value">1</span>..N {
-            <span class="lit-keyword">if</span> y%pitch!=<span class="lit-value">1</span> {<span class="lit-keyword">continue</span>}
+            <span class="lit-keyword">if</span> y % pitch != <span class="lit-value">1</span> {
+                <span class="lit-keyword">continue</span>
+            }
             <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">1</span>..N {
-                <span class="lit-call">if</span> (x+y/pitch*(pitch/<span class="lit-value">2</span>))%pitch!=<span class="lit-value">1</span> {<span class="lit-keyword">continue</span>}
-                <span class="lit-keyword">let</span> c=<span class="lit-call">shade</span>(x,y,<span class="lit-value">224</span>+exposure,<span class="lit-value">0</span>)
-                <span class="lit-keyword">if</span> c&gt;<span class="lit-value">0</span> {
-                    <span class="lit-keyword">let</span> k=<span class="lit-call">clamp</span>((<span class="lit-value">240</span>-tone[y*N+x]+exposure)*pitch/<span class="lit-value">255</span>,<span class="lit-value">1</span>,pitch)
-                    <span class="lit-call">stroke</span>(x,y,<span class="lit-call">min</span>(N-<span class="lit-value">1</span>,x+k),y,c)
+                <span class="lit-call">if</span> (x + y / pitch * (pitch / <span class="lit-value">2</span>)) % pitch != <span class="lit-value">1</span> {
+                    <span class="lit-keyword">continue</span>
+                }
+                <span class="lit-keyword">let</span> c = <span class="lit-call">shade</span>(x, y, <span class="lit-value">224</span> + exposure, <span class="lit-value">0</span>)
+                <span class="lit-keyword">if</span> c &gt; <span class="lit-value">0</span> {
+                    <span class="lit-keyword">let</span> k = <span class="lit-call">clamp</span>((<span class="lit-value">240</span> - tone[y * N + x] +
+                                exposure) * pitch / <span class="lit-value">255</span>, <span class="lit-value">1</span>, pitch)
+                    <span class="lit-call">stroke</span>(x, y, <span class="lit-call">min</span>(N - <span class="lit-value">1</span>, x + k), y, c)
                 }
             }
         }
         <span class="lit-keyword">return</span>
     }
     <span class="lit-keyword">for</span> layer <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
-        <span class="lit-keyword">let</span> limit=<span class="lit-value">218</span>-<span class="lit-value">58</span>*layer+exposure
-        <span class="lit-keyword">let</span> diagonal=layer==<span class="lit-value">0</span> || layer==<span class="lit-value">2</span>
-        <span class="lit-keyword">let</span> xStep=layer==<span class="lit-value">3</span>?<span class="lit-value">0</span>:<span class="lit-value">1</span>
-        <span class="lit-keyword">let</span> yStep=layer==<span class="lit-value">0</span>?-<span class="lit-value">1</span>:layer==<span class="lit-value">1</span>?<span class="lit-value">0</span>:<span class="lit-value">1</span>
-        <span class="lit-keyword">let</span> <span class="lit-keyword">range</span>=diagonal?<span class="lit-value">2</span>*N:N
+        <span class="lit-keyword">let</span> limit = <span class="lit-value">218</span> - <span class="lit-value">58</span> * layer + exposure
+        <span class="lit-keyword">let</span> diagonal = layer == <span class="lit-value">0</span> || layer == <span class="lit-value">2</span>
+        <span class="lit-keyword">let</span> xStep = layer == <span class="lit-value">3</span> ? <span class="lit-value">0</span> : <span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> yStep = layer == <span class="lit-value">0</span> ? -<span class="lit-value">1</span> : layer == <span class="lit-value">1</span> ? <span class="lit-value">0</span> : <span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> <span class="lit-keyword">range</span> = diagonal ? <span class="lit-value">2</span> * N : N
         <span class="lit-keyword">for</span> line <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-keyword">range</span> {
-            <span class="lit-call">if</span> (line+layer*<span class="lit-value">2</span>)%pitch!=<span class="lit-value">0</span> {<span class="lit-keyword">continue</span>}
-            <span class="lit-keyword">var</span> x=layer==<span class="lit-value">0</span>?<span class="lit-call">max</span>(<span class="lit-value">0</span>,line-N+<span class="lit-value">1</span>):layer==<span class="lit-value">2</span>?<span class="lit-call">max</span>(<span class="lit-value">0</span>,line-N):layer==<span class="lit-value">3</span>?line:<span class="lit-value">0</span>
-            <span class="lit-keyword">var</span> y=layer==<span class="lit-value">0</span>?<span class="lit-call">min</span>(N-<span class="lit-value">1</span>,line):layer==<span class="lit-value">2</span>?<span class="lit-call">max</span>(<span class="lit-value">0</span>,N-line):layer==<span class="lit-value">3</span>?<span class="lit-value">0</span>:line
-            <span class="lit-keyword">var</span> a=x <span class="lit-keyword">var</span> b=y <span class="lit-keyword">var</span> paint=<span class="lit-value">0</span>
-            <span class="lit-keyword">while</span> x&lt;N &amp;&amp; y&gt;=<span class="lit-value">0</span> &amp;&amp; y&lt;N {
-                <span class="lit-keyword">let</span> v=<span class="lit-call">shade</span>(x,y,limit,layer)
-                <span class="lit-keyword">if</span> v!=paint {
-                    <span class="lit-keyword">if</span> paint!=<span class="lit-value">0</span> &amp;&amp; (a!=x-xStep || b!=y-yStep) {<span class="lit-call">stroke</span>(a,b,x-xStep,y-yStep,paint)}
-                    a=x b=y paint=v
-                }
-                x+=xStep y+=yStep
+            <span class="lit-call">if</span> (line + layer * <span class="lit-value">2</span>) % pitch != <span class="lit-value">0</span> {
+                <span class="lit-keyword">continue</span>
             }
-            <span class="lit-keyword">if</span> paint&gt;<span class="lit-value">0</span> {<span class="lit-call">stroke</span>(a,b,x-xStep,y-yStep,paint)}
+            <span class="lit-keyword">var</span> x = layer == <span class="lit-value">0</span> ? <span class="lit-call">max</span>(<span class="lit-value">0</span>, line - N +
+                    <span class="lit-value">1</span>) : layer == <span class="lit-value">2</span> ? <span class="lit-call">max</span>(<span class="lit-value">0</span>, line - N) : layer == <span class="lit-value">3</span> ? line : <span class="lit-value">0</span>
+            <span class="lit-keyword">var</span> y = layer == <span class="lit-value">0</span> ? <span class="lit-call">min</span>(N - <span class="lit-value">1</span>, line) : layer == <span class="lit-value">2</span> ? <span class="lit-call">max</span>(<span class="lit-value">0</span>,
+                N - line) : layer == <span class="lit-value">3</span> ? <span class="lit-value">0</span> : line
+            <span class="lit-keyword">var</span> a = x
+            <span class="lit-keyword">var</span> b = y
+            <span class="lit-keyword">var</span> paint = <span class="lit-value">0</span>
+            <span class="lit-keyword">while</span> x &lt; N &amp;&amp; y &gt;= <span class="lit-value">0</span> &amp;&amp; y &lt; N {
+                <span class="lit-keyword">let</span> v = <span class="lit-call">shade</span>(x, y, limit, layer)
+                <span class="lit-keyword">if</span> v != paint {
+                    <span class="lit-keyword">if</span> paint != <span class="lit-value">0</span> &amp;&amp; (a != x - xStep || b != y - yStep) {
+                        <span class="lit-call">stroke</span>(a, b, x - xStep, y - yStep, paint)
+                    }
+                    a = x
+                    b = y
+                    paint = v
+                }
+                x += xStep
+                y += yStep
+            }
+            <span class="lit-keyword">if</span> paint &gt; <span class="lit-value">0</span> {
+                <span class="lit-call">stroke</span>(a, b, x - xStep, y - yStep, paint)
+            }
         }
-        <span class="lit-keyword">if</span> mode==<span class="lit-value">2</span> {<span class="lit-keyword">break</span>}
+        <span class="lit-keyword">if</span> mode == <span class="lit-value">2</span> {
+            <span class="lit-keyword">break</span>
+        }
     }
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;a paper white plate has no strokes&quot;</span> {
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..rgba.len {rgba[i]=<span class="lit-value">255</span>}
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..rgba.len {
+        rgba[i] = <span class="lit-value">255</span>
+    }
     <span class="lit-call">prepare</span>()
-    <span class="lit-call">render</span>(<span class="lit-value">5</span>,<span class="lit-value">0</span>,<span class="lit-value">0</span>,<span class="lit-keyword">false</span>)
-    <span class="lit-keyword">assert</span> strokes==<span class="lit-value">0</span>
+    <span class="lit-call">render</span>(<span class="lit-value">5</span>, <span class="lit-value">0</span>, <span class="lit-value">0</span>, <span class="lit-keyword">false</span>)
+    <span class="lit-keyword">assert</span> strokes == <span class="lit-value">0</span>
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="orbit.html">Next · Tidal Arms →</a></div>
     </article></main>

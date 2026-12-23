@@ -85,31 +85,50 @@
 console.<span class="lit-call">log</span>(atlas.sprites[<span class="lit-value">0</span>])</code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>atlas.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Skyline placement with a monotone deque for the moving maximum.</span>
 <span class="lit-comment">// Candidate rows are tested from left to right with stable ties.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">128</span>
-<span class="lit-keyword">field</span> sprite[CAP] { w:<span class="lit-type">int</span>,h:<span class="lit-type">int</span>,x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span> }
-<span class="lit-keyword">buffer</span> skyline:<span class="lit-type">int</span>[<span class="lit-value">8192</span>]
-<span class="lit-keyword">buffer</span> deque:<span class="lit-type">int</span>[<span class="lit-value">8192</span>]
-<span class="lit-keyword">state</span> height=<span class="lit-value">0</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">pack</span>(n:<span class="lit-type">int</span>,width:<span class="lit-type">int</span>,gap:<span class="lit-type">int</span>){
-    height=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {skyline[x]=<span class="lit-value">0</span>}
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">128</span>
+
+<span class="lit-keyword">field</span> sprite[CAP] { w: <span class="lit-type">int</span>, h: <span class="lit-type">int</span>, x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">buffer</span> skyline: <span class="lit-type">int</span>[<span class="lit-value">8192</span>]
+<span class="lit-keyword">buffer</span> deque: <span class="lit-type">int</span>[<span class="lit-value">8192</span>]
+
+<span class="lit-keyword">state</span> height = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">pack</span>(n: <span class="lit-type">int</span>, width: <span class="lit-type">int</span>, gap: <span class="lit-type">int</span>) {
+    height = <span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {
+        skyline[x] = <span class="lit-value">0</span>
+    }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> w=sprite[i].w+gap*<span class="lit-value">2</span>
-        <span class="lit-keyword">let</span> h=sprite[i].h+gap*<span class="lit-value">2</span>
-        <span class="lit-keyword">var</span> top=<span class="lit-value">2147483647</span> <span class="lit-keyword">var</span> pos=<span class="lit-value">0</span>
-        <span class="lit-keyword">var</span> front=<span class="lit-value">0</span> <span class="lit-keyword">var</span> end=<span class="lit-value">0</span>
+        <span class="lit-keyword">let</span> w = sprite[i].w + gap * <span class="lit-value">2</span>
+        <span class="lit-keyword">let</span> h = sprite[i].h + gap * <span class="lit-value">2</span>
+        <span class="lit-keyword">var</span> top = <span class="lit-value">2147483647</span>
+        <span class="lit-keyword">var</span> pos = <span class="lit-value">0</span>
+        <span class="lit-keyword">var</span> front = <span class="lit-value">0</span>
+        <span class="lit-keyword">var</span> end = <span class="lit-value">0</span>
         <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {
-            <span class="lit-keyword">while</span> end&gt;front &amp;&amp; deque[front]&lt;=x-w {front+=<span class="lit-value">1</span>}
-            <span class="lit-keyword">while</span> end&gt;front &amp;&amp; skyline[deque[end-<span class="lit-value">1</span>]]&lt;=skyline[x] {end-=<span class="lit-value">1</span>}
-            deque[end]=x end+=<span class="lit-value">1</span>
-            <span class="lit-keyword">if</span> x+<span class="lit-value">1</span>&gt;=w &amp;&amp; skyline[deque[front]]&lt;top {
-                top=skyline[deque[front]] pos=x-w+<span class="lit-value">1</span>
-                <span class="lit-keyword">if</span> top==<span class="lit-value">0</span> {<span class="lit-keyword">break</span>}
+            <span class="lit-keyword">while</span> end &gt; front &amp;&amp; deque[front] &lt;= x - w {
+                front += <span class="lit-value">1</span>
+            }
+            <span class="lit-keyword">while</span> end &gt; front &amp;&amp; skyline[deque[end - <span class="lit-value">1</span>]] &lt;= skyline[x] {
+                end -= <span class="lit-value">1</span>
+            }
+            deque[end] = x
+            end += <span class="lit-value">1</span>
+            <span class="lit-keyword">if</span> x + <span class="lit-value">1</span> &gt;= w &amp;&amp; skyline[deque[front]] &lt; top {
+                top = skyline[deque[front]]
+                pos = x - w + <span class="lit-value">1</span>
+                <span class="lit-keyword">if</span> top == <span class="lit-value">0</span> {
+                    <span class="lit-keyword">break</span>
+                }
             }
         }
-        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> pos..pos+w {skyline[j]=top+h}
-        sprite[i].x=pos+gap sprite[i].y=top+gap
-        height=<span class="lit-call">max</span>(height,top+h)
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> pos..pos + w {
+            skyline[j] = top + h
+        }
+        sprite[i].x = pos + gap
+        sprite[i].y = top + gap
+        height = <span class="lit-call">max</span>(height, top + h)
     }
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools</code></pre></div>

@@ -1,4 +1,5 @@
 import {protect} from './policy.mjs'
+import {displaySource} from './style.mjs'
 import {withBrand} from './brand.mjs'
 import {build} from 'esbuild'
 import {readFileSync as read,writeFileSync as write,mkdirSync,copyFileSync} from 'node:fs'
@@ -20,6 +21,10 @@ export function fonts() {
 }
 export async function bundle(file,define={}) {
   const b=await build({entryPoints:[file],platform:'browser',format:'iife',target:'es2022',write:false,charset:'utf8',
+    plugins:[{name:'example-style',setup(api){
+      api.onLoad({filter:/\.vey$/},({path})=>path.replaceAll('\\','/').includes('/examples/')?
+        {contents:displaySource(text(path),path),loader:'text'}:undefined)
+    }}],
     legalComments:'none',bundle:true,loader:{'.vey':'text','.wasm':'binary','.md':'text'},minify:true,define})
   return b.outputFiles[0].text
 }

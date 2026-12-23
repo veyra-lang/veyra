@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Radio mystery / 11</span></div>
       <section class="top"><div><h1>Dead Air</h1><p class="intro">Tune three distress signals and use their bearings to find a missing vessel.</p><div class="row"><a class="btn" href="../d/radio/index.html">Play Dead Air ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/radio/index.html" aria-label="Launch Dead Air"><img width="1120" height="630" alt="Dead Air in a browser" src="../assets/radio.jpg"></a></section>
-      <div class="numbers"><div><b>73</b><small>Veyra code lines</small></div><div><b>3,586 B</b><small>Wasm with metadata</small></div><div><b>3.2 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>114</b><small>Veyra code lines</small></div><div><b>3,586 B</b><small>Wasm with metadata</small></div><div><b>3.2 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>step · tune before plotting</h2><p>The same frequency drives a 401-sample spectrum and the station lock timers. A decoded station contributes a direction. The chart draws that bearing from its own coordinates.</p><h2>What to try</h2><p>Drag across the three peaks, pausing until each light turns green. Use the one-kilohertz controls for fine adjustments. Mark the intersection on the chart.</p>
           <h2>When to choose it</h2><p>A static mock-up could show the answer, but it would not test how drift and dwell affect the outcome. Here the sweep, receiver and position check run without an audio device.</p><h2>Limits</h2><p>The spectrum and chart are synthetic and silent. This is a puzzle. It has no connection to real distress channels or geographic services.</p>
@@ -38,78 +38,126 @@
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/radio/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/radio/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A fictional coastal chart. Three shore stations can hear the same vessel.</span>
 <span class="lit-comment">// Sweep the dial, hold a carrier, and plot the intersection of its bearings.</span>
-<span class="lit-keyword">field</span> station[<span class="lit-value">3</span>] { x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,azimuth:<span class="lit-type">real</span>,khz:<span class="lit-type">real</span>,lock:<span class="lit-type">real</span>,decoded:<span class="lit-type">bool</span> }
-<span class="lit-keyword">field</span> sweep[<span class="lit-value">401</span>] { strength:<span class="lit-type">real</span>,trace:<span class="lit-type">real</span> }
-<span class="lit-keyword">buffer</span> result:<span class="lit-type">real</span>[<span class="lit-value">6</span>]
-<span class="lit-keyword">state</span> file=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> tick=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> khz=<span class="lit-value">486.0</span>
-<span class="lit-keyword">state</span> active=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> rescued=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> bearings=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> attempts=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> shipX=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> shipY=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> error=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> power=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> last=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> started=<span class="lit-keyword">false</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(n:<span class="lit-type">int</span>=<span class="lit-value">0</span>){
-    file=<span class="lit-call">clamp</span>(n,<span class="lit-value">0</span>,<span class="lit-value">4</span>)
-    shipX=<span class="lit-keyword">match</span> file {<span class="lit-value">0</span>=&gt;.<span class="lit-value">572</span>,<span class="lit-value">1</span>=&gt;.<span class="lit-value">376</span>,<span class="lit-value">2</span>=&gt;.<span class="lit-value">72</span>,<span class="lit-value">3</span>=&gt;.<span class="lit-value">426</span>,_=&gt;.<span class="lit-value">654</span>}
-    shipY=<span class="lit-keyword">match</span> file {<span class="lit-value">0</span>=&gt;.<span class="lit-value">412</span>,<span class="lit-value">1</span>=&gt;.<span class="lit-value">62</span>,<span class="lit-value">2</span>=&gt;.<span class="lit-value">573</span>,<span class="lit-value">3</span>=&gt;.<span class="lit-value">295</span>,_=&gt;.<span class="lit-value">71</span>}
-    station[<span class="lit-value">0</span>].x=.<span class="lit-value">145</span> station[<span class="lit-value">0</span>].y=.<span class="lit-value">308</span>
-    station[<span class="lit-value">1</span>].x=.<span class="lit-value">824</span> station[<span class="lit-value">1</span>].y=.<span class="lit-value">795</span>
-    station[<span class="lit-value">2</span>].x=.<span class="lit-value">64</span> station[<span class="lit-value">2</span>].y=.<span class="lit-value">11</span>
-    <span class="lit-keyword">each</span> s <span class="lit-keyword">in</span> station {
-        s.azimuth=<span class="lit-call">atan2</span>(shipX-s.x,s.y-shipY)
-        s.khz=<span class="lit-value">445.0</span>+<span class="lit-type">real</span>(s.index)*<span class="lit-value">109.0</span>+<span class="lit-type">real</span>((file*<span class="lit-value">71</span>+<span class="lit-value">39</span>*s.index)%<span class="lit-value">85</span>)
-        s.lock=<span class="lit-value">0.0</span> s.decoded=<span class="lit-keyword">false</span>
-    }
-    khz=<span class="lit-value">486.0</span> active=-<span class="lit-value">1</span> tick=<span class="lit-value">0.0</span> attempts=<span class="lit-value">0</span> rescued=<span class="lit-keyword">false</span> bearings=<span class="lit-value">0</span> error=<span class="lit-value">0.0</span> last=-<span class="lit-value">1</span> started=<span class="lit-keyword">false</span>
+<span class="lit-keyword">field</span> station[<span class="lit-value">3</span>] {
+    x: <span class="lit-type">real</span>,
+    y: <span class="lit-type">real</span>,
+    azimuth: <span class="lit-type">real</span>,
+    khz: <span class="lit-type">real</span>,
+    lock: <span class="lit-type">real</span>,
+    decoded: <span class="lit-type">bool</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">tune</span>(freq:<span class="lit-type">real</span>) {khz=<span class="lit-call">clamp</span>(<span class="lit-call">round</span>(freq),<span class="lit-value">400.0</span>,<span class="lit-value">800.0</span>) started=<span class="lit-keyword">true</span>}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt:<span class="lit-type">real</span>){
-    <span class="lit-keyword">if</span> rescued {<span class="lit-keyword">return</span>}
-    tick+=dt
-    active=-<span class="lit-value">1</span> power=<span class="lit-value">0.0</span>
+<span class="lit-keyword">field</span> sweep[<span class="lit-value">401</span>] { strength: <span class="lit-type">real</span>, trace: <span class="lit-type">real</span> }
+
+<span class="lit-keyword">buffer</span> result: <span class="lit-type">real</span>[<span class="lit-value">6</span>]
+
+<span class="lit-keyword">state</span> file = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> tick = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> khz = <span class="lit-value">486.0</span>
+<span class="lit-keyword">state</span> active = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> rescued = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> bearings = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> attempts = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> shipX = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> shipY = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> error = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> power = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> last = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> started = <span class="lit-keyword">false</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(n: <span class="lit-type">int</span> = <span class="lit-value">0</span>) {
+    file = <span class="lit-call">clamp</span>(n, <span class="lit-value">0</span>, <span class="lit-value">4</span>)
+    shipX = <span class="lit-keyword">match</span> file { <span class="lit-value">0</span> =&gt; .<span class="lit-value">572</span>, <span class="lit-value">1</span> =&gt; .<span class="lit-value">376</span>, <span class="lit-value">2</span> =&gt; .<span class="lit-value">72</span>, <span class="lit-value">3</span> =&gt; .<span class="lit-value">426</span>, _ =&gt; .<span class="lit-value">654</span> }
+    shipY = <span class="lit-keyword">match</span> file { <span class="lit-value">0</span> =&gt; .<span class="lit-value">412</span>, <span class="lit-value">1</span> =&gt; .<span class="lit-value">62</span>, <span class="lit-value">2</span> =&gt; .<span class="lit-value">573</span>, <span class="lit-value">3</span> =&gt; .<span class="lit-value">295</span>, _ =&gt; .<span class="lit-value">71</span> }
+    station[<span class="lit-value">0</span>].x = .<span class="lit-value">145</span>
+    station[<span class="lit-value">0</span>].y = .<span class="lit-value">308</span>
+    station[<span class="lit-value">1</span>].x = .<span class="lit-value">824</span>
+    station[<span class="lit-value">1</span>].y = .<span class="lit-value">795</span>
+    station[<span class="lit-value">2</span>].x = .<span class="lit-value">64</span>
+    station[<span class="lit-value">2</span>].y = .<span class="lit-value">11</span>
     <span class="lit-keyword">each</span> s <span class="lit-keyword">in</span> station {
-        <span class="lit-keyword">let</span> deviation=<span class="lit-call">abs</span>(khz-s.khz)
-        <span class="lit-keyword">let</span> signal=<span class="lit-value">1.0</span>/(<span class="lit-value">1.0</span>+<span class="lit-call">sqr</span>(deviation/<span class="lit-value">5.5</span>))
-        power=<span class="lit-call">max</span>(power,signal)
-        <span class="lit-keyword">if</span> deviation&lt;=<span class="lit-value">2.0</span> {active=s.index}
-        <span class="lit-keyword">if</span> s.decoded {<span class="lit-keyword">continue</span>}
-        s.lock=<span class="lit-call">sat</span>(s.lock+dt*(deviation&lt;=<span class="lit-value">2.0</span>?<span class="lit-value">1.38</span>:-<span class="lit-value">2.1</span>))
-        <span class="lit-keyword">if</span> s.lock&gt;=<span class="lit-value">1.0</span> {s.decoded=<span class="lit-keyword">true</span> bearings+=<span class="lit-value">1</span> last=s.index}
+        s.azimuth = <span class="lit-call">atan2</span>(shipX - s.x, s.y - shipY)
+        s.khz = <span class="lit-value">445.0</span> + <span class="lit-type">real</span>(s.index) * <span class="lit-value">109.0</span> + <span class="lit-type">real</span>((file * <span class="lit-value">71</span> + <span class="lit-value">39</span> * s.index) % <span class="lit-value">85</span>)
+        s.lock = <span class="lit-value">0.0</span>
+        s.decoded = <span class="lit-keyword">false</span>
+    }
+    khz = <span class="lit-value">486.0</span>
+    active = -<span class="lit-value">1</span>
+    tick = <span class="lit-value">0.0</span>
+    attempts = <span class="lit-value">0</span>
+    rescued = <span class="lit-keyword">false</span>
+    bearings = <span class="lit-value">0</span>
+    error = <span class="lit-value">0.0</span>
+    last = -<span class="lit-value">1</span>
+    started = <span class="lit-keyword">false</span>
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">tune</span>(freq: <span class="lit-type">real</span>) {
+    khz = <span class="lit-call">clamp</span>(<span class="lit-call">round</span>(freq), <span class="lit-value">400.0</span>, <span class="lit-value">800.0</span>)
+    started = <span class="lit-keyword">true</span>
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">if</span> rescued {
+        <span class="lit-keyword">return</span>
+    }
+    tick += dt
+    active = -<span class="lit-value">1</span>
+    power = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">each</span> s <span class="lit-keyword">in</span> station {
+        <span class="lit-keyword">let</span> deviation = <span class="lit-call">abs</span>(khz - s.khz)
+        <span class="lit-keyword">let</span> signal = <span class="lit-value">1.0</span> / (<span class="lit-value">1.0</span> + <span class="lit-call">sqr</span>(deviation / <span class="lit-value">5.5</span>))
+        power = <span class="lit-call">max</span>(power, signal)
+        <span class="lit-keyword">if</span> deviation &lt;= <span class="lit-value">2.0</span> {
+            active = s.index
+        }
+        <span class="lit-keyword">if</span> s.decoded {
+            <span class="lit-keyword">continue</span>
+        }
+        s.lock = <span class="lit-call">sat</span>(s.lock + dt * (deviation &lt;= <span class="lit-value">2.0</span> ? <span class="lit-value">1.38</span> : -<span class="lit-value">2.1</span>))
+        <span class="lit-keyword">if</span> s.lock &gt;= <span class="lit-value">1.0</span> {
+            s.decoded = <span class="lit-keyword">true</span>
+            bearings += <span class="lit-value">1</span>
+            last = s.index
+        }
     }
     <span class="lit-keyword">each</span> k <span class="lit-keyword">in</span> sweep {
-        <span class="lit-keyword">let</span> x=<span class="lit-type">real</span>(k.index)
-        <span class="lit-keyword">let</span> n=<span class="lit-call">sin</span>(<span class="lit-value">31.93</span>*x+tick*<span class="lit-value">32.1</span>)*<span class="lit-call">cos</span>(x*<span class="lit-value">4.79</span>-tick*<span class="lit-value">1.6</span>)+.<span class="lit-value">42</span>*<span class="lit-call">cos</span>(x*.<span class="lit-value">45</span>+tick*<span class="lit-value">4.2</span>)
-        <span class="lit-keyword">var</span> v=.<span class="lit-value">084</span>+n*.<span class="lit-value">052</span>
+        <span class="lit-keyword">let</span> x = <span class="lit-type">real</span>(k.index)
+        <span class="lit-keyword">let</span> n = <span class="lit-call">sin</span>(<span class="lit-value">31.93</span> * x + tick * <span class="lit-value">32.1</span>) * <span class="lit-call">cos</span>(x * <span class="lit-value">4.79</span> - tick * <span class="lit-value">1.6</span>) +
+            .<span class="lit-value">42</span> * <span class="lit-call">cos</span>(x * .<span class="lit-value">45</span> + tick * <span class="lit-value">4.2</span>)
+        <span class="lit-keyword">var</span> v = .<span class="lit-value">084</span> + n * .<span class="lit-value">052</span>
         <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">3</span> {
-            <span class="lit-keyword">let</span> df=(x+<span class="lit-value">400.0</span>-station[i].khz)/<span class="lit-value">4.2</span>
-            v+=(station[i].decoded?.<span class="lit-value">52</span>:.<span class="lit-value">81</span>)/(<span class="lit-value">1.0</span>+df*df)
+            <span class="lit-keyword">let</span> df = (x + <span class="lit-value">400.0</span> - station[i].khz) / <span class="lit-value">4.2</span>
+            v += (station[i].decoded ? .<span class="lit-value">52</span> : .<span class="lit-value">81</span>) / (<span class="lit-value">1.0</span> + df * df)
         }
-        k.strength=v
-        k.trace=power*(.<span class="lit-value">66</span>*<span class="lit-call">sin</span>(x*.<span class="lit-value">145</span>+tick*<span class="lit-value">4.0</span>)+.<span class="lit-value">21</span>*<span class="lit-call">sin</span>(x*.<span class="lit-value">29</span>+tick*<span class="lit-value">8.0</span>))+(<span class="lit-value">1.0</span>-power)*n*.<span class="lit-value">38</span>
+        k.strength = v
+        k.trace = power * (.<span class="lit-value">66</span> * <span class="lit-call">sin</span>(x * .<span class="lit-value">145</span> + tick * <span class="lit-value">4.0</span>) +
+                .<span class="lit-value">21</span> * <span class="lit-call">sin</span>(x * .<span class="lit-value">29</span> + tick * <span class="lit-value">8.0</span>)) + (<span class="lit-value">1.0</span> - power) * n * .<span class="lit-value">38</span>
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">mark</span>(x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>)-&gt;<span class="lit-type">bool</span>{
-    <span class="lit-keyword">guard</span> bearings==<span class="lit-value">3</span> &amp;&amp; !rescued &amp;&amp; attempts&lt;<span class="lit-value">3</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    error=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(shipX-x)+<span class="lit-call">sqr</span>(shipY-y))
-    result[attempts*<span class="lit-value">2</span>]=x result[attempts*<span class="lit-value">2</span>+<span class="lit-value">1</span>]=y attempts+=<span class="lit-value">1</span>
-    rescued=error&lt;=.<span class="lit-value">041</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">mark</span>(x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> bearings == <span class="lit-value">3</span> &amp;&amp; !rescued &amp;&amp; attempts &lt; <span class="lit-value">3</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    error = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(shipX - x) + <span class="lit-call">sqr</span>(shipY - y))
+    result[attempts * <span class="lit-value">2</span>] = x
+    result[attempts * <span class="lit-value">2</span> + <span class="lit-value">1</span>] = y
+    attempts += <span class="lit-value">1</span>
+    rescued = error &lt;= .<span class="lit-value">041</span>
     <span class="lit-keyword">return</span> rescued
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;find and locate the first vessel&quot;</span> {
     <span class="lit-call">init</span>()
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">3</span> {
         <span class="lit-call">tune</span>(station[i].khz)
-        <span class="lit-keyword">repeat</span> <span class="lit-value">55</span> {<span class="lit-call">step</span>(<span class="lit-value">1.0</span>/<span class="lit-value">60.0</span>)}
+        <span class="lit-keyword">repeat</span> <span class="lit-value">55</span> {
+            <span class="lit-call">step</span>(<span class="lit-value">1.0</span> / <span class="lit-value">60.0</span>)
+        }
     }
-    <span class="lit-keyword">assert</span> bearings==<span class="lit-value">3</span>
-    <span class="lit-keyword">assert</span> !<span class="lit-call">mark</span>(.<span class="lit-value">11</span>,.<span class="lit-value">23</span>)
-    <span class="lit-keyword">assert</span> <span class="lit-call">mark</span>(.<span class="lit-value">571</span>,.<span class="lit-value">412</span>)
+    <span class="lit-keyword">assert</span> bearings == <span class="lit-value">3</span>
+    <span class="lit-keyword">assert</span> !<span class="lit-call">mark</span>(.<span class="lit-value">11</span>, .<span class="lit-value">23</span>)
+    <span class="lit-keyword">assert</span> <span class="lit-call">mark</span>(.<span class="lit-value">571</span>, .<span class="lit-value">412</span>)
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="link.html">Next · Wire room →</a></div>
     </article></main>

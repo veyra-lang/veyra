@@ -5,6 +5,7 @@ import {dirname} from 'node:path'
 import {withBrand} from '../../tools/brand.mjs'
 import {bundle,text,inline} from '../../tools/build.mjs'
 import {version} from '../../src/index.mjs'
+import {displaySource} from '../../tools/style.mjs'
 export const url='https://veyra-lang.github.io/veyra/'
 export const repo='https://github.com/veyra-lang/veyra'
 import {html,highlight} from '../lab/highlight.mjs'
@@ -13,6 +14,7 @@ export const number=n=>n.toLocaleString('en-US')
 export const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
 export const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB'
 export function code(s,lang='veyra',extra=''){
+  if(/^veyra$/i.test(lang)||lang.endsWith('.vey'))s=displaySource(s,lang)
   return `<div class="snippet"><div class="snippet-top"><span>${html(lang)}</span>${extra}<button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>${highlight(s.trimEnd())}</code></pre></div>`
 }
 export function file(name,value){mkdirSync(dirname('docs/'+name),{recursive:true});write('docs/'+name,value)}

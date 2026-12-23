@@ -1,6 +1,7 @@
 import {fileURLToPath} from 'node:url'
 import {page,html} from '../site/base.mjs'
 import {text,bundle} from '../../tools/build.mjs'
+import {displaySource} from '../../tools/style.mjs'
 import {samples} from '../site/examples.mjs'
 const programs=[
   ['hello','First function','Run the sum of squares. Change the default argument, add a test or step through the accumulator.'],
@@ -25,9 +26,9 @@ export const listings=[
   ...programs.map(([id,name,description])=>{
     const f=id==='island-art'?'web/site/terrain.vey':'examples/'+id+'.vey'
     const source=text(f)+(id==='hello'?'\ntest "default" { assert main() == 385 }\n':'')
-    return {id,name,description,source,...(id==='debug'?{entry:'walk',args:'9'}:{})}
+    return {id,name,description,source:displaySource(source,f),...(id==='debug'?{entry:'walk',args:'9'}:{})}
   }),
-  ...samples.map(({id,name,description,Veyra})=>({id,name,description,source:Veyra})),
+  ...samples.map(({id,name,description,Veyra})=>({id,name,description,source:displaySource(Veyra,id)})),
   ...['simple','scan'].map(id=>({id:'ts-'+id,language:'ts',name:'TypeScript · '+(id==='scan'?'Arrays':'Functions'),source:text('examples/typescript/'+id+'.ts'),
     description:'The precompiled Veyra frontend checks this TypeScript subset and erases types. The browser displays the result without running JavaScript.'}))
 ]

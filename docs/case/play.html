@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Flight racing / 01</span></div>
       <section class="top"><div><h1>Skyline Rush</h1><p class="intro">Train a pilot over an alien ocean, shrink its weights to 244 bytes and put it in the cockpit.</p><div class="row"><a class="btn" href="../play/index.html">Play Skyline Rush ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../play/index.html" aria-label="Launch Skyline Rush"><img width="1120" height="630" alt="Skyline Rush in a browser" src="../assets/play.jpg"></a></section>
-      <div class="numbers"><div><b>179</b><small>Veyra code lines</small></div><div><b>5,824 B</b><small>Wasm with metadata</small></div><div><b>480 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>202</b><small>Veyra code lines</small></div><div><b>5,824 B</b><small>Wasm with metadata</small></div><div><b>480 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>fly · policy and physics</h2><p>The teacher, the learner and a human pilot all steer the same 120 Hz flight model. Holding the inputs still makes a changed policy easy to compare. Packing the 97 parameters gives a 244-byte inference file.</p><h2>What to try</h2><p>Open Pilot, train on the recorded examples and switch between the teacher and the learned policy. Change the course before comparing gate counts.</p>
           <h2>When to choose it</h2><p>A hand-written controller is smaller and easier to explain. Learning is useful when the examples already describe the behaviour you want. Keeping the samples in a second module leaves training data out of the racing instance.</p><h2>Limits</h2><p>The evaluation uses other seeds from the same course generator. It says nothing about flying a different vehicle. The render loop and 3D assets live in JavaScript and Three.js.</p>
@@ -48,6 +48,7 @@
 
 <span class="lit-comment">// Прибавка при ускорении и сила поворота.</span>
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">turbo</span>() -&gt; <span class="lit-type">real</span> = <span class="lit-value">72.0</span>
+
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">turn</span>() -&gt; <span class="lit-type">real</span> = <span class="lit-value">64.0</span>
 
 <span class="lit-comment">// 0 — без помощи, 1 — сильное притяжение к кольцу.</span>
@@ -61,6 +62,7 @@
 <span class="lit-keyword">const</span> GATES = <span class="lit-value">24</span>
 <span class="lit-keyword">const</span> DT = <span class="lit-value">1.0</span> / <span class="lit-value">120.0</span>
 <span class="lit-keyword">const</span> WALL = <span class="lit-value">108.0</span>
+
 <span class="lit-keyword">field</span> ring[GATES] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, depth: <span class="lit-type">real</span>, radius: <span class="lit-type">real</span>, result: <span class="lit-type">int</span> }
 
 <span class="lit-keyword">state</span> x = <span class="lit-value">0.0</span>
@@ -121,16 +123,21 @@
 <span class="lit-comment">// Seed 0 keeps the original course. Other seeds change the way bends line up.</span>
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">course</span>(key: <span class="lit-type">int</span>) {
     <span class="lit-call">reset</span>()
-    <span class="lit-keyword">guard</span> key != <span class="lit-value">0</span> <span class="lit-keyword">else</span> { <span class="lit-keyword">return</span> }
+    <span class="lit-keyword">guard</span> key != <span class="lit-value">0</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
     <span class="lit-keyword">let</span> h = <span class="lit-type">real</span>(key &amp; <span class="lit-value">65535</span>)
     <span class="lit-keyword">let</span> offset = h * <span class="lit-value">2.39996323</span>
     <span class="lit-keyword">let</span> sinuosity = <span class="lit-value">0.79</span> + <span class="lit-value">0.19</span> * <span class="lit-call">cos</span>(h * <span class="lit-value">7.249</span>)
     <span class="lit-keyword">let</span> mirror = key % <span class="lit-value">2</span> == <span class="lit-value">0</span> ? <span class="lit-value">1.0</span> : -<span class="lit-value">1.0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">1</span>..GATES {
         <span class="lit-keyword">let</span> j = <span class="lit-type">real</span>(i)
-        <span class="lit-keyword">let</span> gain = <span class="lit-value">35.0</span> + <span class="lit-type">real</span>(i/<span class="lit-value">8</span>) * <span class="lit-value">14.0</span>
-        ring[i].x = mirror * (gain * <span class="lit-call">sin</span>(j*sinuosity + offset) + <span class="lit-value">10.0</span> * <span class="lit-call">sin</span>(j*.<span class="lit-value">43</span> + h))
-        ring[i].y = <span class="lit-call">max</span>(<span class="lit-value">20.0</span>, <span class="lit-value">36.0</span> + (<span class="lit-value">10.0</span>+<span class="lit-type">real</span>(i/<span class="lit-value">8</span>)*<span class="lit-value">4.0</span>) * <span class="lit-call">sin</span>(j*<span class="lit-value">1.08</span>+offset) + <span class="lit-value">6.0</span> * <span class="lit-call">cos</span>(j*.<span class="lit-value">53</span>+h))
+        <span class="lit-keyword">let</span> gain = <span class="lit-value">35.0</span> + <span class="lit-type">real</span>(i / <span class="lit-value">8</span>) * <span class="lit-value">14.0</span>
+        ring[i].x = mirror * (gain * <span class="lit-call">sin</span>(j * sinuosity + offset) +
+                <span class="lit-value">10.0</span> * <span class="lit-call">sin</span>(j * .<span class="lit-value">43</span> + h))
+        ring[i].y = <span class="lit-call">max</span>(<span class="lit-value">20.0</span>, <span class="lit-value">36.0</span> +
+                (<span class="lit-value">10.0</span> + <span class="lit-type">real</span>(i / <span class="lit-value">8</span>) * <span class="lit-value">4.0</span>) * <span class="lit-call">sin</span>(j * <span class="lit-value">1.08</span> + offset) +
+                <span class="lit-value">6.0</span> * <span class="lit-call">cos</span>(j * .<span class="lit-value">53</span> + h))
     }
 }
 
@@ -155,8 +162,12 @@
     bestStreak = <span class="lit-call">max</span>(streak, bestStreak)
     lastEvent = perfect ? <span class="lit-value">2</span> : <span class="lit-value">1</span>
     ring[gate].result = lastEvent
-    <span class="lit-keyword">if</span> perfect { clean += <span class="lit-value">1</span> }
-    <span class="lit-keyword">if</span> streak % <span class="lit-value">6</span> == <span class="lit-value">0</span> { shield = <span class="lit-call">min</span>(<span class="lit-value">4</span>, shield + <span class="lit-value">1</span>) }
+    <span class="lit-keyword">if</span> perfect {
+        clean += <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> streak % <span class="lit-value">6</span> == <span class="lit-value">0</span> {
+        shield = <span class="lit-call">min</span>(<span class="lit-value">4</span>, shield + <span class="lit-value">1</span>)
+    }
     <span class="lit-keyword">let</span> base = perfect ? <span class="lit-value">300</span> : <span class="lit-value">150</span>
     lastAward = (base + <span class="lit-type">int</span>(speed * <span class="lit-value">0.6</span>)) * <span class="lit-call">min</span>(<span class="lit-value">5</span>, <span class="lit-value">1</span> + streak / <span class="lit-value">3</span>)
     points += lastAward
@@ -175,15 +186,21 @@
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">tick</span>(steerX: <span class="lit-type">real</span>, steerY: <span class="lit-type">real</span>, thrust: <span class="lit-type">bool</span>, pilot: <span class="lit-type">bool</span>,
-            cruise: <span class="lit-type">real</span>, overdrive: <span class="lit-type">real</span>, response: <span class="lit-type">real</span>, assist: <span class="lit-type">real</span>) {
-    <span class="lit-keyword">guard</span> outcome == <span class="lit-value">0</span> <span class="lit-keyword">else</span> { <span class="lit-keyword">return</span> }
+    cruise: <span class="lit-type">real</span>, overdrive: <span class="lit-type">real</span>, response: <span class="lit-type">real</span>, assist: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">guard</span> outcome == <span class="lit-value">0</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
     clock += DT
     flash = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, flash - DT * <span class="lit-value">1.45</span>)
-    <span class="lit-keyword">if</span> energy &gt;= <span class="lit-value">0.18</span> || !thrust { locked = <span class="lit-keyword">false</span> }
+    <span class="lit-keyword">if</span> energy &gt;= <span class="lit-value">0.18</span> || !thrust {
+        locked = <span class="lit-keyword">false</span>
+    }
     <span class="lit-keyword">let</span> firing = thrust &amp;&amp; !locked &amp;&amp; energy &gt; <span class="lit-value">0.0</span>
     <span class="lit-keyword">if</span> firing {
         energy = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, energy - DT * <span class="lit-value">0.34</span>)
-        <span class="lit-keyword">if</span> energy == <span class="lit-value">0.0</span> { locked = <span class="lit-keyword">true</span> }
+        <span class="lit-keyword">if</span> energy == <span class="lit-value">0.0</span> {
+            locked = <span class="lit-keyword">true</span>
+        }
     } <span class="lit-keyword">else</span> {
         energy = <span class="lit-call">min</span>(<span class="lit-value">1.0</span>, energy + DT * <span class="lit-value">0.072</span>)
     }
@@ -216,18 +233,28 @@
         <span class="lit-keyword">let</span> ex = <span class="lit-call">mix</span>(oldX, x, q) - ring[gate].x
         <span class="lit-keyword">let</span> ey = <span class="lit-call">mix</span>(oldY, y, q) - ring[gate].y
         <span class="lit-keyword">let</span> error = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(ex) + <span class="lit-call">sqr</span>(ey)) / ring[gate].radius
-        <span class="lit-keyword">if</span> error &lt;= <span class="lit-value">1.0</span> { <span class="lit-call">hit</span>(error) } <span class="lit-keyword">else</span> { <span class="lit-call">miss</span>() }
+        <span class="lit-keyword">if</span> error &lt;= <span class="lit-value">1.0</span> {
+            <span class="lit-call">hit</span>(error)
+        } <span class="lit-keyword">else</span> {
+            <span class="lit-call">miss</span>()
+        }
         flash = <span class="lit-value">1.0</span>
         gate += <span class="lit-value">1</span>
         stage = <span class="lit-call">min</span>(<span class="lit-value">2</span>, gate / <span class="lit-value">8</span>)
-        <span class="lit-keyword">if</span> shield == <span class="lit-value">0</span> { outcome = -<span class="lit-value">1</span> }
-        <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> gate == GATES { outcome = <span class="lit-value">1</span> }
+        <span class="lit-keyword">if</span> shield == <span class="lit-value">0</span> {
+            outcome = -<span class="lit-value">1</span>
+        }
+        <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> gate == GATES {
+            outcome = <span class="lit-value">1</span>
+        }
     }
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>() -&gt; <span class="lit-type">real</span> = ring[GATES-<span class="lit-value">1</span>].depth
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>() -&gt; <span class="lit-type">real</span> = ring[GATES - <span class="lit-value">1</span>].depth
+
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">multiplier</span>() -&gt; <span class="lit-type">int</span> = <span class="lit-call">min</span>(<span class="lit-value">5</span>, <span class="lit-value">1</span> + streak / <span class="lit-value">3</span>)
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">nextDistance</span>() -&gt; <span class="lit-type">real</span> = ring[<span class="lit-call">min</span>(gate, GATES-<span class="lit-value">1</span>)].depth - distance</code></pre></div></details><details><summary>game/bridge.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/game/bridge.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Public entry point used by the renderer. The tuning sheet and race share one Wasm instance.</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">nextDistance</span>() -&gt; <span class="lit-type">real</span> = ring[<span class="lit-call">min</span>(gate, GATES - <span class="lit-value">1</span>)].depth - distance</code></pre></div></details><details><summary>game/bridge.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/game/bridge.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Public entry point used by the renderer. The tuning sheet and race share one Wasm instance.</span>
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">fly</span>(ax: <span class="lit-type">real</span>, ay: <span class="lit-type">real</span>, held: <span class="lit-type">bool</span>, <span class="lit-keyword">auto</span>: <span class="lit-type">bool</span>) {
     <span class="lit-keyword">let</span> v = <span class="lit-call">cruise</span>(stage) |&gt; <span class="lit-call">clamp</span>(<span class="lit-value">70.0</span>, <span class="lit-value">215.0</span>)
     <span class="lit-keyword">let</span> extra = <span class="lit-call">turbo</span>() |&gt; <span class="lit-call">clamp</span>(<span class="lit-value">5.0</span>, <span class="lit-value">130.0</span>)

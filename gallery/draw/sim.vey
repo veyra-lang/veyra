@@ -1,92 +1,116 @@
 // Learn four shapes from a size-independent distribution of pen positions.
 // Training, feature extraction and inference all share the same 14 inputs.
 net Sketch[14] { 16 tanh 4 sigmoid }
-field pen[512] {x:real,y:real}
-buffer guess:real[4]
-state corrections=0
-state seed=7
-state label=0
 
-fn noise()->real{
-    seed=1664525*seed+1013904223
-    return real(seed>>>8)/16777216.0-.5
+field pen[512] { x: real, y: real }
+
+buffer guess: real[4]
+
+state corrections = 0
+state seed = 7
+state label = 0
+
+fn noise() -> real {
+    seed = 1664525 * seed + 1013904223
+    return real(seed >>> 8) / 16777216.0 - .5
 }
-fn features(n:int){
-    for j in 0..14 { Sketch.input[j]=0.0 }
+
+fn features(n: int) {
+    for j in 0..14 {
+        Sketch.input[j] = 0.0
+    }
     for i in 0..n {
-        let x=2.0*pen[i].x-1.0
-        let y=2.0*pen[i].y-1.0
-        let r=sqrt(x*x+y*y)
-        let ax=abs(x)
-        let ay=abs(y)
-        Sketch.input[0]+=abs(r-1.0)
-        Sketch.input[1]+=abs(max(ax,ay)-1.0)
-        Sketch.input[2]+=abs(ax+ay-1.0)
-        Sketch.input[3]+=abs(max(2.0*ax-y,y)-1.0)
-        Sketch.input[4]+=x*y
-        Sketch.input[5]+=y
-        Sketch.input[6]+=ax*ax*ay
-        Sketch.input[7]+=sqr(r)
-        Sketch.input[8]+=r>1.09?1.0:0.0
-        Sketch.input[9]+=r<.84?1.0:0.0
-        Sketch.input[10]+=ax>.9?1.0:0.0
-        Sketch.input[11]+=ay>.9?1.0:0.0
-        Sketch.input[12]+=y>.76?1.0:0.0
-        Sketch.input[13]+=y<-.76?1.0:0.0
+        let x = 2.0 * pen[i].x - 1.0
+        let y = 2.0 * pen[i].y - 1.0
+        let r = sqrt(x * x + y * y)
+        let ax = abs(x)
+        let ay = abs(y)
+        Sketch.input[0] += abs(r - 1.0)
+        Sketch.input[1] += abs(max(ax, ay) - 1.0)
+        Sketch.input[2] += abs(ax + ay - 1.0)
+        Sketch.input[3] += abs(max(2.0 * ax - y, y) - 1.0)
+        Sketch.input[4] += x * y
+        Sketch.input[5] += y
+        Sketch.input[6] += ax * ax * ay
+        Sketch.input[7] += sqr(r)
+        Sketch.input[8] += r > 1.09 ? 1.0 : 0.0
+        Sketch.input[9] += r < .84 ? 1.0 : 0.0
+        Sketch.input[10] += ax > .9 ? 1.0 : 0.0
+        Sketch.input[11] += ay > .9 ? 1.0 : 0.0
+        Sketch.input[12] += y > .76 ? 1.0 : 0.0
+        Sketch.input[13] += y < -.76 ? 1.0 : 0.0
     }
-    for i in 0..14 {Sketch.input[i]/=real(n)}
-}
-fn teach(k:int,rate:real){
-    for i in 0..4 {Sketch.target[i]=i==k?1.0:0.0}
-    Sketch.train(rate,.49)
-}
-pub fn sample(k:int,distortion:real){
-    let shift=noise()*6.0
-    for i in 0..72 {
-        let t=real(i)*360deg/72.0+shift
-        let u=cos(t)
-        let v=sin(t)
-        let scale=match k {
-            0=>1.0,
-            1=>max(abs(u),abs(v)),
-            2=>abs(u)+abs(v),
-            _=>max(2.0*abs(u)-v,v)
-        }
-        let x=u/scale+noise()*distortion
-        let y=v/scale+noise()*distortion
-        pen[i].x=.5+.5*x pen[i].y=.5+.5*y
+    for i in 0..14 {
+        Sketch.input[i] /= real(n)
     }
 }
-pub fn classify(size:int)->int{
-    features(clamp(size,1,512))
-    Sketch.predict()
-    label=0
+
+fn teach(k: int, rate: real) {
     for i in 0..4 {
-        guess[i]=Sketch.output[i]
-        if guess[i]>guess[label] {label=i}
+        Sketch.target[i] = i == k ? 1.0 : 0.0
+    }
+    Sketch.train(rate, .49)
+}
+
+pub fn sample(k: int, distortion: real) {
+    let shift = noise() * 6.0
+    for i in 0..72 {
+        let t = real(i) * 360deg / 72.0 + shift
+        let u = cos(t)
+        let v = sin(t)
+        let scale = match k {
+            0 => 1.0,
+            1 => max(abs(u), abs(v)),
+            2 => abs(u) + abs(v),
+            _ => max(2.0 * abs(u) - v, v)
+        }
+        let x = u / scale + noise() * distortion
+        let y = v / scale + noise() * distortion
+        pen[i].x = .5 + .5 * x
+        pen[i].y = .5 + .5 * y
+    }
+}
+
+pub fn classify(size: int) -> int {
+    features(clamp(size, 1, 512))
+    Sketch.predict()
+    label = 0
+    for i in 0..4 {
+        guess[i] = Sketch.output[i]
+        if guess[i] > guess[label] {
+            label = i
+        }
     }
     return label
 }
-pub fn train(n:int=2800){
+
+pub fn train(n: int = 2800) {
     Sketch.seed(713)
-    seed=913 corrections=0
+    seed = 913
+    corrections = 0
     for j in 0..n {
-        let k=j%4
-        sample(k,.18+.27*noise())
+        let k = j % 4
+        sample(k, .18 + .27 * noise())
         features(72)
-        teach(k,.11)
+        teach(k, .11)
     }
 }
-pub fn correct(k:int,size:int){
-    if k<0 || k>3 {return}
-    features(clamp(size,1,512))
-    repeat 14 {teach(k,.098)}
-    corrections+=1
+
+pub fn correct(k: int, size: int) {
+    if k < 0 || k > 3 {
+        return
+    }
+    features(clamp(size, 1, 512))
+    repeat 14 {
+        teach(k, .098)
+    }
+    corrections += 1
 }
+
 test "four unseen sketches" {
     train(1400)
     for k in 0..4 {
-        sample(k,.155)
-        assert classify(72)==k
+        sample(k, .155)
+        assert classify(72) == k
     }
 }

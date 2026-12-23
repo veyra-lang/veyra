@@ -1,69 +1,93 @@
 // A 16 × 16 repeat. Set means that the vertical thread passes on top.
 mask warp[256]
 mask warnings[256]
-state limit=5
-state longest=0
-state broken=0
-state full=false
-state revision=0
 
-fn at(axis:int,row:int,u:int)->int = axis==0 ? row*16+(u&15) : (u&15)*16+row
-pub fn inspect(){
-    warnings=warp ^ warp
-    longest=0 full=false
+state limit = 5
+state longest = 0
+state broken = 0
+state full = false
+state revision = 0
+
+fn at(axis: int, row: int, u: int) -> int =
+    axis == 0 ? row * 16 + (u & 15) : (u & 15) * 16 + row
+
+pub fn inspect() {
+    warnings = warp ^ warp
+    longest = 0
+    full = false
     for axis in 0..2 {
         for row in 0..16 {
             for i in 0..16 {
-                let v=warp[at(axis,row,i)]
-                if i!=0 && warp[at(axis,row,i-1)]==v {continue}
-                var n=1
-                while n<16 && warp[at(axis,row,i+n)]==v {n+=1}
-                if n==16 {full=true}
-                longest=max(longest,n)
-                if n>limit {
-                    for j in 0..n { warnings[at(axis,row,i+j)]=true }
+                let v = warp[at(axis, row, i)]
+                if i != 0 && warp[at(axis, row, i - 1)] == v {
+                    continue
+                }
+                var n = 1
+                while n < 16 && warp[at(axis, row, i + n)] == v {
+                    n += 1
+                }
+                if n == 16 {
+                    full = true
+                }
+                longest = max(longest, n)
+                if n > limit {
+                    for j in 0..n {
+                        warnings[at(axis, row, i + j)] = true
+                    }
                 }
             }
         }
     }
-    broken=count(warnings)
-    revision+=1
+    broken = count(warnings)
+    revision += 1
 }
-pub fn pattern(n:int){
+
+pub fn pattern(n: int) {
     for y in 0..16 {
         for x in 0..16 {
-            let a=abs(2*x-15)
-            let b=abs(2*y-15)
-            warp[x+y*16]=match n {
-                0=>((a+b)>>1)%4<2,
-                1=>(x+y)%4<2,
-                2=>((x>>1)+(y>>1))%2==0,
-                3=>(x*3+y*5)%8<3,
-                4=>(x+y)%2==0,
-                _=>(a<5)==(b>=5)
+            let a = abs(2 * x - 15)
+            let b = abs(2 * y - 15)
+            warp[x + y * 16] = match n {
+                0 => ((a + b) >> 1) % 4 < 2,
+                1 => (x + y) % 4 < 2,
+                2 => ((x >> 1) + (y >> 1)) % 2 == 0,
+                3 => (x * 3 + y * 5) % 8 < 3,
+                4 => (x + y) % 2 == 0,
+                _ => (a < 5) == (b >= 5)
             }
         }
     }
     inspect()
 }
-pub fn flip(x:int,y:int,value:bool,mirror:bool){
-    if x<0 || y<0 || x>=16 || y>=16 {return}
-    warp[x+16*y]=value
+
+pub fn flip(x: int, y: int, value: bool, mirror: bool) {
+    if x < 0 || y < 0 || x >= 16 || y >= 16 {
+        return
+    }
+    warp[x + 16 * y] = value
     if mirror {
-        warp[15-x+y*16]=value
-        warp[x+16*(15-y)]=value
-        warp[255-x-y*16]=value
+        warp[15 - x + y * 16] = value
+        warp[x + 16 * (15 - y)] = value
+        warp[255 - x - y * 16] = value
     }
     inspect()
 }
-pub fn invert(){warp=!warp inspect()}
-pub fn cell(i:int)->bool=warp[i]
+
+pub fn invert() {
+    warp = !warp
+    inspect()
+}
+
+pub fn cell(i: int) -> bool = warp[i]
+
 test "a float crosses the boundary of the repeat" {
     pattern(4)
-    assert longest==1
-    for i in 13..19 {flip(i%16,4,true,false)}
-    assert longest==7
+    assert longest == 1
+    for i in 13..19 {
+        flip(i % 16, 4, true, false)
+    }
+    assert longest == 7
     assert warnings[64]
     invert()
-    assert longest==7
+    assert longest == 7
 }

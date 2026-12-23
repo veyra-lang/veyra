@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Momentum platformer / 07</span></div>
       <section class="top"><div><h1>Red Thread</h1><p class="intro">Hook your scarf onto a pine and swing across a valley painted in ink.</p><div class="row"><a class="btn" href="../d/silk/index.html">Play Red Thread ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/silk/index.html" aria-label="Launch Red Thread"><img width="1120" height="630" alt="Red Thread in a browser" src="../assets/silk.jpg"></a></section>
-      <div class="numbers"><div><b>108</b><small>Veyra code lines</small></div><div><b>3,458 B</b><small>Wasm with metadata</small></div><div><b>468 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>145</b><small>Veyra code lines</small></div><div><b>3,458 B</b><small>Wasm with metadata</small></div><div><b>468 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>step · rope and cloth</h2><p>The rope removes outward motion only at full extension. The scarf follows a chain of points with a previous position. Both use a fixed tick so a restored state continues from the same coordinates.</p><h2>What to try</h2><p>Hold to catch the next pine and release near the bottom of the arc. Rewind to that instant. A later release changes the landing without altering the hills.</p>
           <h2>When to choose it</h2><p>A general rigid-body solver would add contacts and collision shapes. One unilateral distance constraint is enough for the swing. A bounded Timeline owns the rewind history outside the kernel.</p><h2>Limits</h2><p>The brush-painted background and cloth strokes are host graphics. A rewind costs one saved state per recorded tick and stops at the oldest available state.</p>
@@ -37,118 +37,159 @@
         </aside>
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/silk/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/silk/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A unilateral rope constraint. Only outward velocity is removed at full extension.</span>
-<span class="lit-keyword">const</span> DT=<span class="lit-value">1.0</span>/<span class="lit-value">120.0</span>
-<span class="lit-keyword">const</span> LENGTH=<span class="lit-value">3600.0</span>
-<span class="lit-keyword">field</span> branch[<span class="lit-value">11</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, used:<span class="lit-type">bool</span> }
-<span class="lit-keyword">field</span> silk[<span class="lit-value">21</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, oldX:<span class="lit-type">real</span>, oldY:<span class="lit-type">real</span> }
-<span class="lit-keyword">state</span> x=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> y=<span class="lit-value">305.0</span>
-<span class="lit-keyword">state</span> vx=<span class="lit-value">232.0</span>
-<span class="lit-keyword">state</span> vy=<span class="lit-value">5.0</span>
-<span class="lit-keyword">state</span> rope=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> elapsed=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> attached=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> next=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> catches=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> best=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> phase=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> timing=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> last=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> course=<span class="lit-value">0</span>
+<span class="lit-keyword">const</span> DT = <span class="lit-value">1.0</span> / <span class="lit-value">120.0</span>
+<span class="lit-keyword">const</span> LENGTH = <span class="lit-value">3600.0</span>
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(difficulty:<span class="lit-type">int</span>=<span class="lit-value">0</span>) {
-    course=difficulty
-    x=<span class="lit-value">0.0</span> y=<span class="lit-value">305.0</span> vx=<span class="lit-value">232.0</span> vy=<span class="lit-value">5.0</span> elapsed=<span class="lit-value">0.0</span>
-    rope=<span class="lit-value">0.0</span> phase=<span class="lit-value">0</span> attached=-<span class="lit-value">1</span> next=<span class="lit-value">0</span> last=-<span class="lit-value">1</span> catches=<span class="lit-value">0</span> timing=<span class="lit-keyword">false</span>
+<span class="lit-keyword">field</span> branch[<span class="lit-value">11</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, used: <span class="lit-type">bool</span> }
+<span class="lit-keyword">field</span> silk[<span class="lit-value">21</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, oldX: <span class="lit-type">real</span>, oldY: <span class="lit-type">real</span> }
+
+<span class="lit-keyword">state</span> x = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> y = <span class="lit-value">305.0</span>
+<span class="lit-keyword">state</span> vx = <span class="lit-value">232.0</span>
+<span class="lit-keyword">state</span> vy = <span class="lit-value">5.0</span>
+<span class="lit-keyword">state</span> rope = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> elapsed = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> attached = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> next = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> catches = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> best = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> phase = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> timing = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> last = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> course = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(difficulty: <span class="lit-type">int</span> = <span class="lit-value">0</span>) {
+    course = difficulty
+    x = <span class="lit-value">0.0</span>
+    y = <span class="lit-value">305.0</span>
+    vx = <span class="lit-value">232.0</span>
+    vy = <span class="lit-value">5.0</span>
+    elapsed = <span class="lit-value">0.0</span>
+    rope = <span class="lit-value">0.0</span>
+    phase = <span class="lit-value">0</span>
+    attached = -<span class="lit-value">1</span>
+    next = <span class="lit-value">0</span>
+    last = -<span class="lit-value">1</span>
+    catches = <span class="lit-value">0</span>
+    timing = <span class="lit-keyword">false</span>
     <span class="lit-keyword">each</span> b <span class="lit-keyword">in</span> branch {
-        b.x=<span class="lit-value">221.0</span>+<span class="lit-type">real</span>(b.index)*<span class="lit-value">311.0</span>
-        b.y=<span class="lit-value">124.0</span>+(course==<span class="lit-value">0</span>?<span class="lit-value">18.0</span>:<span class="lit-value">54.0</span>)*<span class="lit-call">sin</span>(<span class="lit-type">real</span>(b.index)*<span class="lit-value">1.59</span>)
-        b.used=<span class="lit-keyword">false</span>
+        b.x = <span class="lit-value">221.0</span> + <span class="lit-type">real</span>(b.index) * <span class="lit-value">311.0</span>
+        b.y = <span class="lit-value">124.0</span> + (course == <span class="lit-value">0</span> ? <span class="lit-value">18.0</span> : <span class="lit-value">54.0</span>) * <span class="lit-call">sin</span>(<span class="lit-type">real</span>(b.index) * <span class="lit-value">1.59</span>)
+        b.used = <span class="lit-keyword">false</span>
     }
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> silk {
-        p.x=x-<span class="lit-value">5.0</span>*<span class="lit-type">real</span>(p.index) p.y=y-<span class="lit-value">13.0</span>
-        p.oldX=p.x p.oldY=p.y
+        p.x = x - <span class="lit-value">5.0</span> * <span class="lit-type">real</span>(p.index)
+        p.y = y - <span class="lit-value">13.0</span>
+        p.oldX = p.x
+        p.oldY = p.y
     }
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">grab</span>()-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> phase&gt;=<span class="lit-value">0</span> &amp;&amp; phase&lt;<span class="lit-value">2</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">if</span> phase==<span class="lit-value">0</span> {phase=<span class="lit-value">1</span>}
-    <span class="lit-keyword">if</span> attached&gt;=<span class="lit-value">0</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">while</span> next&lt;branch.len &amp;&amp; branch[next].x&lt;x+<span class="lit-value">12.0</span> { next+=<span class="lit-value">1</span> }
-    <span class="lit-keyword">if</span> next&gt;=branch.len {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">let</span> dx=branch[next].x-x
-    <span class="lit-keyword">let</span> dy=branch[next].y-y
-    <span class="lit-keyword">let</span> length=<span class="lit-call">sqrt</span>(dx*dx+dy*dy)
-    <span class="lit-keyword">if</span> length&gt;<span class="lit-value">440.0</span> || dy&gt;<span class="lit-value">0.0</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    rope=<span class="lit-call">clamp</span>(length,<span class="lit-value">148.0</span>,<span class="lit-value">319.0</span>)
-    attached=next last=attached next+=<span class="lit-value">1</span>
-    branch[attached].used=<span class="lit-keyword">true</span>
-    catches+=<span class="lit-value">1</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">grab</span>() -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> phase &gt;= <span class="lit-value">0</span> &amp;&amp; phase &lt; <span class="lit-value">2</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> phase == <span class="lit-value">0</span> {
+        phase = <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> attached &gt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">while</span> next &lt; branch.len &amp;&amp; branch[next].x &lt; x + <span class="lit-value">12.0</span> {
+        next += <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> next &gt;= branch.len {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">let</span> dx = branch[next].x - x
+    <span class="lit-keyword">let</span> dy = branch[next].y - y
+    <span class="lit-keyword">let</span> length = <span class="lit-call">sqrt</span>(dx * dx + dy * dy)
+    <span class="lit-keyword">if</span> length &gt; <span class="lit-value">440.0</span> || dy &gt; <span class="lit-value">0.0</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    rope = <span class="lit-call">clamp</span>(length, <span class="lit-value">148.0</span>, <span class="lit-value">319.0</span>)
+    attached = next
+    last = attached
+    next += <span class="lit-value">1</span>
+    branch[attached].used = <span class="lit-keyword">true</span>
+    catches += <span class="lit-value">1</span>
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
+
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">release</span>() {
-    <span class="lit-keyword">if</span> attached&gt;=<span class="lit-value">0</span> {
+    <span class="lit-keyword">if</span> attached &gt;= <span class="lit-value">0</span> {
         <span class="lit-keyword">if</span> timing {
-            vx=<span class="lit-call">min</span>(<span class="lit-value">487.0</span>,vx+<span class="lit-value">59.0</span>)
-            vy=<span class="lit-call">min</span>(vy,-<span class="lit-value">157.0</span>)
+            vx = <span class="lit-call">min</span>(<span class="lit-value">487.0</span>, vx + <span class="lit-value">59.0</span>)
+            vy = <span class="lit-call">min</span>(vy, -<span class="lit-value">157.0</span>)
         }
-        attached=-<span class="lit-value">1</span> timing=<span class="lit-keyword">false</span>
+        attached = -<span class="lit-value">1</span>
+        timing = <span class="lit-keyword">false</span>
     }
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">cloth</span>(){
-    silk[<span class="lit-value">0</span>].x=x-<span class="lit-value">3.0</span> silk[<span class="lit-value">0</span>].y=y-<span class="lit-value">11.0</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">cloth</span>() {
+    silk[<span class="lit-value">0</span>].x = x - <span class="lit-value">3.0</span>
+    silk[<span class="lit-value">0</span>].y = y - <span class="lit-value">11.0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">1</span>..silk.len {
-        <span class="lit-keyword">let</span> u=silk[i].x
-        <span class="lit-keyword">let</span> v=silk[i].y
-        silk[i].x+=(u-silk[i].oldX)*.<span class="lit-value">91</span> - .<span class="lit-value">41</span>
-        silk[i].y+=(v-silk[i].oldY)*.<span class="lit-value">89</span> + .<span class="lit-value">09</span>*<span class="lit-call">sin</span>(<span class="lit-type">real</span>(i)*.<span class="lit-value">45</span>-elapsed*<span class="lit-value">7.0</span>)
-        silk[i].oldX=u silk[i].oldY=v
+        <span class="lit-keyword">let</span> u = silk[i].x
+        <span class="lit-keyword">let</span> v = silk[i].y
+        silk[i].x += (u - silk[i].oldX) * .<span class="lit-value">91</span> - .<span class="lit-value">41</span>
+        silk[i].y += (v - silk[i].oldY) * .<span class="lit-value">89</span> + .<span class="lit-value">09</span> * <span class="lit-call">sin</span>(<span class="lit-type">real</span>(i) * .<span class="lit-value">45</span> - elapsed * <span class="lit-value">7.0</span>)
+        silk[i].oldX = u
+        silk[i].oldY = v
     }
     <span class="lit-keyword">repeat</span> <span class="lit-value">4</span> {
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">1</span>..silk.len {
-            <span class="lit-keyword">let</span> dx=silk[j].x-silk[j-<span class="lit-value">1</span>].x
-            <span class="lit-keyword">let</span> dy=silk[j].y-silk[j-<span class="lit-value">1</span>].y
-            <span class="lit-keyword">let</span> d=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx)+<span class="lit-call">sqr</span>(dy))
-            <span class="lit-keyword">let</span> diff=(d-<span class="lit-value">5.0</span>)/<span class="lit-call">max</span>(.<span class="lit-value">001</span>,d)
-            <span class="lit-keyword">let</span> adjustment=j==<span class="lit-value">1</span>?<span class="lit-value">1.0</span>:.<span class="lit-value">5</span>
-            silk[j].x-=dx*diff*adjustment
-            silk[j].y-=dy*diff*adjustment
-            <span class="lit-keyword">if</span> j&gt;<span class="lit-value">1</span> {
-                silk[j-<span class="lit-value">1</span>].x+=dx*diff*.<span class="lit-value">5</span>
-                silk[j-<span class="lit-value">1</span>].y+=dy*diff*.<span class="lit-value">5</span>
+            <span class="lit-keyword">let</span> dx = silk[j].x - silk[j - <span class="lit-value">1</span>].x
+            <span class="lit-keyword">let</span> dy = silk[j].y - silk[j - <span class="lit-value">1</span>].y
+            <span class="lit-keyword">let</span> d = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx) + <span class="lit-call">sqr</span>(dy))
+            <span class="lit-keyword">let</span> diff = (d - <span class="lit-value">5.0</span>) / <span class="lit-call">max</span>(.<span class="lit-value">001</span>, d)
+            <span class="lit-keyword">let</span> adjustment = j == <span class="lit-value">1</span> ? <span class="lit-value">1.0</span> : .<span class="lit-value">5</span>
+            silk[j].x -= dx * diff * adjustment
+            silk[j].y -= dy * diff * adjustment
+            <span class="lit-keyword">if</span> j &gt; <span class="lit-value">1</span> {
+                silk[j - <span class="lit-value">1</span>].x += dx * diff * .<span class="lit-value">5</span>
+                silk[j - <span class="lit-value">1</span>].y += dy * diff * .<span class="lit-value">5</span>
             }
         }
     }
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>() {
-    <span class="lit-keyword">guard</span> phase==<span class="lit-value">1</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    elapsed+=DT
-    vy+=<span class="lit-value">605.0</span>*DT
-    vx+=(<span class="lit-value">196.0</span>-vx)*.<span class="lit-value">21</span>*DT
-    x+=vx*DT
-    y+=vy*DT
-    <span class="lit-keyword">if</span> attached&gt;=<span class="lit-value">0</span> {
-        <span class="lit-keyword">let</span> dx=x-branch[attached].x
-        <span class="lit-keyword">let</span> dy=y-branch[attached].y
-        <span class="lit-keyword">let</span> d=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx)+<span class="lit-call">sqr</span>(dy))
-        <span class="lit-keyword">if</span> d&gt;rope {
-            <span class="lit-keyword">let</span> a=dx/d <span class="lit-keyword">let</span> b=dy/d
-            <span class="lit-keyword">let</span> radial=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,a*vx+b*vy)
-            x-=a*(d-rope)
-            y-=b*(d-rope)
-            vx-=a*radial vy-=b*radial
+    <span class="lit-keyword">guard</span> phase == <span class="lit-value">1</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    elapsed += DT
+    vy += <span class="lit-value">605.0</span> * DT
+    vx += (<span class="lit-value">196.0</span> - vx) * .<span class="lit-value">21</span> * DT
+    x += vx * DT
+    y += vy * DT
+    <span class="lit-keyword">if</span> attached &gt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword">let</span> dx = x - branch[attached].x
+        <span class="lit-keyword">let</span> dy = y - branch[attached].y
+        <span class="lit-keyword">let</span> d = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx) + <span class="lit-call">sqr</span>(dy))
+        <span class="lit-keyword">if</span> d &gt; rope {
+            <span class="lit-keyword">let</span> a = dx / d
+            <span class="lit-keyword">let</span> b = dy / d
+            <span class="lit-keyword">let</span> radial = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, a * vx + b * vy)
+            x -= a * (d - rope)
+            y -= b * (d - rope)
+            vx -= a * radial
+            vy -= b * radial
         }
-        timing=dx&gt;<span class="lit-value">34.0</span> &amp;&amp; dx&lt;<span class="lit-value">185.0</span> &amp;&amp; vx&gt;<span class="lit-value">100.0</span>
+        timing = dx &gt; <span class="lit-value">34.0</span> &amp;&amp; dx &lt; <span class="lit-value">185.0</span> &amp;&amp; vx &gt; <span class="lit-value">100.0</span>
     }
     <span class="lit-call">cloth</span>()
-    best=<span class="lit-call">max</span>(best,x)
-    <span class="lit-keyword">if</span> x&gt;=LENGTH &amp;&amp; y&lt;<span class="lit-value">527.0</span> {phase=<span class="lit-value">2</span>}
-    <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> y&gt;<span class="lit-value">593.0</span> || elapsed&gt;<span class="lit-value">45.0</span> || x&lt; -<span class="lit-value">100.0</span> {phase=-<span class="lit-value">1</span>}
+    best = <span class="lit-call">max</span>(best, x)
+    <span class="lit-keyword">if</span> x &gt;= LENGTH &amp;&amp; y &lt; <span class="lit-value">527.0</span> {
+        phase = <span class="lit-value">2</span>
+    }
+    <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> y &gt; <span class="lit-value">593.0</span> || elapsed &gt; <span class="lit-value">45.0</span> || x &lt; -<span class="lit-value">100.0</span> {
+        phase = -<span class="lit-value">1</span>
+    }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>()-&gt;<span class="lit-type">real</span>=LENGTH</code></pre></div></details></section>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>() -&gt; <span class="lit-type">real</span> = LENGTH</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="glass.html">Next · Prism Abbey →</a></div>
     </article></main>
 <footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.1 · Preview</small></div>

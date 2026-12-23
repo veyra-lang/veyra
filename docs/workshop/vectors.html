@@ -84,42 +84,65 @@
 db.<span class="lit-call">search</span>([<span class="lit-value">1</span>, <span class="lit-value">0.1</span>], <span class="lit-value">2</span>) <span class="lit-comment">// rows 0, 2</span></code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>vectors.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Exact cosine ranking. Normalise database rows once and keep only k winners.</span>
 <span class="lit-comment">// Double-precision sums keep short vectors and large finite f32 values stable.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">8192</span>
-<span class="lit-keyword">const</span> ROWS=<span class="lit-value">1024</span>
-<span class="lit-keyword">buffer</span> data:<span class="lit-type">real</span>[CAP]
-<span class="lit-keyword">buffer</span> query:<span class="lit-type">real</span>[<span class="lit-value">4096</span>]
-<span class="lit-keyword">buffer</span> scale:<span class="lit-type">double</span>[ROWS]
-<span class="lit-keyword">field</span> top[<span class="lit-value">256</span>] {row:<span class="lit-type">int</span>, score:<span class="lit-type">double</span>}
-<span class="lit-keyword">state</span> size=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> width=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> found=<span class="lit-value">0</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">index</span>(n:<span class="lit-type">int</span>,dim:<span class="lit-type">int</span>){
-    size=n width=dim
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">8192</span>
+<span class="lit-keyword">const</span> ROWS = <span class="lit-value">1024</span>
+
+<span class="lit-keyword">buffer</span> data: <span class="lit-type">real</span>[CAP]
+<span class="lit-keyword">buffer</span> query: <span class="lit-type">real</span>[<span class="lit-value">4096</span>]
+<span class="lit-keyword">buffer</span> scale: <span class="lit-type">double</span>[ROWS]
+
+<span class="lit-keyword">field</span> top[<span class="lit-value">256</span>] { row: <span class="lit-type">int</span>, score: <span class="lit-type">double</span> }
+
+<span class="lit-keyword">state</span> size = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> width = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> found = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">index</span>(n: <span class="lit-type">int</span>, dim: <span class="lit-type">int</span>) {
+    size = n
+    width = dim
     <span class="lit-keyword">for</span> row <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">var</span> sum=<span class="lit-value">0</span>.0f64
-        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..dim {sum+=<span class="lit-call">sqr</span>(<span class="lit-type">double</span>(data[row*dim+j]))}
-        scale[row]=sum&gt;<span class="lit-value">0.0</span>?<span class="lit-value">1.0</span>/<span class="lit-call">sqrt</span>(sum):<span class="lit-value">0.0</span>
+        <span class="lit-keyword">var</span> sum = <span class="lit-value">0</span>.0f64
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..dim {
+            sum += <span class="lit-call">sqr</span>(<span class="lit-type">double</span>(data[row * dim + j]))
+        }
+        scale[row] = sum &gt; <span class="lit-value">0.0</span> ? <span class="lit-value">1.0</span> / <span class="lit-call">sqrt</span>(sum) : <span class="lit-value">0.0</span>
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">search</span>(k:<span class="lit-type">int</span>){
-    <span class="lit-keyword">var</span> norm=<span class="lit-value">0</span>.0f64
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {norm+=<span class="lit-call">sqr</span>(<span class="lit-type">double</span>(query[i]))}
-    found=<span class="lit-value">0</span>
-    <span class="lit-keyword">if</span> norm&lt;=<span class="lit-value">0.0</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">let</span> length=<span class="lit-call">sqrt</span>(norm)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">search</span>(k: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">var</span> norm = <span class="lit-value">0</span>.0f64
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {
+        norm += <span class="lit-call">sqr</span>(<span class="lit-type">double</span>(query[i]))
+    }
+    found = <span class="lit-value">0</span>
+    <span class="lit-keyword">if</span> norm &lt;= <span class="lit-value">0.0</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">let</span> length = <span class="lit-call">sqrt</span>(norm)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..size {
-        <span class="lit-keyword">if</span> scale[i]==<span class="lit-value">0.0</span> {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">var</span> score=<span class="lit-value">0</span>.0f64
-        <span class="lit-keyword">let</span> base=i*width
-        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {score+=<span class="lit-type">double</span>(data[base+j])*<span class="lit-type">double</span>(query[j])}
-        score=score*scale[i]/length
-        <span class="lit-keyword">if</span> found==k &amp;&amp; score&lt;=top[k-<span class="lit-value">1</span>].score {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">var</span> slot=found
-        <span class="lit-keyword">while</span> slot&gt;<span class="lit-value">0</span> &amp;&amp; top[slot-<span class="lit-value">1</span>].score&lt;score {
-            <span class="lit-keyword">if</span> slot&lt;k {top[slot].row=top[slot-<span class="lit-value">1</span>].row top[slot].score=top[slot-<span class="lit-value">1</span>].score}
-            slot-=<span class="lit-value">1</span>
+        <span class="lit-keyword">if</span> scale[i] == <span class="lit-value">0.0</span> {
+            <span class="lit-keyword">continue</span>
         }
-        top[slot].row=i top[slot].score=score found=<span class="lit-call">min</span>(found+<span class="lit-value">1</span>,k)
+        <span class="lit-keyword">var</span> score = <span class="lit-value">0</span>.0f64
+        <span class="lit-keyword">let</span> base = i * width
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {
+            score += <span class="lit-type">double</span>(data[base + j]) * <span class="lit-type">double</span>(query[j])
+        }
+        score = score * scale[i] / length
+        <span class="lit-keyword">if</span> found == k &amp;&amp; score &lt;= top[k - <span class="lit-value">1</span>].score {
+            <span class="lit-keyword">continue</span>
+        }
+        <span class="lit-keyword">var</span> slot = found
+        <span class="lit-keyword">while</span> slot &gt; <span class="lit-value">0</span> &amp;&amp; top[slot - <span class="lit-value">1</span>].score &lt; score {
+            <span class="lit-keyword">if</span> slot &lt; k {
+                top[slot].row = top[slot - <span class="lit-value">1</span>].row
+                top[slot].score = top[slot - <span class="lit-value">1</span>].score
+            }
+            slot -= <span class="lit-value">1</span>
+        }
+        top[slot].row = i
+        top[slot].score = score
+        found = <span class="lit-call">min</span>(found + <span class="lit-value">1</span>, k)
     }
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools</code></pre></div>

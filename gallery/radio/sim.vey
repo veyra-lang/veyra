@@ -1,75 +1,123 @@
 // A fictional coastal chart. Three shore stations can hear the same vessel.
 // Sweep the dial, hold a carrier, and plot the intersection of its bearings.
-field station[3] { x:real,y:real,azimuth:real,khz:real,lock:real,decoded:bool }
-field sweep[401] { strength:real,trace:real }
-buffer result:real[6]
-state file=0
-state tick=0.0
-state khz=486.0
-state active=-1
-state rescued=false
-state bearings=0
-state attempts=0
-state shipX=0.0
-state shipY=0.0
-state error=0.0
-state power=0.0
-state last=-1
-state started=false
-pub fn init(n:int=0){
-    file=clamp(n,0,4)
-    shipX=match file {0=>.572,1=>.376,2=>.72,3=>.426,_=>.654}
-    shipY=match file {0=>.412,1=>.62,2=>.573,3=>.295,_=>.71}
-    station[0].x=.145 station[0].y=.308
-    station[1].x=.824 station[1].y=.795
-    station[2].x=.64 station[2].y=.11
-    each s in station {
-        s.azimuth=atan2(shipX-s.x,s.y-shipY)
-        s.khz=445.0+real(s.index)*109.0+real((file*71+39*s.index)%85)
-        s.lock=0.0 s.decoded=false
-    }
-    khz=486.0 active=-1 tick=0.0 attempts=0 rescued=false bearings=0 error=0.0 last=-1 started=false
+field station[3] {
+    x: real,
+    y: real,
+    azimuth: real,
+    khz: real,
+    lock: real,
+    decoded: bool
 }
-pub fn tune(freq:real) {khz=clamp(round(freq),400.0,800.0) started=true}
-pub fn step(dt:real){
-    if rescued {return}
-    tick+=dt
-    active=-1 power=0.0
+field sweep[401] { strength: real, trace: real }
+
+buffer result: real[6]
+
+state file = 0
+state tick = 0.0
+state khz = 486.0
+state active = -1
+state rescued = false
+state bearings = 0
+state attempts = 0
+state shipX = 0.0
+state shipY = 0.0
+state error = 0.0
+state power = 0.0
+state last = -1
+state started = false
+
+pub fn init(n: int = 0) {
+    file = clamp(n, 0, 4)
+    shipX = match file { 0 => .572, 1 => .376, 2 => .72, 3 => .426, _ => .654 }
+    shipY = match file { 0 => .412, 1 => .62, 2 => .573, 3 => .295, _ => .71 }
+    station[0].x = .145
+    station[0].y = .308
+    station[1].x = .824
+    station[1].y = .795
+    station[2].x = .64
+    station[2].y = .11
     each s in station {
-        let deviation=abs(khz-s.khz)
-        let signal=1.0/(1.0+sqr(deviation/5.5))
-        power=max(power,signal)
-        if deviation<=2.0 {active=s.index}
-        if s.decoded {continue}
-        s.lock=sat(s.lock+dt*(deviation<=2.0?1.38:-2.1))
-        if s.lock>=1.0 {s.decoded=true bearings+=1 last=s.index}
+        s.azimuth = atan2(shipX - s.x, s.y - shipY)
+        s.khz = 445.0 + real(s.index) * 109.0 + real((file * 71 + 39 * s.index) % 85)
+        s.lock = 0.0
+        s.decoded = false
+    }
+    khz = 486.0
+    active = -1
+    tick = 0.0
+    attempts = 0
+    rescued = false
+    bearings = 0
+    error = 0.0
+    last = -1
+    started = false
+}
+
+pub fn tune(freq: real) {
+    khz = clamp(round(freq), 400.0, 800.0)
+    started = true
+}
+
+pub fn step(dt: real) {
+    if rescued {
+        return
+    }
+    tick += dt
+    active = -1
+    power = 0.0
+    each s in station {
+        let deviation = abs(khz - s.khz)
+        let signal = 1.0 / (1.0 + sqr(deviation / 5.5))
+        power = max(power, signal)
+        if deviation <= 2.0 {
+            active = s.index
+        }
+        if s.decoded {
+            continue
+        }
+        s.lock = sat(s.lock + dt * (deviation <= 2.0 ? 1.38 : -2.1))
+        if s.lock >= 1.0 {
+            s.decoded = true
+            bearings += 1
+            last = s.index
+        }
     }
     each k in sweep {
-        let x=real(k.index)
-        let n=sin(31.93*x+tick*32.1)*cos(x*4.79-tick*1.6)+.42*cos(x*.45+tick*4.2)
-        var v=.084+n*.052
+        let x = real(k.index)
+        let n = sin(31.93 * x + tick * 32.1) * cos(x * 4.79 - tick * 1.6) +
+            .42 * cos(x * .45 + tick * 4.2)
+        var v = .084 + n * .052
         for i in 0..3 {
-            let df=(x+400.0-station[i].khz)/4.2
-            v+=(station[i].decoded?.52:.81)/(1.0+df*df)
+            let df = (x + 400.0 - station[i].khz) / 4.2
+            v += (station[i].decoded ? .52 : .81) / (1.0 + df * df)
         }
-        k.strength=v
-        k.trace=power*(.66*sin(x*.145+tick*4.0)+.21*sin(x*.29+tick*8.0))+(1.0-power)*n*.38
+        k.strength = v
+        k.trace = power * (.66 * sin(x * .145 + tick * 4.0) +
+                .21 * sin(x * .29 + tick * 8.0)) + (1.0 - power) * n * .38
     }
 }
-pub fn mark(x:real,y:real)->bool{
-    guard bearings==3 && !rescued && attempts<3 else {return false}
-    error=sqrt(sqr(shipX-x)+sqr(shipY-y))
-    result[attempts*2]=x result[attempts*2+1]=y attempts+=1
-    rescued=error<=.041
+
+pub fn mark(x: real, y: real) -> bool {
+    guard bearings == 3 && !rescued && attempts < 3 else {
+        return false
+    }
+    error = sqrt(sqr(shipX - x) + sqr(shipY - y))
+    result[attempts * 2] = x
+    result[attempts * 2 + 1] = y
+    attempts += 1
+    rescued = error <= .041
     return rescued
 }
+
 test "find and locate the first vessel" {
     init()
     for i in 0..3 {
         tune(station[i].khz)
-        repeat 55 {step(1.0/60.0)}
+        repeat 55 {
+            step(1.0 / 60.0)
+        }
     }
-    assert bearings==3
-    assert !mark(.11,.23)
-    assert mark(.571,.412)
+    assert bearings == 3
+    assert !mark(.11, .23)
+    assert mark(.571, .412)
 }

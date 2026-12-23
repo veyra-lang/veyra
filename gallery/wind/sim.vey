@@ -2,11 +2,33 @@
 // Rows wrap vertically. Inlet velocity is prescribed, outlet copies the previous column.
 const W = 432
 const H = 216
-const N = W*H
-field f[N] { o:real, e:real, w:real, n:real, s:real, ne:real, nw:real, se:real, sw:real }
-field next[N] { o:real, e:real, w:real, n:real, s:real, ne:real, nw:real, se:real, sw:real }
-field flow[N] { x:real, y:real, rho:real, wall:int, curl:real }
-field dust[6800] { x:real, y:real }
+const N = W * H
+
+field f[N] {
+    o: real,
+    e: real,
+    w: real,
+    n: real,
+    s: real,
+    ne: real,
+    nw: real,
+    se: real,
+    sw: real
+}
+field next[N] {
+    o: real,
+    e: real,
+    w: real,
+    n: real,
+    s: real,
+    ne: real,
+    nw: real,
+    se: real,
+    sw: real
+}
+field flow[N] { x: real, y: real, rho: real, wall: int, curl: real }
+field dust[6800] { x: real, y: real }
+
 state inlet = 0.097
 state relax = 1.8292683
 state frame = 0
@@ -17,168 +39,198 @@ fn rand() -> real {
     seed ^= seed << 13
     seed ^= seed >>> 17
     seed ^= seed << 5
-    return real(seed >>> 8)*(1.0/16777216.0)
+    return real(seed >>> 8) * (1.0 / 16777216.0)
 }
 
-fn eq(i:int, u:real, v:real) {
-    let a = 1.0 - 1.5*(sqr(u)+sqr(v))
-    f[i].o = (4.0/9.0)*a
-    f[i].e = (a+3.0*u+4.5*sqr(u))/9.0
-    f[i].w = (a-3.0*u+4.5*sqr(u))/9.0
-    f[i].n = (a-3.0*v+4.5*sqr(v))/9.0
-    f[i].s = (a+3.0*v+4.5*sqr(v))/9.0
-    f[i].ne = (a+3.0*(u-v)+4.5*sqr(u-v))/36.0
-    f[i].sw = (a-3.0*(u-v)+4.5*sqr(u-v))/36.0
-    f[i].nw = (a-3.0*(u+v)+4.5*sqr(u+v))/36.0
-    f[i].se = (a+3.0*(u+v)+4.5*sqr(u+v))/36.0
+fn eq(i: int, u: real, v: real) {
+    let a = 1.0 - 1.5 * (sqr(u) + sqr(v))
+    f[i].o = (4.0 / 9.0) * a
+    f[i].e = (a + 3.0 * u + 4.5 * sqr(u)) / 9.0
+    f[i].w = (a - 3.0 * u + 4.5 * sqr(u)) / 9.0
+    f[i].n = (a - 3.0 * v + 4.5 * sqr(v)) / 9.0
+    f[i].s = (a + 3.0 * v + 4.5 * sqr(v)) / 9.0
+    f[i].ne = (a + 3.0 * (u - v) + 4.5 * sqr(u - v)) / 36.0
+    f[i].sw = (a - 3.0 * (u - v) + 4.5 * sqr(u - v)) / 36.0
+    f[i].nw = (a - 3.0 * (u + v) + 4.5 * sqr(u + v)) / 36.0
+    f[i].se = (a + 3.0 * (u + v) + 4.5 * sqr(u + v)) / 36.0
 }
 
-pub fn paint(x:int,y:int,r:int,value:int) {
-    for j in max(1,y-r)..min(H-1,y+r+1) {
-        for k in max(4,x-r)..min(W-4,x+r+1) {
-            if sqr(k-x)+sqr(j-y)<=sqr(r) {
-                let i=j*W+k
-                flow[i].wall=value
-                eq(i,0.0,0.0)
+pub fn paint(x: int, y: int, r: int, value: int) {
+    for j in max(1, y - r)..min(H - 1, y + r + 1) {
+        for k in max(4, x - r)..min(W - 4, x + r + 1) {
+            if sqr(k - x) + sqr(j - y) <= sqr(r) {
+                let i = j * W + k
+                flow[i].wall = value
+                eq(i, 0.0, 0.0)
             }
         }
     }
 }
 
-pub fn init(kind:int) {
-    frame=0
-    repairs=0
-    seed=891
+pub fn init(kind: int) {
+    frame = 0
+    repairs = 0
+    seed = 891
     each p in flow {
-        p.wall=0
-        p.x=inlet
-        p.y=0.0
-        p.curl=0.0
-        p.rho=1.0
-        let x=real(p.index%W)*.5
-        let y=real(p.index/W)*.5
+        p.wall = 0
+        p.x = inlet
+        p.y = 0.0
+        p.curl = 0.0
+        p.rho = 1.0
+        let x = real(p.index % W) * .5
+        let y = real(p.index / W) * .5
         // Break the symmetry with a transverse gust in the initial flow.
-        let gust=kind==3 ? 0.0 : .053*sin(x*.163)*exp(-sqr((y-53.0)/24.0))
-        eq(p.index,inlet,gust)
+        let gust = kind == 3 ? 0.0 : .053 * sin(x * .163) * exp(-sqr((y - 53.0) / 24.0))
+        eq(p.index, inlet, gust)
     }
-    if kind==0 {
-        paint(106,106,16,1)
-    } else if kind==1 {
+    if kind == 0 {
+        paint(106, 106, 16, 1)
+    } else if kind == 1 {
         for i in 0..110 {
-            let k=real(i)/110.0
-            let y=106+int(k*20.0 - 10.0*sin(pi*k))
-            paint(74+i,y,2+int(10.4*sqrt(k)*(1.0-k)*2.1),1)
+            let k = real(i) / 110.0
+            let y = 106 + int(k * 20.0 - 10.0 * sin(pi * k))
+            paint(74 + i, y, 2 + int(10.4 * sqrt(k) * (1.0 - k) * 2.1), 1)
         }
-    } else if kind==2 {
-        paint(88,110,14,1)
-        paint(146,68,16,1)
-        paint(146,148,16,1)
+    } else if kind == 2 {
+        paint(88, 110, 14, 1)
+        paint(146, 68, 16, 1)
+        paint(146, 148, 16, 1)
     }
-    each p in dust { p.x=rand()*432.0 p.y=rand()*216.0 }
+    each p in dust {
+        p.x = rand() * 432.0
+        p.y = rand() * 216.0
+    }
 }
 
 pub fn step() {
     // Collision. Reflect opposite populations at solid sites.
     each p in f {
-        let i=p.index
-        if flow[i].wall!=0 {
-            next[i].o=p.o
-            next[i].e=p.w next[i].w=p.e
-            next[i].n=p.s next[i].s=p.n
-            next[i].ne=p.sw next[i].nw=p.se
-            next[i].se=p.nw next[i].sw=p.ne
-            flow[i].x=0.0 flow[i].y=0.0
+        let i = p.index
+        if flow[i].wall != 0 {
+            next[i].o = p.o
+            next[i].e = p.w
+            next[i].w = p.e
+            next[i].n = p.s
+            next[i].s = p.n
+            next[i].ne = p.sw
+            next[i].nw = p.se
+            next[i].se = p.nw
+            next[i].sw = p.ne
+            flow[i].x = 0.0
+            flow[i].y = 0.0
             continue
         }
-        let rho=p.o+p.n+p.s+p.e+p.w+p.ne+p.nw+p.se+p.sw
-        let u=(p.e+p.ne+p.se-p.w-p.nw-p.sw)/rho
-        let v=(p.s+p.se+p.sw-p.n-p.ne-p.nw)/rho
-        if !(rho>0.45 && rho<1.6 && abs(u)<0.31 && abs(v)<0.31) {
-            eq(i,inlet,0.0)
-            repairs+=1
-            next[i].o=p.o next[i].e=p.e next[i].w=p.w
-            next[i].n=p.n next[i].s=p.s next[i].ne=p.ne next[i].nw=p.nw next[i].se=p.se next[i].sw=p.sw
-            flow[i].x=inlet flow[i].y=0.0 flow[i].rho=1.0
+        let rho = p.o + p.n + p.s + p.e + p.w + p.ne + p.nw + p.se + p.sw
+        let u = (p.e + p.ne + p.se - p.w - p.nw - p.sw) / rho
+        let v = (p.s + p.se + p.sw - p.n - p.ne - p.nw) / rho
+        if !(rho > 0.45 && rho < 1.6 && abs(u) < 0.31 && abs(v) < 0.31) {
+            eq(i, inlet, 0.0)
+            repairs += 1
+            next[i].o = p.o
+            next[i].e = p.e
+            next[i].w = p.w
+            next[i].n = p.n
+            next[i].s = p.s
+            next[i].ne = p.ne
+            next[i].nw = p.nw
+            next[i].se = p.se
+            next[i].sw = p.sw
+            flow[i].x = inlet
+            flow[i].y = 0.0
+            flow[i].rho = 1.0
             continue
         }
-        flow[i].x=u flow[i].y=v flow[i].rho=rho
-        let a=1.0-1.5*(sqr(u)+sqr(v))
-        let c=rho*(1.0/9.0)
-        let d=c*.25
-        next[i].o=mix(p.o,4.0*c*a,relax)
-        next[i].e=mix(p.e,c*(a+3.0*u+4.5*sqr(u)),relax)
-        next[i].w=mix(p.w,c*(a-3.0*u+4.5*sqr(u)),relax)
-        next[i].n=mix(p.n,c*(a-3.0*v+4.5*sqr(v)),relax)
-        next[i].s=mix(p.s,c*(a+3.0*v+4.5*sqr(v)),relax)
-        next[i].ne=mix(p.ne,d*(a+3.0*(u-v)+4.5*sqr(u-v)),relax)
-        next[i].sw=mix(p.sw,d*(a-3.0*(u-v)+4.5*sqr(u-v)),relax)
-        next[i].nw=mix(p.nw,d*(a-3.0*(u+v)+4.5*sqr(u+v)),relax)
-        next[i].se=mix(p.se,d*(a+3.0*(u+v)+4.5*sqr(u+v)),relax)
+        flow[i].x = u
+        flow[i].y = v
+        flow[i].rho = rho
+        let a = 1.0 - 1.5 * (sqr(u) + sqr(v))
+        let c = rho * (1.0 / 9.0)
+        let d = c * .25
+        next[i].o = mix(p.o, 4.0 * c * a, relax)
+        next[i].e = mix(p.e, c * (a + 3.0 * u + 4.5 * sqr(u)), relax)
+        next[i].w = mix(p.w, c * (a - 3.0 * u + 4.5 * sqr(u)), relax)
+        next[i].n = mix(p.n, c * (a - 3.0 * v + 4.5 * sqr(v)), relax)
+        next[i].s = mix(p.s, c * (a + 3.0 * v + 4.5 * sqr(v)), relax)
+        next[i].ne = mix(p.ne, d * (a + 3.0 * (u - v) + 4.5 * sqr(u - v)), relax)
+        next[i].sw = mix(p.sw, d * (a - 3.0 * (u - v) + 4.5 * sqr(u - v)), relax)
+        next[i].nw = mix(p.nw, d * (a - 3.0 * (u + v) + 4.5 * sqr(u + v)), relax)
+        next[i].se = mix(p.se, d * (a + 3.0 * (u + v) + 4.5 * sqr(u + v)), relax)
     }
     // Pull from neighbours. No in-place streaming, so traversal order cannot change the result.
     for y in 0..H {
-        let up=((y+H-1)%H)*W
-        let down=((y+1)%H)*W
-        let j=y*W
-        let wave=0.0
-        eq(j,inlet,wave)
+        let up = ((y + H - 1) % H) * W
+        let down = ((y + 1) % H) * W
+        let j = y * W
+        let wave = 0.0
+        eq(j, inlet, wave)
         for x in 1..W {
-            let i=j+x
-            let right=min(i+1,j+W-1)
-            let xr=min(x+1,W-1)
-            f[i].o=next[i].o
-            f[i].e=next[i-1].e
-            f[i].w=next[right].w
-            f[i].s=next[up+x].s
-            f[i].n=next[down+x].n
-            f[i].se=next[up+x-1].se
-            f[i].sw=next[up+xr].sw
-            f[i].ne=next[down+x-1].ne
-            f[i].nw=next[down+xr].nw
-            flow[i].curl=0.5*(flow[right].y-flow[i-1].y-flow[down+x].x+flow[up+x].x)
+            let i = j + x
+            let right = min(i + 1, j + W - 1)
+            let xr = min(x + 1, W - 1)
+            f[i].o = next[i].o
+            f[i].e = next[i - 1].e
+            f[i].w = next[right].w
+            f[i].s = next[up + x].s
+            f[i].n = next[down + x].n
+            f[i].se = next[up + x - 1].se
+            f[i].sw = next[up + xr].sw
+            f[i].ne = next[down + x - 1].ne
+            f[i].nw = next[down + xr].nw
+            flow[i].curl = 0.5 * (flow[right].y -
+                    flow[i - 1].y - flow[down + x].x + flow[up + x].x)
         }
     }
-    frame+=1
+    frame += 1
 }
 
-pub fn advance(n:int) {
-    repeat n { step() }
-    if n > 16 { return }
+pub fn advance(n: int) {
+    repeat n {
+        step()
+    }
+    if n > 16 {
+        return
+    }
     each p in dust {
-        let i=clamp(int(p.y),0,H-1)*W+clamp(int(p.x),0,W-1)
-        p.x+=flow[i].x*real(n)*1.6
-        p.y+=flow[i].y*real(n)*1.6
-        if p.x>=431.0 || p.x<0.0 || p.y>=215.0 || p.y<0.0 || flow[i].wall!=0 || rand()<.001 {
-            p.x=rand()*2.0 p.y=rand()*215.0
+        let i = clamp(int(p.y), 0, H - 1) * W + clamp(int(p.x), 0, W - 1)
+        p.x += flow[i].x * real(n) * 1.6
+        p.y += flow[i].y * real(n) * 1.6
+        if p.x >= 431.0 || p.x < 0.0 || p.y >= 215.0 ||
+            p.y < 0.0 || flow[i].wall != 0 || rand() < .001 {
+            p.x = rand() * 2.0
+            p.y = rand() * 215.0
         }
     }
 }
 
 // Integrate short streamlines through the actual cell velocities. The view
 // draws these as device-resolution paths, independent of the lattice pitch.
-field stream[128*223] { x:real, y:real, speed:real }
-pub fn trace(){
+field stream[128 * 223] { x: real, y: real, speed: real }
+
+pub fn trace() {
     for j in 0..128 {
-        var x=0.5
-        var y=(real(j)+.5)*216.0/128.0
+        var x = 0.5
+        var y = (real(j) + .5) * 216.0 / 128.0
         for i in 0..223 {
-            let at=j*223+i
-            let k=int(y)*W+int(x)
-            stream[at].x=x stream[at].y=y
-            if x<0.0 || x>=431.0 || y<0.0 || y>=215.0 || flow[k].wall!=0 {
-                stream[at].speed=-1.0
-                x=-1.0
+            let at = j * 223 + i
+            let k = int(y) * W + int(x)
+            stream[at].x = x
+            stream[at].y = y
+            if x < 0.0 || x >= 431.0 || y < 0.0 || y >= 215.0 || flow[k].wall != 0 {
+                stream[at].speed = -1.0
+                x = -1.0
                 continue
             }
-            let fx=fract(x)
-            let fy=fract(y)
-            let ux=mix(mix(flow[k].x,flow[k+1].x,fx),mix(flow[k+W].x,flow[k+W+1].x,fx),fy)
-            let uy=mix(mix(flow[k].y,flow[k+1].y,fx),mix(flow[k+W].y,flow[k+W+1].y,fx),fy)
-            let speed=sqrt(sqr(ux)+sqr(uy))
-            let sc=2.1 / max(.002,speed)
-            stream[at].speed=speed
-            x+=ux*sc
-            y+=uy*sc
+            let fx = fract(x)
+            let fy = fract(y)
+            let ux = mix(mix(flow[k].x, flow[k + 1].x, fx),
+                mix(flow[k + W].x, flow[k + W + 1].x, fx), fy)
+            let uy = mix(mix(flow[k].y, flow[k + 1].y, fx),
+                mix(flow[k + W].y, flow[k + W + 1].y, fx), fy)
+            let speed = sqrt(sqr(ux) + sqr(uy))
+            let sc = 2.1 / max(.002, speed)
+            stream[at].speed = speed
+            x += ux * sc
+            y += uy * sc
         }
     }
 }

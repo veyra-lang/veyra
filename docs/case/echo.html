@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Time-loop heist / 04</span></div>
       <section class="top"><div><h1>Second Take</h1><p class="intro">You have twelve seconds to rob a bank. Hire your past selves.</p><div class="row"><a class="btn" href="../d/echo/index.html">Play Second Take ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/echo/index.html" aria-label="Launch Second Take"><img width="1120" height="630" alt="Second Take in a browser" src="../assets/echo.jpg"></a></section>
-      <div class="numbers"><div><b>92</b><small>Veyra code lines</small></div><div><b>3,695 B</b><small>Wasm with metadata</small></div><div><b>28.2 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>127</b><small>Veyra code lines</small></div><div><b>3,695 B</b><small>Wasm with metadata</small></div><div><b>28.2 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>cut · the previous take</h2><p>At 60 samples per second, twelve seconds fit in 720 rows. Only x and y are recorded. Holding the last row after a cut lets the earlier thief stay on a plate while the next one walks through the door.</p><h2>What to try</h2><p>Stand on plate one and cut early. Wait in the next take until your recorded self reaches it. Undo that take before moving, then choose a different route.</p>
           <h2>When to choose it</h2><p>Saving one whole scene per frame would preserve cosmetic details as well as coordinates. Here five position tracks cost 28,800 bytes. A TypeScript implementation can use the same two Float32Array columns.</p><h2>Limits</h2><p>Each ghost follows the captured positions. It does not negotiate a new path when the player changes the situation.</p>
@@ -42,99 +42,136 @@
 <span class="lit-keyword">const</span> ACTORS = <span class="lit-value">5</span>
 <span class="lit-keyword">const</span> WIDTH = <span class="lit-value">960.0</span>
 <span class="lit-keyword">const</span> HEIGHT = <span class="lit-value">392.0</span>
-<span class="lit-keyword">field</span> film[FRAMES*ACTORS] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> actor[ACTORS] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> plate[<span class="lit-value">3</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, wall:<span class="lit-type">real</span>, gap:<span class="lit-type">real</span>, open:<span class="lit-type">bool</span> }
-<span class="lit-keyword">state</span> take=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> tick=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> stage=<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> gates=<span class="lit-value">2</span>
-<span class="lit-keyword">state</span> won=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> recording=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> alarm=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> failed=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> lootX=<span class="lit-value">887.0</span>
-<span class="lit-keyword">state</span> lootY=<span class="lit-value">196.0</span>
+
+<span class="lit-keyword">field</span> film[FRAMES * ACTORS] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span> }
+<span class="lit-keyword">field</span> actor[ACTORS] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span> }
+<span class="lit-keyword">field</span> plate[<span class="lit-value">3</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, wall: <span class="lit-type">real</span>, gap: <span class="lit-type">real</span>, open: <span class="lit-type">bool</span> }
+
+<span class="lit-keyword">state</span> take = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> tick = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> stage = <span class="lit-value">1</span>
+<span class="lit-keyword">state</span> gates = <span class="lit-value">2</span>
+<span class="lit-keyword">state</span> won = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> recording = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> alarm = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> failed = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> lootX = <span class="lit-value">887.0</span>
+<span class="lit-keyword">state</span> lootY = <span class="lit-value">196.0</span>
 
 <span class="lit-keyword">fn</span> <span class="lit-call">rewind</span>() {
-    tick=<span class="lit-value">0</span> recording=<span class="lit-keyword">false</span> alarm=<span class="lit-keyword">false</span>
-    <span class="lit-keyword">each</span> a <span class="lit-keyword">in</span> actor { a.x=<span class="lit-value">53.0</span> a.y=<span class="lit-value">196.0</span> }
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> plate { p.open=<span class="lit-keyword">false</span> }
+    tick = <span class="lit-value">0</span>
+    recording = <span class="lit-keyword">false</span>
+    alarm = <span class="lit-keyword">false</span>
+    <span class="lit-keyword">each</span> a <span class="lit-keyword">in</span> actor {
+        a.x = <span class="lit-value">53.0</span>
+        a.y = <span class="lit-value">196.0</span>
+    }
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> plate {
+        p.open = <span class="lit-keyword">false</span>
+    }
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(scene:<span class="lit-type">int</span>=<span class="lit-value">1</span>) {
-    stage=<span class="lit-call">clamp</span>(scene,<span class="lit-value">1</span>,<span class="lit-value">3</span>)
-    take=<span class="lit-value">0</span> won=<span class="lit-keyword">false</span> failed=<span class="lit-keyword">false</span>
-    gates=stage==<span class="lit-value">3</span>?<span class="lit-value">3</span>:<span class="lit-value">2</span>
-    lootY=stage==<span class="lit-value">1</span>?<span class="lit-value">196.0</span>:stage==<span class="lit-value">2</span>?<span class="lit-value">88.0</span>:<span class="lit-value">302.0</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(scene: <span class="lit-type">int</span> = <span class="lit-value">1</span>) {
+    stage = <span class="lit-call">clamp</span>(scene, <span class="lit-value">1</span>, <span class="lit-value">3</span>)
+    take = <span class="lit-value">0</span>
+    won = <span class="lit-keyword">false</span>
+    failed = <span class="lit-keyword">false</span>
+    gates = stage == <span class="lit-value">3</span> ? <span class="lit-value">3</span> : <span class="lit-value">2</span>
+    lootY = stage == <span class="lit-value">1</span> ? <span class="lit-value">196.0</span> : stage == <span class="lit-value">2</span> ? <span class="lit-value">88.0</span> : <span class="lit-value">302.0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..gates {
-        <span class="lit-keyword">let</span> span=WIDTH / <span class="lit-type">real</span>(gates+<span class="lit-value">1</span>)
-        plate[i].x=span * (.<span class="lit-value">52</span>+<span class="lit-type">real</span>(i))
-        plate[i].y=i%<span class="lit-value">2</span>==<span class="lit-value">0</span>?<span class="lit-value">79.0</span>:<span class="lit-value">313.0</span>
-        plate[i].wall=span*<span class="lit-type">real</span>(i+<span class="lit-value">1</span>)
-        plate[i].gap=stage==<span class="lit-value">1</span>?<span class="lit-value">196.0</span>:i%<span class="lit-value">2</span>==<span class="lit-value">0</span>?<span class="lit-value">271.0</span>:<span class="lit-value">119.0</span>
+        <span class="lit-keyword">let</span> span = WIDTH / <span class="lit-type">real</span>(gates + <span class="lit-value">1</span>)
+        plate[i].x = span * (.<span class="lit-value">52</span> + <span class="lit-type">real</span>(i))
+        plate[i].y = i % <span class="lit-value">2</span> == <span class="lit-value">0</span> ? <span class="lit-value">79.0</span> : <span class="lit-value">313.0</span>
+        plate[i].wall = span * <span class="lit-type">real</span>(i + <span class="lit-value">1</span>)
+        plate[i].gap = stage == <span class="lit-value">1</span> ? <span class="lit-value">196.0</span> : i % <span class="lit-value">2</span> == <span class="lit-value">0</span> ? <span class="lit-value">271.0</span> : <span class="lit-value">119.0</span>
     }
     <span class="lit-call">rewind</span>()
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cut</span>() {
-    <span class="lit-keyword">guard</span> !won &amp;&amp; tick&gt;<span class="lit-value">0</span> &amp;&amp; !failed <span class="lit-keyword">else</span> { <span class="lit-keyword">return</span> }
-    <span class="lit-keyword">if</span> take+<span class="lit-value">1</span>==ACTORS { failed=<span class="lit-keyword">true</span> recording=<span class="lit-keyword">false</span> <span class="lit-keyword">return</span> }
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> tick..FRAMES {
-        <span class="lit-keyword">let</span> j=take*FRAMES+i
-        film[j].x=actor[take].x
-        film[j].y=actor[take].y
+    <span class="lit-keyword">guard</span> !won &amp;&amp; tick &gt; <span class="lit-value">0</span> &amp;&amp; !failed <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
     }
-    take+=<span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> take + <span class="lit-value">1</span> == ACTORS {
+        failed = <span class="lit-keyword">true</span>
+        recording = <span class="lit-keyword">false</span>
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> tick..FRAMES {
+        <span class="lit-keyword">let</span> j = take * FRAMES + i
+        film[j].x = actor[take].x
+        film[j].y = actor[take].y
+    }
+    take += <span class="lit-value">1</span>
     <span class="lit-call">rewind</span>()
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">undo</span>() {
-    <span class="lit-keyword">if</span> won { <span class="lit-keyword">return</span> }
-    <span class="lit-keyword">if</span> tick==<span class="lit-value">0</span> &amp;&amp; take&gt;<span class="lit-value">0</span> { take-=<span class="lit-value">1</span> }
-    failed=<span class="lit-keyword">false</span>
+    <span class="lit-keyword">if</span> won {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">if</span> tick == <span class="lit-value">0</span> &amp;&amp; take &gt; <span class="lit-value">0</span> {
+        take -= <span class="lit-value">1</span>
+    }
+    failed = <span class="lit-keyword">false</span>
     <span class="lit-call">rewind</span>()
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">clear</span>(px:<span class="lit-type">real</span>,py:<span class="lit-type">real</span>)-&gt;<span class="lit-type">bool</span> {
+<span class="lit-keyword">fn</span> <span class="lit-call">clear</span>(px: <span class="lit-type">real</span>, py: <span class="lit-type">real</span>) -&gt; <span class="lit-type">bool</span> {
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..gates {
-        <span class="lit-keyword">if</span> <span class="lit-call">abs</span>(px-plate[i].wall)&lt;<span class="lit-value">19.0</span> {
-            <span class="lit-keyword">if</span> !plate[i].open || <span class="lit-call">abs</span>(py-plate[i].gap)&gt;<span class="lit-value">54.0</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+        <span class="lit-keyword">if</span> <span class="lit-call">abs</span>(px - plate[i].wall) &lt; <span class="lit-value">19.0</span> {
+            <span class="lit-keyword">if</span> !plate[i].open || <span class="lit-call">abs</span>(py - plate[i].gap) &gt; <span class="lit-value">54.0</span> {
+                <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+            }
         }
     }
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dx:<span class="lit-type">real</span>,dy:<span class="lit-type">real</span>) {
-    <span class="lit-keyword">guard</span> !won &amp;&amp; !failed <span class="lit-keyword">else</span> { <span class="lit-keyword">return</span> }
-    <span class="lit-keyword">let</span> mag=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx)+<span class="lit-call">sqr</span>(dy))
-    <span class="lit-keyword">if</span> mag&gt;<span class="lit-value">0.0</span> { recording=<span class="lit-keyword">true</span> }
-    <span class="lit-keyword">guard</span> recording <span class="lit-keyword">else</span> { <span class="lit-keyword">return</span> }
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dx: <span class="lit-type">real</span>, dy: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">guard</span> !won &amp;&amp; !failed <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">let</span> mag = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx) + <span class="lit-call">sqr</span>(dy))
+    <span class="lit-keyword">if</span> mag &gt; <span class="lit-value">0.0</span> {
+        recording = <span class="lit-keyword">true</span>
+    }
+    <span class="lit-keyword">guard</span> recording <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..take {
-        <span class="lit-keyword">let</span> frame=j*FRAMES+tick
-        actor[j].x=film[frame].x
-        actor[j].y=film[frame].y
+        <span class="lit-keyword">let</span> frame = j * FRAMES + tick
+        actor[j].x = film[frame].x
+        actor[j].y = film[frame].y
     }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..gates {
-        <span class="lit-keyword">var</span> down=<span class="lit-keyword">false</span>
+        <span class="lit-keyword">var</span> down = <span class="lit-keyword">false</span>
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..=take {
-            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(actor[j].x-plate[i].x)+<span class="lit-call">sqr</span>(actor[j].y-plate[i].y)&lt;<span class="lit-call">sqr</span>(<span class="lit-value">32.0</span>) { down=<span class="lit-keyword">true</span> }
+            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(actor[j].x - plate[i].x) + <span class="lit-call">sqr</span>(actor[j].y - plate[i].y) &lt; <span class="lit-call">sqr</span>(<span class="lit-value">32.0</span>) {
+                down = <span class="lit-keyword">true</span>
+            }
         }
-        plate[i].open=down
+        plate[i].open = down
     }
-    <span class="lit-keyword">let</span> nx=actor[take].x+dx/<span class="lit-call">max</span>(mag,<span class="lit-value">1.0</span>)*<span class="lit-value">3.6</span> |&gt; <span class="lit-call">clamp</span>(<span class="lit-value">16.0</span>,WIDTH-<span class="lit-value">16.0</span>)
-    <span class="lit-keyword">let</span> ny=actor[take].y+dy/<span class="lit-call">max</span>(mag,<span class="lit-value">1.0</span>)*<span class="lit-value">3.6</span> |&gt; <span class="lit-call">clamp</span>(<span class="lit-value">16.0</span>,HEIGHT-<span class="lit-value">16.0</span>)
-    <span class="lit-keyword">if</span> <span class="lit-call">clear</span>(nx,actor[take].y) { actor[take].x=nx }
-    <span class="lit-keyword">if</span> <span class="lit-call">clear</span>(actor[take].x,ny) { actor[take].y=ny }
-    <span class="lit-keyword">let</span> idx=take*FRAMES+tick
-    film[idx].x=actor[take].x
-    film[idx].y=actor[take].y
-    tick+=<span class="lit-value">1</span>
-    <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(actor[take].x-lootX)+<span class="lit-call">sqr</span>(actor[take].y-lootY)&lt;<span class="lit-call">sqr</span>(<span class="lit-value">34.0</span>) {
-        won=<span class="lit-keyword">true</span>
-        recording=<span class="lit-keyword">false</span>
+    <span class="lit-keyword">let</span> nx = actor[take].x + dx / <span class="lit-call">max</span>(mag, <span class="lit-value">1.0</span>) * <span class="lit-value">3.6</span> |&gt; <span class="lit-call">clamp</span>(<span class="lit-value">16.0</span>, WIDTH - <span class="lit-value">16.0</span>)
+    <span class="lit-keyword">let</span> ny = actor[take].y + dy / <span class="lit-call">max</span>(mag, <span class="lit-value">1.0</span>) * <span class="lit-value">3.6</span> |&gt; <span class="lit-call">clamp</span>(<span class="lit-value">16.0</span>, HEIGHT - <span class="lit-value">16.0</span>)
+    <span class="lit-keyword">if</span> <span class="lit-call">clear</span>(nx, actor[take].y) {
+        actor[take].x = nx
     }
-    <span class="lit-keyword">if</span> tick==FRAMES &amp;&amp; !won { <span class="lit-call">cut</span>() }
+    <span class="lit-keyword">if</span> <span class="lit-call">clear</span>(actor[take].x, ny) {
+        actor[take].y = ny
+    }
+    <span class="lit-keyword">let</span> idx = take * FRAMES + tick
+    film[idx].x = actor[take].x
+    film[idx].y = actor[take].y
+    tick += <span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(actor[take].x - lootX) + <span class="lit-call">sqr</span>(actor[take].y - lootY) &lt; <span class="lit-call">sqr</span>(<span class="lit-value">34.0</span>) {
+        won = <span class="lit-keyword">true</span>
+        recording = <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> tick == FRAMES &amp;&amp; !won {
+        <span class="lit-call">cut</span>()
+    }
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="runes.html">Next · Runeweaver →</a></div>
     </article></main>

@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-OhPueFnAwCSrzOKesko1YU4j3r1APO2/tCJj338EcLY=' 'sha256-nYldVOBEFqkbzBti249gnGVPT2NSvSM9teqLJ13VhlI='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-y6TCVPtGAz4qXgmFdUu11bSeg6ySo6IHlpaZfQaDBbU=' 'sha256-nYldVOBEFqkbzBti249gnGVPT2NSvSM9teqLJ13VhlI='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Playground · Veyra</title><meta name="description" content="Compile Veyra to WebAssembly, inspect storage or step through a program. No account or build tools needed."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/lab/"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Playground · Veyra"><meta property="og:description" content="Compile Veyra to WebAssembly, inspect storage or step through a program. No account or build tools needed."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.lab{padding:42px 0 70px}
@@ -67,7 +67,9 @@ pub fn main(n: int = 10) -> int {
     return total
 }
 
-test "default" { assert main() == 385 }
+test "default" {
+    assert main() == 385
+}
 `},{id:"properties",name:"Generate test inputs",description:"Press Test for 768 reproducible inputs, including signed limits. Change the clamp upper bound to 256 to see a failing case.",source:`// Check the boundaries and the relationship between two operations.
 pub fn clampByte(n: int) -> int = clamp(n, 0, 255)
 
@@ -86,6 +88,7 @@ test "monotone" for a, b in samples(256) {
     }
 }
 `},{id:"debug",name:"Debug an out-of-range index",description:"Step through the loop. The ninth write is outside the buffer. Set the argument to 8, then run again.",source:`buffer distance: int[8]
+
 state total = 0
 
 pub fn walk(count: int = 5) -> int {
@@ -101,80 +104,172 @@ test "three steps" {
     assert walk(3) == 6
     assert distance[2] == 3
 }
-`,entry:"walk",args:"9"},{id:"island",name:"A voxel island",description:"Build a hill, stamp an ore deposit and count the quads after greedy meshing.",source:`world Isle[48,32,48] chunk 16 { air, rock, turf, ore, cedar }
+`,entry:"walk",args:"9"},{id:"island",name:"A voxel island",description:"Build a hill, stamp an ore deposit and count the quads after greedy meshing.",source:`world Isle[48, 32, 48] chunk 16 { air, rock, turf, ore, cedar }
 
 pub fn main() -> int {
-    for x,z in Isle {
-        let hill = 10.0 - real(sqr(x-24)+sqr(z-24)) * 0.02
-        let h = int(hill + 4.0 * Isle.noise(real(x)*0.13,real(z)*0.13,42))
-        if h>0 {
-            Isle.fill(x,0,z, x+1,h,z+1, Isle.rock)
-            Isle[x,h,z] = Isle.turf
+    for x, z in Isle {
+        let hill = 10.0 - real(sqr(x - 24) + sqr(z - 24)) * 0.02
+        let h = int(hill + 4.0 * Isle.noise(real(x) * 0.13, real(z) * 0.13, 42))
+        if h > 0 {
+            Isle.fill(x, 0, z, x + 1, h, z + 1, Isle.rock)
+            Isle[x, h, z] = Isle.turf
         }
     }
-    Isle.ball(23,5,21,3,Isle.ore)
-    let y = Isle.top(24,24)+1
-    Isle.line(24,y,24,24,y+5,24,Isle.cedar)
+    Isle.ball(23, 5, 21, 3, Isle.ore)
+    let y = Isle.top(24, 24) + 1
+    Isle.line(24, y, 24, 24, y + 5, 24, Isle.cedar)
     var quads = 0
-    for part in Isle.dirty { quads += Isle.mesh(part) }
+    for part in Isle.dirty {
+        quads += Isle.mesh(part)
+    }
     return quads
 }
 `},{id:"island-art",name:"The home page",description:"Change the seed and compare the block count. The renderer on the home page reads the land columns.",source:`// An isometric archipelago. The host chooses how to ink each column.
 // The rotor and wind streaks use a separate clock from terrain generation.
-const N=54
-field land[N*N] { top:int, root:int, grass:int, tree:int }
-field wind[196] { x:real, y:real, len:real, v:real }
-state seed=7
-state blocks=0
-state angle=0.0
-state speed=.53
-fn random()->real {
-    seed^=seed<<13 seed^=seed>>>17 seed^=seed<<5
-    return real(seed>>>8)/16777216.0
+const N = 54
+
+field land[N * N] { top: int, root: int, grass: int, tree: int }
+field wind[196] { x: real, y: real, len: real, v: real }
+
+state seed = 7
+state blocks = 0
+state angle = 0.0
+state speed = .53
+state gust = 0.0
+state history = 0
+state cursor = 0
+
+field edit[96] { cell: int, height: int, tree: int, tint: int }
+
+fn random() -> real {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return real(seed >>> 8) / 16777216.0
 }
-fn mound(x:real,z:real,x0:real,z0:real,width:real,depth:real)->real =
-    (1.0-sqr((x-x0)/width)-sqr((z-z0)/depth))*min(width,depth)
-pub fn grow(key:int=78){
-    seed=key blocks=0
+
+fn mound(x: real, z: real, x0: real, z0: real, width: real, depth: real) -> real =
+    (1.0 - sqr((x - x0) / width) - sqr((z - z0) / depth)) * min(width, depth)
+
+pub fn grow(key: int = 78) {
+    seed = key
+    history = 0
+    cursor = 0
+    gust = 0.0
+    blocks = 0
     each cell in land {
-        let x=real(cell.index%N)
-        let z=real(cell.index/N)
-        var r=mound(x,z,24,24,15,12)
-        r=max(r,mound(x,z,15,18,8,7))
-        r=max(r,mound(x,z,29,30,7.6,8.0))
-        r=max(r,mound(x,z,33,8,5.6,5.3))
-        r=max(r,mound(x,z,8,36,6.6,5.8))
-        r=max(r,mound(x,z,46,22,3.8,4.0))
-        let p=real(key)*.1
-        let scale=sin(x*.55+p)*.93+sin(z*.72)*1.12+cos(z*.34-x*.48+p)*1.31
-        let cliff=r+scale+(random()-.5)*2.5
-        let fieldHeight=sat(1.0-r*.085)
-        let y=10+int(round(scale*fieldHeight*1.1))+int(min(0.0,cliff-5.0)*1.4)
-        let top=abs(x-24.0)<5.0 && abs(z-23.0)<5.0?10:y
-        let hang=sqrt(sat(cliff*.067))*(8.0+10.0*random())
-        let low=min(top-1,int(5.5+scale*.79-hang-random()*3.4))
-        let path=abs(x-(24.0+sin(z*.41)*1.9))<1.46 && z>24.0
-        cell.top=cliff>0.0?top:-100
-        cell.root=low
-        cell.grass=path?3:random()<.071?2:random()<.43?1:0
-        cell.tree=cliff>2.7 && (abs(x-24.0)>6.0 || abs(z-22.0)>6.0) && !path && random()<.125?1+int(random()*7.0):0
-        blocks+=max(0,cell.top-cell.root)
+        let x = real(cell.index % N)
+        let z = real(cell.index / N)
+        var r = mound(x, z, 24, 24, 15, 12)
+        r = max(r, mound(x, z, 15, 18, 8, 7))
+        r = max(r, mound(x, z, 29, 30, 7.6, 8.0))
+        r = max(r, mound(x, z, 33, 8, 5.6, 5.3))
+        r = max(r, mound(x, z, 8, 36, 6.6, 5.8))
+        r = max(r, mound(x, z, 46, 22, 3.8, 4.0))
+        let p = real(key) * .1
+        let scale = sin(x * .55 + p) * .93 + sin(z * .72) * 1.12 +
+            cos(z * .34 - x * .48 + p) * 1.31
+        let cliff = r + scale + (random() - .5) * 2.5
+        let fieldHeight = sat(1.0 - r * .085)
+        let y = 10 + int(round(scale * fieldHeight * 1.1)) +
+            int(min(0.0, cliff - 5.0) * 1.4)
+        let top = abs(x - 24.0) < 5.0 && abs(z - 23.0) < 5.0 ? 10 : y
+        let hang = sqrt(sat(cliff * .067)) * (8.0 + 10.0 * random())
+        let low = min(top - 1, int(5.5 + scale * .79 - hang - random() * 3.4))
+        let path = abs(x - (24.0 + sin(z * .41) * 1.9)) < 1.46 && z > 24.0
+        cell.top = cliff > 0.0 ? top : -100
+        cell.root = low
+        cell.grass = path ? 3 : random() < .071 ? 2 : random() < .43 ? 1 : 0
+        cell.tree = cliff > 2.7 && (abs(x - 24.0) > 6.0 || abs(z - 22.0) > 6.0) &&
+            !path && random() < .125 ? 1 + int(random() * 7.0) : 0
+        blocks += max(0, cell.top - cell.root)
     }
     each f in wind {
-        f.x=random()*900.0-60.0 f.y=random()*558.0
-        f.len=4.0+random()*32.0 f.v=55.0+random()*98.0
+        f.x = random() * 900.0 - 60.0
+        f.y = random() * 558.0
+        f.len = 4.0 + random() * 32.0
+        f.v = 55.0 + random() * 98.0
     }
 }
-pub fn advance(dt:real,force:real){
-    speed=mix(speed,force,sat(dt*3.0))
-    angle+=speed*dt
-    if angle>360deg {angle-=360deg}
+
+pub fn advance(dt: real, force: real) {
+    gust = max(0.0, gust - dt * 1.4)
+    speed = mix(speed, force + gust * gust, sat(dt * 3.0))
+    angle += speed * dt
+    if angle > 360deg {
+        angle -= 360deg
+    }
     each p in wind {
-        p.x+=dt*speed*p.v
-        if p.x>846.0 {p.x-=930.0}
+        p.x += dt * speed * p.v
+        if p.x > 846.0 {
+            p.x -= 930.0
+        }
     }
 }
-pub fn main()->int {grow() return blocks}
+
+pub fn spin() {
+    gust = 3.25
+    angle += 0.28
+}
+
+pub fn editable(i: int, tool: int) -> bool {
+    guard i >= 0 && i < N * N && land[i].top > -80 else {
+        return false
+    }
+    let nearMill = abs(i % N - 24) <= 2 && abs(i / N - 22) <= 2
+    if nearMill {
+        return false
+    }
+    if tool == 0 {
+        return land[i].top < 18
+    }
+    if tool == 1 {
+        return land[i].top > land[i].root + 1
+    }
+    return tool == 2
+}
+
+pub fn sculpt(i: int, tool: int) -> bool {
+    guard editable(i, tool) else {
+        return false
+    }
+    edit[cursor].cell = i
+    edit[cursor].height = land[i].top
+    edit[cursor].tree = land[i].tree
+    edit[cursor].tint = land[i].grass
+    cursor = (cursor + 1) % 96
+    history = min(history + 1, 96)
+
+    if tool == 2 {
+        land[i].tree = land[i].tree == 0 ? 3 + (i & 3) : 0
+    } else {
+        let amount = tool == 0 ? 1 : -1
+        land[i].top += amount
+        blocks += amount
+        land[i].grass = tool == 0 ? 3 : 1
+        land[i].tree = 0
+    }
+    return true
+}
+
+pub fn undo() -> int {
+    guard history > 0 else {
+        return -1
+    }
+    history -= 1
+    cursor = (cursor + 95) % 96
+    let i = edit[cursor].cell
+    blocks += edit[cursor].height - land[i].top
+    land[i].top = edit[cursor].height
+    land[i].tree = edit[cursor].tree
+    land[i].grass = edit[cursor].tint
+    return i
+}
+
+pub fn main() -> int {
+    grow()
+    return blocks
+}
 `},{id:"xor",name:"Learn XOR",description:"Train a two-input network. main returns its largest absolute error across the four cases.",source:`// Four training cases. Expected predictions: close to 0, 1, 1, 0.
 net Gate[2] {
     8 tanh
@@ -206,40 +301,45 @@ pub fn main() -> real {
 }
 `},{id:"attention",name:"Causal attention",description:"Three tokens and one head. Inspect the result of the third query.",source:`// One causal attention head with three tokens and four features per key.
 // No token can read a value to its right.
-tensor q[3,4]
-tensor k[3,4]
-tensor v[3,1]
-tensor out[3,1]
+tensor q[3, 4]
+tensor k[3, 4]
+tensor v[3, 1]
+tensor out[3, 1]
 
 pub fn main() -> real {
     for i in 0..3 {
-        q[i,i] = 1.0
-        k[i,i] = 2.0
-        v[i,0] = real(i+1)
+        q[i, i] = 1.0
+        k[i, i] = 2.0
+        v[i, 0] = real(i + 1)
     }
     causal(q, k, v, out)
-    return out[2,0]
+    return out[2, 0]
 }
 `},{id:"classifier",name:"Affine classifier",description:"Choose the winning class for three scores using affine, softmax and argmax.",source:`// Classify a direction by comparing it with three learned or hand-coded axes.
-tensor features[1,3]
-tensor axes[3,3]
+tensor features[1, 3]
+tensor axes[3, 3]
 tensor bias[3]
-tensor scores[1,3]
+tensor scores[1, 3]
 tensor probabilities[3]
 
 pub fn main() -> int {
-    features[0,0] = -1.0
-    features[0,1] = 2.5
-    features[0,2] = 0.0
-    for i in 0..3 { axes[i,i] = 1.0 }
+    features[0, 0] = -1.0
+    features[0, 1] = 2.5
+    features[0, 2] = 0.0
+    for i in 0..3 {
+        axes[i, i] = 1.0
+    }
     affine(features, axes, bias, scores)
     softmax(scores)
-    for i in 0..3 { probabilities[i] = scores[0,i] }
+    for i in 0..3 {
+        probabilities[i] = scores[0, i]
+    }
     return argmax(probabilities)
 }
 `},{id:"prediction",name:"Predict client input",description:"Edit the flight equations and check the wire test. The complete interactive example is in the network guide.",source:`// Authoritative snapshots contain all four variables that affect the next tick.
 packet Keys[42] { seq: int, ax: real, ay: real }
 packet Frame[43] { seq: int, px: real, py: real, dx: real, dy: real }
+
 state x = 0.39
 state y = 0.48
 state vx = 0.0
@@ -251,8 +351,12 @@ pub fn step(ax: real, ay: real) {
     vy = clamp(vy * 0.946 + ay * 0.00072, -0.02, 0.02)
     x = clamp(x + vx, 0.045, 0.955)
     y = clamp(y + vy, 0.075, 0.925)
-    if x == 0.045 || x == 0.955 { vx = -vx * 0.4 }
-    if y == 0.075 || y == 0.925 { vy = -vy * 0.4 }
+    if x == 0.045 || x == 0.955 {
+        vx = -vx * 0.4
+    }
+    if y == 0.075 || y == 0.925 {
+        vy = -vy * 0.4
+    }
 }
 
 pub fn anchor(px: real, py: real, dx: real, dy: real) {
@@ -272,7 +376,9 @@ pub fn gust() {
 }
 
 pub fn main() -> real {
-    repeat 30 { step(0.5, 0.0) }
+    repeat 30 {
+        step(0.5, 0.0)
+    }
     return x
 }
 
@@ -286,16 +392,18 @@ test "one packet survives the wire" {
 
 pub fn main() -> real {
     let n = Move.pack(82, 12.5, 6.25, true, 3)
-    if Move.unpack(n) { return Move.x + Move.y }
+    if Move.unpack(n) {
+        return Move.x + Move.y
+    }
     return -1.0
 }
 
 test "wrong length does not commit" {
     let n = Move.pack(5, 1.0, 2.0, true, 1)
-    assert !Move.unpack(n-1)
-    assert Move.seq==0
+    assert !Move.unpack(n - 1)
+    assert Move.seq == 0
     assert Move.unpack(n)
-    assert Move.seq==5
+    assert Move.seq == 5
 }
 `},{id:"compute",name:"Parallel kernels",description:"Run the CPU implementation of a GPU-compatible kernel. The playground meters iterations and disables the each SIMD path.",source:`// Compiles to both WebAssembly and WebGPU's shading language.
 field star[65_539] { x: real, y: real, vx: real, vy: real }
@@ -310,7 +418,9 @@ pub kernel fn advance(dt: real = 16ms) {
 }
 
 pub fn main() -> real {
-    repeat 100 { advance() }
+    repeat 100 {
+        advance()
+    }
     return star[0].y
 }
 `},{id:"stars",name:"Position updates",description:"10,003 stars leave three rows after processing groups of four in a release build.",source:`// The vector loop runs four rows at a time. Three rows remain for the tail.
@@ -331,10 +441,13 @@ pub fn main() -> real {
         p.vx = 40.0
         p.life = 1.0
     }
-    repeat 60 { step() }
+    repeat 60 {
+        step()
+    }
     return stars[10_002].x
 }
 `},{id:"masks",name:"A million flags",description:"Combine packed sets and count matching positions.",source:`const N = 1_048_576
+
 mask alive[N]
 mask near[N]
 mask beacon[N]
@@ -357,56 +470,69 @@ pub fn main() -> int {
 }
 `},{id:"fibonacci",name:"Fibonacci",description:"Inspect the simultaneous update of two values.",source:`// Both right-hand sides see the same old pair.
 pub fn main(n: int = 20) -> int {
-    guard n >= 0 && n <= 46 else { return -1 }
+    guard n >= 0 && n <= 46 else {
+        return -1
+    }
     var a = 0
     var b = 1
-    repeat n { a, b = b, a + b }
+    repeat n {
+        a, b = b, a + b
+    }
     return a
 }
 `},{id:"route",name:"Grid path",description:"Compute a minimum-cost east and south path using one row of working storage.",source:`// Minimum cost to cross a 32 x 32 grid.
 // At each cell you can arrive from above or from the left.
 const W = 32
+
 buffer best: int[W]
+
 fn cost(x: int, y: int) -> int = 1 + (x * 7 + y * 13) % 17
 
 pub fn main() -> int {
     best[0] = cost(0, 0)
-    for x in 1..W { best[x] = best[x-1] + cost(x, 0) }
+    for x in 1..W {
+        best[x] = best[x - 1] + cost(x, 0)
+    }
     for y in 1..W {
         best[0] += cost(0, y)
         for x in 1..W {
-            best[x] = min(best[x-1], best[x]) + cost(x, y)
+            best[x] = min(best[x - 1], best[x]) + cost(x, y)
         }
     }
-    return best[W-1]
+    return best[W - 1]
 }
 `},{id:"wave",name:"Double precision",description:"Run a numerical example using f64 arithmetic.",source:`// Sample a sine wave and return the mean of its squared values.
 const SAMPLES = 4096
 const FREQ: double = 5.0
 const CIRCLE: double = 6.283185307179586
+
 fn wave(i: int) -> double = sin(CIRCLE * FREQ * double(i) / double(SAMPLES))
 
 pub fn main() -> double {
     var energy: double = 0
-    for i in 0..SAMPLES { energy += wave(i) |> sqr }
+    for i in 0..SAMPLES {
+        energy += wave(i) |> sqr
+    }
     return energy / double(SAMPLES)
 }
-`},{id:"text",name:"UTF-8 buffers",description:"Write text to an explicit byte buffer. Compare Unicode character counts with UTF-8 byte lengths.",source:`buffer message:byte[128]
-pub fn main()->int {
-    let n=writeText(message,0,"Veyra")
-    let end=writeText(message,n," · Вейра")
+`},{id:"text",name:"UTF-8 buffers",description:"Write text to an explicit byte buffer. Compare Unicode character counts with UTF-8 byte lengths.",source:`buffer message: byte[128]
+
+pub fn main() -> int {
+    let n = writeText(message, 0, "Veyra")
+    let end = writeText(message, n, " · Вейра")
     return end
 }
 
 test "UTF-8 length is in bytes" {
-    assert main()==utf8len("Veyra · Вейра")
-    assert textAt(message,0,"Veyra")
-    assert message[1]==byteAt("e")
+    assert main() == utf8len("Veyra · Вейра")
+    assert textAt(message, 0, "Veyra")
+    assert message[1] == byteAt("e")
 }
+
 test "a fresh instance begins empty" {
-    assert !textAt(message,0,"Veyra")
-    assert writeText(message,126,"abc")==-1
-    assert message[126]==0
+    assert !textAt(message, 0, "Veyra")
+    assert writeText(message, 126, "abc") == -1
+    assert message[126] == 0
 }
 `},{id:"motion",name:"Move particles",description:"Give 65,536 particles the same velocity. Advance one frame and read the last position.",source:`field stars[65_536] { x: real, vx: real }
 
@@ -416,7 +542,8 @@ pub fn main() -> real {
         p.x += p.vx * 0.25
     }
     return stars[65_535].x
-}`},{id:"flags",name:"Filter a set",description:"Count positions that are even and not multiples of three, from 0 through 1023.",source:`mask even[1024]
+}
+`},{id:"flags",name:"Filter a set",description:"Count positions that are even and not multiples of three, from 0 through 1023.",source:`mask even[1024]
 mask blocked[1024]
 mask allowed[1024]
 
@@ -427,14 +554,16 @@ pub fn main() -> int {
     }
     allowed = even & !blocked
     return count(allowed)
-}`},{id:"score",name:"Score a hit",description:"Subtract 7 points of armour from 14 damage. Double the remainder for a critical hit.",source:`fn hit(damage: int, armour: int = 0,
-       critical: bool = false) -> int {
+}
+`},{id:"score",name:"Score a hit",description:"Subtract 7 points of armour from 14 damage. Double the remainder for a critical hit.",source:`fn hit(damage: int, armour: int = 0,
+    critical: bool = false) -> int {
     let netHit = damage - armour |> max(0)
     return critical ? 2 * netHit : netHit
 }
 
 pub fn main() -> int =
-    hit(14, critical: true, armour: 7)`},{id:"ts-simple",language:"ts",name:"TypeScript · Functions",source:`export type Mass = number
+    hit(14, critical: true, armour: 7)
+`},{id:"ts-simple",language:"ts",name:"TypeScript · Functions",source:`export type Mass = number
 export function energy(speed: number, mass: Mass): number {
     return mass * speed * speed / 2
 }
@@ -448,11 +577,11 @@ export const joules: number = energy(4, 3)
     return sum
 }
 export const total = prefix([1, 3, 5, 7])
-`,description:"The precompiled Veyra frontend checks this TypeScript subset and erases types. The browser displays the result without running JavaScript."}];var G=Math.PI*2;function w(e,a,o="application/octet-stream"){let i=e instanceof Blob?e:new Blob([e],{type:o}),n=URL.createObjectURL(i),s=document.createElement("a");s.href=n,s.download=a,document.body.appendChild(s),s.click(),s.remove(),setTimeout(()=>URL.revokeObjectURL(n),2e3)}var C=e=>String(e).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");function q(e){let a=/\/\/[^\n]*|^#[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|\b(?:pub|fn|let|var|state|const|buffer|field|mask|net|tensor|each|in|if|else|guard|unless|match|for|repeat|while|return|break|continue|true|false|packet|test|assert|world|kernel|class|type|from|import|function|export|struct|mut|func|range|def|auto|await|async|new|void|of|as)\b|\b(?:int|real|double|bool|f32|f64|i32|void|number|string|boolean|byte|float32|float|Float32Array|Uint8Array)\b|\b(?:0x[\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:ms|s|deg)?)\b|[\p{L}_][\p{L}\d_]*(?=\s*\()/gmu,o="",i=0;for(let n of e.matchAll(a)){let s=n[0],f=/^[#/]/.test(s)?"comment":/^['"`\d]/.test(s)?"value":/^(int|real|double|bool|f32|f64|i32|void|number|string|boolean|byte|float32|float|Float32Array|Uint8Array)$/.test(s)?"type":/^\s*\(/.test(e.slice(n.index+s.length,n.index+s.length+10))?"call":"keyword";o+=C(e.slice(i,n.index))+'<span class="lit-'+f+'">'+C(s)+"</span>",i=n.index+s.length}return o+C(e.slice(i))}var t=e=>document.getElementById(e),A=b,r=t("editor"),S=t("example"),z=t("status"),p,x,F,y=0,m=0,d="vey",T=0,g=0,h=e=>e.toLocaleString("en-US",{maximumFractionDigits:6});function M(){t("syntax").innerHTML=q(r.value)+`
+`,description:"The precompiled Veyra frontend checks this TypeScript subset and erases types. The browser displays the result without running JavaScript."}];var G=Math.PI*2;function w(e,a,o="application/octet-stream"){let i=e instanceof Blob?e:new Blob([e],{type:o}),n=URL.createObjectURL(i),s=document.createElement("a");s.href=n,s.download=a,document.body.appendChild(s),s.click(),s.remove(),setTimeout(()=>URL.revokeObjectURL(n),2e3)}var C=e=>String(e).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");function q(e){let a=/\/\/[^\n]*|^#[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|\b(?:pub|fn|let|var|state|const|buffer|field|mask|net|tensor|each|in|if|else|guard|unless|match|for|repeat|while|return|break|continue|true|false|packet|test|assert|world|kernel|class|type|from|import|function|export|struct|mut|func|range|def|auto|await|async|new|void|of|as)\b|\b(?:int|real|double|bool|f32|f64|i32|void|number|string|boolean|byte|float32|float|Float32Array|Uint8Array)\b|\b(?:0x[\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:ms|s|deg)?)\b|[\p{L}_][\p{L}\d_]*(?=\s*\()/gmu,o="",i=0;for(let n of e.matchAll(a)){let s=n[0],f=/^[#/]/.test(s)?"comment":/^['"`\d]/.test(s)?"value":/^(int|real|double|bool|f32|f64|i32|void|number|string|boolean|byte|float32|float|Float32Array|Uint8Array)$/.test(s)?"type":/^\s*\(/.test(e.slice(n.index+s.length,n.index+s.length+10))?"call":"keyword";o+=C(e.slice(i,n.index))+'<span class="lit-'+f+'">'+C(s)+"</span>",i=n.index+s.length}return o+C(e.slice(i))}var t=e=>document.getElementById(e),M=b,r=t("editor"),S=t("example"),z=t("status"),d,x,F,y=0,m=0,p="vey",T=0,g=0,h=e=>e.toLocaleString("en-US",{maximumFractionDigits:6});function A(){t("syntax").innerHTML=q(r.value)+`
 `,t("lines").textContent=r.value.split(`
 `).map((e,a)=>a+1).join(`
 `),k()}function k(){let e=getComputedStyle(r),a=parseFloat(e.lineHeight),o=parseFloat(e.paddingTop)+(g-1)*a-r.scrollTop;t("syntax").style.background=g?"linear-gradient(to bottom,transparent "+o+"px,#ffbb5322 "+o+"px,#ffbb5322 "+(o+a)+"px,transparent "+(o+a)+"px)":"",t("syntax").scrollTop=r.scrollTop,t("syntax").scrollLeft=r.scrollLeft,t("lines").scrollTop=r.scrollTop}function I(e,a){if(!e)return;g=e;let o=r.value.split(`
-`),i=o.slice(0,e-1).reduce((s,f)=>s+f.length+1,0);r.setSelectionRange(i,i+(o[e-1]?.length||0));let n=parseFloat(getComputedStyle(r).lineHeight);r.scrollTop=Math.max(0,(e-1)*n-r.clientHeight*.36),t("location").textContent="Ln "+e+", Col "+(a||1),k()}function c(){clearTimeout(F),p&&(p.terminate(),p=null),x&&(URL.revokeObjectURL(x),x=null),t("cancel").hidden=!0,t("execute").disabled=!1}function v(){m=0,g=0,k(),t("step").textContent="Step",t("back").disabled=!0,t("location").textContent=""}function l(e,a=!1){z.textContent=e,z.classList.toggle("error",a)}function P(e){c();let a=t("out"),o=t("metrics");if(a.textContent="",o.replaceChildren(),e.error&&(l("Stopped",!0),a.textContent=e.error,!e.steps&&!e.checks)){I(e.line,e.column);return}if(e.type==="format"){let n=e.source!==r.value;n&&(r.setRangeText(e.source,0,r.value.length,"start"),r.scrollTop=r.scrollLeft=0,v(),M()),l(n?"Formatted":"Already formatted");return}if(e.type==="save"){w(e.bytes,"main.wasm","application/wasm"),l("Module downloaded");return}if(e.type==="ts"){l(e.tokens+" tokens · "+e.erased+" bytes erased"),a.textContent=e.code;return}e.type==="step"&&e.paused?(m=e.steps,t("step").textContent="Step "+(m+1),t("back").disabled=m<=1,l("Paused before statement "+e.steps)):e.error||(e.type==="test"?l(e.checks.length+" tests passed"):e.type==="check"?l("Types and module checked"):l(t("entry").value+"() → "+(e.result===void 0?"void":String(e.result)))),e.line&&I(e.line,e.column);let i=[];if(e.locals&&i.push("Locals",...Object.entries(e.locals).map(([n,s])=>"  "+n+" = "+s),""),e.trace?.length&&i.push("Trace",...e.trace.map(n=>`  ${n.step}  ${n.fn}:${n.line}  ${n.excerpt.trim()}`),""),e.checks?.length&&i.push(...e.checks.map(n=>(n.ok?"✓ ":"✗ ")+n.name),""),e.coverage?.total&&i.push(`${e.coverage.covered} / ${e.coverage.total} statements reached`,...e.coverage.missed.map(n=>"  missed "+n.fn+" at "+n.line+":"+n.column),""),e.globals&&Object.keys(e.globals).length&&i.push("State",...Object.entries(e.globals).map(([n,s])=>"  "+n+" = "+h(s)),""),e.arrays?.length&&i.push("Buffers · first six values",...e.arrays.map(n=>`  ${n.name}[${n.size}]   ${n.values.map(h).join(" ")}`),""),e.ops?.length&&i.push("Compiler decisions",...e.ops.map(n=>`  ${n.fn}   ${n.kind}${n.size?" × "+n.size:""}`),""),e.functions&&i.push("Exports",e.functions.join(", ")),e.footprint){let n=[["Compile",e.compile.toFixed(2)+" ms"],["Execution",e.elapsed.toFixed(3)+" ms"],["Wasm module",h(e.bytes)+" B"],["Array payload",h(e.footprint.payload)+" B"],["Linear memory",h(e.footprint.pages*64)+" KiB"]];for(let[s,f]of n){let E=document.createElement("dt"),R=document.createElement("dd");E.textContent=s,R.textContent=f,o.append(E,R)}}a.textContent+=`
+`),i=o.slice(0,e-1).reduce((s,f)=>s+f.length+1,0);r.setSelectionRange(i,i+(o[e-1]?.length||0));let n=parseFloat(getComputedStyle(r).lineHeight);r.scrollTop=Math.max(0,(e-1)*n-r.clientHeight*.36),t("location").textContent="Ln "+e+", Col "+(a||1),k()}function c(){clearTimeout(F),d&&(d.terminate(),d=null),x&&(URL.revokeObjectURL(x),x=null),t("cancel").hidden=!0,t("execute").disabled=!1}function v(){m=0,g=0,k(),t("step").textContent="Step",t("back").disabled=!0,t("location").textContent=""}function l(e,a=!1){z.textContent=e,z.classList.toggle("error",a)}function P(e){c();let a=t("out"),o=t("metrics");if(a.textContent="",o.replaceChildren(),e.error&&(l("Stopped",!0),a.textContent=e.error,!e.steps&&!e.checks)){I(e.line,e.column);return}if(e.type==="format"){let n=e.source!==r.value;n&&(r.setRangeText(e.source,0,r.value.length,"start"),r.scrollTop=r.scrollLeft=0,v(),A()),l(n?"Formatted":"Already formatted");return}if(e.type==="save"){w(e.bytes,"main.wasm","application/wasm"),l("Module downloaded");return}if(e.type==="ts"){l(e.tokens+" tokens · "+e.erased+" bytes erased"),a.textContent=e.code;return}e.type==="step"&&e.paused?(m=e.steps,t("step").textContent="Step "+(m+1),t("back").disabled=m<=1,l("Paused before statement "+e.steps)):e.error||(e.type==="test"?l(e.checks.length+" tests passed"):e.type==="check"?l("Types and module checked"):l(t("entry").value+"() → "+(e.result===void 0?"void":String(e.result)))),e.line&&I(e.line,e.column);let i=[];if(e.locals&&i.push("Locals",...Object.entries(e.locals).map(([n,s])=>"  "+n+" = "+s),""),e.trace?.length&&i.push("Trace",...e.trace.map(n=>`  ${n.step}  ${n.fn}:${n.line}  ${n.excerpt.trim()}`),""),e.checks?.length&&i.push(...e.checks.map(n=>(n.ok?"✓ ":"✗ ")+n.name),""),e.coverage?.total&&i.push(`${e.coverage.covered} / ${e.coverage.total} statements reached`,...e.coverage.missed.map(n=>"  missed "+n.fn+" at "+n.line+":"+n.column),""),e.globals&&Object.keys(e.globals).length&&i.push("State",...Object.entries(e.globals).map(([n,s])=>"  "+n+" = "+h(s)),""),e.arrays?.length&&i.push("Buffers · first six values",...e.arrays.map(n=>`  ${n.name}[${n.size}]   ${n.values.map(h).join(" ")}`),""),e.ops?.length&&i.push("Compiler decisions",...e.ops.map(n=>`  ${n.fn}   ${n.kind}${n.size?" × "+n.size:""}`),""),e.functions&&i.push("Exports",e.functions.join(", ")),e.footprint){let n=[["Compile",e.compile.toFixed(2)+" ms"],["Execution",e.elapsed.toFixed(3)+" ms"],["Wasm module",h(e.bytes)+" B"],["Array payload",h(e.footprint.payload)+" B"],["Linear memory",h(e.footprint.pages*64)+" KiB"]];for(let[s,f]of n){let E=document.createElement("dt"),R=document.createElement("dd");E.textContent=s,R.textContent=f,o.append(E,R)}}a.textContent+=`
 `+i.join(`
 `)}function u(e="run",a){if(c(),e!=="step"&&v(),r.value.length>65536)return l("Limit the source to 65,536 characters.",!0);let o=t("args").value.trim().split(/[ ,]+/).filter(Boolean),i=++T;l("Compiling…"),t("execute").disabled=!0,t("cancel").hidden=!1;try{x=URL.createObjectURL(new Blob([`(()=>{var ft=Uint8Array.fromBase64||(()=>{for(var e=new Uint8Array(128),r=0;r<64;r++)e[r<26?r+65:r<52?r+71:r<62?r-4:r*4-205]=r;return i=>{for(var n=i.length,c=new Uint8Array((n-(i[n-1]=="=")-(i[n-2]=="="))*3/4|0),l=0,o=0;l<n;){var t=e[i.charCodeAt(l++)],A=e[i.charCodeAt(l++)],p=e[i.charCodeAt(l++)],s=e[i.charCodeAt(l++)];c[o++]=t<<2|A>>4,c[o++]=A<<4|p>>2,c[o++]=p<<6|s}return c}})();var Me=class extends SyntaxError{constructor(r,i,n="V1001",c){super(i),this.name="VeyraError",this.code=n,this.hint=c;let{file:l,line:o,col:t,text:A=""}=r;this.file=l.name,this.line=o,this.column=t,this.length=Math.max(1,A.length),this.excerpt=l.lines[o-1]??""}toString(){let r=this.excerpt.slice(0,this.column-1).replace(/[^\\t]/g," ");return\`\${this.file}:\${this.line}:\${this.column}  \${this.code}  \${this.message}\${this.hint?" "+this.hint:""}
 \${this.excerpt}
@@ -1011,7 +1140,7 @@ pub fn V_mesh(chunk:int)->int {
 \`).length,column:s.length-s.lastIndexOf(\`
 \`)};return{ok:!1,engine:"veyra",unsupported:p.code===90001,diagnostic:m}}return{ok:!0,engine:"veyra",code:Qe.decode(i.output.subarray(0,p.length)),tokens:n.total.value,erased:n.erased.value}}function o(t){let A=c(t,n.scan);if(A.code)return{ok:!1,...A};let p=[],s=n.total.value,m=0,f=0;for(let a=0;a<s;a++){let d=i["token.start"][a],b=i["token.end"][a];f+=Qe.decode(i.source.subarray(m,d)).length;let h=Qe.decode(i.source.subarray(d,b));p.push({text:h,start:f,end:f+h.length,kind:i["token.kind"][a]}),f+=h.length,m=b}return{ok:!0,tokens:p,marks:Array.from(i.marks.subarray(0,n.marked.value))}}return{check:l,scan:o,memory:n.memory.buffer.byteLength}}var qt=ft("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aW52b2tlGwdwcmltYXJ5HARleHByHQtkZWNsYXJhdGlvbh4FYmxvY2sfDGZ1bmN0aW9uRGVjbCAIbXV0YXRpb24hDWxvb3BTdGF0ZW1lbnQiCXN0YXRlbWVudCMFY2hlY2skCF90ZXh0T3AwJQhfdGV4dE9wMSYIX3RleHRPcDInCF90ZXh0T3AzKAhfdGV4dE9wNCkIX3RleHRPcDUqCF90ZXh0T3A2KwhfdGV4dE9wNywIX3RleHRPcDgtCF90ZXh0T3A5LglfdGV4dE9wMTAvCV90ZXh0T3AxMTAJX3RleHRPcDEyMQlfdGV4dE9wMTMyCV90ZXh0T3AxNDMJX3RleHRPcDE1NAlfdGV4dE9wMTY1CV90ZXh0T3AxNzYJX3RleHRPcDE4NwlfdGV4dE9wMTk4CV90ZXh0T3AyMDkJX3RleHRPcDIxOglfdGV4dE9wMjI7CV90ZXh0T3AyMzwJX3RleHRPcDI0PQlfdGV4dE9wMjU+CV90ZXh0T3AyNj8JX3RleHRPcDI3QAlfdGV4dE9wMjhBCV90ZXh0T3AyOUIJX3RleHRPcDMwQwlfdGV4dE9wMzFECV90ZXh0T3AzMkUJX3RleHRPcDMzRglfdGV4dE9wMzRHCV90ZXh0T3AzNUgJX3RleHRPcDM2SQlfdGV4dE9wMzdKCV90ZXh0T3AzOEsJX3RleHRPcDM5TAlfdGV4dE9wNDBNCV90ZXh0T3A0MU4JX3RleHRPcDQyTwlfdGV4dE9wNDNQCV90ZXh0T3A0NFEJX3RleHRPcDQ1UglfdGV4dE9wNDZTCV90ZXh0T3A0N1QJX3RleHRPcDQ4VQlfdGV4dE9wNDlWCV90ZXh0T3A1MFcJX3RleHRPcDUxWAlfdGV4dE9wNTJZCV90ZXh0T3A1M1oJX3RleHRPcDU0WwlfdGV4dE9wNTUAzhEFdmV5cmF7ImZvb3RwcmludCI6eyJwYXlsb2FkIjoxMzE5OTM2LCJhbGlnbm1lbnQiOjAsInBhZ2VzIjoyMSwidW51c2VkIjo1NjMyMCwiZ2xvYmFscyI6NzJ9LCJwYWNrZXRzIjpbXSwidGVzdHMiOltdLCJ2ZXJzaW9uIjoiMC4xLjEiLCJ3b3JsZHMiOltdLCJjb21wdXRlIjpbXSwibmV0d29ya3MiOltdLCJrZXJuZWxzIjpbXSwibWVtb3J5IjoxMzc2MjU2LCJhcnJheXMiOlt7Im5hbWUiOiJzb3VyY2UiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjoyNjIxNDQsIm9mZnNldCI6MCwiYnl0ZXMiOjI2MjE0NCwic3RvcmFnZSI6ImJ5dGUifSx7Im5hbWUiOiJvdXRwdXQiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjoyNjIxNDQsIm9mZnNldCI6MjYyMTQ0LCJieXRlcyI6MjYyMTQ0LCJzdG9yYWdlIjoiYnl0ZSJ9LHsibmFtZSI6InRva2VuLnN0YXJ0IiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6NDkxNTIsIm9mZnNldCI6NTI0Mjg4LCJieXRlcyI6MTk2NjA4fSx7Im5hbWUiOiJ0b2tlbi5lbmQiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo0OTE1Miwib2Zmc2V0Ijo3MjA4OTYsImJ5dGVzIjoxOTY2MDh9LHsibmFtZSI6InRva2VuLmtpbmQiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo0OTE1Miwib2Zmc2V0Ijo5MTc1MDQsImJ5dGVzIjoxOTY2MDh9LHsibmFtZSI6ImJpbmRpbmcubmFtZSIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjgxOTIsIm9mZnNldCI6MTExNDExMiwiYnl0ZXMiOjMyNzY4fSx7Im5hbWUiOiJiaW5kaW5nLnR5IiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6ODE5Miwib2Zmc2V0IjoxMTQ2ODgwLCJieXRlcyI6MzI3Njh9LHsibmFtZSI6ImJpbmRpbmcuYXJpdHkiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo4MTkyLCJvZmZzZXQiOjExNzk2NDgsImJ5dGVzIjozMjc2OH0seyJuYW1lIjoiYmluZGluZy5wYXJhbSIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjgxOTIsIm9mZnNldCI6MTIxMjQxNiwiYnl0ZXMiOjMyNzY4fSx7Im5hbWUiOiJiaW5kaW5nLmxvY2tlZCIsInR5IjoiYm9vbCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo4MTkyLCJvZmZzZXQiOjEyNDUxODQsImJ5dGVzIjozMjc2OH0seyJuYW1lIjoicGFyYW1zIiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6ODE5Miwib2Zmc2V0IjoxMjc3OTUyLCJieXRlcyI6MzI3Njh9LHsibmFtZSI6ImFsaWFzLm5hbWUiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjoxMDI0LCJvZmZzZXQiOjEzMTA3MjAsImJ5dGVzIjo0MDk2fSx7Im5hbWUiOiJhbGlhcy50eSIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjEwMjQsIm9mZnNldCI6MTMxNDgxNiwiYnl0ZXMiOjQwOTZ9LHsibmFtZSI6Im1hcmtzIiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6MjU2LCJvZmZzZXQiOjEzMTg5MTIsImJ5dGVzIjoxMDI0fV0sImdsb2JhbHMiOlt7Im5hbWUiOiJsZW5ndGgiLCJ0eSI6ImludCJ9LHsibmFtZSI6InRvdGFsIiwidHkiOiJpbnQifSx7Im5hbWUiOiJjdXJzb3IiLCJ0eSI6ImludCJ9LHsibmFtZSI6ImVycm9yIiwidHkiOiJpbnQifSx7Im5hbWUiOiJsb2NhdGlvbiIsInR5IjoiaW50In0seyJuYW1lIjoid2FudGVkIiwidHkiOiJpbnQifSx7Im5hbWUiOiJhY3R1YWwiLCJ0eSI6ImludCJ9LHsibmFtZSI6InN5bWJvbHMiLCJ0eSI6ImludCJ9LHsibmFtZSI6InNjb3BlIiwidHkiOiJpbnQifSx7Im5hbWUiOiJhbGlhc2VzIiwidHkiOiJpbnQifSx7Im5hbWUiOiJhcmd1bWVudHMiLCJ0eSI6ImludCJ9LHsibmFtZSI6Imluc2lkZSIsInR5IjoiYm9vbCJ9LHsibmFtZSI6InJlc3VsdFR5cGUiLCJ0eSI6ImludCJ9LHsibmFtZSI6ImluZmVycmVkIiwidHkiOiJpbnQifSx7Im5hbWUiOiJkZXB0aCIsInR5IjoiaW50In0seyJuYW1lIjoiZXJhc2VkIiwidHkiOiJpbnQifSx7Im5hbWUiOiJtYXJrZWQiLCJ0eSI6ImludCJ9LHsibmFtZSI6IiRmdWVsIiwidHkiOiJpbnQifV0sImZ1bmN0aW9ucyI6W3sibmFtZSI6InNjYW4iLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOlt7Im5hbWUiOiJuIiwidHlwZSI6ImludCJ9XX0seyJuYW1lIjoiY2hlY2siLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOlt7Im5hbWUiOiJuIiwidHlwZSI6ImludCJ9XX1dLCJpbXBvcnRzIjpbXSwib3B0aW1pemF0aW9ucyI6W119");onmessage=({data:e})=>{let{job:r,source:i,values:n,entry:c,step:l,language:o}=e;try{if(typeof i!="string"||i.length>65536)throw RangeError("Limit the source to 65,536 characters.");if(o==="ts"){let v=Qt(qt).check(i,"module.ts");if(v.ok)return postMessage({type:"ts",code:v.code,tokens:v.tokens,erased:v.erased});let{line:O,column:V,reason:N,code:T}=v.diagnostic;return postMessage({error:\`module.ts:\${O}:\${V}   TSV\${T}
 \${N}\`,line:O,column:V})}if(r==="format"){let v=At(i);if(v.length>65536)throw RangeError("Formatted source exceeds the editor limit. Download the file and use veyra fmt.");return postMessage({type:"format",source:v})}let t=performance.now(),A=r==="step"||r==="test",p=Ke(i,{file:"main.vey",simd:Ze(),debug:A,tests:r==="test"||r==="check",maxBytes:16*1024*1024,fuel:r==="save"?!1:28e6}),s=performance.now(),{manifest:m}=p;if(r==="save")return postMessage({type:"save",bytes:p.bytes},[p.bytes.buffer]);let f=be(p),a=null,d=[],b=null,h=null,G=[],w=0,g,_=performance.now();if(r==="test"){if(!m.tests.length)throw Error('No tests in this file. Add test "sum" { assert main() == 385 }.');if(m.tests.length>100)throw Error("The playground supports up to 100 tests per file.");let v=new Map;for(let V of m.tests){let N=be(f.module);N.inspector.watch({coverage:!0});let T=V.title+(V.samples?" · "+V.samples.count+" samples, seed "+V.samples.seed:"");try{N.call(V.name),G.push({name:T,ok:!0})}catch(S){G.push({name:T,ok:!1,error:String(S)}),h=S;break}finally{for(let S of N.inspector.coverage())(!v.has(S.id)||S.hits)&&v.set(S.id,S)}}let O=[...v.values()].filter(V=>!V.hits);g={covered:v.size-O.length,total:v.size,missed:O.slice(0,15)}}else if(r!=="check"){let v=Zt(m,c,n);f.inspector&&f.inspector.watch({trace:9,step:l});try{a=f.call(c,...v)}catch(O){if(h=O,!A&&O instanceof WebAssembly.RuntimeError)try{be(Ke(i,{file:"main.vey",debug:!0,maxBytes:16777216,fuel:28e6})).call(c,...v)}catch(V){V.line&&(h=V)}}f.inspector&&(d=f.inspector.history(),w=f.inspector.steps)}let u=performance.now()-_,k=Object.fromEntries(m.globals.slice(0,80).filter(v=>v.name!=="$fuel").map(v=>[v.name,f.exports[v.name].value])),x=h?.code==="V0000";h?.locals&&(b=h.locals),postMessage({type:r,paused:x,result:a,checks:G,coverage:g,trace:d,steps:w,locals:b,globals:k,line:h?.line,column:h?.column,error:h&&!x?String(h):null,elapsed:u,compile:s-t,bytes:p.bytes.length,footprint:m.footprint,ops:m.optimizations.slice(0,48),functions:m.functions.map(v=>v.name).slice(0,100),arrays:m.arrays.slice(0,18).map(v=>({name:v.name,values:Array.from(f.arrays[v.name].subarray(0,6)),size:v.size}))})}catch(t){postMessage({error:String(t),line:t.line,column:t.column})}};})();
-`],{type:"text/javascript"})),p=new Worker(x),p.onmessage=n=>{i===T&&P(n.data)},p.onerror=()=>{c(),l("The compiler worker failed. Try a smaller program.",!0)},F=setTimeout(()=>{c(),l("The worker exceeded the five-second limit.",!0)},5e3),p.postMessage({job:e,step:a,language:d,source:r.value,entry:t("entry").value.trim()||"main",values:o})}catch(n){c(),l(String(n),!0)}}function L(e){c(),v(),y=Math.max(0,e),S.value=String(y);let a=A[y];d=a.language||"vey",r.value=a.source,r.scrollTop=r.scrollLeft=0,t("entry").value=a.entry||"main",t("args").value=a.args||"",t("summary").textContent=a.description,t("execute").textContent=d==="ts"?"Check and erase":"Run ▷",t("outtitle").textContent=d==="ts"?"JavaScript output":"Inspector",document.querySelectorAll("[data-vey]").forEach(o=>o.hidden=d!=="vey"),t("metrics").replaceChildren(),t("out").textContent="",M(),l("Ready")}function U(){L(A.findIndex(e=>e.id===location.hash.slice(1)))}S.onchange=()=>{let e=+S.value;history.replaceState(null,"","#"+A[e].id),L(e)};r.onscroll=k;r.oninput=()=>{c(),v(),M(),l("Edited"),t("metrics").replaceChildren(),t("out").textContent=""};r.onkeydown=e=>{(e.metaKey||e.ctrlKey)&&e.key==="Enter"&&(e.preventDefault(),u())};t("execute").onclick=()=>u();t("check").onclick=()=>u("check");t("format").onclick=()=>u("format");t("step").onclick=()=>u("step",m+1);t("back").onclick=()=>u("step",Math.max(1,m-1));t("test").onclick=()=>u("test");t("restore").onclick=()=>L(y);t("binary").onclick=()=>u("save");t("source").onclick=()=>w(r.value,"main."+d,"text/plain");t("cancel").onclick=()=>{T++,c(),l("Cancelled")};addEventListener("hashchange",U);addEventListener("pagehide",c);U();})();
+`],{type:"text/javascript"})),d=new Worker(x),d.onmessage=n=>{i===T&&P(n.data)},d.onerror=()=>{c(),l("The compiler worker failed. Try a smaller program.",!0)},F=setTimeout(()=>{c(),l("The worker exceeded the five-second limit.",!0)},5e3),d.postMessage({job:e,step:a,language:p,source:r.value,entry:t("entry").value.trim()||"main",values:o})}catch(n){c(),l(String(n),!0)}}function L(e){c(),v(),y=Math.max(0,e),S.value=String(y);let a=M[y];p=a.language||"vey",r.value=a.source,r.scrollTop=r.scrollLeft=0,t("entry").value=a.entry||"main",t("args").value=a.args||"",t("summary").textContent=a.description,t("execute").textContent=p==="ts"?"Check and erase":"Run ▷",t("outtitle").textContent=p==="ts"?"JavaScript output":"Inspector",document.querySelectorAll("[data-vey]").forEach(o=>o.hidden=p!=="vey"),t("metrics").replaceChildren(),t("out").textContent="",A(),l("Ready")}function U(){L(M.findIndex(e=>e.id===location.hash.slice(1)))}S.onchange=()=>{let e=+S.value;history.replaceState(null,"","#"+M[e].id),L(e)};r.onscroll=k;r.oninput=()=>{c(),v(),A(),l("Edited"),t("metrics").replaceChildren(),t("out").textContent=""};r.onkeydown=e=>{(e.metaKey||e.ctrlKey)&&e.key==="Enter"&&(e.preventDefault(),u())};t("execute").onclick=()=>u();t("check").onclick=()=>u("check");t("format").onclick=()=>u("format");t("step").onclick=()=>u("step",m+1);t("back").onclick=()=>u("step",Math.max(1,m-1));t("test").onclick=()=>u("test");t("restore").onclick=()=>L(y);t("binary").onclick=()=>u("save");t("source").onclick=()=>w(r.value,"main."+p,"text/plain");t("cancel").onclick=()=>{T++,c(),l("Cancelled")};addEventListener("hashchange",U);addEventListener("pagehide",c);U();})();
 </script><script>(function smallMark(encoded){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   let wasm,p

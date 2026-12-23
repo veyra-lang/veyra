@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Machine learning / 21</span></div>
       <section class="top"><div><h1>Attention Atlas</h1><p class="intro">Change a token and inspect exactly which earlier values reach the output.</p><div class="row"><a class="btn" href="../d/attention/index.html">Open Attention Atlas ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/attention/index.html" aria-label="Launch Attention Atlas"><img width="1120" height="630" alt="Attention Atlas in a browser" src="../assets/attention.jpg"></a></section>
-      <div class="numbers"><div><b>48</b><small>Veyra code lines</small></div><div><b>5,737 B</b><small>Wasm with metadata</small></div><div><b>992 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>54</b><small>Veyra code lines</small></div><div><b>5,737 B</b><small>Wasm with metadata</small></div><div><b>992 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>causal · expose every coefficient</h2><p>The same query and key tensors run twice. Identity values expose the attention weights. RGB values produce a colour. The second output can be reconstructed by summing the weighted input colours.</p><h2>What to try</h2><p>Select bird and replace it with a colour. Observe the three largest contributions. Lower the temperature, then remove the causal mask and inspect the now-visible future cells.</p>
           <h2>When to choose it</h2><p>A production kernel would avoid materialising all coefficients when possible. This eight-token teaching model deliberately makes them visible. Tensor shapes are checked before execution.</p><h2>Limits</h2><p>The four features are written by hand. This is a single attention head with no learned language model, tokenizer or next-token prediction.</p>
@@ -39,53 +39,63 @@
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/attention/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/attention/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A deliberately small attention head. The four key features encode</span>
 <span class="lit-comment">// colour, object, action and position. The values are display colours.</span>
 <span class="lit-comment">// An identity value tensor exposes the weight matrix for the inspector.</span>
-<span class="lit-keyword">tensor</span> query[<span class="lit-value">8</span>,<span class="lit-value">4</span>]
-<span class="lit-keyword">tensor</span> key[<span class="lit-value">8</span>,<span class="lit-value">4</span>]
-<span class="lit-keyword">tensor</span> value[<span class="lit-value">8</span>,<span class="lit-value">3</span>]
-<span class="lit-keyword">tensor</span> basis[<span class="lit-value">8</span>,<span class="lit-value">8</span>]
-<span class="lit-keyword">tensor</span> weights[<span class="lit-value">8</span>,<span class="lit-value">8</span>]
-<span class="lit-keyword">tensor</span> output[<span class="lit-value">8</span>,<span class="lit-value">3</span>]
-<span class="lit-keyword">buffer</span> parts:<span class="lit-type">int</span>[<span class="lit-value">8</span>]
-<span class="lit-keyword">state</span> masked=<span class="lit-keyword">true</span>
-<span class="lit-keyword">state</span> temp=<span class="lit-value">1.0</span>
+<span class="lit-keyword">tensor</span> query[<span class="lit-value">8</span>, <span class="lit-value">4</span>]
+<span class="lit-keyword">tensor</span> key[<span class="lit-value">8</span>, <span class="lit-value">4</span>]
+<span class="lit-keyword">tensor</span> value[<span class="lit-value">8</span>, <span class="lit-value">3</span>]
+<span class="lit-keyword">tensor</span> basis[<span class="lit-value">8</span>, <span class="lit-value">8</span>]
+<span class="lit-keyword">tensor</span> weights[<span class="lit-value">8</span>, <span class="lit-value">8</span>]
+<span class="lit-keyword">tensor</span> output[<span class="lit-value">8</span>, <span class="lit-value">3</span>]
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">token</span>(i:<span class="lit-type">int</span>,kind:<span class="lit-type">int</span>,r:<span class="lit-type">real</span>,g:<span class="lit-type">real</span>,b:<span class="lit-type">real</span>){
-    <span class="lit-keyword">if</span> i&lt;<span class="lit-value">0</span> || i&gt;=<span class="lit-value">8</span> {<span class="lit-keyword">return</span>}
-    parts[i]=kind
-    value[i,<span class="lit-value">0</span>]=r value[i,<span class="lit-value">1</span>]=g value[i,<span class="lit-value">2</span>]=b
+<span class="lit-keyword">buffer</span> parts: <span class="lit-type">int</span>[<span class="lit-value">8</span>]
+
+<span class="lit-keyword">state</span> masked = <span class="lit-keyword">true</span>
+<span class="lit-keyword">state</span> temp = <span class="lit-value">1.0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">token</span>(i: <span class="lit-type">int</span>, kind: <span class="lit-type">int</span>, r: <span class="lit-type">real</span>, g: <span class="lit-type">real</span>, b: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">if</span> i &lt; <span class="lit-value">0</span> || i &gt;= <span class="lit-value">8</span> {
+        <span class="lit-keyword">return</span>
+    }
+    parts[i] = kind
+    value[i, <span class="lit-value">0</span>] = r
+    value[i, <span class="lit-value">1</span>] = g
+    value[i, <span class="lit-value">2</span>] = b
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">run</span>(temperature:<span class="lit-type">real</span>,leftOnly:<span class="lit-type">bool</span>) {
-    temp=<span class="lit-call">clamp</span>(temperature,.<span class="lit-value">18</span>,<span class="lit-value">4.0</span>)
-    masked=leftOnly
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">run</span>(temperature: <span class="lit-type">real</span>, leftOnly: <span class="lit-type">bool</span>) {
+    temp = <span class="lit-call">clamp</span>(temperature, .<span class="lit-value">18</span>, <span class="lit-value">4.0</span>)
+    masked = leftOnly
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">8</span> {
-        <span class="lit-keyword">let</span> kind=parts[i]
-        key[i,<span class="lit-value">0</span>]=kind==<span class="lit-value">1</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        key[i,<span class="lit-value">1</span>]=kind==<span class="lit-value">2</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        key[i,<span class="lit-value">2</span>]=kind==<span class="lit-value">3</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        key[i,<span class="lit-value">3</span>]=<span class="lit-type">real</span>(i)*.<span class="lit-value">27</span>
-        query[i,<span class="lit-value">0</span>]=(kind==<span class="lit-value">2</span>?<span class="lit-value">6.0</span>:kind==<span class="lit-value">1</span>?<span class="lit-value">2.0</span>:.<span class="lit-value">1</span>)/temp
-        query[i,<span class="lit-value">1</span>]=(kind==<span class="lit-value">3</span>?<span class="lit-value">6.0</span>:kind==<span class="lit-value">0</span>?<span class="lit-value">1.9</span>:.<span class="lit-value">2</span>)/temp
-        query[i,<span class="lit-value">2</span>]=(kind==<span class="lit-value">0</span>?<span class="lit-value">3.0</span>:.<span class="lit-value">06</span>)/temp
-        query[i,<span class="lit-value">3</span>]=<span class="lit-value">2.4</span>/temp
-        basis[i,i]=<span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> kind = parts[i]
+        key[i, <span class="lit-value">0</span>] = kind == <span class="lit-value">1</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        key[i, <span class="lit-value">1</span>] = kind == <span class="lit-value">2</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        key[i, <span class="lit-value">2</span>] = kind == <span class="lit-value">3</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        key[i, <span class="lit-value">3</span>] = <span class="lit-type">real</span>(i) * .<span class="lit-value">27</span>
+        query[i, <span class="lit-value">0</span>] = (kind == <span class="lit-value">2</span> ? <span class="lit-value">6.0</span> : kind == <span class="lit-value">1</span> ? <span class="lit-value">2.0</span> : .<span class="lit-value">1</span>) / temp
+        query[i, <span class="lit-value">1</span>] = (kind == <span class="lit-value">3</span> ? <span class="lit-value">6.0</span> : kind == <span class="lit-value">0</span> ? <span class="lit-value">1.9</span> : .<span class="lit-value">2</span>) / temp
+        query[i, <span class="lit-value">2</span>] = (kind == <span class="lit-value">0</span> ? <span class="lit-value">3.0</span> : .<span class="lit-value">06</span>) / temp
+        query[i, <span class="lit-value">3</span>] = <span class="lit-value">2.4</span> / temp
+        basis[i, i] = <span class="lit-value">1.0</span>
     }
     <span class="lit-keyword">if</span> masked {
-        <span class="lit-call">causal</span>(query,key,basis,weights)
-        <span class="lit-call">causal</span>(query,key,value,output)
+        <span class="lit-call">causal</span>(query, key, basis, weights)
+        <span class="lit-call">causal</span>(query, key, value, output)
     } <span class="lit-keyword">else</span> {
-        <span class="lit-call">attention</span>(query,key,basis,weights)
-        <span class="lit-call">attention</span>(query,key,value,output)
+        <span class="lit-call">attention</span>(query, key, basis, weights)
+        <span class="lit-call">attention</span>(query, key, value, output)
     }
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;zero future weight and unit sum&quot;</span> {
-    <span class="lit-call">run</span>(.<span class="lit-value">37</span>,<span class="lit-keyword">true</span>)
+    <span class="lit-call">run</span>(.<span class="lit-value">37</span>, <span class="lit-keyword">true</span>)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">8</span> {
-        <span class="lit-keyword">var</span> sum=<span class="lit-value">0.0</span>
+        <span class="lit-keyword">var</span> sum = <span class="lit-value">0.0</span>
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">8</span> {
-            sum+=weights[i,j]
-            <span class="lit-keyword">if</span> j&gt;i {<span class="lit-keyword">assert</span> weights[i,j]==<span class="lit-value">0.0</span>}
+            sum += weights[i, j]
+            <span class="lit-keyword">if</span> j &gt; i {
+                <span class="lit-keyword">assert</span> weights[i, j] == <span class="lit-value">0.0</span>
+            }
         }
-        <span class="lit-keyword">assert</span> <span class="lit-call">abs</span>(sum-<span class="lit-value">1.0</span>)&lt;.<span class="lit-value">00001</span>
+        <span class="lit-keyword">assert</span> <span class="lit-call">abs</span>(sum - <span class="lit-value">1.0</span>) &lt; .<span class="lit-value">00001</span>
     }
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="draw.html">Next · Shape School →</a></div>

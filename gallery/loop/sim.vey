@@ -2,88 +2,117 @@
 const SR = 24000
 const STEPS = 16
 const ROWS = 6
-buffer grid:int[STEPS*ROWS]
-buffer pcm:real[96000]
-buffer pitch:real[16]
-buffer starts:int[16]
-state frames=0
-state seed=0
-state bpm=112
-state swing=0.08
-state tone=0.53
 
-fn rand()->real {
+buffer grid: int[STEPS * ROWS]
+buffer pcm: real[96000]
+buffer pitch: real[16]
+buffer starts: int[16]
+
+state frames = 0
+state seed = 0
+state bpm = 112
+state swing = 0.08
+state tone = 0.53
+
+fn rand() -> real {
     seed ^= seed << 13
     seed ^= seed >>> 17
     seed ^= seed << 5
-    return real(seed >>> 8)*(1.0/8388608.0)-1.0
+    return real(seed >>> 8) * (1.0 / 8388608.0) - 1.0
 }
-pub fn preset(style:int) {
+
+pub fn preset(style: int) {
     for i in 0..16 {
-        let q=i%4
-        let r=i%8
-        grid[i]=int(q==0 || (style==1&&r==6) || (style==2&&i==11))*2
-        grid[i+16]=int((i+4)%8==0 || (style==2&&i==15))*2
-        grid[i+32]=q==2?2:(i+style)%3==0?1:0
-        grid[i+48]=int(r==3 || r==7 || (style==2 && q==1))
-        grid[i+64]=q==0?2:(r==3||r==6||style==1&&q==1)?1:0
-        grid[i+80]=int(q==2 || i==7 || i==13 || style==1&&i==0)
-        let note=match i/4 { 0=>0, 1=>3, 2=>7, _=>5 }
-        let offset=style==0?0:style==1?-2:5
-        pitch[i]=55.0*pow(2.0,real(note+offset)/12.0)
+        let q = i % 4
+        let r = i % 8
+        grid[i] = int(q == 0 || (style == 1 && r == 6) || (style == 2 && i == 11)) * 2
+        grid[i + 16] = int((i + 4) % 8 == 0 || (style == 2 && i == 15)) * 2
+        grid[i + 32] = q == 2 ? 2 : (i + style) % 3 == 0 ? 1 : 0
+        grid[i + 48] = int(r == 3 || r == 7 || (style == 2 && q == 1))
+        grid[i + 64] = q == 0 ? 2 : (r == 3 || r == 6 || style == 1 && q == 1) ? 1 : 0
+        grid[i + 80] = int(q == 2 || i == 7 || i == 13 || style == 1 && i == 0)
+        let note = match i / 4 { 0 => 0, 1 => 3, 2 => 7, _ => 5 }
+        let offset = style == 0 ? 0 : style == 1 ? -2 : 5
+        pitch[i] = 55.0 * pow(2.0, real(note + offset) / 12.0)
     }
 }
-pub fn edit(track:int,index:int) {
-    guard track>=0&&track<ROWS&&index>=0&&index<STEPS else {return}
-    let i=track*16+index
-    grid[i]=(grid[i]+1)%3
+
+pub fn edit(track: int, index: int) {
+    guard track >= 0 && track < ROWS && index >= 0 && index < STEPS else {
+        return
+    }
+    let i = track * 16 + index
+    grid[i] = (grid[i] + 1) % 3
 }
-pub fn empty() {for i in 0..grid.len{grid[i]=0}}
-fn note(track:int,j:int,amp:real) {
-    let count=match track {0=>9300,1=>5900,2=>1750,3=>2900,4=>6800,_=>11500}
-    let freq=pitch[j]
-    var bass=0.0
-    var prev=0.0
+
+pub fn empty() {
+    for i in 0..grid.len {
+        grid[i] = 0
+    }
+}
+
+fn note(track: int, j: int, amp: real) {
+    let count = match track {
+        0 => 9300,
+        1 => 5900,
+        2 => 1750,
+        3 => 2900,
+        4 => 6800,
+        _ => 11500
+    }
+    let freq = pitch[j]
+    var bass = 0.0
+    var prev = 0.0
     for i in 0..count {
-        let t=real(i)/24000.0
-        let r=real(i)/real(count)
-        let env=sqr(1.0-r)*sat(t*1640.0)
-        var v=0.0
-        if track==0 {
-            v=sin(tau*49.0*t+18.0*(1.0-exp(-t*48.0))) * .85
-        } else if track==1 {
-            let noise=rand()
-            v=(noise*.39+.21*sin(184.0*tau*t))*exp(-10.0*t)
-        } else if track==2 {
-            let noise=rand()
-            v=(noise-prev)*.22*exp(-t*(16.0+tone*57.0))
-            prev=noise
-        } else if track==3 {
-            v=(sin(tau*t*(436.0+tone*243.0))+.5*sin(tau*t*594.0))*.224
-        } else if track==4 {
-            let z=tau*freq*t
-            bass=mix(bass, sin(z+.8*sin(z*2.0))+.32*sin(z*3.0),.037+.42*tone)
-            v=bass*.46*sat(220.0*t)
+        let t = real(i) / 24000.0
+        let r = real(i) / real(count)
+        let env = sqr(1.0 - r) * sat(t * 1640.0)
+        var v = 0.0
+        if track == 0 {
+            v = sin(tau * 49.0 * t + 18.0 * (1.0 - exp(-t * 48.0))) * .85
+        } else if track == 1 {
+            let noise = rand()
+            v = (noise * .39 + .21 * sin(184.0 * tau * t)) * exp(-10.0 * t)
+        } else if track == 2 {
+            let noise = rand()
+            v = (noise - prev) * .22 * exp(-t * (16.0 + tone * 57.0))
+            prev = noise
+        } else if track == 3 {
+            v = (sin(tau * t * (436.0 + tone * 243.0)) +
+                    .5 * sin(tau * t * 594.0)) * .224
+        } else if track == 4 {
+            let z = tau * freq * t
+            bass = mix(bass, sin(z + .8 * sin(z * 2.0)) +
+                    .32 * sin(z * 3.0), .037 + .42 * tone)
+            v = bass * .46 * sat(220.0 * t)
         } else {
-            let z=tau*freq*real(4+j%3)*t
-            v=sin(z+1.6*tone*env*sin(z*2.01))*.245*sat(t*190.0)
+            let z = tau * freq * real(4 + j % 3) * t
+            v = sin(z + 1.6 * tone * env * sin(z * 2.01)) * .245 * sat(t * 190.0)
         }
-        let pos=(starts[j]+i)%frames
-        pcm[pos]+=v*amp*env
+        let pos = (starts[j] + i) % frames
+        pcm[pos] += v * amp * env
     }
 }
-pub fn render()->int {
-    bpm=clamp(bpm,65,188)
-    frames=int(round(5760000.0/real(bpm)))
-    seed=59431
-    for i in 0..frames {pcm[i]=0.0}
+
+pub fn render() -> int {
+    bpm = clamp(bpm, 65, 188)
+    frames = int(round(5760000.0 / real(bpm)))
+    seed = 59431
+    for i in 0..frames {
+        pcm[i] = 0.0
+    }
     for j in 0..16 {
-        starts[j]=int(real(frames)*(real(j)+real(j%2)*clamp(swing,0.0,.48))/16.0)
+        starts[j] = int(real(frames) * (real(j) +
+                    real(j % 2) * clamp(swing, 0.0, .48)) / 16.0)
         for k in 0..6 {
-            let v=grid[k*16+j]
-            if v!=0 {note(k,j,v==1?.59:1.0)}
+            let v = grid[k * 16 + j]
+            if v != 0 {
+                note(k, j, v == 1 ? .59 : 1.0)
+            }
         }
     }
-    for i in 0..frames {pcm[i]=tanh(pcm[i]*1.3)*.89}
+    for i in 0..frames {
+        pcm[i] = tanh(pcm[i] * 1.3) * .89
+    }
     return frames
 }

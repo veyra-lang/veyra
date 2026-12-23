@@ -1,136 +1,280 @@
 // Distances, cooldowns and health advance in fixed 1/60 s ticks.
-field stop[9] { x:real,y:real,start:real }
-field post[10] { x:real,y:real,kind:int,level:int,wait:int,hitX:real,hitY:real,flash:int }
-field thief[36] { d:real,x:real,y:real,life:int,initial:int,enemy:int,ice:int,burn:int,speed:real }
-state wave=0
-state coins=125
-state letters=8
-state caught=0
-state phase=0
-state selected=0
-state until=0
-state waiting=0
-state active=0
-state elapsed=0
+field stop[9] { x: real, y: real, start: real }
+field post[10] {
+    x: real,
+    y: real,
+    kind: int,
+    level: int,
+    wait: int,
+    hitX: real,
+    hitY: real,
+    flash: int
+}
+field thief[36] {
+    d: real,
+    x: real,
+    y: real,
+    life: int,
+    initial: int,
+    enemy: int,
+    ice: int,
+    burn: int,
+    speed: real
+}
 
-fn bend(i:int,x:real,y:real){
-    stop[i].x=x stop[i].y=y
-    if i>0 {
-        stop[i].start=stop[i-1].start+abs(x-stop[i-1].x)+abs(y-stop[i-1].y)
+state wave = 0
+state coins = 125
+state letters = 8
+state caught = 0
+state phase = 0
+state selected = 0
+state until = 0
+state waiting = 0
+state active = 0
+state elapsed = 0
+
+fn bend(i: int, x: real, y: real) {
+    stop[i].x = x
+    stop[i].y = y
+    if i > 0 {
+        stop[i].start = stop[i - 1].start +
+            abs(x - stop[i - 1].x) + abs(y - stop[i - 1].y)
     }
 }
-fn slot(i:int,x:real,y:real){ post[i].x=x post[i].y=y }
-pub fn init(){
-    bend(0,-1,2) bend(1,5,2) bend(2,5,5) bend(3,2,5) bend(4,2,8)
-    bend(5,9,8) bend(6,9,2) bend(7,13,2) bend(8,13,6)
-    slot(0,3,3) slot(1,6,3) slot(2,4,6) slot(3,1,6) slot(4,7,7)
-    slot(5,10,4) slot(6,12,3) slot(7,10,7) slot(8,14,4) slot(9,8,1)
-    each p in post {p.kind=0 p.level=0 p.wait=0 p.flash=0}
-    each t in thief {t.life=0}
-    wave=0 coins=125 letters=8 caught=0 phase=0 selected=0 until=0 waiting=0 active=0 elapsed=0
+
+fn slot(i: int, x: real, y: real) {
+    post[i].x = x
+    post[i].y = y
 }
 
-pub fn choose(k:int){ selected=clamp(k,0,9) }
-pub fn price(kind:int)->int=kind==1?40:kind==2?50:65
-pub fn cost()->int = 24+post[selected].level*18
-pub fn radius(k:int)->real=2.49+.22*real(post[k].level)+(post[k].kind==1?.25:0.0)
+pub fn init() {
+    bend(0, -1, 2)
+    bend(1, 5, 2)
+    bend(2, 5, 5)
+    bend(3, 2, 5)
+    bend(4, 2, 8)
+    bend(5, 9, 8)
+    bend(6, 9, 2)
+    bend(7, 13, 2)
+    bend(8, 13, 6)
+    slot(0, 3, 3)
+    slot(1, 6, 3)
+    slot(2, 4, 6)
+    slot(3, 1, 6)
+    slot(4, 7, 7)
+    slot(5, 10, 4)
+    slot(6, 12, 3)
+    slot(7, 10, 7)
+    slot(8, 14, 4)
+    slot(9, 8, 1)
+    each p in post {
+        p.kind = 0
+        p.level = 0
+        p.wait = 0
+        p.flash = 0
+    }
+    each t in thief {
+        t.life = 0
+    }
+    wave = 0
+    coins = 125
+    letters = 8
+    caught = 0
+    phase = 0
+    selected = 0
+    until = 0
+    waiting = 0
+    active = 0
+    elapsed = 0
+}
 
-pub fn build(kind:int)->bool{
-    guard kind>0 && kind<=3 && post[selected].kind==0 && phase>=0 && phase<=1 else {return false}
-    if coins<price(kind) {return false}
-    post[selected].kind=kind post[selected].level=1
-    post[selected].wait=0 coins-=price(kind)
+pub fn choose(k: int) {
+    selected = clamp(k, 0, 9)
+}
+
+pub fn price(kind: int) -> int = kind == 1 ? 40 : kind == 2 ? 50 : 65
+
+pub fn cost() -> int = 24 + post[selected].level * 18
+
+pub fn radius(k: int) -> real =
+    2.49 + .22 * real(post[k].level) + (post[k].kind == 1 ? .25 : 0.0)
+
+pub fn build(kind: int) -> bool {
+    guard kind > 0 && kind <= 3 && post[selected].kind == 0 &&
+        phase >= 0 && phase <= 1 else {
+        return false
+    }
+    if coins < price(kind) {
+        return false
+    }
+    post[selected].kind = kind
+    post[selected].level = 1
+    post[selected].wait = 0
+    coins -= price(kind)
     return true
 }
-pub fn upgrade()->bool{
-    let l=post[selected].level
-    guard l>0 && l<3 && coins>=cost() && phase>=0 && phase<=1 else {return false}
-    coins-=cost() post[selected].level+=1 return true
+
+pub fn upgrade() -> bool {
+    let l = post[selected].level
+    guard l > 0 && l < 3 && coins >= cost() && phase >= 0 && phase <= 1 else {
+        return false
+    }
+    coins -= cost()
+    post[selected].level += 1
+    return true
 }
-pub fn sell(){
-    let k=post[selected].kind
-    if k==0 || phase<0 || phase>1 {return}
-    let l=post[selected].level
-    coins+=(price(k)+(l>1?42:0)+(l>2?60:0))*3/4
-    post[selected].kind=0 post[selected].level=0 post[selected].flash=0
+
+pub fn sell() {
+    let k = post[selected].kind
+    if k == 0 || phase < 0 || phase > 1 {
+        return
+    }
+    let l = post[selected].level
+    coins += (price(k) + (l > 1 ? 42 : 0) + (l > 2 ? 60 : 0)) * 3 / 4
+    post[selected].kind = 0
+    post[selected].level = 0
+    post[selected].flash = 0
 }
-pub fn start(){
-    if phase!=0 {return}
-    phase=1 wave+=1 until=0 waiting=6+3*wave
+
+pub fn start() {
+    if phase != 0 {
+        return
+    }
+    phase = 1
+    wave += 1
+    until = 0
+    waiting = 6 + 3 * wave
 }
-fn spawn(){
+
+fn spawn() {
     each t in thief {
-        if t.life>=1 {continue}
-        let kind=waiting==1&&wave%3==0?3:waiting%5==0&&wave>1?2:waiting%3==0?1:0
-        let strength=18+wave*wave*6+wave*7
-        t.life=kind==3?strength*6:kind==2?strength*2:kind==1?strength*2/3:strength
-        t.enemy=kind t.d=0.0 t.ice=0 t.burn=0 t.initial=t.life
-        t.speed=(kind==3?.79:kind==2?.95:kind==1?2.36:1.55)+.085*real(wave)
-        waiting-=1 active+=1 until=53-wave*4
+        if t.life >= 1 {
+            continue
+        }
+        let kind = waiting == 1 && wave % 3 == 0 ? 3 : waiting % 5 == 0 &&
+            wave > 1 ? 2 : waiting % 3 == 0 ? 1 : 0
+        let strength = 18 + wave * wave * 6 + wave * 7
+        t.life = kind == 3 ? strength * 6 : kind == 2 ? strength *
+            2 : kind == 1 ? strength * 2 / 3 : strength
+        t.enemy = kind
+        t.d = 0.0
+        t.ice = 0
+        t.burn = 0
+        t.initial = t.life
+        t.speed = (kind == 3 ? .79 : kind == 2 ? .95 : kind == 1 ? 2.36 : 1.55) +
+            .085 * real(wave)
+        waiting -= 1
+        active += 1
+        until = 53 - wave * 4
         break
     }
 }
-fn hurt(j:int,power:int){
-    if thief[j].life<=0 {return}
-    thief[j].life-=power thief[j].burn=5
-    if thief[j].life<=0 {
-        active-=1 caught+=1
-        coins+=thief[j].enemy==3?48:thief[j].enemy==2?8:5
+
+fn hurt(j: int, power: int) {
+    if thief[j].life <= 0 {
+        return
+    }
+    thief[j].life -= power
+    thief[j].burn = 5
+    if thief[j].life <= 0 {
+        active -= 1
+        caught += 1
+        coins += thief[j].enemy == 3 ? 48 : thief[j].enemy == 2 ? 8 : 5
     }
 }
-pub fn tick(){
-    guard phase==1 else {return}
-    elapsed+=1
-    until-=1
-    if until<=0 && waiting>0 {spawn()}
+
+pub fn tick() {
+    guard phase == 1 else {
+        return
+    }
+    elapsed += 1
+    until -= 1
+    if until <= 0 && waiting > 0 {
+        spawn()
+    }
     each t in thief {
-        if t.life<=0 {continue}
-        t.d+=t.speed*(t.ice>0?.51:1.0)/60.0
-        t.ice=max(0,t.ice-1) t.burn=max(0,t.burn-1)
-        if t.d>=stop[8].start {
-            letters-=t.enemy==3?4:1 active-=1 t.life=0
-            if letters<=0 {letters=0 phase=-1 return}
+        if t.life <= 0 {
             continue
         }
-        var k=1
-        while k<8 && t.d>=stop[k].start {k+=1}
-        let u=(t.d-stop[k-1].start)/(stop[k].start-stop[k-1].start)
-        t.x=mix(stop[k-1].x,stop[k].x,u)
-        t.y=mix(stop[k-1].y,stop[k].y,u)
+        t.d += t.speed * (t.ice > 0 ? .51 : 1.0) / 60.0
+        t.ice = max(0, t.ice - 1)
+        t.burn = max(0, t.burn - 1)
+        if t.d >= stop[8].start {
+            letters -= t.enemy == 3 ? 4 : 1
+            active -= 1
+            t.life = 0
+            if letters <= 0 {
+                letters = 0
+                phase = -1
+                return
+            }
+            continue
+        }
+        var k = 1
+        while k < 8 && t.d >= stop[k].start {
+            k += 1
+        }
+        let u = (t.d - stop[k - 1].start) / (stop[k].start - stop[k - 1].start)
+        t.x = mix(stop[k - 1].x, stop[k].x, u)
+        t.y = mix(stop[k - 1].y, stop[k].y, u)
     }
     each p in post {
-        p.flash=max(p.flash-1,0) p.wait=max(p.wait-1,0)
-        if p.kind==0 || p.wait>0 {continue}
-        var j=-1
-        var far=-1.0
-        let reach=sqr(radius(p.index))
-        each t in thief {
-            if t.life<=0 || t.d<=far {continue}
-            if sqr(p.x-t.x)+sqr(p.y-t.y)<reach {far=t.d j=t.index}
+        p.flash = max(p.flash - 1, 0)
+        p.wait = max(p.wait - 1, 0)
+        if p.kind == 0 || p.wait > 0 {
+            continue
         }
-        if j<0 {continue}
-        p.flash=7 p.hitX=thief[j].x p.hitY=thief[j].y
-        let k=p.level
-        if p.kind==1 {hurt(j,5+7*k) p.wait=26-2*k}
-        if p.kind==2 {hurt(j,4+4*k) thief[j].ice=103+12*k p.wait=34-2*k}
-        if p.kind==3 {
-            each v in thief {
-                if sqr(v.x-p.hitX)+sqr(v.y-p.hitY)<2.06 {hurt(v.index,12+k*10)}
+        var j = -1
+        var far = -1.0
+        let reach = sqr(radius(p.index))
+        each t in thief {
+            if t.life <= 0 || t.d <= far {
+                continue
             }
-            p.wait=69-4*k
+            if sqr(p.x - t.x) + sqr(p.y - t.y) < reach {
+                far = t.d
+                j = t.index
+            }
+        }
+        if j < 0 {
+            continue
+        }
+        p.flash = 7
+        p.hitX = thief[j].x
+        p.hitY = thief[j].y
+        let k = p.level
+        if p.kind == 1 {
+            hurt(j, 5 + 7 * k)
+            p.wait = 26 - 2 * k
+        }
+        if p.kind == 2 {
+            hurt(j, 4 + 4 * k)
+            thief[j].ice = 103 + 12 * k
+            p.wait = 34 - 2 * k
+        }
+        if p.kind == 3 {
+            each v in thief {
+                if sqr(v.x - p.hitX) + sqr(v.y - p.hitY) < 2.06 {
+                    hurt(v.index, 12 + k * 10)
+                }
+            }
+            p.wait = 69 - 4 * k
         }
     }
-    if waiting+active==0 {
-        phase=wave==6?2:0
-        coins+=28
-        each p in post {p.flash=0}
+    if waiting + active == 0 {
+        phase = wave == 6 ? 2 : 0
+        coins += 28
+        each p in post {
+            p.flash = 0
+        }
     }
 }
+
 test "sell returns three quarters, no duplicate sale" {
     init()
     assert build(1)
     assert !build(3)
     sell()
     sell()
-    assert coins==115
+    assert coins == 115
 }

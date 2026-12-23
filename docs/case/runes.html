@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Gesture duel / 05</span></div>
       <section class="top"><div><h1>Runeweaver</h1><p class="intro">Teach a spellbook your handwriting, then draw your way out of a duel.</p><div class="row"><a class="btn" href="../d/runes/index.html">Play Runeweaver ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/runes/index.html" aria-label="Launch Runeweaver"><img width="1120" height="630" alt="Runeweaver in a browser" src="../assets/runes.jpg"></a></section>
-      <div class="numbers"><div><b>173</b><small>Veyra code lines</small></div><div><b>11,072 B</b><small>Wasm with metadata</small></div><div><b>17.4 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>271</b><small>Veyra code lines</small></div><div><b>11,072 B</b><small>Wasm with metadata</small></div><div><b>17.4 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>custom · a recognisable alphabet</h2><p>A stroke is resampled at twenty equal arc-length positions. A dense classifier learns scaled, rotated and reversed variants. Before accepting a new sign, the model checks all three templates in both directions.</p><h2>What to try</h2><p>Teach two signs the same stroke. The second replacement should fail and leave the first one usable. Restore the original signs to start over.</p>
           <h2>When to choose it</h2><p>For a fixed vocabulary, nearest-template matching is a strong baseline. The network learns from perturbed examples on the same device, while a distance check can reject strokes unlike the selected template.</p><h2>Limits</h2><p>Three gestures and synthetic perturbations make a small closed vocabulary. A confidence threshold cannot establish handwriting recognition accuracy on a population.</p>
@@ -39,177 +39,294 @@
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/runes/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/runes/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A stroke is resampled at uniform arc length, then centred and scaled.</span>
 <span class="lit-comment">// Every spell can be replaced. The network learns both drawing directions.</span>
 <span class="lit-keyword">const</span> M = <span class="lit-value">20</span>
+
 <span class="lit-keyword">net</span> Spell[<span class="lit-value">40</span>] { <span class="lit-value">18</span> tanh <span class="lit-value">3</span> softmax }
-<span class="lit-keyword">field</span> path[<span class="lit-value">512</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, arc:<span class="lit-type">real</span> }
-<span class="lit-keyword">buffer</span> runes:<span class="lit-type">real</span>[<span class="lit-value">120</span>]
-<span class="lit-keyword">buffer</span> line:<span class="lit-type">real</span>[<span class="lit-value">40</span>]
-<span class="lit-keyword">state</span> points=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> seed=<span class="lit-value">9126</span>
-<span class="lit-keyword">state</span> ritual=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> hearts=<span class="lit-value">3</span>
-<span class="lit-keyword">state</span> roundNo=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> goal=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> last=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> running=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> result=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> seconds=<span class="lit-value">7.0</span>
-<span class="lit-keyword">state</span> limit=<span class="lit-value">7.0</span>
-<span class="lit-keyword">state</span> confidence=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> loss=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> edits=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> feedback=<span class="lit-value">0</span>
-<span class="lit-keyword">fn</span> <span class="lit-call">rnd</span>()-&gt;<span class="lit-type">real</span> {
-    seed ^= seed&lt;&lt;<span class="lit-value">13</span> seed ^= seed&gt;&gt;&gt;<span class="lit-value">17</span> seed ^= seed&lt;&lt;<span class="lit-value">5</span>
-    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(seed&gt;&gt;&gt;<span class="lit-value">8</span>)*(<span class="lit-value">1.0</span>/<span class="lit-value">16777216.0</span>)
+
+<span class="lit-keyword">field</span> path[<span class="lit-value">512</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, arc: <span class="lit-type">real</span> }
+
+<span class="lit-keyword">buffer</span> runes: <span class="lit-type">real</span>[<span class="lit-value">120</span>]
+<span class="lit-keyword">buffer</span> line: <span class="lit-type">real</span>[<span class="lit-value">40</span>]
+
+<span class="lit-keyword">state</span> points = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> seed = <span class="lit-value">9126</span>
+<span class="lit-keyword">state</span> ritual = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> hearts = <span class="lit-value">3</span>
+<span class="lit-keyword">state</span> roundNo = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> goal = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> last = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> running = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> result = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> seconds = <span class="lit-value">7.0</span>
+<span class="lit-keyword">state</span> limit = <span class="lit-value">7.0</span>
+<span class="lit-keyword">state</span> confidence = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> loss = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> edits = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> feedback = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">rnd</span>() -&gt; <span class="lit-type">real</span> {
+    seed ^= seed &lt;&lt; <span class="lit-value">13</span>
+    seed ^= seed &gt;&gt;&gt; <span class="lit-value">17</span>
+    seed ^= seed &lt;&lt; <span class="lit-value">5</span>
+    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(seed &gt;&gt;&gt; <span class="lit-value">8</span>) * (<span class="lit-value">1.0</span> / <span class="lit-value">16777216.0</span>)
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">begin</span>() {points=<span class="lit-value">0</span>}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">plot</span>(x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>) {
-    <span class="lit-keyword">if</span> points&gt;=<span class="lit-value">512</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">var</span> distance=<span class="lit-value">0.0</span>
-    <span class="lit-keyword">if</span> points&gt;<span class="lit-value">0</span> {
-        <span class="lit-keyword">let</span> p=points-<span class="lit-value">1</span>
-        <span class="lit-keyword">let</span> d=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(x-path[p].x)+<span class="lit-call">sqr</span>(y-path[p].y))
-        <span class="lit-keyword">if</span> d&lt;.<span class="lit-value">004</span> {<span class="lit-keyword">return</span>}
-        distance=path[p].arc+d
-    }
-    path[points].x=x path[points].y=y path[points].arc=distance points+=<span class="lit-value">1</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">begin</span>() {
+    points = <span class="lit-value">0</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">normalizeStroke</span>()-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> points&gt;=<span class="lit-value">2</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">let</span> length=path[points-<span class="lit-value">1</span>].arc
-    <span class="lit-keyword">guard</span> length&gt;.<span class="lit-value">12</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">var</span> j=<span class="lit-value">1</span> <span class="lit-keyword">var</span> lx=<span class="lit-value">1</span>.0e6 <span class="lit-keyword">var</span> hx=-<span class="lit-value">1</span>.0e6 <span class="lit-keyword">var</span> ly=<span class="lit-value">1</span>.0e6 <span class="lit-keyword">var</span> hy=-<span class="lit-value">1</span>.0e6
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..M {
-        <span class="lit-keyword">let</span> d=<span class="lit-type">real</span>(i)*length/<span class="lit-type">real</span>(M-<span class="lit-value">1</span>)
-        <span class="lit-keyword">while</span> j&lt;points-<span class="lit-value">1</span> &amp;&amp; path[j].arc&lt;d {j+=<span class="lit-value">1</span>}
-        <span class="lit-keyword">let</span> a=path[j-<span class="lit-value">1</span>].arc
-        <span class="lit-keyword">let</span> t=<span class="lit-call">sat</span>((d-a)/(path[j].arc-a))
-        <span class="lit-keyword">let</span> x=<span class="lit-call">mix</span>(path[j-<span class="lit-value">1</span>].x,path[j].x,t)
-        <span class="lit-keyword">let</span> y=<span class="lit-call">mix</span>(path[j-<span class="lit-value">1</span>].y,path[j].y,t)
-        line[<span class="lit-value">2</span>*i]=x line[<span class="lit-value">2</span>*i+<span class="lit-value">1</span>]=y
-        lx=<span class="lit-call">min</span>(lx,x) hx=<span class="lit-call">max</span>(hx,x) ly=<span class="lit-call">min</span>(ly,y) hy=<span class="lit-call">max</span>(hy,y)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">plot</span>(x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">if</span> points &gt;= <span class="lit-value">512</span> {
+        <span class="lit-keyword">return</span>
     }
-    <span class="lit-keyword">let</span> size=<span class="lit-call">max</span>(hx-lx,hy-ly)
-    <span class="lit-keyword">if</span> size&lt;.<span class="lit-value">01</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    <span class="lit-keyword">var</span> distance = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">if</span> points &gt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">let</span> p = points - <span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> d = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(x - path[p].x) + <span class="lit-call">sqr</span>(y - path[p].y))
+        <span class="lit-keyword">if</span> d &lt; .<span class="lit-value">004</span> {
+            <span class="lit-keyword">return</span>
+        }
+        distance = path[p].arc + d
+    }
+    path[points].x = x
+    path[points].y = y
+    path[points].arc = distance
+    points += <span class="lit-value">1</span>
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">normalizeStroke</span>() -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> points &gt;= <span class="lit-value">2</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">let</span> length = path[points - <span class="lit-value">1</span>].arc
+    <span class="lit-keyword">guard</span> length &gt; .<span class="lit-value">12</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">var</span> j = <span class="lit-value">1</span>
+    <span class="lit-keyword">var</span> lx = <span class="lit-value">1</span>.0e6
+    <span class="lit-keyword">var</span> hx = -<span class="lit-value">1</span>.0e6
+    <span class="lit-keyword">var</span> ly = <span class="lit-value">1</span>.0e6
+    <span class="lit-keyword">var</span> hy = -<span class="lit-value">1</span>.0e6
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..M {
-        line[<span class="lit-value">2</span>*i]=(<span class="lit-value">2.0</span>*line[<span class="lit-value">2</span>*i]-lx-hx)/size
-        line[<span class="lit-value">2</span>*i+<span class="lit-value">1</span>]=(<span class="lit-value">2.0</span>*line[<span class="lit-value">2</span>*i+<span class="lit-value">1</span>]-ly-hy)/size
+        <span class="lit-keyword">let</span> d = <span class="lit-type">real</span>(i) * length / <span class="lit-type">real</span>(M - <span class="lit-value">1</span>)
+        <span class="lit-keyword">while</span> j &lt; points - <span class="lit-value">1</span> &amp;&amp; path[j].arc &lt; d {
+            j += <span class="lit-value">1</span>
+        }
+        <span class="lit-keyword">let</span> a = path[j - <span class="lit-value">1</span>].arc
+        <span class="lit-keyword">let</span> t = <span class="lit-call">sat</span>((d - a) / (path[j].arc - a))
+        <span class="lit-keyword">let</span> x = <span class="lit-call">mix</span>(path[j - <span class="lit-value">1</span>].x, path[j].x, t)
+        <span class="lit-keyword">let</span> y = <span class="lit-call">mix</span>(path[j - <span class="lit-value">1</span>].y, path[j].y, t)
+        line[<span class="lit-value">2</span> * i] = x
+        line[<span class="lit-value">2</span> * i + <span class="lit-value">1</span>] = y
+        lx = <span class="lit-call">min</span>(lx, x)
+        hx = <span class="lit-call">max</span>(hx, x)
+        ly = <span class="lit-call">min</span>(ly, y)
+        hy = <span class="lit-call">max</span>(hy, y)
+    }
+    <span class="lit-keyword">let</span> size = <span class="lit-call">max</span>(hx - lx, hy - ly)
+    <span class="lit-keyword">if</span> size &lt; .<span class="lit-value">01</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..M {
+        line[<span class="lit-value">2</span> * i] = (<span class="lit-value">2.0</span> * line[<span class="lit-value">2</span> * i] - lx - hx) / size
+        line[<span class="lit-value">2</span> * i + <span class="lit-value">1</span>] = (<span class="lit-value">2.0</span> * line[<span class="lit-value">2</span> * i + <span class="lit-value">1</span>] - ly - hy) / size
     }
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">learnStroke</span>(id:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {runes[<span class="lit-value">40</span>*id+i]=line[i]}
-}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">train</span>() {
-    Spell.<span class="lit-call">seed</span>(<span class="lit-value">1325</span>)
-    seed=<span class="lit-value">25165</span>
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">1560</span> {
-        <span class="lit-keyword">let</span> id=i%<span class="lit-value">3</span>
-        <span class="lit-keyword">let</span> flip=<span class="lit-call">rnd</span>()&gt;.<span class="lit-value">5</span>
-        <span class="lit-keyword">let</span> theta=(<span class="lit-call">rnd</span>()-.<span class="lit-value">5</span>)*.<span class="lit-value">51</span>
-        <span class="lit-keyword">let</span> sn=<span class="lit-call">sin</span>(theta)
-        <span class="lit-keyword">let</span> cs=<span class="lit-call">cos</span>(theta)
-        <span class="lit-keyword">let</span> scaleX=.<span class="lit-value">82</span>+.<span class="lit-value">4</span>*<span class="lit-call">rnd</span>()
-        <span class="lit-keyword">let</span> scaleY=.<span class="lit-value">82</span>+.<span class="lit-value">4</span>*<span class="lit-call">rnd</span>()
-        <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..M {
-            <span class="lit-keyword">let</span> at=id*<span class="lit-value">40</span>+<span class="lit-value">2</span>*(flip?<span class="lit-value">19</span>-k:k)
-            <span class="lit-keyword">let</span> x=runes[at]*scaleX
-            <span class="lit-keyword">let</span> y=runes[at+<span class="lit-value">1</span>]*scaleY
-            Spell.input[<span class="lit-value">2</span>*k]=x*cs-y*sn+(<span class="lit-call">rnd</span>()-.<span class="lit-value">5</span>)*.<span class="lit-value">24</span>
-            Spell.input[<span class="lit-value">2</span>*k+<span class="lit-value">1</span>]=x*sn+y*cs+(<span class="lit-call">rnd</span>()-.<span class="lit-value">5</span>)*.<span class="lit-value">24</span>
-        }
-        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">3</span> {Spell.target[j]=<span class="lit-type">real</span>(<span class="lit-type">int</span>(id==j))}
-        loss=Spell.<span class="lit-call">train</span>(.<span class="lit-value">033</span>,.<span class="lit-value">46</span>)
+
+<span class="lit-keyword">fn</span> <span class="lit-call">learnStroke</span>(id: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {
+        runes[<span class="lit-value">40</span> * id + i] = line[i]
     }
 }
-<span class="lit-keyword">buffer</span> backup:<span class="lit-type">real</span>[<span class="lit-value">40</span>]
-<span class="lit-keyword">fn</span> <span class="lit-call">distinct</span>()-&gt;<span class="lit-type">bool</span> {
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">train</span>() {
+    Spell.<span class="lit-call">seed</span>(<span class="lit-value">1325</span>)
+    seed = <span class="lit-value">25165</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">1560</span> {
+        <span class="lit-keyword">let</span> id = i % <span class="lit-value">3</span>
+        <span class="lit-keyword">let</span> flip = <span class="lit-call">rnd</span>() &gt; .<span class="lit-value">5</span>
+        <span class="lit-keyword">let</span> theta = (<span class="lit-call">rnd</span>() - .<span class="lit-value">5</span>) * .<span class="lit-value">51</span>
+        <span class="lit-keyword">let</span> sn = <span class="lit-call">sin</span>(theta)
+        <span class="lit-keyword">let</span> cs = <span class="lit-call">cos</span>(theta)
+        <span class="lit-keyword">let</span> scaleX = .<span class="lit-value">82</span> + .<span class="lit-value">4</span> * <span class="lit-call">rnd</span>()
+        <span class="lit-keyword">let</span> scaleY = .<span class="lit-value">82</span> + .<span class="lit-value">4</span> * <span class="lit-call">rnd</span>()
+        <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..M {
+            <span class="lit-keyword">let</span> at = id * <span class="lit-value">40</span> + <span class="lit-value">2</span> * (flip ? <span class="lit-value">19</span> - k : k)
+            <span class="lit-keyword">let</span> x = runes[at] * scaleX
+            <span class="lit-keyword">let</span> y = runes[at + <span class="lit-value">1</span>] * scaleY
+            Spell.input[<span class="lit-value">2</span> * k] = x * cs - y * sn + (<span class="lit-call">rnd</span>() - .<span class="lit-value">5</span>) * .<span class="lit-value">24</span>
+            Spell.input[<span class="lit-value">2</span> * k + <span class="lit-value">1</span>] = x * sn + y * cs + (<span class="lit-call">rnd</span>() - .<span class="lit-value">5</span>) * .<span class="lit-value">24</span>
+        }
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">3</span> {
+            Spell.target[j] = <span class="lit-type">real</span>(<span class="lit-type">int</span>(id == j))
+        }
+        loss = Spell.<span class="lit-call">train</span>(.<span class="lit-value">033</span>, .<span class="lit-value">46</span>)
+    }
+}
+
+<span class="lit-keyword">buffer</span> backup: <span class="lit-type">real</span>[<span class="lit-value">40</span>]
+
+<span class="lit-keyword">fn</span> <span class="lit-call">distinct</span>() -&gt; <span class="lit-type">bool</span> {
     <span class="lit-keyword">for</span> h <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">3</span> {
         <span class="lit-keyword">for</span> reverse <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2</span> {
             <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">20</span> {
-                <span class="lit-keyword">let</span> k=h*<span class="lit-value">40</span>+(reverse==<span class="lit-value">1</span>?<span class="lit-value">19</span>-j:j)*<span class="lit-value">2</span>
-                Spell.input[<span class="lit-value">2</span>*j]=runes[k]
-                Spell.input[<span class="lit-value">2</span>*j+<span class="lit-value">1</span>]=runes[k+<span class="lit-value">1</span>]
+                <span class="lit-keyword">let</span> k = h * <span class="lit-value">40</span> + (reverse == <span class="lit-value">1</span> ? <span class="lit-value">19</span> - j : j) * <span class="lit-value">2</span>
+                Spell.input[<span class="lit-value">2</span> * j] = runes[k]
+                Spell.input[<span class="lit-value">2</span> * j + <span class="lit-value">1</span>] = runes[k + <span class="lit-value">1</span>]
             }
             Spell.<span class="lit-call">predict</span>()
-            <span class="lit-keyword">if</span> <span class="lit-call">argmax</span>(Spell.output)!=h || Spell.output[h]&lt;.<span class="lit-value">62</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+            <span class="lit-keyword">if</span> <span class="lit-call">argmax</span>(Spell.output) != h || Spell.output[h] &lt; .<span class="lit-value">62</span> {
+                <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+            }
         }
     }
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">custom</span>(id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">if</span> id&lt;<span class="lit-value">0</span> || id&gt;=<span class="lit-value">3</span> || !<span class="lit-call">normalizeStroke</span>() {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {backup[i]=runes[id*<span class="lit-value">40</span>+i]}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">custom</span>(id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">if</span> id &lt; <span class="lit-value">0</span> || id &gt;= <span class="lit-value">3</span> || !<span class="lit-call">normalizeStroke</span>() {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {
+        backup[i] = runes[id * <span class="lit-value">40</span> + i]
+    }
     <span class="lit-call">learnStroke</span>(id)
     <span class="lit-call">train</span>()
     <span class="lit-keyword">if</span> !<span class="lit-call">distinct</span>() {
-        <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {runes[id*<span class="lit-value">40</span>+i]=backup[i]}
+        <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {
+            runes[id * <span class="lit-value">40</span> + i] = backup[i]
+        }
         <span class="lit-call">train</span>()
         <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
     }
-    edits+=<span class="lit-value">1</span>
+    edits += <span class="lit-value">1</span>
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">recognize</span>()-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">if</span> !<span class="lit-call">normalizeStroke</span>() {<span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {Spell.input[i]=line[i]}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">recognize</span>() -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> !<span class="lit-call">normalizeStroke</span>() {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">40</span> {
+        Spell.input[i] = line[i]
+    }
     Spell.<span class="lit-call">predict</span>()
-    <span class="lit-keyword">let</span> best=<span class="lit-call">argmax</span>(Spell.output)
-    confidence=Spell.output[best]
-    <span class="lit-keyword">var</span> f=<span class="lit-value">0.0</span> <span class="lit-keyword">var</span> b=<span class="lit-value">0.0</span>
+    <span class="lit-keyword">let</span> best = <span class="lit-call">argmax</span>(Spell.output)
+    confidence = Spell.output[best]
+    <span class="lit-keyword">var</span> f = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">var</span> b = <span class="lit-value">0.0</span>
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..M {
         <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2</span> {
-            <span class="lit-keyword">let</span> s=line[j*<span class="lit-value">2</span>+k]
-            f+=<span class="lit-call">sqr</span>(s-runes[best*<span class="lit-value">40</span>+j*<span class="lit-value">2</span>+k])
-            b+=<span class="lit-call">sqr</span>(s-runes[best*<span class="lit-value">40</span>+(<span class="lit-value">19</span>-j)*<span class="lit-value">2</span>+k])
+            <span class="lit-keyword">let</span> s = line[j * <span class="lit-value">2</span> + k]
+            f += <span class="lit-call">sqr</span>(s - runes[best * <span class="lit-value">40</span> + j * <span class="lit-value">2</span> + k])
+            b += <span class="lit-call">sqr</span>(s - runes[best * <span class="lit-value">40</span> + (<span class="lit-value">19</span> - j) * <span class="lit-value">2</span> + k])
         }
     }
-    <span class="lit-keyword">if</span> confidence&lt;.<span class="lit-value">62</span> || <span class="lit-call">min</span>(f,b)&gt;<span class="lit-value">10.0</span> {<span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
+    <span class="lit-keyword">if</span> confidence &lt; .<span class="lit-value">62</span> || <span class="lit-call">min</span>(f, b) &gt; <span class="lit-value">10.0</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
     <span class="lit-keyword">return</span> best
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">start</span>(){
-    running=<span class="lit-keyword">false</span> result=<span class="lit-value">0</span> hearts=<span class="lit-value">3</span> roundNo=<span class="lit-value">0</span> goal=<span class="lit-value">0</span> last=-<span class="lit-value">1</span>
-    limit=<span class="lit-value">7.0</span> seconds=limit feedback=<span class="lit-value">0</span> points=<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">start</span>() {
+    running = <span class="lit-keyword">false</span>
+    result = <span class="lit-value">0</span>
+    hearts = <span class="lit-value">3</span>
+    roundNo = <span class="lit-value">0</span>
+    goal = <span class="lit-value">0</span>
+    last = -<span class="lit-value">1</span>
+    limit = <span class="lit-value">7.0</span>
+    seconds = limit
+    feedback = <span class="lit-value">0</span>
+    points = <span class="lit-value">0</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(){
-    <span class="lit-call">begin</span>() <span class="lit-call">plot</span>(-<span class="lit-value">1.0</span>,.<span class="lit-value">62</span>) <span class="lit-call">plot</span>(<span class="lit-value">0.0</span>,-.<span class="lit-value">8</span>) <span class="lit-call">plot</span>(<span class="lit-value">1.0</span>,.<span class="lit-value">62</span>)
-    <span class="lit-call">normalizeStroke</span>() <span class="lit-call">learnStroke</span>(<span class="lit-value">0</span>)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>() {
     <span class="lit-call">begin</span>()
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">61</span> {<span class="lit-keyword">let</span> t=<span class="lit-type">real</span>(i)/<span class="lit-value">60.0</span> <span class="lit-call">plot</span>(<span class="lit-value">2.0</span>*t-<span class="lit-value">1.0</span>,.<span class="lit-value">58</span>*<span class="lit-call">sin</span>(tau*t))}
-    <span class="lit-call">normalizeStroke</span>() <span class="lit-call">learnStroke</span>(<span class="lit-value">1</span>)
-    <span class="lit-call">begin</span>() <span class="lit-call">plot</span>(.<span class="lit-value">21</span>,-<span class="lit-value">1.0</span>) <span class="lit-call">plot</span>(-.<span class="lit-value">59</span>,.<span class="lit-value">05</span>) <span class="lit-call">plot</span>(.<span class="lit-value">54</span>,-.<span class="lit-value">05</span>) <span class="lit-call">plot</span>(-.<span class="lit-value">21</span>,<span class="lit-value">1.0</span>)
-    <span class="lit-call">normalizeStroke</span>() <span class="lit-call">learnStroke</span>(<span class="lit-value">2</span>)
-    <span class="lit-call">train</span>() edits=<span class="lit-value">0</span> ritual=<span class="lit-value">0</span> <span class="lit-call">start</span>()
+    <span class="lit-call">plot</span>(-<span class="lit-value">1.0</span>, .<span class="lit-value">62</span>)
+    <span class="lit-call">plot</span>(<span class="lit-value">0.0</span>, -.<span class="lit-value">8</span>)
+    <span class="lit-call">plot</span>(<span class="lit-value">1.0</span>, .<span class="lit-value">62</span>)
+    <span class="lit-call">normalizeStroke</span>()
+    <span class="lit-call">learnStroke</span>(<span class="lit-value">0</span>)
+    <span class="lit-call">begin</span>()
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">61</span> {
+        <span class="lit-keyword">let</span> t = <span class="lit-type">real</span>(i) / <span class="lit-value">60.0</span>
+        <span class="lit-call">plot</span>(<span class="lit-value">2.0</span> * t - <span class="lit-value">1.0</span>, .<span class="lit-value">58</span> * <span class="lit-call">sin</span>(tau * t))
+    }
+    <span class="lit-call">normalizeStroke</span>()
+    <span class="lit-call">learnStroke</span>(<span class="lit-value">1</span>)
+    <span class="lit-call">begin</span>()
+    <span class="lit-call">plot</span>(.<span class="lit-value">21</span>, -<span class="lit-value">1.0</span>)
+    <span class="lit-call">plot</span>(-.<span class="lit-value">59</span>, .<span class="lit-value">05</span>)
+    <span class="lit-call">plot</span>(.<span class="lit-value">54</span>, -.<span class="lit-value">05</span>)
+    <span class="lit-call">plot</span>(-.<span class="lit-value">21</span>, <span class="lit-value">1.0</span>)
+    <span class="lit-call">normalizeStroke</span>()
+    <span class="lit-call">learnStroke</span>(<span class="lit-value">2</span>)
+    <span class="lit-call">train</span>()
+    edits = <span class="lit-value">0</span>
+    ritual = <span class="lit-value">0</span>
+    <span class="lit-call">start</span>()
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">advance</span>(ok:<span class="lit-type">bool</span>) {
-    <span class="lit-keyword">if</span> ok {roundNo+=<span class="lit-value">1</span> feedback=<span class="lit-value">1</span>} <span class="lit-keyword">else</span> {hearts-=<span class="lit-value">1</span> feedback=-<span class="lit-value">1</span>}
-    <span class="lit-keyword">if</span> hearts&lt;=<span class="lit-value">0</span> {result=-<span class="lit-value">1</span> running=<span class="lit-keyword">false</span> <span class="lit-keyword">return</span>}
-    <span class="lit-keyword">if</span> roundNo==<span class="lit-value">9</span> {result=<span class="lit-value">1</span> running=<span class="lit-keyword">false</span> <span class="lit-keyword">return</span>}
-    goal=(goal+<span class="lit-value">1</span>+<span class="lit-type">int</span>(<span class="lit-call">rnd</span>()&gt;.<span class="lit-value">5</span>))%<span class="lit-value">3</span>
-    limit=<span class="lit-call">max</span>(<span class="lit-value">2.6</span>,<span class="lit-value">6.6</span>-<span class="lit-type">real</span>(roundNo)*.<span class="lit-value">47</span>)
-    seconds=limit
+
+<span class="lit-keyword">fn</span> <span class="lit-call">advance</span>(ok: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">if</span> ok {
+        roundNo += <span class="lit-value">1</span>
+        feedback = <span class="lit-value">1</span>
+    } <span class="lit-keyword">else</span> {
+        hearts -= <span class="lit-value">1</span>
+        feedback = -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> hearts &lt;= <span class="lit-value">0</span> {
+        result = -<span class="lit-value">1</span>
+        running = <span class="lit-keyword">false</span>
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">if</span> roundNo == <span class="lit-value">9</span> {
+        result = <span class="lit-value">1</span>
+        running = <span class="lit-keyword">false</span>
+        <span class="lit-keyword">return</span>
+    }
+    goal = (goal + <span class="lit-value">1</span> + <span class="lit-type">int</span>(<span class="lit-call">rnd</span>() &gt; .<span class="lit-value">5</span>)) % <span class="lit-value">3</span>
+    limit = <span class="lit-call">max</span>(<span class="lit-value">2.6</span>, <span class="lit-value">6.6</span> - <span class="lit-type">real</span>(roundNo) * .<span class="lit-value">47</span>)
+    seconds = limit
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cast</span>()-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">if</span> result!=<span class="lit-value">0</span> {<span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
-    last=<span class="lit-call">recognize</span>()
-    <span class="lit-keyword">if</span> last&lt;<span class="lit-value">0</span> { feedback=-<span class="lit-value">2</span> <span class="lit-keyword">return</span> -<span class="lit-value">1</span> }
-    running=<span class="lit-keyword">true</span>
-    <span class="lit-call">advance</span>(last==goal)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cast</span>() -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> result != <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    last = <span class="lit-call">recognize</span>()
+    <span class="lit-keyword">if</span> last &lt; <span class="lit-value">0</span> {
+        feedback = -<span class="lit-value">2</span>
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    running = <span class="lit-keyword">true</span>
+    <span class="lit-call">advance</span>(last == goal)
     <span class="lit-keyword">return</span> last
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt:<span class="lit-type">real</span>) {
-    <span class="lit-keyword">guard</span> running &amp;&amp; result==<span class="lit-value">0</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    seconds-=dt
-    <span class="lit-keyword">if</span> seconds&lt;=<span class="lit-value">0.0</span> {points=<span class="lit-value">0</span> <span class="lit-call">advance</span>(<span class="lit-keyword">false</span>)}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">guard</span> running &amp;&amp; result == <span class="lit-value">0</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    seconds -= dt
+    <span class="lit-keyword">if</span> seconds &lt;= <span class="lit-value">0.0</span> {
+        points = <span class="lit-value">0</span>
+        <span class="lit-call">advance</span>(<span class="lit-keyword">false</span>)
+    }
 }
 
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;identical glyphs cannot replace two spells&quot;</span> {
     <span class="lit-call">reset</span>()
-    <span class="lit-call">begin</span>() <span class="lit-call">plot</span>(-<span class="lit-value">1.0</span>,<span class="lit-value">0.0</span>) <span class="lit-call">plot</span>(<span class="lit-value">1.0</span>,<span class="lit-value">0.0</span>)
+    <span class="lit-call">begin</span>()
+    <span class="lit-call">plot</span>(-<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-call">plot</span>(<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>)
     <span class="lit-keyword">assert</span> <span class="lit-call">custom</span>(<span class="lit-value">0</span>)
-    <span class="lit-call">begin</span>() <span class="lit-call">plot</span>(-<span class="lit-value">1.0</span>,<span class="lit-value">0.0</span>) <span class="lit-call">plot</span>(<span class="lit-value">1.0</span>,<span class="lit-value">0.0</span>)
+    <span class="lit-call">begin</span>()
+    <span class="lit-call">plot</span>(-<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-call">plot</span>(<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>)
     <span class="lit-keyword">assert</span> !<span class="lit-call">custom</span>(<span class="lit-value">1</span>)
-    <span class="lit-keyword">assert</span> edits==<span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> edits == <span class="lit-value">1</span>
     <span class="lit-keyword">assert</span> <span class="lit-call">distinct</span>()
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="deep.html">Next · Below the Blue →</a></div>

@@ -1,176 +1,293 @@
 // A stroke is resampled at uniform arc length, then centred and scaled.
 // Every spell can be replaced. The network learns both drawing directions.
 const M = 20
+
 net Spell[40] { 18 tanh 3 softmax }
-field path[512] { x:real, y:real, arc:real }
-buffer runes:real[120]
-buffer line:real[40]
-state points=0
-state seed=9126
-state ritual=0
-state hearts=3
-state roundNo=0
-state goal=0
-state last=-1
-state running=false
-state result=0
-state seconds=7.0
-state limit=7.0
-state confidence=0.0
-state loss=0.0
-state edits=0
-state feedback=0
-fn rnd()->real {
-    seed ^= seed<<13 seed ^= seed>>>17 seed ^= seed<<5
-    return real(seed>>>8)*(1.0/16777216.0)
+
+field path[512] { x: real, y: real, arc: real }
+
+buffer runes: real[120]
+buffer line: real[40]
+
+state points = 0
+state seed = 9126
+state ritual = 0
+state hearts = 3
+state roundNo = 0
+state goal = 0
+state last = -1
+state running = false
+state result = 0
+state seconds = 7.0
+state limit = 7.0
+state confidence = 0.0
+state loss = 0.0
+state edits = 0
+state feedback = 0
+
+fn rnd() -> real {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return real(seed >>> 8) * (1.0 / 16777216.0)
 }
-pub fn begin() {points=0}
-pub fn plot(x:real,y:real) {
-    if points>=512 {return}
-    var distance=0.0
-    if points>0 {
-        let p=points-1
-        let d=sqrt(sqr(x-path[p].x)+sqr(y-path[p].y))
-        if d<.004 {return}
-        distance=path[p].arc+d
-    }
-    path[points].x=x path[points].y=y path[points].arc=distance points+=1
+
+pub fn begin() {
+    points = 0
 }
-pub fn normalizeStroke()->bool {
-    guard points>=2 else {return false}
-    let length=path[points-1].arc
-    guard length>.12 else {return false}
-    var j=1 var lx=1.0e6 var hx=-1.0e6 var ly=1.0e6 var hy=-1.0e6
-    for i in 0..M {
-        let d=real(i)*length/real(M-1)
-        while j<points-1 && path[j].arc<d {j+=1}
-        let a=path[j-1].arc
-        let t=sat((d-a)/(path[j].arc-a))
-        let x=mix(path[j-1].x,path[j].x,t)
-        let y=mix(path[j-1].y,path[j].y,t)
-        line[2*i]=x line[2*i+1]=y
-        lx=min(lx,x) hx=max(hx,x) ly=min(ly,y) hy=max(hy,y)
+
+pub fn plot(x: real, y: real) {
+    if points >= 512 {
+        return
     }
-    let size=max(hx-lx,hy-ly)
-    if size<.01 {return false}
+    var distance = 0.0
+    if points > 0 {
+        let p = points - 1
+        let d = sqrt(sqr(x - path[p].x) + sqr(y - path[p].y))
+        if d < .004 {
+            return
+        }
+        distance = path[p].arc + d
+    }
+    path[points].x = x
+    path[points].y = y
+    path[points].arc = distance
+    points += 1
+}
+
+pub fn normalizeStroke() -> bool {
+    guard points >= 2 else {
+        return false
+    }
+    let length = path[points - 1].arc
+    guard length > .12 else {
+        return false
+    }
+    var j = 1
+    var lx = 1.0e6
+    var hx = -1.0e6
+    var ly = 1.0e6
+    var hy = -1.0e6
     for i in 0..M {
-        line[2*i]=(2.0*line[2*i]-lx-hx)/size
-        line[2*i+1]=(2.0*line[2*i+1]-ly-hy)/size
+        let d = real(i) * length / real(M - 1)
+        while j < points - 1 && path[j].arc < d {
+            j += 1
+        }
+        let a = path[j - 1].arc
+        let t = sat((d - a) / (path[j].arc - a))
+        let x = mix(path[j - 1].x, path[j].x, t)
+        let y = mix(path[j - 1].y, path[j].y, t)
+        line[2 * i] = x
+        line[2 * i + 1] = y
+        lx = min(lx, x)
+        hx = max(hx, x)
+        ly = min(ly, y)
+        hy = max(hy, y)
+    }
+    let size = max(hx - lx, hy - ly)
+    if size < .01 {
+        return false
+    }
+    for i in 0..M {
+        line[2 * i] = (2.0 * line[2 * i] - lx - hx) / size
+        line[2 * i + 1] = (2.0 * line[2 * i + 1] - ly - hy) / size
     }
     return true
 }
-fn learnStroke(id:int) {
-    for i in 0..40 {runes[40*id+i]=line[i]}
-}
-pub fn train() {
-    Spell.seed(1325)
-    seed=25165
-    for i in 0..1560 {
-        let id=i%3
-        let flip=rnd()>.5
-        let theta=(rnd()-.5)*.51
-        let sn=sin(theta)
-        let cs=cos(theta)
-        let scaleX=.82+.4*rnd()
-        let scaleY=.82+.4*rnd()
-        for k in 0..M {
-            let at=id*40+2*(flip?19-k:k)
-            let x=runes[at]*scaleX
-            let y=runes[at+1]*scaleY
-            Spell.input[2*k]=x*cs-y*sn+(rnd()-.5)*.24
-            Spell.input[2*k+1]=x*sn+y*cs+(rnd()-.5)*.24
-        }
-        for j in 0..3 {Spell.target[j]=real(int(id==j))}
-        loss=Spell.train(.033,.46)
+
+fn learnStroke(id: int) {
+    for i in 0..40 {
+        runes[40 * id + i] = line[i]
     }
 }
-buffer backup:real[40]
-fn distinct()->bool {
+
+pub fn train() {
+    Spell.seed(1325)
+    seed = 25165
+    for i in 0..1560 {
+        let id = i % 3
+        let flip = rnd() > .5
+        let theta = (rnd() - .5) * .51
+        let sn = sin(theta)
+        let cs = cos(theta)
+        let scaleX = .82 + .4 * rnd()
+        let scaleY = .82 + .4 * rnd()
+        for k in 0..M {
+            let at = id * 40 + 2 * (flip ? 19 - k : k)
+            let x = runes[at] * scaleX
+            let y = runes[at + 1] * scaleY
+            Spell.input[2 * k] = x * cs - y * sn + (rnd() - .5) * .24
+            Spell.input[2 * k + 1] = x * sn + y * cs + (rnd() - .5) * .24
+        }
+        for j in 0..3 {
+            Spell.target[j] = real(int(id == j))
+        }
+        loss = Spell.train(.033, .46)
+    }
+}
+
+buffer backup: real[40]
+
+fn distinct() -> bool {
     for h in 0..3 {
         for reverse in 0..2 {
             for j in 0..20 {
-                let k=h*40+(reverse==1?19-j:j)*2
-                Spell.input[2*j]=runes[k]
-                Spell.input[2*j+1]=runes[k+1]
+                let k = h * 40 + (reverse == 1 ? 19 - j : j) * 2
+                Spell.input[2 * j] = runes[k]
+                Spell.input[2 * j + 1] = runes[k + 1]
             }
             Spell.predict()
-            if argmax(Spell.output)!=h || Spell.output[h]<.62 {return false}
+            if argmax(Spell.output) != h || Spell.output[h] < .62 {
+                return false
+            }
         }
     }
     return true
 }
-pub fn custom(id:int)->bool {
-    if id<0 || id>=3 || !normalizeStroke() {return false}
-    for i in 0..40 {backup[i]=runes[id*40+i]}
+
+pub fn custom(id: int) -> bool {
+    if id < 0 || id >= 3 || !normalizeStroke() {
+        return false
+    }
+    for i in 0..40 {
+        backup[i] = runes[id * 40 + i]
+    }
     learnStroke(id)
     train()
     if !distinct() {
-        for i in 0..40 {runes[id*40+i]=backup[i]}
+        for i in 0..40 {
+            runes[id * 40 + i] = backup[i]
+        }
         train()
         return false
     }
-    edits+=1
+    edits += 1
     return true
 }
-pub fn recognize()->int {
-    if !normalizeStroke() {return -1}
-    for i in 0..40 {Spell.input[i]=line[i]}
+
+pub fn recognize() -> int {
+    if !normalizeStroke() {
+        return -1
+    }
+    for i in 0..40 {
+        Spell.input[i] = line[i]
+    }
     Spell.predict()
-    let best=argmax(Spell.output)
-    confidence=Spell.output[best]
-    var f=0.0 var b=0.0
+    let best = argmax(Spell.output)
+    confidence = Spell.output[best]
+    var f = 0.0
+    var b = 0.0
     for j in 0..M {
         for k in 0..2 {
-            let s=line[j*2+k]
-            f+=sqr(s-runes[best*40+j*2+k])
-            b+=sqr(s-runes[best*40+(19-j)*2+k])
+            let s = line[j * 2 + k]
+            f += sqr(s - runes[best * 40 + j * 2 + k])
+            b += sqr(s - runes[best * 40 + (19 - j) * 2 + k])
         }
     }
-    if confidence<.62 || min(f,b)>10.0 {return -1}
+    if confidence < .62 || min(f, b) > 10.0 {
+        return -1
+    }
     return best
 }
-pub fn start(){
-    running=false result=0 hearts=3 roundNo=0 goal=0 last=-1
-    limit=7.0 seconds=limit feedback=0 points=0
+
+pub fn start() {
+    running = false
+    result = 0
+    hearts = 3
+    roundNo = 0
+    goal = 0
+    last = -1
+    limit = 7.0
+    seconds = limit
+    feedback = 0
+    points = 0
 }
-pub fn reset(){
-    begin() plot(-1.0,.62) plot(0.0,-.8) plot(1.0,.62)
-    normalizeStroke() learnStroke(0)
+
+pub fn reset() {
     begin()
-    for i in 0..61 {let t=real(i)/60.0 plot(2.0*t-1.0,.58*sin(tau*t))}
-    normalizeStroke() learnStroke(1)
-    begin() plot(.21,-1.0) plot(-.59,.05) plot(.54,-.05) plot(-.21,1.0)
-    normalizeStroke() learnStroke(2)
-    train() edits=0 ritual=0 start()
+    plot(-1.0, .62)
+    plot(0.0, -.8)
+    plot(1.0, .62)
+    normalizeStroke()
+    learnStroke(0)
+    begin()
+    for i in 0..61 {
+        let t = real(i) / 60.0
+        plot(2.0 * t - 1.0, .58 * sin(tau * t))
+    }
+    normalizeStroke()
+    learnStroke(1)
+    begin()
+    plot(.21, -1.0)
+    plot(-.59, .05)
+    plot(.54, -.05)
+    plot(-.21, 1.0)
+    normalizeStroke()
+    learnStroke(2)
+    train()
+    edits = 0
+    ritual = 0
+    start()
 }
-fn advance(ok:bool) {
-    if ok {roundNo+=1 feedback=1} else {hearts-=1 feedback=-1}
-    if hearts<=0 {result=-1 running=false return}
-    if roundNo==9 {result=1 running=false return}
-    goal=(goal+1+int(rnd()>.5))%3
-    limit=max(2.6,6.6-real(roundNo)*.47)
-    seconds=limit
+
+fn advance(ok: bool) {
+    if ok {
+        roundNo += 1
+        feedback = 1
+    } else {
+        hearts -= 1
+        feedback = -1
+    }
+    if hearts <= 0 {
+        result = -1
+        running = false
+        return
+    }
+    if roundNo == 9 {
+        result = 1
+        running = false
+        return
+    }
+    goal = (goal + 1 + int(rnd() > .5)) % 3
+    limit = max(2.6, 6.6 - real(roundNo) * .47)
+    seconds = limit
 }
-pub fn cast()->int {
-    if result!=0 {return -1}
-    last=recognize()
-    if last<0 { feedback=-2 return -1 }
-    running=true
-    advance(last==goal)
+
+pub fn cast() -> int {
+    if result != 0 {
+        return -1
+    }
+    last = recognize()
+    if last < 0 {
+        feedback = -2
+        return -1
+    }
+    running = true
+    advance(last == goal)
     return last
 }
-pub fn step(dt:real) {
-    guard running && result==0 else {return}
-    seconds-=dt
-    if seconds<=0.0 {points=0 advance(false)}
+
+pub fn step(dt: real) {
+    guard running && result == 0 else {
+        return
+    }
+    seconds -= dt
+    if seconds <= 0.0 {
+        points = 0
+        advance(false)
+    }
 }
 
 test "identical glyphs cannot replace two spells" {
     reset()
-    begin() plot(-1.0,0.0) plot(1.0,0.0)
+    begin()
+    plot(-1.0, 0.0)
+    plot(1.0, 0.0)
     assert custom(0)
-    begin() plot(-1.0,0.0) plot(1.0,0.0)
+    begin()
+    plot(-1.0, 0.0)
+    plot(1.0, 0.0)
     assert !custom(1)
-    assert edits==1
+    assert edits == 1
     assert distinct()
 }

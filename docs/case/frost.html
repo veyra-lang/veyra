@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Tower defence / 09</span></div>
       <section class="top"><div><h1>Winter Post</h1><p class="intro">Guard the winter mail route. Where you build determines how long the raiders stay in range.</p><div class="row"><a class="btn" href="../d/frost/index.html">Play Winter Post ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/frost/index.html" aria-label="Launch Winter Post"><img width="1120" height="630" alt="Winter Post in a browser" src="../assets/frost.jpg"></a></section>
-      <div class="numbers"><div><b>132</b><small>Veyra code lines</small></div><div><b>6,782 B</b><small>Wasm with metadata</small></div><div><b>1.7 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>263</b><small>Veyra code lines</small></div><div><b>6,785 B</b><small>Wasm with metadata</small></div><div><b>1.7 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>tick · target selection</h2><p>A tower scans a fixed pool of raiders and selects the furthest one inside its squared radius. Slow effects, splash damage, reloads and mail loss advance on the same clock.</p><h2>What to try</h2><p>Build a mortar over the western bend and ice near the returning lane. Compare early upgrades with spreading towers along the whole route.</p>
           <h2>When to choose it</h2><p>A list of entity objects is reasonable at this scale. The columns make target selection independent of the painter and provide a stable upper bound on the number of distance tests per tower.</p><h2>Limits</h2><p>The pool holds 36 enemies. For thousands of enemies a spatial index would avoid a full scan for every tower.</p>
@@ -37,140 +37,284 @@
         </aside>
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/frost/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/frost/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Distances, cooldowns and health advance in fixed 1/60 s ticks.</span>
-<span class="lit-keyword">field</span> stop[<span class="lit-value">9</span>] { x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,start:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> post[<span class="lit-value">10</span>] { x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,kind:<span class="lit-type">int</span>,level:<span class="lit-type">int</span>,wait:<span class="lit-type">int</span>,hitX:<span class="lit-type">real</span>,hitY:<span class="lit-type">real</span>,flash:<span class="lit-type">int</span> }
-<span class="lit-keyword">field</span> thief[<span class="lit-value">36</span>] { d:<span class="lit-type">real</span>,x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,life:<span class="lit-type">int</span>,initial:<span class="lit-type">int</span>,enemy:<span class="lit-type">int</span>,ice:<span class="lit-type">int</span>,burn:<span class="lit-type">int</span>,speed:<span class="lit-type">real</span> }
-<span class="lit-keyword">state</span> wave=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> coins=<span class="lit-value">125</span>
-<span class="lit-keyword">state</span> letters=<span class="lit-value">8</span>
-<span class="lit-keyword">state</span> caught=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> phase=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> selected=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> until=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> waiting=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> active=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> elapsed=<span class="lit-value">0</span>
+<span class="lit-keyword">field</span> stop[<span class="lit-value">9</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, start: <span class="lit-type">real</span> }
+<span class="lit-keyword">field</span> post[<span class="lit-value">10</span>] {
+    x: <span class="lit-type">real</span>,
+    y: <span class="lit-type">real</span>,
+    kind: <span class="lit-type">int</span>,
+    level: <span class="lit-type">int</span>,
+    wait: <span class="lit-type">int</span>,
+    hitX: <span class="lit-type">real</span>,
+    hitY: <span class="lit-type">real</span>,
+    flash: <span class="lit-type">int</span>
+}
+<span class="lit-keyword">field</span> thief[<span class="lit-value">36</span>] {
+    d: <span class="lit-type">real</span>,
+    x: <span class="lit-type">real</span>,
+    y: <span class="lit-type">real</span>,
+    life: <span class="lit-type">int</span>,
+    initial: <span class="lit-type">int</span>,
+    enemy: <span class="lit-type">int</span>,
+    ice: <span class="lit-type">int</span>,
+    burn: <span class="lit-type">int</span>,
+    speed: <span class="lit-type">real</span>
+}
 
-<span class="lit-keyword">fn</span> <span class="lit-call">bend</span>(i:<span class="lit-type">int</span>,x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>){
-    stop[i].x=x stop[i].y=y
-    <span class="lit-keyword">if</span> i&gt;<span class="lit-value">0</span> {
-        stop[i].start=stop[i-<span class="lit-value">1</span>].start+<span class="lit-call">abs</span>(x-stop[i-<span class="lit-value">1</span>].x)+<span class="lit-call">abs</span>(y-stop[i-<span class="lit-value">1</span>].y)
+<span class="lit-keyword">state</span> wave = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> coins = <span class="lit-value">125</span>
+<span class="lit-keyword">state</span> letters = <span class="lit-value">8</span>
+<span class="lit-keyword">state</span> caught = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> phase = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> selected = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> until = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> waiting = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> active = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> elapsed = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">bend</span>(i: <span class="lit-type">int</span>, x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>) {
+    stop[i].x = x
+    stop[i].y = y
+    <span class="lit-keyword">if</span> i &gt; <span class="lit-value">0</span> {
+        stop[i].start = stop[i - <span class="lit-value">1</span>].start +
+            <span class="lit-call">abs</span>(x - stop[i - <span class="lit-value">1</span>].x) + <span class="lit-call">abs</span>(y - stop[i - <span class="lit-value">1</span>].y)
     }
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">slot</span>(i:<span class="lit-type">int</span>,x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>){ post[i].x=x post[i].y=y }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(){
-    <span class="lit-call">bend</span>(<span class="lit-value">0</span>,-<span class="lit-value">1</span>,<span class="lit-value">2</span>) <span class="lit-call">bend</span>(<span class="lit-value">1</span>,<span class="lit-value">5</span>,<span class="lit-value">2</span>) <span class="lit-call">bend</span>(<span class="lit-value">2</span>,<span class="lit-value">5</span>,<span class="lit-value">5</span>) <span class="lit-call">bend</span>(<span class="lit-value">3</span>,<span class="lit-value">2</span>,<span class="lit-value">5</span>) <span class="lit-call">bend</span>(<span class="lit-value">4</span>,<span class="lit-value">2</span>,<span class="lit-value">8</span>)
-    <span class="lit-call">bend</span>(<span class="lit-value">5</span>,<span class="lit-value">9</span>,<span class="lit-value">8</span>) <span class="lit-call">bend</span>(<span class="lit-value">6</span>,<span class="lit-value">9</span>,<span class="lit-value">2</span>) <span class="lit-call">bend</span>(<span class="lit-value">7</span>,<span class="lit-value">13</span>,<span class="lit-value">2</span>) <span class="lit-call">bend</span>(<span class="lit-value">8</span>,<span class="lit-value">13</span>,<span class="lit-value">6</span>)
-    <span class="lit-call">slot</span>(<span class="lit-value">0</span>,<span class="lit-value">3</span>,<span class="lit-value">3</span>) <span class="lit-call">slot</span>(<span class="lit-value">1</span>,<span class="lit-value">6</span>,<span class="lit-value">3</span>) <span class="lit-call">slot</span>(<span class="lit-value">2</span>,<span class="lit-value">4</span>,<span class="lit-value">6</span>) <span class="lit-call">slot</span>(<span class="lit-value">3</span>,<span class="lit-value">1</span>,<span class="lit-value">6</span>) <span class="lit-call">slot</span>(<span class="lit-value">4</span>,<span class="lit-value">7</span>,<span class="lit-value">7</span>)
-    <span class="lit-call">slot</span>(<span class="lit-value">5</span>,<span class="lit-value">10</span>,<span class="lit-value">4</span>) <span class="lit-call">slot</span>(<span class="lit-value">6</span>,<span class="lit-value">12</span>,<span class="lit-value">3</span>) <span class="lit-call">slot</span>(<span class="lit-value">7</span>,<span class="lit-value">10</span>,<span class="lit-value">7</span>) <span class="lit-call">slot</span>(<span class="lit-value">8</span>,<span class="lit-value">14</span>,<span class="lit-value">4</span>) <span class="lit-call">slot</span>(<span class="lit-value">9</span>,<span class="lit-value">8</span>,<span class="lit-value">1</span>)
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> post {p.kind=<span class="lit-value">0</span> p.level=<span class="lit-value">0</span> p.wait=<span class="lit-value">0</span> p.flash=<span class="lit-value">0</span>}
-    <span class="lit-keyword">each</span> t <span class="lit-keyword">in</span> thief {t.life=<span class="lit-value">0</span>}
-    wave=<span class="lit-value">0</span> coins=<span class="lit-value">125</span> letters=<span class="lit-value">8</span> caught=<span class="lit-value">0</span> phase=<span class="lit-value">0</span> selected=<span class="lit-value">0</span> until=<span class="lit-value">0</span> waiting=<span class="lit-value">0</span> active=<span class="lit-value">0</span> elapsed=<span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">slot</span>(i: <span class="lit-type">int</span>, x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>) {
+    post[i].x = x
+    post[i].y = y
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">choose</span>(k:<span class="lit-type">int</span>){ selected=<span class="lit-call">clamp</span>(k,<span class="lit-value">0</span>,<span class="lit-value">9</span>) }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">price</span>(kind:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span>=kind==<span class="lit-value">1</span>?<span class="lit-value">40</span>:kind==<span class="lit-value">2</span>?<span class="lit-value">50</span>:<span class="lit-value">65</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cost</span>()-&gt;<span class="lit-type">int</span> = <span class="lit-value">24</span>+post[selected].level*<span class="lit-value">18</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">radius</span>(k:<span class="lit-type">int</span>)-&gt;<span class="lit-type">real</span>=<span class="lit-value">2.49</span>+.<span class="lit-value">22</span>*<span class="lit-type">real</span>(post[k].level)+(post[k].kind==<span class="lit-value">1</span>?.<span class="lit-value">25</span>:<span class="lit-value">0.0</span>)
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>() {
+    <span class="lit-call">bend</span>(<span class="lit-value">0</span>, -<span class="lit-value">1</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">1</span>, <span class="lit-value">5</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">2</span>, <span class="lit-value">5</span>, <span class="lit-value">5</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">3</span>, <span class="lit-value">2</span>, <span class="lit-value">5</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">4</span>, <span class="lit-value">2</span>, <span class="lit-value">8</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">5</span>, <span class="lit-value">9</span>, <span class="lit-value">8</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">6</span>, <span class="lit-value">9</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">7</span>, <span class="lit-value">13</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">bend</span>(<span class="lit-value">8</span>, <span class="lit-value">13</span>, <span class="lit-value">6</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">3</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">1</span>, <span class="lit-value">6</span>, <span class="lit-value">3</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">2</span>, <span class="lit-value">4</span>, <span class="lit-value">6</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">3</span>, <span class="lit-value">1</span>, <span class="lit-value">6</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">4</span>, <span class="lit-value">7</span>, <span class="lit-value">7</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">5</span>, <span class="lit-value">10</span>, <span class="lit-value">4</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">6</span>, <span class="lit-value">12</span>, <span class="lit-value">3</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">7</span>, <span class="lit-value">10</span>, <span class="lit-value">7</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">8</span>, <span class="lit-value">14</span>, <span class="lit-value">4</span>)
+    <span class="lit-call">slot</span>(<span class="lit-value">9</span>, <span class="lit-value">8</span>, <span class="lit-value">1</span>)
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> post {
+        p.kind = <span class="lit-value">0</span>
+        p.level = <span class="lit-value">0</span>
+        p.wait = <span class="lit-value">0</span>
+        p.flash = <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">each</span> t <span class="lit-keyword">in</span> thief {
+        t.life = <span class="lit-value">0</span>
+    }
+    wave = <span class="lit-value">0</span>
+    coins = <span class="lit-value">125</span>
+    letters = <span class="lit-value">8</span>
+    caught = <span class="lit-value">0</span>
+    phase = <span class="lit-value">0</span>
+    selected = <span class="lit-value">0</span>
+    until = <span class="lit-value">0</span>
+    waiting = <span class="lit-value">0</span>
+    active = <span class="lit-value">0</span>
+    elapsed = <span class="lit-value">0</span>
+}
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">build</span>(kind:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span>{
-    <span class="lit-keyword">guard</span> kind&gt;<span class="lit-value">0</span> &amp;&amp; kind&lt;=<span class="lit-value">3</span> &amp;&amp; post[selected].kind==<span class="lit-value">0</span> &amp;&amp; phase&gt;=<span class="lit-value">0</span> &amp;&amp; phase&lt;=<span class="lit-value">1</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">if</span> coins&lt;<span class="lit-call">price</span>(kind) {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    post[selected].kind=kind post[selected].level=<span class="lit-value">1</span>
-    post[selected].wait=<span class="lit-value">0</span> coins-=<span class="lit-call">price</span>(kind)
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">choose</span>(k: <span class="lit-type">int</span>) {
+    selected = <span class="lit-call">clamp</span>(k, <span class="lit-value">0</span>, <span class="lit-value">9</span>)
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">price</span>(kind: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> = kind == <span class="lit-value">1</span> ? <span class="lit-value">40</span> : kind == <span class="lit-value">2</span> ? <span class="lit-value">50</span> : <span class="lit-value">65</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cost</span>() -&gt; <span class="lit-type">int</span> = <span class="lit-value">24</span> + post[selected].level * <span class="lit-value">18</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">radius</span>(k: <span class="lit-type">int</span>) -&gt; <span class="lit-type">real</span> =
+    <span class="lit-value">2.49</span> + .<span class="lit-value">22</span> * <span class="lit-type">real</span>(post[k].level) + (post[k].kind == <span class="lit-value">1</span> ? .<span class="lit-value">25</span> : <span class="lit-value">0.0</span>)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">build</span>(kind: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> kind &gt; <span class="lit-value">0</span> &amp;&amp; kind &lt;= <span class="lit-value">3</span> &amp;&amp; post[selected].kind == <span class="lit-value">0</span> &amp;&amp;
+        phase &gt;= <span class="lit-value">0</span> &amp;&amp; phase &lt;= <span class="lit-value">1</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> coins &lt; <span class="lit-call">price</span>(kind) {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    post[selected].kind = kind
+    post[selected].level = <span class="lit-value">1</span>
+    post[selected].wait = <span class="lit-value">0</span>
+    coins -= <span class="lit-call">price</span>(kind)
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">upgrade</span>()-&gt;<span class="lit-type">bool</span>{
-    <span class="lit-keyword">let</span> l=post[selected].level
-    <span class="lit-keyword">guard</span> l&gt;<span class="lit-value">0</span> &amp;&amp; l&lt;<span class="lit-value">3</span> &amp;&amp; coins&gt;=<span class="lit-call">cost</span>() &amp;&amp; phase&gt;=<span class="lit-value">0</span> &amp;&amp; phase&lt;=<span class="lit-value">1</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    coins-=<span class="lit-call">cost</span>() post[selected].level+=<span class="lit-value">1</span> <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">upgrade</span>() -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">let</span> l = post[selected].level
+    <span class="lit-keyword">guard</span> l &gt; <span class="lit-value">0</span> &amp;&amp; l &lt; <span class="lit-value">3</span> &amp;&amp; coins &gt;= <span class="lit-call">cost</span>() &amp;&amp; phase &gt;= <span class="lit-value">0</span> &amp;&amp; phase &lt;= <span class="lit-value">1</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    coins -= <span class="lit-call">cost</span>()
+    post[selected].level += <span class="lit-value">1</span>
+    <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sell</span>(){
-    <span class="lit-keyword">let</span> k=post[selected].kind
-    <span class="lit-keyword">if</span> k==<span class="lit-value">0</span> || phase&lt;<span class="lit-value">0</span> || phase&gt;<span class="lit-value">1</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">let</span> l=post[selected].level
-    coins+=(<span class="lit-call">price</span>(k)+(l&gt;<span class="lit-value">1</span>?<span class="lit-value">42</span>:<span class="lit-value">0</span>)+(l&gt;<span class="lit-value">2</span>?<span class="lit-value">60</span>:<span class="lit-value">0</span>))*<span class="lit-value">3</span>/<span class="lit-value">4</span>
-    post[selected].kind=<span class="lit-value">0</span> post[selected].level=<span class="lit-value">0</span> post[selected].flash=<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sell</span>() {
+    <span class="lit-keyword">let</span> k = post[selected].kind
+    <span class="lit-keyword">if</span> k == <span class="lit-value">0</span> || phase &lt; <span class="lit-value">0</span> || phase &gt; <span class="lit-value">1</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">let</span> l = post[selected].level
+    coins += (<span class="lit-call">price</span>(k) + (l &gt; <span class="lit-value">1</span> ? <span class="lit-value">42</span> : <span class="lit-value">0</span>) + (l &gt; <span class="lit-value">2</span> ? <span class="lit-value">60</span> : <span class="lit-value">0</span>)) * <span class="lit-value">3</span> / <span class="lit-value">4</span>
+    post[selected].kind = <span class="lit-value">0</span>
+    post[selected].level = <span class="lit-value">0</span>
+    post[selected].flash = <span class="lit-value">0</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">start</span>(){
-    <span class="lit-keyword">if</span> phase!=<span class="lit-value">0</span> {<span class="lit-keyword">return</span>}
-    phase=<span class="lit-value">1</span> wave+=<span class="lit-value">1</span> until=<span class="lit-value">0</span> waiting=<span class="lit-value">6</span>+<span class="lit-value">3</span>*wave
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">start</span>() {
+    <span class="lit-keyword">if</span> phase != <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span>
+    }
+    phase = <span class="lit-value">1</span>
+    wave += <span class="lit-value">1</span>
+    until = <span class="lit-value">0</span>
+    waiting = <span class="lit-value">6</span> + <span class="lit-value">3</span> * wave
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">spawn</span>(){
+
+<span class="lit-keyword">fn</span> <span class="lit-call">spawn</span>() {
     <span class="lit-keyword">each</span> t <span class="lit-keyword">in</span> thief {
-        <span class="lit-keyword">if</span> t.life&gt;=<span class="lit-value">1</span> {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">let</span> kind=waiting==<span class="lit-value">1</span>&amp;&amp;wave%<span class="lit-value">3</span>==<span class="lit-value">0</span>?<span class="lit-value">3</span>:waiting%<span class="lit-value">5</span>==<span class="lit-value">0</span>&amp;&amp;wave&gt;<span class="lit-value">1</span>?<span class="lit-value">2</span>:waiting%<span class="lit-value">3</span>==<span class="lit-value">0</span>?<span class="lit-value">1</span>:<span class="lit-value">0</span>
-        <span class="lit-keyword">let</span> strength=<span class="lit-value">18</span>+wave*wave*<span class="lit-value">6</span>+wave*<span class="lit-value">7</span>
-        t.life=kind==<span class="lit-value">3</span>?strength*<span class="lit-value">6</span>:kind==<span class="lit-value">2</span>?strength*<span class="lit-value">2</span>:kind==<span class="lit-value">1</span>?strength*<span class="lit-value">2</span>/<span class="lit-value">3</span>:strength
-        t.enemy=kind t.d=<span class="lit-value">0.0</span> t.ice=<span class="lit-value">0</span> t.burn=<span class="lit-value">0</span> t.initial=t.life
-        t.speed=(kind==<span class="lit-value">3</span>?.<span class="lit-value">79</span>:kind==<span class="lit-value">2</span>?.<span class="lit-value">95</span>:kind==<span class="lit-value">1</span>?<span class="lit-value">2.36</span>:<span class="lit-value">1.55</span>)+.<span class="lit-value">085</span>*<span class="lit-type">real</span>(wave)
-        waiting-=<span class="lit-value">1</span> active+=<span class="lit-value">1</span> until=<span class="lit-value">53</span>-wave*<span class="lit-value">4</span>
+        <span class="lit-keyword">if</span> t.life &gt;= <span class="lit-value">1</span> {
+            <span class="lit-keyword">continue</span>
+        }
+        <span class="lit-keyword">let</span> kind = waiting == <span class="lit-value">1</span> &amp;&amp; wave % <span class="lit-value">3</span> == <span class="lit-value">0</span> ? <span class="lit-value">3</span> : waiting % <span class="lit-value">5</span> == <span class="lit-value">0</span> &amp;&amp;
+            wave &gt; <span class="lit-value">1</span> ? <span class="lit-value">2</span> : waiting % <span class="lit-value">3</span> == <span class="lit-value">0</span> ? <span class="lit-value">1</span> : <span class="lit-value">0</span>
+        <span class="lit-keyword">let</span> strength = <span class="lit-value">18</span> + wave * wave * <span class="lit-value">6</span> + wave * <span class="lit-value">7</span>
+        t.life = kind == <span class="lit-value">3</span> ? strength * <span class="lit-value">6</span> : kind == <span class="lit-value">2</span> ? strength *
+            <span class="lit-value">2</span> : kind == <span class="lit-value">1</span> ? strength * <span class="lit-value">2</span> / <span class="lit-value">3</span> : strength
+        t.enemy = kind
+        t.d = <span class="lit-value">0.0</span>
+        t.ice = <span class="lit-value">0</span>
+        t.burn = <span class="lit-value">0</span>
+        t.initial = t.life
+        t.speed = (kind == <span class="lit-value">3</span> ? .<span class="lit-value">79</span> : kind == <span class="lit-value">2</span> ? .<span class="lit-value">95</span> : kind == <span class="lit-value">1</span> ? <span class="lit-value">2.36</span> : <span class="lit-value">1.55</span>) +
+            .<span class="lit-value">085</span> * <span class="lit-type">real</span>(wave)
+        waiting -= <span class="lit-value">1</span>
+        active += <span class="lit-value">1</span>
+        until = <span class="lit-value">53</span> - wave * <span class="lit-value">4</span>
         <span class="lit-keyword">break</span>
     }
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">hurt</span>(j:<span class="lit-type">int</span>,power:<span class="lit-type">int</span>){
-    <span class="lit-keyword">if</span> thief[j].life&lt;=<span class="lit-value">0</span> {<span class="lit-keyword">return</span>}
-    thief[j].life-=power thief[j].burn=<span class="lit-value">5</span>
-    <span class="lit-keyword">if</span> thief[j].life&lt;=<span class="lit-value">0</span> {
-        active-=<span class="lit-value">1</span> caught+=<span class="lit-value">1</span>
-        coins+=thief[j].enemy==<span class="lit-value">3</span>?<span class="lit-value">48</span>:thief[j].enemy==<span class="lit-value">2</span>?<span class="lit-value">8</span>:<span class="lit-value">5</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">hurt</span>(j: <span class="lit-type">int</span>, power: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> thief[j].life &lt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span>
+    }
+    thief[j].life -= power
+    thief[j].burn = <span class="lit-value">5</span>
+    <span class="lit-keyword">if</span> thief[j].life &lt;= <span class="lit-value">0</span> {
+        active -= <span class="lit-value">1</span>
+        caught += <span class="lit-value">1</span>
+        coins += thief[j].enemy == <span class="lit-value">3</span> ? <span class="lit-value">48</span> : thief[j].enemy == <span class="lit-value">2</span> ? <span class="lit-value">8</span> : <span class="lit-value">5</span>
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">tick</span>(){
-    <span class="lit-keyword">guard</span> phase==<span class="lit-value">1</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    elapsed+=<span class="lit-value">1</span>
-    until-=<span class="lit-value">1</span>
-    <span class="lit-keyword">if</span> until&lt;=<span class="lit-value">0</span> &amp;&amp; waiting&gt;<span class="lit-value">0</span> {<span class="lit-call">spawn</span>()}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">tick</span>() {
+    <span class="lit-keyword">guard</span> phase == <span class="lit-value">1</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    elapsed += <span class="lit-value">1</span>
+    until -= <span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> until &lt;= <span class="lit-value">0</span> &amp;&amp; waiting &gt; <span class="lit-value">0</span> {
+        <span class="lit-call">spawn</span>()
+    }
     <span class="lit-keyword">each</span> t <span class="lit-keyword">in</span> thief {
-        <span class="lit-keyword">if</span> t.life&lt;=<span class="lit-value">0</span> {<span class="lit-keyword">continue</span>}
-        t.d+=t.speed*(t.ice&gt;<span class="lit-value">0</span>?.<span class="lit-value">51</span>:<span class="lit-value">1.0</span>)/<span class="lit-value">60.0</span>
-        t.ice=<span class="lit-call">max</span>(<span class="lit-value">0</span>,t.ice-<span class="lit-value">1</span>) t.burn=<span class="lit-call">max</span>(<span class="lit-value">0</span>,t.burn-<span class="lit-value">1</span>)
-        <span class="lit-keyword">if</span> t.d&gt;=stop[<span class="lit-value">8</span>].start {
-            letters-=t.enemy==<span class="lit-value">3</span>?<span class="lit-value">4</span>:<span class="lit-value">1</span> active-=<span class="lit-value">1</span> t.life=<span class="lit-value">0</span>
-            <span class="lit-keyword">if</span> letters&lt;=<span class="lit-value">0</span> {letters=<span class="lit-value">0</span> phase=-<span class="lit-value">1</span> <span class="lit-keyword">return</span>}
+        <span class="lit-keyword">if</span> t.life &lt;= <span class="lit-value">0</span> {
             <span class="lit-keyword">continue</span>
         }
-        <span class="lit-keyword">var</span> k=<span class="lit-value">1</span>
-        <span class="lit-keyword">while</span> k&lt;<span class="lit-value">8</span> &amp;&amp; t.d&gt;=stop[k].start {k+=<span class="lit-value">1</span>}
-        <span class="lit-keyword">let</span> u=(t.d-stop[k-<span class="lit-value">1</span>].start)/(stop[k].start-stop[k-<span class="lit-value">1</span>].start)
-        t.x=<span class="lit-call">mix</span>(stop[k-<span class="lit-value">1</span>].x,stop[k].x,u)
-        t.y=<span class="lit-call">mix</span>(stop[k-<span class="lit-value">1</span>].y,stop[k].y,u)
+        t.d += t.speed * (t.ice &gt; <span class="lit-value">0</span> ? .<span class="lit-value">51</span> : <span class="lit-value">1.0</span>) / <span class="lit-value">60.0</span>
+        t.ice = <span class="lit-call">max</span>(<span class="lit-value">0</span>, t.ice - <span class="lit-value">1</span>)
+        t.burn = <span class="lit-call">max</span>(<span class="lit-value">0</span>, t.burn - <span class="lit-value">1</span>)
+        <span class="lit-keyword">if</span> t.d &gt;= stop[<span class="lit-value">8</span>].start {
+            letters -= t.enemy == <span class="lit-value">3</span> ? <span class="lit-value">4</span> : <span class="lit-value">1</span>
+            active -= <span class="lit-value">1</span>
+            t.life = <span class="lit-value">0</span>
+            <span class="lit-keyword">if</span> letters &lt;= <span class="lit-value">0</span> {
+                letters = <span class="lit-value">0</span>
+                phase = -<span class="lit-value">1</span>
+                <span class="lit-keyword">return</span>
+            }
+            <span class="lit-keyword">continue</span>
+        }
+        <span class="lit-keyword">var</span> k = <span class="lit-value">1</span>
+        <span class="lit-keyword">while</span> k &lt; <span class="lit-value">8</span> &amp;&amp; t.d &gt;= stop[k].start {
+            k += <span class="lit-value">1</span>
+        }
+        <span class="lit-keyword">let</span> u = (t.d - stop[k - <span class="lit-value">1</span>].start) / (stop[k].start - stop[k - <span class="lit-value">1</span>].start)
+        t.x = <span class="lit-call">mix</span>(stop[k - <span class="lit-value">1</span>].x, stop[k].x, u)
+        t.y = <span class="lit-call">mix</span>(stop[k - <span class="lit-value">1</span>].y, stop[k].y, u)
     }
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> post {
-        p.flash=<span class="lit-call">max</span>(p.flash-<span class="lit-value">1</span>,<span class="lit-value">0</span>) p.wait=<span class="lit-call">max</span>(p.wait-<span class="lit-value">1</span>,<span class="lit-value">0</span>)
-        <span class="lit-keyword">if</span> p.kind==<span class="lit-value">0</span> || p.wait&gt;<span class="lit-value">0</span> {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">var</span> j=-<span class="lit-value">1</span>
-        <span class="lit-keyword">var</span> far=-<span class="lit-value">1.0</span>
-        <span class="lit-keyword">let</span> reach=<span class="lit-call">sqr</span>(<span class="lit-call">radius</span>(p.index))
-        <span class="lit-keyword">each</span> t <span class="lit-keyword">in</span> thief {
-            <span class="lit-keyword">if</span> t.life&lt;=<span class="lit-value">0</span> || t.d&lt;=far {<span class="lit-keyword">continue</span>}
-            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(p.x-t.x)+<span class="lit-call">sqr</span>(p.y-t.y)&lt;reach {far=t.d j=t.index}
+        p.flash = <span class="lit-call">max</span>(p.flash - <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+        p.wait = <span class="lit-call">max</span>(p.wait - <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+        <span class="lit-keyword">if</span> p.kind == <span class="lit-value">0</span> || p.wait &gt; <span class="lit-value">0</span> {
+            <span class="lit-keyword">continue</span>
         }
-        <span class="lit-keyword">if</span> j&lt;<span class="lit-value">0</span> {<span class="lit-keyword">continue</span>}
-        p.flash=<span class="lit-value">7</span> p.hitX=thief[j].x p.hitY=thief[j].y
-        <span class="lit-keyword">let</span> k=p.level
-        <span class="lit-keyword">if</span> p.kind==<span class="lit-value">1</span> {<span class="lit-call">hurt</span>(j,<span class="lit-value">5</span>+<span class="lit-value">7</span>*k) p.wait=<span class="lit-value">26</span>-<span class="lit-value">2</span>*k}
-        <span class="lit-keyword">if</span> p.kind==<span class="lit-value">2</span> {<span class="lit-call">hurt</span>(j,<span class="lit-value">4</span>+<span class="lit-value">4</span>*k) thief[j].ice=<span class="lit-value">103</span>+<span class="lit-value">12</span>*k p.wait=<span class="lit-value">34</span>-<span class="lit-value">2</span>*k}
-        <span class="lit-keyword">if</span> p.kind==<span class="lit-value">3</span> {
-            <span class="lit-keyword">each</span> v <span class="lit-keyword">in</span> thief {
-                <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(v.x-p.hitX)+<span class="lit-call">sqr</span>(v.y-p.hitY)&lt;<span class="lit-value">2.06</span> {<span class="lit-call">hurt</span>(v.index,<span class="lit-value">12</span>+k*<span class="lit-value">10</span>)}
+        <span class="lit-keyword">var</span> j = -<span class="lit-value">1</span>
+        <span class="lit-keyword">var</span> far = -<span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> reach = <span class="lit-call">sqr</span>(<span class="lit-call">radius</span>(p.index))
+        <span class="lit-keyword">each</span> t <span class="lit-keyword">in</span> thief {
+            <span class="lit-keyword">if</span> t.life &lt;= <span class="lit-value">0</span> || t.d &lt;= far {
+                <span class="lit-keyword">continue</span>
             }
-            p.wait=<span class="lit-value">69</span>-<span class="lit-value">4</span>*k
+            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(p.x - t.x) + <span class="lit-call">sqr</span>(p.y - t.y) &lt; reach {
+                far = t.d
+                j = t.index
+            }
+        }
+        <span class="lit-keyword">if</span> j &lt; <span class="lit-value">0</span> {
+            <span class="lit-keyword">continue</span>
+        }
+        p.flash = <span class="lit-value">7</span>
+        p.hitX = thief[j].x
+        p.hitY = thief[j].y
+        <span class="lit-keyword">let</span> k = p.level
+        <span class="lit-keyword">if</span> p.kind == <span class="lit-value">1</span> {
+            <span class="lit-call">hurt</span>(j, <span class="lit-value">5</span> + <span class="lit-value">7</span> * k)
+            p.wait = <span class="lit-value">26</span> - <span class="lit-value">2</span> * k
+        }
+        <span class="lit-keyword">if</span> p.kind == <span class="lit-value">2</span> {
+            <span class="lit-call">hurt</span>(j, <span class="lit-value">4</span> + <span class="lit-value">4</span> * k)
+            thief[j].ice = <span class="lit-value">103</span> + <span class="lit-value">12</span> * k
+            p.wait = <span class="lit-value">34</span> - <span class="lit-value">2</span> * k
+        }
+        <span class="lit-keyword">if</span> p.kind == <span class="lit-value">3</span> {
+            <span class="lit-keyword">each</span> v <span class="lit-keyword">in</span> thief {
+                <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(v.x - p.hitX) + <span class="lit-call">sqr</span>(v.y - p.hitY) &lt; <span class="lit-value">2.06</span> {
+                    <span class="lit-call">hurt</span>(v.index, <span class="lit-value">12</span> + k * <span class="lit-value">10</span>)
+                }
+            }
+            p.wait = <span class="lit-value">69</span> - <span class="lit-value">4</span> * k
         }
     }
-    <span class="lit-keyword">if</span> waiting+active==<span class="lit-value">0</span> {
-        phase=wave==<span class="lit-value">6</span>?<span class="lit-value">2</span>:<span class="lit-value">0</span>
-        coins+=<span class="lit-value">28</span>
-        <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> post {p.flash=<span class="lit-value">0</span>}
+    <span class="lit-keyword">if</span> waiting + active == <span class="lit-value">0</span> {
+        phase = wave == <span class="lit-value">6</span> ? <span class="lit-value">2</span> : <span class="lit-value">0</span>
+        coins += <span class="lit-value">28</span>
+        <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> post {
+            p.flash = <span class="lit-value">0</span>
+        }
     }
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;sell returns three quarters, no duplicate sale&quot;</span> {
     <span class="lit-call">init</span>()
     <span class="lit-keyword">assert</span> <span class="lit-call">build</span>(<span class="lit-value">1</span>)
     <span class="lit-keyword">assert</span> !<span class="lit-call">build</span>(<span class="lit-value">3</span>)
     <span class="lit-call">sell</span>()
     <span class="lit-call">sell</span>()
-    <span class="lit-keyword">assert</span> coins==<span class="lit-value">115</span>
+    <span class="lit-keyword">assert</span> coins == <span class="lit-value">115</span>
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="cards.html">Next · Borrowed Crown →</a></div>
     </article></main>

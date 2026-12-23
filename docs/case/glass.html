@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Optics puzzle / 08</span></div>
       <section class="top"><div><h1>Prism Abbey</h1><p class="intro">Turn mirrored tiles until every window gets the exact colour it needs.</p><div class="row"><a class="btn" href="../d/glass/index.html">Play Prism Abbey ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/glass/index.html" aria-label="Launch Prism Abbey"><img width="1120" height="630" alt="Prism Abbey in a browser" src="../assets/glass.jpg"></a></section>
-      <div class="numbers"><div><b>144</b><small>Veyra code lines</small></div><div><b>4,402 B</b><small>Wasm with metadata</small></div><div><b>5.0 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>241</b><small>Veyra code lines</small></div><div><b>4,403 B</b><small>Wasm with metadata</small></div><div><b>5.0 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>cast · a finite light queue</h2><p>Red, green and blue occupy three bits. Each directed edge accepts a primary colour once. Even a ring of split mirrors has a finite bound of 49 × 4 × 3 queued contributions.</p><h2>What to try</h2><p>Enter Magenta and direct red and blue into the same window. Undo a move to see which contribution disappears. A split mirror transmits and reflects.</p>
           <h2>When to choose it</h2><p>Recursive ray tracing needs an explicit rule for cycles. A work queue and bit sets make termination visible and let two arrivals combine without duplicate paths.</p><h2>Limits</h2><p>The rays follow grid directions and mix colour sets. Wavelength, intensity and refraction are outside this model.</p>
@@ -38,148 +38,256 @@
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/glass/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/glass/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// An edge holds a three-bit set of colours. A ray can cross each directed</span>
 <span class="lit-comment">// edge at most once per primary colour, even when two splitters form a loop.</span>
-<span class="lit-keyword">field</span> tile[<span class="lit-value">49</span>] { kind:<span class="lit-type">int</span>, way:<span class="lit-type">int</span>, target:<span class="lit-type">int</span>, received:<span class="lit-type">int</span>, goal:<span class="lit-type">int</span> }
-<span class="lit-keyword">buffer</span> light:<span class="lit-type">int</span>[<span class="lit-value">196</span>]
-<span class="lit-keyword">buffer</span> queue:<span class="lit-type">int</span>[<span class="lit-value">588</span>]
-<span class="lit-keyword">buffer</span> history:<span class="lit-type">int</span>[<span class="lit-value">256</span>]
-<span class="lit-keyword">state</span> head=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> tail=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> stage=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> moves=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> required=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> locked=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> cursor=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> help=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> perfect=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> complete=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> mastered=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> cleared=<span class="lit-value">0</span>
+<span class="lit-keyword">field</span> tile[<span class="lit-value">49</span>] { kind: <span class="lit-type">int</span>, way: <span class="lit-type">int</span>, target: <span class="lit-type">int</span>, received: <span class="lit-type">int</span>, goal: <span class="lit-type">int</span> }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">offer</span>(k:<span class="lit-type">int</span>,dir:<span class="lit-type">int</span>,c:<span class="lit-type">int</span>){
-    <span class="lit-keyword">let</span> edge=<span class="lit-value">4</span>*k+dir
-    <span class="lit-keyword">let</span> fresh=c &amp; ~light[edge]
-    <span class="lit-keyword">if</span> fresh==<span class="lit-value">0</span> {<span class="lit-keyword">return</span>}
-    light[edge]|=c
-    queue[tail]=edge*<span class="lit-value">8</span>+fresh
-    tail+=<span class="lit-value">1</span>
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">cast</span>(){
-    head=<span class="lit-value">0</span> tail=<span class="lit-value">0</span> locked=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">196</span> {light[i]=<span class="lit-value">0</span>}
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {
-        p.received=<span class="lit-value">0</span>
-        <span class="lit-keyword">if</span> p.kind==<span class="lit-value">3</span> {<span class="lit-call">offer</span>(p.index,p.way,p.target)}
+<span class="lit-keyword">buffer</span> light: <span class="lit-type">int</span>[<span class="lit-value">196</span>]
+<span class="lit-keyword">buffer</span> queue: <span class="lit-type">int</span>[<span class="lit-value">588</span>]
+<span class="lit-keyword">buffer</span> history: <span class="lit-type">int</span>[<span class="lit-value">256</span>]
+
+<span class="lit-keyword">state</span> head = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> tail = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> stage = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> moves = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> required = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> locked = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> cursor = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> help = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> perfect = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> complete = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> mastered = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> cleared = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">offer</span>(k: <span class="lit-type">int</span>, dir: <span class="lit-type">int</span>, c: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">let</span> edge = <span class="lit-value">4</span> * k + dir
+    <span class="lit-keyword">let</span> fresh = c &amp; ~light[edge]
+    <span class="lit-keyword">if</span> fresh == <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span>
     }
-    <span class="lit-keyword">while</span> head&lt;tail {
-        <span class="lit-keyword">let</span> q=queue[head]
-        head+=<span class="lit-value">1</span>
-        <span class="lit-keyword">let</span> c=q&amp;<span class="lit-value">7</span>
-        <span class="lit-keyword">let</span> dir=(q&gt;&gt;<span class="lit-value">3</span>)&amp;<span class="lit-value">3</span>
-        <span class="lit-keyword">let</span> old=q&gt;&gt;<span class="lit-value">5</span>
-        <span class="lit-keyword">let</span> x=old%<span class="lit-value">7</span>+(dir==<span class="lit-value">0</span>?<span class="lit-value">1</span>:dir==<span class="lit-value">2</span>?-<span class="lit-value">1</span>:<span class="lit-value">0</span>)
-        <span class="lit-keyword">let</span> y=old/<span class="lit-value">7</span>+(dir==<span class="lit-value">1</span>?<span class="lit-value">1</span>:dir==<span class="lit-value">3</span>?-<span class="lit-value">1</span>:<span class="lit-value">0</span>)
-        <span class="lit-keyword">if</span> x&lt;<span class="lit-value">0</span> || x&gt;=<span class="lit-value">7</span> || y&lt;<span class="lit-value">0</span> || y&gt;=<span class="lit-value">7</span> {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">let</span> k=x+<span class="lit-value">7</span>*y
-        tile[k].received|=c
-        <span class="lit-keyword">let</span> kind=tile[k].kind
-        <span class="lit-keyword">if</span> kind==<span class="lit-value">0</span> || kind==<span class="lit-value">2</span> {<span class="lit-call">offer</span>(k,dir,c)}
-        <span class="lit-keyword">if</span> kind==<span class="lit-value">1</span> || kind==<span class="lit-value">2</span> {<span class="lit-call">offer</span>(k,dir^(tile[k].way==<span class="lit-value">1</span>?<span class="lit-value">3</span>:<span class="lit-value">1</span>),c)}
-    }
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {
-        <span class="lit-keyword">if</span> p.kind==<span class="lit-value">4</span> &amp;&amp; p.target==p.received {locked+=<span class="lit-value">1</span>}
-    }
-    complete=locked==required
-    <span class="lit-keyword">if</span> complete {cleared|=<span class="lit-value">1</span>&lt;&lt;stage}
-    <span class="lit-keyword">if</span> complete &amp;&amp; moves&lt;=perfect &amp;&amp; help==<span class="lit-value">0</span> {mastered|=<span class="lit-value">1</span>&lt;&lt;stage}
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">source</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,d:<span class="lit-type">int</span>,c:<span class="lit-type">int</span>){
-    <span class="lit-keyword">let</span> k=x+<span class="lit-value">7</span>*y
-    tile[k].kind=<span class="lit-value">3</span> tile[k].way=d tile[k].target=c
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">window</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,c:<span class="lit-type">int</span>){
-    <span class="lit-keyword">let</span> k=x+<span class="lit-value">7</span>*y
-    required+=<span class="lit-value">1</span> tile[k].kind=<span class="lit-value">4</span> tile[k].target=c
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">glass</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,d:<span class="lit-type">int</span>,split:<span class="lit-type">bool</span>=<span class="lit-keyword">false</span>,wrong:<span class="lit-type">int</span>=<span class="lit-value">1</span>){
-    <span class="lit-keyword">let</span> k=x+<span class="lit-value">7</span>*y
-    tile[k].kind=split?<span class="lit-value">2</span>:<span class="lit-value">1</span> tile[k].goal=d tile[k].way=d^wrong perfect+=wrong cursor=k
+    light[edge] |= c
+    queue[tail] = edge * <span class="lit-value">8</span> + fresh
+    tail += <span class="lit-value">1</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(n:<span class="lit-type">int</span>=<span class="lit-value">0</span>){
-    stage=<span class="lit-call">clamp</span>(n,<span class="lit-value">0</span>,<span class="lit-value">6</span>)
-    moves=<span class="lit-value">0</span> help=<span class="lit-value">0</span> perfect=<span class="lit-value">0</span> required=<span class="lit-value">0</span>
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {p.kind=<span class="lit-value">0</span> p.way=<span class="lit-value">0</span> p.target=<span class="lit-value">0</span> p.received=<span class="lit-value">0</span> p.goal=<span class="lit-value">0</span>}
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">0</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">4</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>) <span class="lit-call">window</span>(<span class="lit-value">5</span>,<span class="lit-value">6</span>,<span class="lit-value">1</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">5</span>,<span class="lit-value">2</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">2</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">4</span>,<span class="lit-value">1</span>,<span class="lit-keyword">false</span>,<span class="lit-value">0</span>)
+<span class="lit-keyword">fn</span> <span class="lit-call">cast</span>() {
+    head = <span class="lit-value">0</span>
+    tail = <span class="lit-value">0</span>
+    locked = <span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">196</span> {
+        light[i] = <span class="lit-value">0</span>
     }
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">1</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">1</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>) <span class="lit-call">source</span>(<span class="lit-value">6</span>,<span class="lit-value">3</span>,<span class="lit-value">2</span>,<span class="lit-value">4</span>)
-        <span class="lit-call">window</span>(<span class="lit-value">6</span>,<span class="lit-value">5</span>,<span class="lit-value">1</span>) <span class="lit-call">window</span>(<span class="lit-value">6</span>,<span class="lit-value">1</span>,<span class="lit-value">4</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">1</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">1</span>,<span class="lit-value">5</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">1</span>,<span class="lit-value">1</span>,<span class="lit-value">0</span>)
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {
+        p.received = <span class="lit-value">0</span>
+        <span class="lit-keyword">if</span> p.kind == <span class="lit-value">3</span> {
+            <span class="lit-call">offer</span>(p.index, p.way, p.target)
+        }
     }
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">2</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>) <span class="lit-call">source</span>(<span class="lit-value">6</span>,<span class="lit-value">5</span>,<span class="lit-value">2</span>,<span class="lit-value">4</span>) <span class="lit-call">window</span>(<span class="lit-value">4</span>,<span class="lit-value">3</span>,<span class="lit-value">5</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">5</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">1</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">1</span>,<span class="lit-value">1</span>,<span class="lit-value">1</span>,<span class="lit-keyword">false</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">1</span>,<span class="lit-value">3</span>,<span class="lit-value">1</span>)
+    <span class="lit-keyword">while</span> head &lt; tail {
+        <span class="lit-keyword">let</span> q = queue[head]
+        head += <span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> c = q &amp; <span class="lit-value">7</span>
+        <span class="lit-keyword">let</span> dir = (q &gt;&gt; <span class="lit-value">3</span>) &amp; <span class="lit-value">3</span>
+        <span class="lit-keyword">let</span> old = q &gt;&gt; <span class="lit-value">5</span>
+        <span class="lit-keyword">let</span> x = old % <span class="lit-value">7</span> + (dir == <span class="lit-value">0</span> ? <span class="lit-value">1</span> : dir == <span class="lit-value">2</span> ? -<span class="lit-value">1</span> : <span class="lit-value">0</span>)
+        <span class="lit-keyword">let</span> y = old / <span class="lit-value">7</span> + (dir == <span class="lit-value">1</span> ? <span class="lit-value">1</span> : dir == <span class="lit-value">3</span> ? -<span class="lit-value">1</span> : <span class="lit-value">0</span>)
+        <span class="lit-keyword">if</span> x &lt; <span class="lit-value">0</span> || x &gt;= <span class="lit-value">7</span> || y &lt; <span class="lit-value">0</span> || y &gt;= <span class="lit-value">7</span> {
+            <span class="lit-keyword">continue</span>
+        }
+        <span class="lit-keyword">let</span> k = x + <span class="lit-value">7</span> * y
+        tile[k].received |= c
+        <span class="lit-keyword">let</span> kind = tile[k].kind
+        <span class="lit-keyword">if</span> kind == <span class="lit-value">0</span> || kind == <span class="lit-value">2</span> {
+            <span class="lit-call">offer</span>(k, dir, c)
+        }
+        <span class="lit-keyword">if</span> kind == <span class="lit-value">1</span> || kind == <span class="lit-value">2</span> {
+            <span class="lit-call">offer</span>(k, dir ^ (tile[k].way == <span class="lit-value">1</span> ? <span class="lit-value">3</span> : <span class="lit-value">1</span>), c)
+        }
     }
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">3</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>,<span class="lit-value">2</span>) <span class="lit-call">source</span>(<span class="lit-value">6</span>,<span class="lit-value">2</span>,<span class="lit-value">2</span>,<span class="lit-value">4</span>)
-        <span class="lit-call">window</span>(<span class="lit-value">0</span>,<span class="lit-value">5</span>,<span class="lit-value">2</span>) <span class="lit-call">window</span>(<span class="lit-value">5</span>,<span class="lit-value">0</span>,<span class="lit-value">2</span>) <span class="lit-call">window</span>(<span class="lit-value">2</span>,<span class="lit-value">6</span>,<span class="lit-value">4</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">3</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>,<span class="lit-keyword">true</span>) <span class="lit-call">glass</span>(<span class="lit-value">3</span>,<span class="lit-value">5</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">5</span>,<span class="lit-value">3</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">2</span>,<span class="lit-value">1</span>)
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {
+        <span class="lit-keyword">if</span> p.kind == <span class="lit-value">4</span> &amp;&amp; p.target == p.received {
+            locked += <span class="lit-value">1</span>
+        }
     }
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">4</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">1</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>) <span class="lit-call">source</span>(<span class="lit-value">6</span>,<span class="lit-value">2</span>,<span class="lit-value">2</span>,<span class="lit-value">2</span>) <span class="lit-call">source</span>(<span class="lit-value">6</span>,<span class="lit-value">6</span>,<span class="lit-value">2</span>,<span class="lit-value">4</span>) <span class="lit-call">window</span>(<span class="lit-value">3</span>,<span class="lit-value">3</span>,<span class="lit-value">7</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">1</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">2</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">3</span>,<span class="lit-value">1</span>,<span class="lit-keyword">false</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">3</span>,<span class="lit-value">6</span>,<span class="lit-value">0</span>)
+    complete = locked == required
+    <span class="lit-keyword">if</span> complete {
+        cleared |= <span class="lit-value">1</span> &lt;&lt; stage
     }
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">5</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">4</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>) <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">2</span>,<span class="lit-value">0</span>,<span class="lit-value">4</span>) <span class="lit-call">source</span>(<span class="lit-value">6</span>,<span class="lit-value">0</span>,<span class="lit-value">2</span>,<span class="lit-value">2</span>)
-        <span class="lit-call">window</span>(<span class="lit-value">0</span>,<span class="lit-value">1</span>,<span class="lit-value">1</span>) <span class="lit-call">window</span>(<span class="lit-value">5</span>,<span class="lit-value">6</span>,<span class="lit-value">5</span>) <span class="lit-call">window</span>(<span class="lit-value">6</span>,<span class="lit-value">2</span>,<span class="lit-value">2</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">4</span>,<span class="lit-value">1</span>,<span class="lit-keyword">true</span>) <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">1</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">5</span>,<span class="lit-value">4</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">2</span>,<span class="lit-value">0</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">6</span>,<span class="lit-value">0</span>,<span class="lit-keyword">false</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">5</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">5</span>,<span class="lit-value">2</span>,<span class="lit-value">0</span>)
+    <span class="lit-keyword">if</span> complete &amp;&amp; moves &lt;= perfect &amp;&amp; help == <span class="lit-value">0</span> {
+        mastered |= <span class="lit-value">1</span> &lt;&lt; stage
     }
-    <span class="lit-keyword">if</span> stage==<span class="lit-value">6</span> {
-        <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>,<span class="lit-value">2</span>) <span class="lit-call">source</span>(<span class="lit-value">5</span>,<span class="lit-value">0</span>,<span class="lit-value">1</span>,<span class="lit-value">1</span>) <span class="lit-call">source</span>(<span class="lit-value">0</span>,<span class="lit-value">6</span>,<span class="lit-value">0</span>,<span class="lit-value">4</span>)
-        <span class="lit-call">window</span>(<span class="lit-value">5</span>,<span class="lit-value">5</span>,<span class="lit-value">3</span>) <span class="lit-call">window</span>(<span class="lit-value">6</span>,<span class="lit-value">1</span>,<span class="lit-value">2</span>) <span class="lit-call">window</span>(<span class="lit-value">6</span>,<span class="lit-value">3</span>,<span class="lit-value">6</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">3</span>,<span class="lit-value">0</span>,<span class="lit-keyword">true</span>) <span class="lit-call">glass</span>(<span class="lit-value">2</span>,<span class="lit-value">5</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">3</span>,<span class="lit-value">1</span>,<span class="lit-keyword">true</span>) <span class="lit-call">glass</span>(<span class="lit-value">4</span>,<span class="lit-value">1</span>,<span class="lit-value">1</span>)
-        <span class="lit-call">glass</span>(<span class="lit-value">3</span>,<span class="lit-value">6</span>,<span class="lit-value">1</span>) <span class="lit-call">glass</span>(<span class="lit-value">3</span>,<span class="lit-value">4</span>,<span class="lit-value">1</span>,<span class="lit-keyword">false</span>,<span class="lit-value">0</span>) <span class="lit-call">glass</span>(<span class="lit-value">6</span>,<span class="lit-value">4</span>,<span class="lit-value">1</span>)
+}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">source</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, d: <span class="lit-type">int</span>, c: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">let</span> k = x + <span class="lit-value">7</span> * y
+    tile[k].kind = <span class="lit-value">3</span>
+    tile[k].way = d
+    tile[k].target = c
+}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">window</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, c: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">let</span> k = x + <span class="lit-value">7</span> * y
+    required += <span class="lit-value">1</span>
+    tile[k].kind = <span class="lit-value">4</span>
+    tile[k].target = c
+}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">glass</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, d: <span class="lit-type">int</span>, split: <span class="lit-type">bool</span> = <span class="lit-keyword">false</span>, wrong: <span class="lit-type">int</span> = <span class="lit-value">1</span>) {
+    <span class="lit-keyword">let</span> k = x + <span class="lit-value">7</span> * y
+    tile[k].kind = split ? <span class="lit-value">2</span> : <span class="lit-value">1</span>
+    tile[k].goal = d
+    tile[k].way = d ^ wrong
+    perfect += wrong
+    cursor = k
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(n: <span class="lit-type">int</span> = <span class="lit-value">0</span>) {
+    stage = <span class="lit-call">clamp</span>(n, <span class="lit-value">0</span>, <span class="lit-value">6</span>)
+    moves = <span class="lit-value">0</span>
+    help = <span class="lit-value">0</span>
+    perfect = <span class="lit-value">0</span>
+    required = <span class="lit-value">0</span>
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {
+        p.kind = <span class="lit-value">0</span>
+        p.way = <span class="lit-value">0</span>
+        p.target = <span class="lit-value">0</span>
+        p.received = <span class="lit-value">0</span>
+        p.goal = <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">0</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">4</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">5</span>, <span class="lit-value">6</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">5</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-keyword">false</span>, <span class="lit-value">0</span>)
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">1</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">6</span>, <span class="lit-value">3</span>, <span class="lit-value">2</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">6</span>, <span class="lit-value">5</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">6</span>, <span class="lit-value">1</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">1</span>, <span class="lit-value">5</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">1</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">2</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">6</span>, <span class="lit-value">5</span>, <span class="lit-value">2</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">4</span>, <span class="lit-value">3</span>, <span class="lit-value">5</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">5</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">1</span>, <span class="lit-value">1</span>, <span class="lit-value">1</span>, <span class="lit-keyword">false</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">1</span>, <span class="lit-value">3</span>, <span class="lit-value">1</span>)
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">3</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">6</span>, <span class="lit-value">2</span>, <span class="lit-value">2</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">0</span>, <span class="lit-value">5</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">5</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">2</span>, <span class="lit-value">6</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">3</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>, <span class="lit-keyword">true</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">3</span>, <span class="lit-value">5</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">5</span>, <span class="lit-value">3</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>)
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">4</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">6</span>, <span class="lit-value">2</span>, <span class="lit-value">2</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">6</span>, <span class="lit-value">6</span>, <span class="lit-value">2</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">3</span>, <span class="lit-value">3</span>, <span class="lit-value">7</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">3</span>, <span class="lit-value">1</span>, <span class="lit-keyword">false</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">3</span>, <span class="lit-value">6</span>, <span class="lit-value">0</span>)
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">5</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">4</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">6</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">0</span>, <span class="lit-value">1</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">5</span>, <span class="lit-value">6</span>, <span class="lit-value">5</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">6</span>, <span class="lit-value">2</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-keyword">true</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">5</span>, <span class="lit-value">4</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">6</span>, <span class="lit-value">0</span>, <span class="lit-keyword">false</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">5</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">5</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>)
+    }
+    <span class="lit-keyword">if</span> stage == <span class="lit-value">6</span> {
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">5</span>, <span class="lit-value">0</span>, <span class="lit-value">1</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">source</span>(<span class="lit-value">0</span>, <span class="lit-value">6</span>, <span class="lit-value">0</span>, <span class="lit-value">4</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">5</span>, <span class="lit-value">5</span>, <span class="lit-value">3</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">6</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>)
+        <span class="lit-call">window</span>(<span class="lit-value">6</span>, <span class="lit-value">3</span>, <span class="lit-value">6</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">3</span>, <span class="lit-value">0</span>, <span class="lit-keyword">true</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">2</span>, <span class="lit-value">5</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">3</span>, <span class="lit-value">1</span>, <span class="lit-keyword">true</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">3</span>, <span class="lit-value">6</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">3</span>, <span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-keyword">false</span>, <span class="lit-value">0</span>)
+        <span class="lit-call">glass</span>(<span class="lit-value">6</span>, <span class="lit-value">4</span>, <span class="lit-value">1</span>)
     }
     <span class="lit-call">cast</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">turn</span>(k:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span>{
-    <span class="lit-keyword">guard</span> k&gt;=<span class="lit-value">0</span> &amp;&amp; k&lt;<span class="lit-value">49</span> &amp;&amp; moves&lt;<span class="lit-value">256</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">if</span> tile[k].kind&lt;<span class="lit-value">1</span> || tile[k].kind&gt;<span class="lit-value">2</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    cursor=k history[moves]=k moves+=<span class="lit-value">1</span> tile[k].way^=<span class="lit-value">1</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">turn</span>(k: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> k &gt;= <span class="lit-value">0</span> &amp;&amp; k &lt; <span class="lit-value">49</span> &amp;&amp; moves &lt; <span class="lit-value">256</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">if</span> tile[k].kind &lt; <span class="lit-value">1</span> || tile[k].kind &gt; <span class="lit-value">2</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    cursor = k
+    history[moves] = k
+    moves += <span class="lit-value">1</span>
+    tile[k].way ^= <span class="lit-value">1</span>
     <span class="lit-call">cast</span>()
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">undo</span>(){
-    <span class="lit-keyword">if</span> moves&gt;<span class="lit-value">0</span> { moves-=<span class="lit-value">1</span> cursor=history[moves] tile[cursor].way^=<span class="lit-value">1</span> <span class="lit-call">cast</span>() }
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">undo</span>() {
+    <span class="lit-keyword">if</span> moves &gt; <span class="lit-value">0</span> {
+        moves -= <span class="lit-value">1</span>
+        cursor = history[moves]
+        tile[cursor].way ^= <span class="lit-value">1</span>
+        <span class="lit-call">cast</span>()
+    }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">hint</span>()-&gt;<span class="lit-type">int</span> {
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">hint</span>() -&gt; <span class="lit-type">int</span> {
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> tile {
-        <span class="lit-call">if</span> (p.kind==<span class="lit-value">1</span>||p.kind==<span class="lit-value">2</span>) &amp;&amp; p.way!=p.goal {
-            cursor=p.index help+=<span class="lit-value">1</span> <span class="lit-keyword">return</span> cursor
+        <span class="lit-call">if</span> (p.kind == <span class="lit-value">1</span> || p.kind == <span class="lit-value">2</span>) &amp;&amp; p.way != p.goal {
+            cursor = p.index
+            help += <span class="lit-value">1</span>
+            <span class="lit-keyword">return</span> cursor
         }
     }
     <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">select</span>(step:<span class="lit-type">int</span>){
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">select</span>(step: <span class="lit-type">int</span>) {
     <span class="lit-keyword">repeat</span> <span class="lit-value">49</span> {
-        cursor=(cursor+<span class="lit-value">49</span>+step)%<span class="lit-value">49</span>
-        <span class="lit-keyword">if</span> tile[cursor].kind==<span class="lit-value">1</span> || tile[cursor].kind==<span class="lit-value">2</span> {<span class="lit-keyword">break</span>}
+        cursor = (cursor + <span class="lit-value">49</span> + step) % <span class="lit-value">49</span>
+        <span class="lit-keyword">if</span> tile[cursor].kind == <span class="lit-value">1</span> || tile[cursor].kind == <span class="lit-value">2</span> {
+            <span class="lit-keyword">break</span>
+        }
     }
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;every chamber starts dark and has a solution&quot;</span> {
     <span class="lit-keyword">for</span> s <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">7</span> {
         <span class="lit-call">init</span>(s)
         <span class="lit-keyword">assert</span> !complete
         <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">49</span> {
-            <span class="lit-call">if</span> (tile[i].kind==<span class="lit-value">1</span>||tile[i].kind==<span class="lit-value">2</span>) &amp;&amp; tile[i].way!=tile[i].goal {
+            <span class="lit-call">if</span> (tile[i].kind == <span class="lit-value">1</span> || tile[i].kind == <span class="lit-value">2</span>) &amp;&amp; tile[i].way != tile[i].goal {
                 <span class="lit-keyword">assert</span> <span class="lit-call">turn</span>(i)
             }
         }
         <span class="lit-keyword">assert</span> complete
-        <span class="lit-keyword">assert</span> moves==perfect
+        <span class="lit-keyword">assert</span> moves == perfect
         <span class="lit-call">undo</span>()
         <span class="lit-keyword">assert</span> !complete
     }

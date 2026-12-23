@@ -44,8 +44,11 @@ export async function landing(guides=[]){
   <div class="row"><a class="btn" href="lab/index.html">Try Veyra <span>↗</span></a><a class="btn secondary" href="guide/index.html">Read the guide</a></div>
   <div class="install"><button data-copy="npm i https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.1.tgz" title="npm i https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.1.tgz">Copy npm install command <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="11" height="11" rx="1"/><path d="M13 5V2H2v11h3"/></svg></button><a href="downloads/veyra-lang-veyra-0.1.1.tgz" download>0.1.1 ↓</a></div>
   </div>
-  <figure><div class="island"><canvas id="land" role="img" aria-label="A red windmill on a chain of floating islands"></canvas><canvas id="wind" aria-hidden="true"></canvas><img id="static-isle" hidden alt="A windmill on a floating island" src="assets/island.png"></div>
-  <figcaption id="wind-help"><span id="blocks"></span><button id="grow">New island</button><button id="motion" aria-pressed="false">Pause</button><a href="lab/index.html#island-art">Source ↗</a></figcaption></figure></section>
+  <figure><div class="island"><canvas id="land" role="img" aria-label="A red windmill on a chain of floating islands"></canvas><canvas id="wind" tabindex="0" role="application" aria-label="Island editor. Use the arrows to select a tile, Enter to edit, A and D to turn, Z to undo." aria-describedby="land-hint"></canvas><img id="static-isle" hidden alt="A windmill on a floating island" src="assets/island.png"></div>
+  <figcaption id="wind-help"><div class="land-readout"><span id="land-hint">Click a block · Drag to turn</span><span id="blocks" aria-live="polite"></span></div>
+  <div class="land-tools"><div class="land-mode" role="group" aria-label="Edit tool">
+  <button data-sculpt="0" aria-pressed="true">Raise</button><button data-sculpt="1" aria-pressed="false">Lower</button><button data-sculpt="2" aria-pressed="false">Tree</button></div>
+  <button id="land-undo" disabled>Undo</button><button id="land-turn">Turn</button><button id="grow">New island</button><button id="motion" aria-pressed="false">Pause</button><a href="lab/index.html#island-art">Source ↗</a></div></figcaption></figure></section>
   <section class="focus-list" aria-label="Language features">${cards.map(([name,id,s,icon])=>`<a href="case/${id}.html">${icon}<strong>${name} <span class="go">↗</span></strong><p>${s}</p></a>`).join('')}</section>
   <section class="block rule" id="compare"><div class="section-top"><h2>Side by side</h2>
   <div class="tabs">${samples.map((v,i)=>`<button data-case="${i}" aria-pressed="${!i}">${v.name}</button>`).join('')}</div></div>

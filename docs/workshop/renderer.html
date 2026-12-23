@@ -84,38 +84,60 @@
 console.<span class="lit-call">log</span>(result.moves) <span class="lit-comment">// 1</span></code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>keys.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Input: each new key's old position, or -1 for a new element.</span>
 <span class="lit-comment">// The longest increasing subsequence identifies DOM nodes that can stay put.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">128</span>
-<span class="lit-keyword">buffer</span> old:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> tail:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> previous:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> keep:<span class="lit-type">byte</span>[CAP]
-<span class="lit-keyword">state</span> stable=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> moves=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> inserts=<span class="lit-value">0</span>
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reconcile</span>(n:<span class="lit-type">int</span>) {
-    stable=<span class="lit-value">0</span> inserts=<span class="lit-value">0</span>
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">128</span>
+
+<span class="lit-keyword">buffer</span> old: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> tail: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> previous: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> keep: <span class="lit-type">byte</span>[CAP]
+
+<span class="lit-keyword">state</span> stable = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> moves = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> inserts = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reconcile</span>(n: <span class="lit-type">int</span>) {
+    stable = <span class="lit-value">0</span>
+    inserts = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        keep[i]=<span class="lit-value">0</span>
-        <span class="lit-keyword">let</span> key=old[i]
-        <span class="lit-keyword">if</span> key&lt;<span class="lit-value">0</span> {inserts+=<span class="lit-value">1</span> <span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">var</span> left=<span class="lit-value">0</span> <span class="lit-keyword">var</span> right=stable
-        <span class="lit-keyword">while</span> left&lt;right {
-            <span class="lit-keyword">let</span> mid=(left+right)&gt;&gt;<span class="lit-value">1</span>
-            <span class="lit-keyword">if</span> old[tail[mid]]&lt;key {left=mid+<span class="lit-value">1</span>} <span class="lit-keyword">else</span> {right=mid}
+        keep[i] = <span class="lit-value">0</span>
+        <span class="lit-keyword">let</span> key = old[i]
+        <span class="lit-keyword">if</span> key &lt; <span class="lit-value">0</span> {
+            inserts += <span class="lit-value">1</span>
+            <span class="lit-keyword">continue</span>
         }
-        previous[i]=left&gt;<span class="lit-value">0</span>?tail[left-<span class="lit-value">1</span>]:-<span class="lit-value">1</span>
-        tail[left]=i
-        <span class="lit-keyword">if</span> left==stable {stable+=<span class="lit-value">1</span>}
+        <span class="lit-keyword">var</span> left = <span class="lit-value">0</span>
+        <span class="lit-keyword">var</span> right = stable
+        <span class="lit-keyword">while</span> left &lt; right {
+            <span class="lit-keyword">let</span> mid = (left + right) &gt;&gt; <span class="lit-value">1</span>
+            <span class="lit-keyword">if</span> old[tail[mid]] &lt; key {
+                left = mid + <span class="lit-value">1</span>
+            } <span class="lit-keyword">else</span> {
+                right = mid
+            }
+        }
+        previous[i] = left &gt; <span class="lit-value">0</span> ? tail[left - <span class="lit-value">1</span>] : -<span class="lit-value">1</span>
+        tail[left] = i
+        <span class="lit-keyword">if</span> left == stable {
+            stable += <span class="lit-value">1</span>
+        }
     }
-    moves=n-inserts-stable
-    <span class="lit-keyword">var</span> i=stable&gt;<span class="lit-value">0</span>?tail[stable-<span class="lit-value">1</span>]:-<span class="lit-value">1</span>
-    <span class="lit-keyword">while</span> i&gt;=<span class="lit-value">0</span> {keep[i]=<span class="lit-value">1</span> i=previous[i]}
+    moves = n - inserts - stable
+    <span class="lit-keyword">var</span> i = stable &gt; <span class="lit-value">0</span> ? tail[stable - <span class="lit-value">1</span>] : -<span class="lit-value">1</span>
+    <span class="lit-keyword">while</span> i &gt;= <span class="lit-value">0</span> {
+        keep[i] = <span class="lit-value">1</span>
+        i = previous[i]
+    }
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;moving one keyed item to the front costs one move&quot;</span> {
-    old[<span class="lit-value">0</span>]=<span class="lit-value">4</span> old[<span class="lit-value">1</span>]=<span class="lit-value">0</span> old[<span class="lit-value">2</span>]=<span class="lit-value">1</span> old[<span class="lit-value">3</span>]=<span class="lit-value">2</span> old[<span class="lit-value">4</span>]=<span class="lit-value">3</span>
+    old[<span class="lit-value">0</span>] = <span class="lit-value">4</span>
+    old[<span class="lit-value">1</span>] = <span class="lit-value">0</span>
+    old[<span class="lit-value">2</span>] = <span class="lit-value">1</span>
+    old[<span class="lit-value">3</span>] = <span class="lit-value">2</span>
+    old[<span class="lit-value">4</span>] = <span class="lit-value">3</span>
     <span class="lit-call">reconcile</span>(<span class="lit-value">5</span>)
-    <span class="lit-keyword">assert</span> moves==<span class="lit-value">1</span> &amp;&amp; inserts==<span class="lit-value">0</span>
-    <span class="lit-keyword">assert</span> keep[<span class="lit-value">0</span>]==<span class="lit-value">0</span> &amp;&amp; keep[<span class="lit-value">4</span>]==<span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> moves == <span class="lit-value">1</span> &amp;&amp; inserts == <span class="lit-value">0</span>
+    <span class="lit-keyword">assert</span> keep[<span class="lit-value">0</span>] == <span class="lit-value">0</span> &amp;&amp; keep[<span class="lit-value">4</span>] == <span class="lit-value">1</span>
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/react react react-dom</code></pre></div>
       <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/veyra/tree/main/packages/react">Package sources ↗</a> · <a href="../downloads/veyra-0.1.1-packages.zip">npm archives ↓</a></p></details>

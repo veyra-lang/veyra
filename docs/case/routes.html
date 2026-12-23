@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Route planning / 18</span></div>
       <section class="top"><div><h1>Last Mile</h1><p class="intro">Close a bridge, change a deadline and see which stops your couriers can still reach.</p><div class="row"><a class="btn" href="../d/routes/index.html">Open Last Mile ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/routes/index.html" aria-label="Launch Last Mile"><img width="1120" height="630" alt="Last Mile in a browser" src="../assets/routes.jpg"></a></section>
-      <div class="numbers"><div><b>128</b><small>Veyra code lines</small></div><div><b>4,201 B</b><small>Wasm with metadata</small></div><div><b>41.1 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>194</b><small>Veyra code lines</small></div><div><b>4,201 B</b><small>Wasm with metadata</small></div><div><b>41.1 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>solve · two exact schedules</h2><p>A state records the earliest finish for a visited set and its last address. Expanding only feasible predecessors respects deadlines. Disjoint feasible sets are paired to maximise the number served, then minimise finish time.</p><h2>What to try</h2><p>Start with nine deliveries. Close the centre bridge to leave eight on time. Close the other two bridges. Only the four addresses west of the river remain reachable.</p>
           <h2>When to choose it</h2><p>Nine stops fit in 512 subsets. Enumerating all route permutations repeats many prefixes. For a real fleet, exponential state growth calls for decomposition or a specialised routing solver.</p><h2>Limits</h2><p>Distances use a rectangular street grid and a one-minute service time. Both riders start at D0. The calculation excludes return trips, traffic and loading constraints.</p>
@@ -38,135 +38,212 @@
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/routes/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/routes/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Earliest finish for each (set of stops, last stop). A second pass</span>
 <span class="lit-comment">// partitions disjoint reachable sets between two riders.</span>
-<span class="lit-keyword">const</span> N=<span class="lit-value">9</span>
-<span class="lit-keyword">const</span> ALL=<span class="lit-value">511</span>
-<span class="lit-keyword">const</span> INF=<span class="lit-value">100000</span>
-<span class="lit-keyword">field</span> stop[<span class="lit-value">10</span>] {x:<span class="lit-type">int</span>, y:<span class="lit-type">int</span>, due:<span class="lit-type">int</span>, rider:<span class="lit-type">int</span>, arrive:<span class="lit-type">int</span>, rank:<span class="lit-type">int</span>}
-<span class="lit-keyword">field</span> dp[<span class="lit-value">4608</span>] {time:<span class="lit-type">int</span>, parent:<span class="lit-type">int</span>}
-<span class="lit-keyword">buffer</span> finish:<span class="lit-type">int</span>[<span class="lit-value">512</span>]
-<span class="lit-keyword">buffer</span> endAt:<span class="lit-type">int</span>[<span class="lit-value">512</span>]
-<span class="lit-keyword">buffer</span> times:<span class="lit-type">int</span>[<span class="lit-value">100</span>]
-<span class="lit-keyword">buffer</span> roads:<span class="lit-type">int</span>[<span class="lit-value">100</span>]
-<span class="lit-keyword">buffer</span> plan:<span class="lit-type">int</span>[<span class="lit-value">18</span>]
-<span class="lit-keyword">buffer</span> span:<span class="lit-type">int</span>[<span class="lit-value">2</span>]
-<span class="lit-keyword">state</span> bridges=<span class="lit-value">7</span>
-<span class="lit-keyword">state</span> fleet=<span class="lit-value">2</span>
-<span class="lit-keyword">state</span> served=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> duration=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> examined=<span class="lit-value">0</span>
+<span class="lit-keyword">const</span> N = <span class="lit-value">9</span>
+<span class="lit-keyword">const</span> ALL = <span class="lit-value">511</span>
+<span class="lit-keyword">const</span> INF = <span class="lit-value">100000</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">travel</span>(i:<span class="lit-type">int</span>,j:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">let</span> a=stop[i].x
-    <span class="lit-keyword">let</span> b=stop[j].x
-    <span class="lit-keyword">let</span> s=stop[i].y
-    <span class="lit-keyword">let</span> t=stop[j].y
-    <span class="lit-keyword">var</span> best=<span class="lit-call">abs</span>(s-t)
-    <span class="lit-keyword">var</span> cross=-<span class="lit-value">1</span>
-    <span class="lit-call">if</span> (a&lt;<span class="lit-value">7</span>)!=(b&lt;<span class="lit-value">7</span>) {
-        best=INF
+<span class="lit-keyword">field</span> stop[<span class="lit-value">10</span>] { x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, due: <span class="lit-type">int</span>, rider: <span class="lit-type">int</span>, arrive: <span class="lit-type">int</span>, rank: <span class="lit-type">int</span> }
+<span class="lit-keyword">field</span> dp[<span class="lit-value">4608</span>] { time: <span class="lit-type">int</span>, parent: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">buffer</span> finish: <span class="lit-type">int</span>[<span class="lit-value">512</span>]
+<span class="lit-keyword">buffer</span> endAt: <span class="lit-type">int</span>[<span class="lit-value">512</span>]
+<span class="lit-keyword">buffer</span> times: <span class="lit-type">int</span>[<span class="lit-value">100</span>]
+<span class="lit-keyword">buffer</span> roads: <span class="lit-type">int</span>[<span class="lit-value">100</span>]
+<span class="lit-keyword">buffer</span> plan: <span class="lit-type">int</span>[<span class="lit-value">18</span>]
+<span class="lit-keyword">buffer</span> span: <span class="lit-type">int</span>[<span class="lit-value">2</span>]
+
+<span class="lit-keyword">state</span> bridges = <span class="lit-value">7</span>
+<span class="lit-keyword">state</span> fleet = <span class="lit-value">2</span>
+<span class="lit-keyword">state</span> served = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> duration = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> examined = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">travel</span>(i: <span class="lit-type">int</span>, j: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">let</span> a = stop[i].x
+    <span class="lit-keyword">let</span> b = stop[j].x
+    <span class="lit-keyword">let</span> s = stop[i].y
+    <span class="lit-keyword">let</span> t = stop[j].y
+    <span class="lit-keyword">var</span> best = <span class="lit-call">abs</span>(s - t)
+    <span class="lit-keyword">var</span> cross = -<span class="lit-value">1</span>
+    <span class="lit-call">if</span> (a &lt; <span class="lit-value">7</span>) != (b &lt; <span class="lit-value">7</span>) {
+        best = INF
         <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">3</span> {
-            <span class="lit-call">if</span> (bridges&amp;(<span class="lit-value">1</span>&lt;&lt;k))==<span class="lit-value">0</span> {<span class="lit-keyword">continue</span>}
-            <span class="lit-keyword">let</span> row=<span class="lit-value">2</span>+k*<span class="lit-value">4</span>
-            <span class="lit-keyword">let</span> d=<span class="lit-call">abs</span>(s-row)+<span class="lit-call">abs</span>(row-t)
-            <span class="lit-keyword">if</span> d&lt;best { best=d cross=row }
+            <span class="lit-call">if</span> (bridges &amp; (<span class="lit-value">1</span> &lt;&lt; k)) == <span class="lit-value">0</span> {
+                <span class="lit-keyword">continue</span>
+            }
+            <span class="lit-keyword">let</span> row = <span class="lit-value">2</span> + k * <span class="lit-value">4</span>
+            <span class="lit-keyword">let</span> d = <span class="lit-call">abs</span>(s - row) + <span class="lit-call">abs</span>(row - t)
+            <span class="lit-keyword">if</span> d &lt; best {
+                best = d
+                cross = row
+            }
         }
     }
-    <span class="lit-keyword">let</span> link=i*<span class="lit-value">10</span>+j
-    times[link]=<span class="lit-call">abs</span>(a-b)+best+<span class="lit-value">1</span>
-    roads[link]=cross
+    <span class="lit-keyword">let</span> link = i * <span class="lit-value">10</span> + j
+    times[link] = <span class="lit-call">abs</span>(a - b) + best + <span class="lit-value">1</span>
+    roads[link] = cross
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">write</span>(r:<span class="lit-type">int</span>,group:<span class="lit-type">int</span>){
-    span[r]=<span class="lit-call">popcnt</span>(group)
-    <span class="lit-keyword">var</span> maskNow=group
-    <span class="lit-keyword">var</span> last=endAt[group]
-    <span class="lit-keyword">var</span> pos=span[r]
-    <span class="lit-keyword">while</span> maskNow!=<span class="lit-value">0</span> {
-        pos-=<span class="lit-value">1</span>
-        <span class="lit-keyword">let</span> key=maskNow*N+last
-        plan[r*N+pos]=last
-        stop[last].rank=pos+<span class="lit-value">1</span>
-        stop[last].rider=r
-        stop[last].arrive=dp[key].time
-        maskNow^=<span class="lit-value">1</span>&lt;&lt;last
-        last=dp[key].parent
+<span class="lit-keyword">fn</span> <span class="lit-call">write</span>(r: <span class="lit-type">int</span>, group: <span class="lit-type">int</span>) {
+    span[r] = <span class="lit-call">popcnt</span>(group)
+    <span class="lit-keyword">var</span> maskNow = group
+    <span class="lit-keyword">var</span> last = endAt[group]
+    <span class="lit-keyword">var</span> pos = span[r]
+    <span class="lit-keyword">while</span> maskNow != <span class="lit-value">0</span> {
+        pos -= <span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> key = maskNow * N + last
+        plan[r * N + pos] = last
+        stop[last].rank = pos + <span class="lit-value">1</span>
+        stop[last].rider = r
+        stop[last].arrive = dp[key].time
+        maskNow ^= <span class="lit-value">1</span> &lt;&lt; last
+        last = dp[key].parent
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">solve</span>(){
-    examined=<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">solve</span>() {
+    examined = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">10</span> {
-        stop[i].rider=-<span class="lit-value">1</span> stop[i].rank=<span class="lit-value">0</span> stop[i].arrive=<span class="lit-value">0</span>
-        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N {<span class="lit-call">travel</span>(i,j)}
-    }
-    finish[<span class="lit-value">0</span>]=<span class="lit-value">0</span> endAt[<span class="lit-value">0</span>]=-<span class="lit-value">1</span>
-    <span class="lit-keyword">for</span> group <span class="lit-keyword">in</span> <span class="lit-value">1</span>..=ALL {
-        finish[group]=INF endAt[group]=-<span class="lit-value">1</span>
-        <span class="lit-keyword">var</span> left=group
-        <span class="lit-keyword">while</span> left!=<span class="lit-value">0</span> {
-            <span class="lit-keyword">let</span> last=<span class="lit-call">ctz</span>(left)
-            left&amp;=left-<span class="lit-value">1</span>
-            <span class="lit-keyword">let</span> before=group^(<span class="lit-value">1</span>&lt;&lt;last)
-            <span class="lit-keyword">let</span> idx=group*N+last
-            <span class="lit-keyword">var</span> best=before==<span class="lit-value">0</span>?times[N*<span class="lit-value">10</span>+last]:INF
-            <span class="lit-keyword">var</span> <span class="lit-keyword">from</span>=N
-            <span class="lit-keyword">var</span> prev=before
-            <span class="lit-keyword">while</span> prev!=<span class="lit-value">0</span> {
-                <span class="lit-keyword">let</span> j=<span class="lit-call">ctz</span>(prev)
-                prev&amp;=prev-<span class="lit-value">1</span>
-                <span class="lit-keyword">let</span> t=dp[before*N+j].time+times[j*<span class="lit-value">10</span>+last]
-                <span class="lit-keyword">if</span> t&lt;best {best=t <span class="lit-keyword">from</span>=j}
-            }
-            <span class="lit-keyword">if</span> best&gt;stop[last].due {best=INF}
-            dp[idx].time=best dp[idx].parent=<span class="lit-keyword">from</span>
-            <span class="lit-keyword">if</span> best&lt;finish[group] {finish[group]=best endAt[group]=last}
+        stop[i].rider = -<span class="lit-value">1</span>
+        stop[i].rank = <span class="lit-value">0</span>
+        stop[i].arrive = <span class="lit-value">0</span>
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N {
+            <span class="lit-call">travel</span>(i, j)
         }
     }
-    <span class="lit-keyword">var</span> a=<span class="lit-value">0</span> <span class="lit-keyword">var</span> b=<span class="lit-value">0</span> <span class="lit-keyword">var</span> value=INF
-    served=<span class="lit-value">0</span> duration=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> first <span class="lit-keyword">in</span> <span class="lit-value">0</span>..=ALL {
-        <span class="lit-keyword">if</span> finish[first]&gt;=INF {<span class="lit-keyword">continue</span>}
-        <span class="lit-keyword">let</span> remain=ALL^first
-        <span class="lit-keyword">var</span> second=fleet==<span class="lit-value">2</span>?remain:<span class="lit-value">0</span>
-        <span class="lit-keyword">while</span> <span class="lit-keyword">true</span> {
-            examined+=<span class="lit-value">1</span>
-            <span class="lit-keyword">if</span> finish[second]&lt;INF {
-                <span class="lit-keyword">let</span> n=<span class="lit-call">popcnt</span>(first)+<span class="lit-call">popcnt</span>(second)
-                <span class="lit-keyword">let</span> end=<span class="lit-call">max</span>(finish[first],finish[second])
-                <span class="lit-keyword">let</span> cost=end*<span class="lit-value">256</span>+finish[first]+finish[second]
-                <span class="lit-keyword">if</span> n&gt;served || n==served &amp;&amp; cost&lt;value {
-                    served=n duration=end value=cost a=first b=second
+    finish[<span class="lit-value">0</span>] = <span class="lit-value">0</span>
+    endAt[<span class="lit-value">0</span>] = -<span class="lit-value">1</span>
+    <span class="lit-keyword">for</span> group <span class="lit-keyword">in</span> <span class="lit-value">1</span>..=ALL {
+        finish[group] = INF
+        endAt[group] = -<span class="lit-value">1</span>
+        <span class="lit-keyword">var</span> left = group
+        <span class="lit-keyword">while</span> left != <span class="lit-value">0</span> {
+            <span class="lit-keyword">let</span> last = <span class="lit-call">ctz</span>(left)
+            left &amp;= left - <span class="lit-value">1</span>
+            <span class="lit-keyword">let</span> before = group ^ (<span class="lit-value">1</span> &lt;&lt; last)
+            <span class="lit-keyword">let</span> idx = group * N + last
+            <span class="lit-keyword">var</span> best = before == <span class="lit-value">0</span> ? times[N * <span class="lit-value">10</span> + last] : INF
+            <span class="lit-keyword">var</span> <span class="lit-keyword">from</span> = N
+            <span class="lit-keyword">var</span> prev = before
+            <span class="lit-keyword">while</span> prev != <span class="lit-value">0</span> {
+                <span class="lit-keyword">let</span> j = <span class="lit-call">ctz</span>(prev)
+                prev &amp;= prev - <span class="lit-value">1</span>
+                <span class="lit-keyword">let</span> t = dp[before * N + j].time + times[j * <span class="lit-value">10</span> + last]
+                <span class="lit-keyword">if</span> t &lt; best {
+                    best = t
+                    <span class="lit-keyword">from</span> = j
                 }
             }
-            <span class="lit-keyword">if</span> second==<span class="lit-value">0</span> {<span class="lit-keyword">break</span>}
-            second=(second-<span class="lit-value">1</span>)&amp;remain
+            <span class="lit-keyword">if</span> best &gt; stop[last].due {
+                best = INF
+            }
+            dp[idx].time = best
+            dp[idx].parent = <span class="lit-keyword">from</span>
+            <span class="lit-keyword">if</span> best &lt; finish[group] {
+                finish[group] = best
+                endAt[group] = last
+            }
         }
     }
-    <span class="lit-call">write</span>(<span class="lit-value">0</span>,a) <span class="lit-call">write</span>(<span class="lit-value">1</span>,b)
+    <span class="lit-keyword">var</span> a = <span class="lit-value">0</span>
+    <span class="lit-keyword">var</span> b = <span class="lit-value">0</span>
+    <span class="lit-keyword">var</span> value = INF
+    served = <span class="lit-value">0</span>
+    duration = <span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> first <span class="lit-keyword">in</span> <span class="lit-value">0</span>..=ALL {
+        <span class="lit-keyword">if</span> finish[first] &gt;= INF {
+            <span class="lit-keyword">continue</span>
+        }
+        <span class="lit-keyword">let</span> remain = ALL ^ first
+        <span class="lit-keyword">var</span> second = fleet == <span class="lit-value">2</span> ? remain : <span class="lit-value">0</span>
+        <span class="lit-keyword">while</span> <span class="lit-keyword">true</span> {
+            examined += <span class="lit-value">1</span>
+            <span class="lit-keyword">if</span> finish[second] &lt; INF {
+                <span class="lit-keyword">let</span> n = <span class="lit-call">popcnt</span>(first) + <span class="lit-call">popcnt</span>(second)
+                <span class="lit-keyword">let</span> end = <span class="lit-call">max</span>(finish[first], finish[second])
+                <span class="lit-keyword">let</span> cost = end * <span class="lit-value">256</span> + finish[first] + finish[second]
+                <span class="lit-keyword">if</span> n &gt; served || n == served &amp;&amp; cost &lt; value {
+                    served = n
+                    duration = end
+                    value = cost
+                    a = first
+                    b = second
+                }
+            }
+            <span class="lit-keyword">if</span> second == <span class="lit-value">0</span> {
+                <span class="lit-keyword">break</span>
+            }
+            second = (second - <span class="lit-value">1</span>) &amp; remain
+        }
+    }
+    <span class="lit-call">write</span>(<span class="lit-value">0</span>, a)
+    <span class="lit-call">write</span>(<span class="lit-value">1</span>, b)
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">site</span>(i:<span class="lit-type">int</span>,x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,due:<span class="lit-type">int</span>){stop[i].x=x stop[i].y=y stop[i].due=due}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(){
-    bridges=<span class="lit-value">7</span> fleet=<span class="lit-value">2</span>
-    <span class="lit-call">site</span>(<span class="lit-value">0</span>,<span class="lit-value">2</span>,<span class="lit-value">1</span>,<span class="lit-value">19</span>) <span class="lit-call">site</span>(<span class="lit-value">1</span>,<span class="lit-value">1</span>,<span class="lit-value">7</span>,<span class="lit-value">36</span>) <span class="lit-call">site</span>(<span class="lit-value">2</span>,<span class="lit-value">5</span>,<span class="lit-value">10</span>,<span class="lit-value">26</span>)
-    <span class="lit-call">site</span>(<span class="lit-value">3</span>,<span class="lit-value">4</span>,<span class="lit-value">4</span>,<span class="lit-value">16</span>) <span class="lit-call">site</span>(<span class="lit-value">4</span>,<span class="lit-value">9</span>,<span class="lit-value">2</span>,<span class="lit-value">33</span>) <span class="lit-call">site</span>(<span class="lit-value">5</span>,<span class="lit-value">12</span>,<span class="lit-value">1</span>,<span class="lit-value">23</span>)
-    <span class="lit-call">site</span>(<span class="lit-value">6</span>,<span class="lit-value">13</span>,<span class="lit-value">6</span>,<span class="lit-value">13</span>) <span class="lit-call">site</span>(<span class="lit-value">7</span>,<span class="lit-value">11</span>,<span class="lit-value">10</span>,<span class="lit-value">30</span>) <span class="lit-call">site</span>(<span class="lit-value">8</span>,<span class="lit-value">9</span>,<span class="lit-value">7</span>,<span class="lit-value">20</span>)
-    <span class="lit-call">site</span>(<span class="lit-value">9</span>,<span class="lit-value">5</span>,<span class="lit-value">6</span>,<span class="lit-value">0</span>)
+
+<span class="lit-keyword">fn</span> <span class="lit-call">site</span>(i: <span class="lit-type">int</span>, x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, due: <span class="lit-type">int</span>) {
+    stop[i].x = x
+    stop[i].y = y
+    stop[i].due = due
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>() {
+    bridges = <span class="lit-value">7</span>
+    fleet = <span class="lit-value">2</span>
+    <span class="lit-call">site</span>(<span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">19</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">1</span>, <span class="lit-value">1</span>, <span class="lit-value">7</span>, <span class="lit-value">36</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">2</span>, <span class="lit-value">5</span>, <span class="lit-value">10</span>, <span class="lit-value">26</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">3</span>, <span class="lit-value">4</span>, <span class="lit-value">4</span>, <span class="lit-value">16</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">4</span>, <span class="lit-value">9</span>, <span class="lit-value">2</span>, <span class="lit-value">33</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">5</span>, <span class="lit-value">12</span>, <span class="lit-value">1</span>, <span class="lit-value">23</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">6</span>, <span class="lit-value">13</span>, <span class="lit-value">6</span>, <span class="lit-value">13</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">7</span>, <span class="lit-value">11</span>, <span class="lit-value">10</span>, <span class="lit-value">30</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">8</span>, <span class="lit-value">9</span>, <span class="lit-value">7</span>, <span class="lit-value">20</span>)
+    <span class="lit-call">site</span>(<span class="lit-value">9</span>, <span class="lit-value">5</span>, <span class="lit-value">6</span>, <span class="lit-value">0</span>)
     <span class="lit-call">solve</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">move</span>(i:<span class="lit-type">int</span>,x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>){
-    <span class="lit-keyword">if</span> i&gt;=<span class="lit-value">0</span> &amp;&amp; i&lt;N &amp;&amp; x!=<span class="lit-value">7</span> &amp;&amp; (x!=<span class="lit-value">5</span> || y!=<span class="lit-value">6</span>) &amp;&amp; x&gt;=<span class="lit-value">0</span> &amp;&amp; x&lt;=<span class="lit-value">14</span> &amp;&amp; y&gt;=<span class="lit-value">0</span> &amp;&amp; y&lt;=<span class="lit-value">12</span> {
-        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N {<span class="lit-keyword">if</span> j!=i &amp;&amp; stop[j].x==x &amp;&amp; stop[j].y==y {<span class="lit-keyword">return</span>}}
-        <span class="lit-call">site</span>(i,x,y,stop[i].due) <span class="lit-call">solve</span>()
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">move</span>(i: <span class="lit-type">int</span>, x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> i &gt;= <span class="lit-value">0</span> &amp;&amp; i &lt; N &amp;&amp; x != <span class="lit-value">7</span> &amp;&amp; (x != <span class="lit-value">5</span> || y != <span class="lit-value">6</span>) &amp;&amp;
+        x &gt;= <span class="lit-value">0</span> &amp;&amp; x &lt;= <span class="lit-value">14</span> &amp;&amp; y &gt;= <span class="lit-value">0</span> &amp;&amp; y &lt;= <span class="lit-value">12</span> {
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N {
+            <span class="lit-keyword">if</span> j != i &amp;&amp; stop[j].x == x &amp;&amp; stop[j].y == y {
+                <span class="lit-keyword">return</span>
+            }
+        }
+        <span class="lit-call">site</span>(i, x, y, stop[i].due)
+        <span class="lit-call">solve</span>()
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">bridge</span>(i:<span class="lit-type">int</span>){<span class="lit-keyword">if</span> i&gt;=<span class="lit-value">0</span> &amp;&amp; i&lt;=<span class="lit-value">2</span> {bridges^=<span class="lit-value">1</span>&lt;&lt;i <span class="lit-call">solve</span>()}}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">deadline</span>(i:<span class="lit-type">int</span>,due:<span class="lit-type">int</span>){<span class="lit-keyword">if</span> i&gt;=<span class="lit-value">0</span> &amp;&amp; i&lt;N { stop[i].due=<span class="lit-call">clamp</span>(due,<span class="lit-value">1</span>,<span class="lit-value">60</span>) <span class="lit-call">solve</span>() }}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">riders</span>(n:<span class="lit-type">int</span>){fleet=<span class="lit-call">clamp</span>(n,<span class="lit-value">1</span>,<span class="lit-value">2</span>) <span class="lit-call">solve</span>()}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">bridge</span>(i: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> i &gt;= <span class="lit-value">0</span> &amp;&amp; i &lt;= <span class="lit-value">2</span> {
+        bridges ^= <span class="lit-value">1</span> &lt;&lt; i
+        <span class="lit-call">solve</span>()
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">deadline</span>(i: <span class="lit-type">int</span>, due: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> i &gt;= <span class="lit-value">0</span> &amp;&amp; i &lt; N {
+        stop[i].due = <span class="lit-call">clamp</span>(due, <span class="lit-value">1</span>, <span class="lit-value">60</span>)
+        <span class="lit-call">solve</span>()
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">riders</span>(n: <span class="lit-type">int</span>) {
+    fleet = <span class="lit-call">clamp</span>(n, <span class="lit-value">1</span>, <span class="lit-value">2</span>)
+    <span class="lit-call">solve</span>()
+}
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;no bridge means no east bank deliveries&quot;</span> {
     <span class="lit-call">init</span>()
-    <span class="lit-keyword">assert</span> served==<span class="lit-value">9</span>
-    <span class="lit-call">bridge</span>(<span class="lit-value">0</span>) <span class="lit-call">bridge</span>(<span class="lit-value">1</span>) <span class="lit-call">bridge</span>(<span class="lit-value">2</span>)
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4</span>..<span class="lit-value">9</span> {<span class="lit-keyword">assert</span> stop[i].rider&lt;<span class="lit-value">0</span>}
-    <span class="lit-keyword">assert</span> served&lt;=<span class="lit-value">4</span>
+    <span class="lit-keyword">assert</span> served == <span class="lit-value">9</span>
+    <span class="lit-call">bridge</span>(<span class="lit-value">0</span>)
+    <span class="lit-call">bridge</span>(<span class="lit-value">1</span>)
+    <span class="lit-call">bridge</span>(<span class="lit-value">2</span>)
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4</span>..<span class="lit-value">9</span> {
+        <span class="lit-keyword">assert</span> stop[i].rider &lt; <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">assert</span> served &lt;= <span class="lit-value">4</span>
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="sound.html">Next · Deep Frequency →</a></div>
     </article></main>

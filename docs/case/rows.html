@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Local analytics / 15</span></div>
       <section class="top"><div><h1>Million Rows</h1><p class="intro">Combine filters over a million rows or bring a CSV. Export the exact matching records.</p><div class="row"><a class="btn" href="../d/rows/index.html">Open Million Rows ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/rows/index.html" aria-label="Launch Million Rows"><img width="1120" height="630" alt="Million Rows in a browser" src="../assets/rows.jpg"></a></section>
-      <div class="numbers"><div><b>84</b><small>Veyra code lines</small></div><div><b>4,720 B</b><small>Wasm with metadata</small></div><div><b>24.52 MiB</b><small>Declared array data</small></div><div><b>24.56 MiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>123</b><small>Veyra code lines</small></div><div><b>4,721 B</b><small>Wasm with metadata</small></div><div><b>24.52 MiB</b><small>Declared array data</small></div><div><b>24.56 MiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>aggregate · reusable masks</h2><p>A pair of Float64 columns and two cached bin indices feed three input masks. Combining them produces a fourth mask. Sparse iteration visits matching rows to update counts, sums and a 64 × 64 density plot.</p><h2>What to try</h2><p>Drag a histogram interval and compare the other distribution. Import a CSV containing a missing numeric pair. Check the invalid count, choose new columns and export the selection.</p>
           <h2>When to choose it</h2><p>A packed flag uses one eighth of a byte. A hand-packed Rust or TypeScript implementation can use the same representation. The convenient part here is writing the filter as one checked boolean expression.</p><h2>Limits</h2><p>The live timer covers filtering and aggregation. Parsing, allocation, painting and download are separate. The view holds up to 1,048,576 rows and bins are approximate ranges.</p>
@@ -39,89 +39,137 @@
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/rows/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/rows/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Two numeric columns, nullable pairs, and a reusable bit mask for each filter.</span>
 <span class="lit-keyword">const</span> N = <span class="lit-value">1_048_576</span>
 <span class="lit-keyword">const</span> BINS = <span class="lit-value">64</span>
+
 <span class="lit-keyword">buffer</span> x: <span class="lit-type">double</span>[N]
 <span class="lit-keyword">buffer</span> y: <span class="lit-type">double</span>[N]
+
 <span class="lit-keyword">mask</span> present[N]
 <span class="lit-keyword">mask</span> horizontal[N]
 <span class="lit-keyword">mask</span> vertical[N]
 <span class="lit-keyword">mask</span> keep[N]
-<span class="lit-keyword">buffer</span> xBin:<span class="lit-type">int</span>[N]
-<span class="lit-keyword">buffer</span> yBin:<span class="lit-type">int</span>[N]
-<span class="lit-keyword">buffer</span> totalX:<span class="lit-type">int</span>[BINS]
-<span class="lit-keyword">buffer</span> totalY:<span class="lit-type">int</span>[BINS]
-<span class="lit-keyword">buffer</span> seenX:<span class="lit-type">int</span>[BINS]
-<span class="lit-keyword">buffer</span> seenY:<span class="lit-type">int</span>[BINS]
-<span class="lit-keyword">buffer</span> density:<span class="lit-type">int</span>[BINS*BINS]
-<span class="lit-keyword">state</span> lowX:<span class="lit-type">double</span>=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> highX:<span class="lit-type">double</span>=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> lowY:<span class="lit-type">double</span>=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> highY:<span class="lit-type">double</span>=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> selected=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> rows=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> valid=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> sumX:<span class="lit-type">double</span>=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> sumY:<span class="lit-type">double</span>=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> seed=<span class="lit-value">92481</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">rand</span>()-&gt;<span class="lit-type">double</span> {
+<span class="lit-keyword">buffer</span> xBin: <span class="lit-type">int</span>[N]
+<span class="lit-keyword">buffer</span> yBin: <span class="lit-type">int</span>[N]
+<span class="lit-keyword">buffer</span> totalX: <span class="lit-type">int</span>[BINS]
+<span class="lit-keyword">buffer</span> totalY: <span class="lit-type">int</span>[BINS]
+<span class="lit-keyword">buffer</span> seenX: <span class="lit-type">int</span>[BINS]
+<span class="lit-keyword">buffer</span> seenY: <span class="lit-type">int</span>[BINS]
+<span class="lit-keyword">buffer</span> density: <span class="lit-type">int</span>[BINS * BINS]
+
+<span class="lit-keyword">state</span> lowX: <span class="lit-type">double</span> = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> highX: <span class="lit-type">double</span> = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> lowY: <span class="lit-type">double</span> = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> highY: <span class="lit-type">double</span> = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> selected = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> rows = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> valid = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> sumX: <span class="lit-type">double</span> = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> sumY: <span class="lit-type">double</span> = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> seed = <span class="lit-value">92481</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">rand</span>() -&gt; <span class="lit-type">double</span> {
     seed ^= seed &lt;&lt; <span class="lit-value">13</span>
     seed ^= seed &gt;&gt;&gt; <span class="lit-value">17</span>
     seed ^= seed &lt;&lt; <span class="lit-value">5</span>
     <span class="lit-keyword">return</span> <span class="lit-type">double</span>(seed &gt;&gt;&gt; <span class="lit-value">1</span>) / <span class="lit-value">2147483648.0</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">prepare</span>(n:<span class="lit-type">int</span>) {
-    rows=<span class="lit-call">clamp</span>(n,<span class="lit-value">0</span>,N)
-    valid=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..BINS {totalX[j]=<span class="lit-value">0</span> totalY[j]=<span class="lit-value">0</span>}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">prepare</span>(n: <span class="lit-type">int</span>) {
+    rows = <span class="lit-call">clamp</span>(n, <span class="lit-value">0</span>, N)
+    valid = <span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..BINS {
+        totalX[j] = <span class="lit-value">0</span>
+        totalY[j] = <span class="lit-value">0</span>
+    }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N {
-        <span class="lit-keyword">let</span> ok=i&lt;rows &amp;&amp; x[i]==x[i] &amp;&amp; y[i]==y[i] &amp;&amp; <span class="lit-call">abs</span>(x[i])&lt;<span class="lit-value">1</span>.0e150f64 &amp;&amp; <span class="lit-call">abs</span>(y[i])&lt;<span class="lit-value">1</span>.0e150f64
-        present[i]=ok
+        <span class="lit-keyword">let</span> ok = i &lt; rows &amp;&amp; x[i] == x[i] &amp;&amp; y[i] == y[i] &amp;&amp;
+            <span class="lit-call">abs</span>(x[i]) &lt; <span class="lit-value">1</span>.0e150f64 &amp;&amp; <span class="lit-call">abs</span>(y[i]) &lt; <span class="lit-value">1</span>.0e150f64
+        present[i] = ok
         <span class="lit-keyword">if</span> ok {
-            <span class="lit-keyword">if</span> valid==<span class="lit-value">0</span> {lowX=x[i] highX=x[i] lowY=y[i] highY=y[i]}
-            lowX=<span class="lit-call">min</span>(lowX,x[i]) highX=<span class="lit-call">max</span>(highX,x[i])
-            lowY=<span class="lit-call">min</span>(lowY,y[i]) highY=<span class="lit-call">max</span>(highY,y[i])
-            valid+=<span class="lit-value">1</span>
+            <span class="lit-keyword">if</span> valid == <span class="lit-value">0</span> {
+                lowX = x[i]
+                highX = x[i]
+                lowY = y[i]
+                highY = y[i]
+            }
+            lowX = <span class="lit-call">min</span>(lowX, x[i])
+            highX = <span class="lit-call">max</span>(highX, x[i])
+            lowY = <span class="lit-call">min</span>(lowY, y[i])
+            highY = <span class="lit-call">max</span>(highY, y[i])
+            valid += <span class="lit-value">1</span>
         }
     }
-    <span class="lit-keyword">if</span> valid==<span class="lit-value">0</span> {lowX=<span class="lit-value">0.0</span> lowY=<span class="lit-value">0.0</span> highX=<span class="lit-value">1.0</span> highY=<span class="lit-value">1.0</span>}
-    <span class="lit-keyword">let</span> dx=highX==lowX?<span class="lit-value">1.0</span>:highX-lowX
-    <span class="lit-keyword">let</span> dy=highY==lowY?<span class="lit-value">1.0</span>:highY-lowY
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> present {
-        <span class="lit-keyword">let</span> a=<span class="lit-call">clamp</span>(<span class="lit-type">int</span>(<span class="lit-value">64.0</span>*(x[i]-lowX)/dx),<span class="lit-value">0</span>,<span class="lit-value">63</span>)
-        <span class="lit-keyword">let</span> b=<span class="lit-call">clamp</span>(<span class="lit-type">int</span>(<span class="lit-value">64.0</span>*(y[i]-lowY)/dy),<span class="lit-value">0</span>,<span class="lit-value">63</span>)
-        xBin[i]=a yBin[i]=b
-        totalX[a]+=<span class="lit-value">1</span> totalY[b]+=<span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> valid == <span class="lit-value">0</span> {
+        lowX = <span class="lit-value">0.0</span>
+        lowY = <span class="lit-value">0.0</span>
+        highX = <span class="lit-value">1.0</span>
+        highY = <span class="lit-value">1.0</span>
     }
-    <span class="lit-call">filterX</span>(<span class="lit-value">0</span>,<span class="lit-value">63</span>)
-    <span class="lit-call">filterY</span>(<span class="lit-value">0</span>,<span class="lit-value">63</span>)
+    <span class="lit-keyword">let</span> dx = highX == lowX ? <span class="lit-value">1.0</span> : highX - lowX
+    <span class="lit-keyword">let</span> dy = highY == lowY ? <span class="lit-value">1.0</span> : highY - lowY
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> present {
+        <span class="lit-keyword">let</span> a = <span class="lit-call">clamp</span>(<span class="lit-type">int</span>(<span class="lit-value">64.0</span> * (x[i] - lowX) / dx), <span class="lit-value">0</span>, <span class="lit-value">63</span>)
+        <span class="lit-keyword">let</span> b = <span class="lit-call">clamp</span>(<span class="lit-type">int</span>(<span class="lit-value">64.0</span> * (y[i] - lowY) / dy), <span class="lit-value">0</span>, <span class="lit-value">63</span>)
+        xBin[i] = a
+        yBin[i] = b
+        totalX[a] += <span class="lit-value">1</span>
+        totalY[b] += <span class="lit-value">1</span>
+    }
+    <span class="lit-call">filterX</span>(<span class="lit-value">0</span>, <span class="lit-value">63</span>)
+    <span class="lit-call">filterY</span>(<span class="lit-value">0</span>, <span class="lit-value">63</span>)
     <span class="lit-call">aggregate</span>()
 }
+
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sample</span>() {
-    seed=<span class="lit-value">92481</span>
+    seed = <span class="lit-value">92481</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..N {
-        <span class="lit-keyword">let</span> g=<span class="lit-call">rand</span>()
-        <span class="lit-keyword">let</span> t=<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()-<span class="lit-value">1.5</span>
-        <span class="lit-keyword">let</span> price=<span class="lit-call">clamp</span>((g&lt;.<span class="lit-value">64</span>?<span class="lit-value">42.0</span>:<span class="lit-value">96.0</span>)+t*(g&lt;.<span class="lit-value">64</span>?<span class="lit-value">25.0</span>:<span class="lit-value">39.0</span>),<span class="lit-value">1.0</span>,<span class="lit-value">155.0</span>)
-        x[i]=<span class="lit-type">double</span>(<span class="lit-type">int</span>(price*<span class="lit-value">100.0</span>))/<span class="lit-value">100.0</span>
-        y[i]=<span class="lit-type">double</span>(<span class="lit-type">int</span>(<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,<span class="lit-value">12.0</span>+.<span class="lit-value">19</span>*price+(<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()+<span class="lit-call">rand</span>()-<span class="lit-value">1.5</span>)*<span class="lit-value">15.0</span>+(g&gt;.<span class="lit-value">89</span>?<span class="lit-value">27.0</span>:<span class="lit-value">0.0</span>))))
+        <span class="lit-keyword">let</span> g = <span class="lit-call">rand</span>()
+        <span class="lit-keyword">let</span> t = <span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() - <span class="lit-value">1.5</span>
+        <span class="lit-keyword">let</span> price = <span class="lit-call">clamp</span>((g &lt; .<span class="lit-value">64</span> ? <span class="lit-value">42.0</span> : <span class="lit-value">96.0</span>) +
+                t * (g &lt; .<span class="lit-value">64</span> ? <span class="lit-value">25.0</span> : <span class="lit-value">39.0</span>), <span class="lit-value">1.0</span>, <span class="lit-value">155.0</span>)
+        x[i] = <span class="lit-type">double</span>(<span class="lit-type">int</span>(price * <span class="lit-value">100.0</span>)) / <span class="lit-value">100.0</span>
+        y[i] = <span class="lit-type">double</span>(<span class="lit-type">int</span>(<span class="lit-call">max</span>(<span class="lit-value">0.0</span>, <span class="lit-value">12.0</span> + .<span class="lit-value">19</span> * price +
+                        (<span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() + <span class="lit-call">rand</span>() - <span class="lit-value">1.5</span>) * <span class="lit-value">15.0</span> +
+                        (g &gt; .<span class="lit-value">89</span> ? <span class="lit-value">27.0</span> : <span class="lit-value">0.0</span>))))
     }
     <span class="lit-call">prepare</span>(N)
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">filterX</span>(lo:<span class="lit-type">int</span>,hi:<span class="lit-type">int</span>){<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..rows{horizontal[i]=xBin[i]&gt;=lo &amp;&amp; xBin[i]&lt;=hi}}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">filterY</span>(lo:<span class="lit-type">int</span>,hi:<span class="lit-type">int</span>){<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..rows{vertical[i]=yBin[i]&gt;=lo &amp;&amp; yBin[i]&lt;=hi}}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">combine</span>(){keep=present &amp; horizontal &amp; vertical}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">aggregate</span>(){
-    <span class="lit-call">combine</span>()
-    sumX=<span class="lit-value">0.0</span> sumY=<span class="lit-value">0.0</span>
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..BINS {seenX[j]=<span class="lit-value">0</span> seenY[j]=<span class="lit-value">0</span>}
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..BINS*BINS {density[j]=<span class="lit-value">0</span>}
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> keep {
-        seenX[xBin[i]]+=<span class="lit-value">1</span> seenY[yBin[i]]+=<span class="lit-value">1</span>
-        density[yBin[i]*BINS+xBin[i]]+=<span class="lit-value">1</span>
-        sumX+=x[i] sumY+=y[i]
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">filterX</span>(lo: <span class="lit-type">int</span>, hi: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..rows {
+        horizontal[i] = xBin[i] &gt;= lo &amp;&amp; xBin[i] &lt;= hi
     }
-    selected=<span class="lit-call">count</span>(keep)
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">filterY</span>(lo: <span class="lit-type">int</span>, hi: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..rows {
+        vertical[i] = yBin[i] &gt;= lo &amp;&amp; yBin[i] &lt;= hi
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">combine</span>() {
+    keep = present &amp; horizontal &amp; vertical
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">aggregate</span>() {
+    <span class="lit-call">combine</span>()
+    sumX = <span class="lit-value">0.0</span>
+    sumY = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..BINS {
+        seenX[j] = <span class="lit-value">0</span>
+        seenY[j] = <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..BINS * BINS {
+        density[j] = <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> keep {
+        seenX[xBin[i]] += <span class="lit-value">1</span>
+        seenY[yBin[i]] += <span class="lit-value">1</span>
+        density[yBin[i] * BINS + xBin[i]] += <span class="lit-value">1</span>
+        sumX += x[i]
+        sumY += y[i]
+    }
+    selected = <span class="lit-call">count</span>(keep)
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="ink.html">Next · Ink Engine →</a></div>
     </article></main>

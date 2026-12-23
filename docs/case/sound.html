@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Audio restoration / 19</span></div>
       <section class="top"><div><h1>Deep Frequency</h1><p class="intro">Find a persistent hum, isolate it and listen to what the filter removes.</p><div class="row"><a class="btn" href="../d/sound/index.html">Open Deep Frequency ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/sound/index.html" aria-label="Launch Deep Frequency"><img width="1120" height="630" alt="Deep Frequency in a browser" src="../assets/sound.jpg"></a></section>
-      <div class="numbers"><div><b>102</b><small>Veyra code lines</small></div><div><b>4,107 B</b><small>Wasm with metadata</small></div><div><b>3.32 MiB</b><small>Declared array data</small></div><div><b>3.38 MiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>125</b><small>Veyra code lines</small></div><div><b>4,108 B</b><small>Wasm with metadata</small></div><div><b>3.32 MiB</b><small>Declared array data</small></div><div><b>3.38 MiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>filter · hear the residual</h2><p>A cascade of second-order notches keeps its state in double precision while storing samples as floats. A frequency scan of the first second checks how much energy remains at the selected centre.</p><h2>What to try</h2><p>Compare Original, Filtered and Removed signal at 60 Hz. Increase the width. If music becomes audible in the residual, that setting is removing more than the hum.</p>
           <h2>When to choose it</h2><p>The Web Audio API provides a native notch filter. A separate offline kernel also exposes the removed signal and renders the file with the same coefficients used for the preview.</p><h2>Limits</h2><p>Imports are mixed to 24 kHz mono and truncated to twelve seconds. Reported attenuation is at one bin over the first second, not a perceptual quality rating.</p>
@@ -38,109 +38,141 @@
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/sound/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/sound/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Three switchable second-order notches, 24 kHz mono.</span>
 <span class="lit-comment">// Work in double precision near the lower end of the audio band.</span>
-<span class="lit-keyword">const</span> RATE=<span class="lit-value">24000</span>
-<span class="lit-keyword">const</span> MAX=<span class="lit-value">288000</span>
-<span class="lit-keyword">const</span> TAU=<span class="lit-value">6</span>.283185307179586f64
-<span class="lit-keyword">buffer</span> input:<span class="lit-type">real</span>[MAX]
-<span class="lit-keyword">buffer</span> clean:<span class="lit-type">real</span>[MAX]
-<span class="lit-keyword">buffer</span> removed:<span class="lit-type">real</span>[MAX]
-<span class="lit-keyword">buffer</span> block:<span class="lit-type">double</span>[<span class="lit-value">2048</span>]
-<span class="lit-keyword">field</span> bin[<span class="lit-value">341</span>] { before:<span class="lit-type">real</span>, after:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> wave[<span class="lit-value">720</span>] { before:<span class="lit-type">real</span>, after:<span class="lit-type">real</span> }
-<span class="lit-keyword">state</span> length=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> hz=<span class="lit-value">60</span>
-<span class="lit-keyword">state</span> width=<span class="lit-value">4.0</span>
-<span class="lit-keyword">state</span> difference=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> peak=<span class="lit-value">0.0</span>
+<span class="lit-keyword">const</span> RATE = <span class="lit-value">24000</span>
+<span class="lit-keyword">const</span> MAX = <span class="lit-value">288000</span>
+<span class="lit-keyword">const</span> TAU = <span class="lit-value">6</span>.283185307179586f64
 
-<span class="lit-keyword">fn</span> <span class="lit-call">note</span>(offset:<span class="lit-type">int</span>,f:<span class="lit-type">real</span>,gain:<span class="lit-type">real</span>) {
-    <span class="lit-keyword">let</span> n=<span class="lit-call">min</span>(RATE*<span class="lit-value">3</span>,length-offset)
+<span class="lit-keyword">buffer</span> input: <span class="lit-type">real</span>[MAX]
+<span class="lit-keyword">buffer</span> clean: <span class="lit-type">real</span>[MAX]
+<span class="lit-keyword">buffer</span> removed: <span class="lit-type">real</span>[MAX]
+<span class="lit-keyword">buffer</span> block: <span class="lit-type">double</span>[<span class="lit-value">2048</span>]
+
+<span class="lit-keyword">field</span> bin[<span class="lit-value">341</span>] { before: <span class="lit-type">real</span>, after: <span class="lit-type">real</span> }
+<span class="lit-keyword">field</span> wave[<span class="lit-value">720</span>] { before: <span class="lit-type">real</span>, after: <span class="lit-type">real</span> }
+
+<span class="lit-keyword">state</span> length = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> hz = <span class="lit-value">60</span>
+<span class="lit-keyword">state</span> width = <span class="lit-value">4.0</span>
+<span class="lit-keyword">state</span> difference = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> peak = <span class="lit-value">0.0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">note</span>(offset: <span class="lit-type">int</span>, f: <span class="lit-type">real</span>, gain: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">let</span> n = <span class="lit-call">min</span>(RATE * <span class="lit-value">3</span>, length - offset)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> t=<span class="lit-type">real</span>(i)/<span class="lit-value">24000.0</span>
-        <span class="lit-keyword">let</span> a=t*f*<span class="lit-value">360deg</span>
-        <span class="lit-keyword">let</span> strike=<span class="lit-call">sat</span>(t*<span class="lit-value">73.0</span>)*<span class="lit-call">sat</span>((<span class="lit-value">3.0</span>-t)*<span class="lit-value">4.0</span>)
-        <span class="lit-keyword">let</span> base=<span class="lit-call">sin</span>(a)*.<span class="lit-value">67</span>+<span class="lit-call">sin</span>(<span class="lit-value">2.001</span>*a)*.<span class="lit-value">22</span>
-        <span class="lit-keyword">let</span> overtone=<span class="lit-call">sin</span>(a*<span class="lit-value">3.003</span>)*.<span class="lit-value">078</span>+<span class="lit-call">sin</span>(a*<span class="lit-value">5.017</span>)*.<span class="lit-value">032</span>
-        input[i+offset]+=gain*strike*(base*<span class="lit-call">exp</span>(-<span class="lit-value">2.51</span>*t)+overtone*<span class="lit-call">exp</span>(-<span class="lit-value">4.2</span>*t))
+        <span class="lit-keyword">let</span> t = <span class="lit-type">real</span>(i) / <span class="lit-value">24000.0</span>
+        <span class="lit-keyword">let</span> a = t * f * <span class="lit-value">360deg</span>
+        <span class="lit-keyword">let</span> strike = <span class="lit-call">sat</span>(t * <span class="lit-value">73.0</span>) * <span class="lit-call">sat</span>((<span class="lit-value">3.0</span> - t) * <span class="lit-value">4.0</span>)
+        <span class="lit-keyword">let</span> base = <span class="lit-call">sin</span>(a) * .<span class="lit-value">67</span> + <span class="lit-call">sin</span>(<span class="lit-value">2.001</span> * a) * .<span class="lit-value">22</span>
+        <span class="lit-keyword">let</span> overtone = <span class="lit-call">sin</span>(a * <span class="lit-value">3.003</span>) * .<span class="lit-value">078</span> + <span class="lit-call">sin</span>(a * <span class="lit-value">5.017</span>) * .<span class="lit-value">032</span>
+        input[i + offset] += gain * strike * (base * <span class="lit-call">exp</span>(-<span class="lit-value">2.51</span> * t) +
+                overtone * <span class="lit-call">exp</span>(-<span class="lit-value">4.2</span> * t))
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sample</span>(){
-    length=<span class="lit-value">8</span>*RATE
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sample</span>() {
+    length = <span class="lit-value">8</span> * RATE
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {
-        <span class="lit-keyword">let</span> t=<span class="lit-type">real</span>(i)/<span class="lit-value">24000.0</span>
-        <span class="lit-keyword">let</span> a=t*<span class="lit-value">60.0</span>*<span class="lit-value">360deg</span>
-        input[i]=.<span class="lit-value">082</span>*<span class="lit-call">sin</span>(a)+.<span class="lit-value">045</span>*<span class="lit-call">sin</span>(a*<span class="lit-value">2.0</span>+.<span class="lit-value">37</span>)+.<span class="lit-value">019</span>*<span class="lit-call">sin</span>(a*<span class="lit-value">3.0</span>+.<span class="lit-value">28</span>)
+        <span class="lit-keyword">let</span> t = <span class="lit-type">real</span>(i) / <span class="lit-value">24000.0</span>
+        <span class="lit-keyword">let</span> a = t * <span class="lit-value">60.0</span> * <span class="lit-value">360deg</span>
+        input[i] = .<span class="lit-value">082</span> * <span class="lit-call">sin</span>(a) + .<span class="lit-value">045</span> * <span class="lit-call">sin</span>(a * <span class="lit-value">2.0</span> + .<span class="lit-value">37</span>) + .<span class="lit-value">019</span> * <span class="lit-call">sin</span>(a * <span class="lit-value">3.0</span> + .<span class="lit-value">28</span>)
     }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
-        <span class="lit-keyword">let</span> j=i*<span class="lit-value">39200</span>
-        <span class="lit-keyword">let</span> root=<span class="lit-keyword">match</span> i {<span class="lit-value">0</span>=&gt;<span class="lit-value">146.8324</span>,<span class="lit-value">1</span>=&gt;<span class="lit-value">110.0</span>,<span class="lit-value">2</span>=&gt;<span class="lit-value">130.8128</span>,_=&gt;<span class="lit-value">98.0</span>}
-        <span class="lit-call">note</span>(j+<span class="lit-value">40</span>,root,.<span class="lit-value">34</span>)
-        <span class="lit-call">note</span>(j+<span class="lit-value">5000</span>,root*<span class="lit-value">1.498307</span>,.<span class="lit-value">236</span>)
-        <span class="lit-call">note</span>(j+<span class="lit-value">9780</span>,root*<span class="lit-value">2.0</span>,.<span class="lit-value">246</span>)
-        <span class="lit-call">note</span>(j+<span class="lit-value">14656</span>,root*<span class="lit-value">2.378414</span>,.<span class="lit-value">194</span>)
-        <span class="lit-call">note</span>(j+<span class="lit-value">24319</span>,root*<span class="lit-value">2.99661</span>,.<span class="lit-value">19</span>)
+        <span class="lit-keyword">let</span> j = i * <span class="lit-value">39200</span>
+        <span class="lit-keyword">let</span> root = <span class="lit-keyword">match</span> i { <span class="lit-value">0</span> =&gt; <span class="lit-value">146.8324</span>, <span class="lit-value">1</span> =&gt; <span class="lit-value">110.0</span>, <span class="lit-value">2</span> =&gt; <span class="lit-value">130.8128</span>, _ =&gt; <span class="lit-value">98.0</span> }
+        <span class="lit-call">note</span>(j + <span class="lit-value">40</span>, root, .<span class="lit-value">34</span>)
+        <span class="lit-call">note</span>(j + <span class="lit-value">5000</span>, root * <span class="lit-value">1.498307</span>, .<span class="lit-value">236</span>)
+        <span class="lit-call">note</span>(j + <span class="lit-value">9780</span>, root * <span class="lit-value">2.0</span>, .<span class="lit-value">246</span>)
+        <span class="lit-call">note</span>(j + <span class="lit-value">14656</span>, root * <span class="lit-value">2.378414</span>, .<span class="lit-value">194</span>)
+        <span class="lit-call">note</span>(j + <span class="lit-value">24319</span>, root * <span class="lit-value">2.99661</span>, .<span class="lit-value">19</span>)
     }
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {input[i]*=<span class="lit-call">sat</span>(<span class="lit-type">real</span>(i)/<span class="lit-value">200.0</span>)*<span class="lit-call">sat</span>(<span class="lit-type">real</span>(length-i)/<span class="lit-value">1400.0</span>)}
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">notch</span>(freq:<span class="lit-type">double</span>,band:<span class="lit-type">double</span>) {
-    <span class="lit-keyword">let</span> w=TAU*freq/<span class="lit-value">24000.0</span>
-    <span class="lit-keyword">let</span> alpha=<span class="lit-call">sin</span>(w)*band/(freq*<span class="lit-value">2.0</span>)
-    <span class="lit-keyword">let</span> b=<span class="lit-value">1.0</span>/(<span class="lit-value">1.0</span>+alpha)
-    <span class="lit-keyword">let</span> a=-<span class="lit-value">2.0</span>*<span class="lit-call">cos</span>(w)*b
-    <span class="lit-keyword">let</span> c=(<span class="lit-value">1.0</span>-alpha)*b
-    <span class="lit-keyword">var</span> u=<span class="lit-value">0</span>.0f64 <span class="lit-keyword">var</span> v=<span class="lit-value">0</span>.0f64
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {
-        <span class="lit-keyword">let</span> x=<span class="lit-type">double</span>(clean[i])
-        <span class="lit-keyword">let</span> y=x*b+u
-        u=a*(x-y)+v v=x*b-c*y
-        clean[i]=<span class="lit-type">real</span>(y)
+        input[i] *= <span class="lit-call">sat</span>(<span class="lit-type">real</span>(i) / <span class="lit-value">200.0</span>) * <span class="lit-call">sat</span>(<span class="lit-type">real</span>(length - i) / <span class="lit-value">1400.0</span>)
     }
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">spectrum</span>(filtered:<span class="lit-type">bool</span>){
+
+<span class="lit-keyword">fn</span> <span class="lit-call">notch</span>(freq: <span class="lit-type">double</span>, band: <span class="lit-type">double</span>) {
+    <span class="lit-keyword">let</span> w = TAU * freq / <span class="lit-value">24000.0</span>
+    <span class="lit-keyword">let</span> alpha = <span class="lit-call">sin</span>(w) * band / (freq * <span class="lit-value">2.0</span>)
+    <span class="lit-keyword">let</span> b = <span class="lit-value">1.0</span> / (<span class="lit-value">1.0</span> + alpha)
+    <span class="lit-keyword">let</span> a = -<span class="lit-value">2.0</span> * <span class="lit-call">cos</span>(w) * b
+    <span class="lit-keyword">let</span> c = (<span class="lit-value">1.0</span> - alpha) * b
+    <span class="lit-keyword">var</span> u = <span class="lit-value">0</span>.0f64
+    <span class="lit-keyword">var</span> v = <span class="lit-value">0</span>.0f64
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {
+        <span class="lit-keyword">let</span> x = <span class="lit-type">double</span>(clean[i])
+        <span class="lit-keyword">let</span> y = x * b + u
+        u = a * (x - y) + v
+        v = x * b - c * y
+        clean[i] = <span class="lit-type">real</span>(y)
+    }
+}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">spectrum</span>(filtered: <span class="lit-type">bool</span>) {
     <span class="lit-comment">// Average each group of twelve. Display the first full second of the clip.</span>
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2000</span> {
-        <span class="lit-keyword">var</span> sum=<span class="lit-value">0</span>.0f64
+        <span class="lit-keyword">var</span> sum = <span class="lit-value">0</span>.0f64
         <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">12</span> {
-            <span class="lit-keyword">let</span> i=j*<span class="lit-value">12</span>+k
-            <span class="lit-keyword">if</span> i&lt;length {sum+=<span class="lit-type">double</span>(filtered?clean[i]:input[i])}
+            <span class="lit-keyword">let</span> i = j * <span class="lit-value">12</span> + k
+            <span class="lit-keyword">if</span> i &lt; length {
+                sum += <span class="lit-type">double</span>(filtered ? clean[i] : input[i])
+            }
         }
-        block[j]=sum*(<span class="lit-value">1.0</span>-<span class="lit-call">cos</span>(TAU*<span class="lit-type">double</span>(j)/<span class="lit-value">2000.0</span>))/<span class="lit-value">24.0</span>
+        block[j] = sum * (<span class="lit-value">1.0</span> - <span class="lit-call">cos</span>(TAU * <span class="lit-type">double</span>(j) / <span class="lit-value">2000.0</span>)) / <span class="lit-value">24.0</span>
     }
     <span class="lit-keyword">each</span> f <span class="lit-keyword">in</span> bin {
-        <span class="lit-keyword">let</span> c=<span class="lit-value">2.0</span>*<span class="lit-call">cos</span>(TAU*<span class="lit-type">double</span>(f.index+<span class="lit-value">20</span>)/<span class="lit-value">2000.0</span>)
-        <span class="lit-keyword">var</span> u=<span class="lit-value">0</span>.0f64 <span class="lit-keyword">var</span> v=<span class="lit-value">0</span>.0f64
+        <span class="lit-keyword">let</span> c = <span class="lit-value">2.0</span> * <span class="lit-call">cos</span>(TAU * <span class="lit-type">double</span>(f.index + <span class="lit-value">20</span>) / <span class="lit-value">2000.0</span>)
+        <span class="lit-keyword">var</span> u = <span class="lit-value">0</span>.0f64
+        <span class="lit-keyword">var</span> v = <span class="lit-value">0</span>.0f64
         <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2000</span> {
-            <span class="lit-keyword">let</span> s=block[i]+c*u-v
-            v=u u=s
+            <span class="lit-keyword">let</span> s = block[i] + c * u - v
+            v = u
+            u = s
         }
-        <span class="lit-keyword">let</span> db=<span class="lit-value">10.0</span>*<span class="lit-call">log10</span>(<span class="lit-call">max</span>(1e-12f64,(u*u+v*v-c*u*v)/<span class="lit-value">250000.0</span>))
-        <span class="lit-keyword">if</span> filtered {f.after=<span class="lit-type">real</span>(db)} <span class="lit-keyword">else</span> {f.before=<span class="lit-type">real</span>(db)}
+        <span class="lit-keyword">let</span> db = <span class="lit-value">10.0</span> * <span class="lit-call">log10</span>(<span class="lit-call">max</span>(1e-12f64, (u * u + v * v - c * u * v) / <span class="lit-value">250000.0</span>))
+        <span class="lit-keyword">if</span> filtered {
+            f.after = <span class="lit-type">real</span>(db)
+        } <span class="lit-keyword">else</span> {
+            f.before = <span class="lit-type">real</span>(db)
+        }
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">analyse</span>(n:<span class="lit-type">int</span>){length=<span class="lit-call">clamp</span>(n,<span class="lit-value">1</span>,MAX) <span class="lit-call">spectrum</span>(<span class="lit-keyword">false</span>)}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">filter</span>(center:<span class="lit-type">int</span>,band:<span class="lit-type">real</span>,harmonics:<span class="lit-type">int</span>){
-    hz=<span class="lit-call">clamp</span>(center,<span class="lit-value">20</span>,<span class="lit-value">360</span>)
-    width=<span class="lit-call">clamp</span>(band,.<span class="lit-value">5</span>,<span class="lit-value">25.0</span>)
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {clean[i]=input[i]}
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">1</span>..=<span class="lit-call">clamp</span>(harmonics,<span class="lit-value">1</span>,<span class="lit-value">3</span>) {<span class="lit-call">notch</span>(<span class="lit-type">double</span>(hz*i),<span class="lit-type">double</span>(width))}
-    <span class="lit-call">spectrum</span>(<span class="lit-keyword">true</span>)
-    difference=bin[hz-<span class="lit-value">20</span>].before-bin[hz-<span class="lit-value">20</span>].after
-    peak=<span class="lit-value">0.0</span>
-    <span class="lit-keyword">each</span> w <span class="lit-keyword">in</span> wave { w.before=<span class="lit-value">0.0</span> w.after=<span class="lit-value">0.0</span> }
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">analyse</span>(n: <span class="lit-type">int</span>) {
+    length = <span class="lit-call">clamp</span>(n, <span class="lit-value">1</span>, MAX)
+    <span class="lit-call">spectrum</span>(<span class="lit-keyword">false</span>)
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">filter</span>(center: <span class="lit-type">int</span>, band: <span class="lit-type">real</span>, harmonics: <span class="lit-type">int</span>) {
+    hz = <span class="lit-call">clamp</span>(center, <span class="lit-value">20</span>, <span class="lit-value">360</span>)
+    width = <span class="lit-call">clamp</span>(band, .<span class="lit-value">5</span>, <span class="lit-value">25.0</span>)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {
-        removed[i]=input[i]-clean[i]
-        <span class="lit-keyword">let</span> j=i*<span class="lit-value">720</span>/length
-        wave[j].before=<span class="lit-call">max</span>(wave[j].before,<span class="lit-call">abs</span>(input[i]))
-        wave[j].after=<span class="lit-call">max</span>(wave[j].after,<span class="lit-call">abs</span>(clean[i]))
-        peak=<span class="lit-call">max</span>(peak,<span class="lit-call">abs</span>(clean[i]))
+        clean[i] = input[i]
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">1</span>..=<span class="lit-call">clamp</span>(harmonics, <span class="lit-value">1</span>, <span class="lit-value">3</span>) {
+        <span class="lit-call">notch</span>(<span class="lit-type">double</span>(hz * i), <span class="lit-type">double</span>(width))
+    }
+    <span class="lit-call">spectrum</span>(<span class="lit-keyword">true</span>)
+    difference = bin[hz - <span class="lit-value">20</span>].before - bin[hz - <span class="lit-value">20</span>].after
+    peak = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">each</span> w <span class="lit-keyword">in</span> wave {
+        w.before = <span class="lit-value">0.0</span>
+        w.after = <span class="lit-value">0.0</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..length {
+        removed[i] = input[i] - clean[i]
+        <span class="lit-keyword">let</span> j = i * <span class="lit-value">720</span> / length
+        wave[j].before = <span class="lit-call">max</span>(wave[j].before, <span class="lit-call">abs</span>(input[i]))
+        wave[j].after = <span class="lit-call">max</span>(wave[j].after, <span class="lit-call">abs</span>(clean[i]))
+        peak = <span class="lit-call">max</span>(peak, <span class="lit-call">abs</span>(clean[i]))
     }
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;mains component is reduced&quot;</span> {
     <span class="lit-call">sample</span>()
     <span class="lit-call">analyse</span>(length)
-    <span class="lit-call">filter</span>(<span class="lit-value">60</span>,<span class="lit-value">4.0</span>,<span class="lit-value">3</span>)
-    <span class="lit-keyword">assert</span> difference&gt;<span class="lit-value">28.0</span>
-    <span class="lit-keyword">assert</span> peak&lt;<span class="lit-value">1.0</span>
+    <span class="lit-call">filter</span>(<span class="lit-value">60</span>, <span class="lit-value">4.0</span>, <span class="lit-value">3</span>)
+    <span class="lit-keyword">assert</span> difference &gt; <span class="lit-value">28.0</span>
+    <span class="lit-keyword">assert</span> peak &lt; <span class="lit-value">1.0</span>
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="stack.html">Next · Night Stack →</a></div>
     </article></main>

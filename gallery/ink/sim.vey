@@ -1,78 +1,121 @@
 // A 600 px plate maps to a 150 mm print. The normalised coordinates
 // stay integral, so exporters need no knowledge of the raster source.
-const N=600
-const MAX=150000
-buffer rgba:byte[N*N*4]
-buffer tone:byte[N*N]
-field pen[MAX] { x:int,y:int,u:int,v:int,spot:int }
-state strokes=0
-state length=0.0
-state clipped=false
-state red=true
-fn stroke(x:int,y:int,u:int,v:int,spot:int){
-    if strokes>=MAX {clipped=true return}
-    pen[strokes].x=x pen[strokes].y=y pen[strokes].u=u pen[strokes].v=v pen[strokes].spot=spot
-    strokes+=1
-    length+=sqrt(real(sqr(x-u)+sqr(y-v)))
+const N = 600
+const MAX = 150000
+
+buffer rgba: byte[N * N * 4]
+buffer tone: byte[N * N]
+
+field pen[MAX] { x: int, y: int, u: int, v: int, spot: int }
+
+state strokes = 0
+state length = 0.0
+state clipped = false
+state red = true
+
+fn stroke(x: int, y: int, u: int, v: int, spot: int) {
+    if strokes >= MAX {
+        clipped = true
+        return
+    }
+    pen[strokes].x = x
+    pen[strokes].y = y
+    pen[strokes].u = u
+    pen[strokes].v = v
+    pen[strokes].spot = spot
+    strokes += 1
+    length += sqrt(real(sqr(x - u) + sqr(y - v)))
 }
 
-pub fn prepare(){
-    for i in 0..N*N {
-        let j=i*4
-        tone[i]=(54*rgba[j]+183*rgba[j+1]+19*rgba[j+2])>>8
+pub fn prepare() {
+    for i in 0..N * N {
+        let j = i * 4
+        tone[i] = (54 * rgba[j] + 183 * rgba[j + 1] + 19 * rgba[j + 2]) >> 8
     }
 }
-fn shade(x:int,y:int,layer:int,turn:int)->int{
-    let i=y*N+x
-    if tone[i]>layer {return 0}
-    let j=4*i
-    if red && rgba[j]>rgba[j+1]+52 && rgba[j]>rgba[j+2]+45 {return 2}
+
+fn shade(x: int, y: int, layer: int, turn: int) -> int {
+    let i = y * N + x
+    if tone[i] > layer {
+        return 0
+    }
+    let j = 4 * i
+    if red && rgba[j] > rgba[j + 1] + 52 && rgba[j] > rgba[j + 2] + 45 {
+        return 2
+    }
     return 1
 }
-pub fn render(space:int,exposure:int,mode:int,spot:bool) {
-    let pitch=clamp(space,3,14)
-    length=0.0 strokes=0 clipped=false red=spot
-    if mode==1 {
+
+pub fn render(space: int, exposure: int, mode: int, spot: bool) {
+    let pitch = clamp(space, 3, 14)
+    length = 0.0
+    strokes = 0
+    clipped = false
+    red = spot
+    if mode == 1 {
         for y in 1..N {
-            if y%pitch!=1 {continue}
+            if y % pitch != 1 {
+                continue
+            }
             for x in 1..N {
-                if (x+y/pitch*(pitch/2))%pitch!=1 {continue}
-                let c=shade(x,y,224+exposure,0)
-                if c>0 {
-                    let k=clamp((240-tone[y*N+x]+exposure)*pitch/255,1,pitch)
-                    stroke(x,y,min(N-1,x+k),y,c)
+                if (x + y / pitch * (pitch / 2)) % pitch != 1 {
+                    continue
+                }
+                let c = shade(x, y, 224 + exposure, 0)
+                if c > 0 {
+                    let k = clamp((240 - tone[y * N + x] +
+                                exposure) * pitch / 255, 1, pitch)
+                    stroke(x, y, min(N - 1, x + k), y, c)
                 }
             }
         }
         return
     }
     for layer in 0..4 {
-        let limit=218-58*layer+exposure
-        let diagonal=layer==0 || layer==2
-        let xStep=layer==3?0:1
-        let yStep=layer==0?-1:layer==1?0:1
-        let range=diagonal?2*N:N
+        let limit = 218 - 58 * layer + exposure
+        let diagonal = layer == 0 || layer == 2
+        let xStep = layer == 3 ? 0 : 1
+        let yStep = layer == 0 ? -1 : layer == 1 ? 0 : 1
+        let range = diagonal ? 2 * N : N
         for line in 0..range {
-            if (line+layer*2)%pitch!=0 {continue}
-            var x=layer==0?max(0,line-N+1):layer==2?max(0,line-N):layer==3?line:0
-            var y=layer==0?min(N-1,line):layer==2?max(0,N-line):layer==3?0:line
-            var a=x var b=y var paint=0
-            while x<N && y>=0 && y<N {
-                let v=shade(x,y,limit,layer)
-                if v!=paint {
-                    if paint!=0 && (a!=x-xStep || b!=y-yStep) {stroke(a,b,x-xStep,y-yStep,paint)}
-                    a=x b=y paint=v
-                }
-                x+=xStep y+=yStep
+            if (line + layer * 2) % pitch != 0 {
+                continue
             }
-            if paint>0 {stroke(a,b,x-xStep,y-yStep,paint)}
+            var x = layer == 0 ? max(0, line - N +
+                    1) : layer == 2 ? max(0, line - N) : layer == 3 ? line : 0
+            var y = layer == 0 ? min(N - 1, line) : layer == 2 ? max(0,
+                N - line) : layer == 3 ? 0 : line
+            var a = x
+            var b = y
+            var paint = 0
+            while x < N && y >= 0 && y < N {
+                let v = shade(x, y, limit, layer)
+                if v != paint {
+                    if paint != 0 && (a != x - xStep || b != y - yStep) {
+                        stroke(a, b, x - xStep, y - yStep, paint)
+                    }
+                    a = x
+                    b = y
+                    paint = v
+                }
+                x += xStep
+                y += yStep
+            }
+            if paint > 0 {
+                stroke(a, b, x - xStep, y - yStep, paint)
+            }
         }
-        if mode==2 {break}
+        if mode == 2 {
+            break
+        }
     }
 }
+
 test "a paper white plate has no strokes" {
-    for i in 0..rgba.len {rgba[i]=255}
+    for i in 0..rgba.len {
+        rgba[i] = 255
+    }
     prepare()
-    render(5,0,0,false)
-    assert strokes==0
+    render(5, 0, 0, false)
+    assert strokes == 0
 }

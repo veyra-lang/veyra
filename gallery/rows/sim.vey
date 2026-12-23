@@ -1,87 +1,135 @@
 // Two numeric columns, nullable pairs, and a reusable bit mask for each filter.
 const N = 1_048_576
 const BINS = 64
+
 buffer x: double[N]
 buffer y: double[N]
+
 mask present[N]
 mask horizontal[N]
 mask vertical[N]
 mask keep[N]
-buffer xBin:int[N]
-buffer yBin:int[N]
-buffer totalX:int[BINS]
-buffer totalY:int[BINS]
-buffer seenX:int[BINS]
-buffer seenY:int[BINS]
-buffer density:int[BINS*BINS]
-state lowX:double=0
-state highX:double=0
-state lowY:double=0
-state highY:double=0
-state selected=0
-state rows=0
-state valid=0
-state sumX:double=0
-state sumY:double=0
-state seed=92481
 
-fn rand()->double {
+buffer xBin: int[N]
+buffer yBin: int[N]
+buffer totalX: int[BINS]
+buffer totalY: int[BINS]
+buffer seenX: int[BINS]
+buffer seenY: int[BINS]
+buffer density: int[BINS * BINS]
+
+state lowX: double = 0
+state highX: double = 0
+state lowY: double = 0
+state highY: double = 0
+state selected = 0
+state rows = 0
+state valid = 0
+state sumX: double = 0
+state sumY: double = 0
+state seed = 92481
+
+fn rand() -> double {
     seed ^= seed << 13
     seed ^= seed >>> 17
     seed ^= seed << 5
     return double(seed >>> 1) / 2147483648.0
 }
 
-pub fn prepare(n:int) {
-    rows=clamp(n,0,N)
-    valid=0
-    for j in 0..BINS {totalX[j]=0 totalY[j]=0}
+pub fn prepare(n: int) {
+    rows = clamp(n, 0, N)
+    valid = 0
+    for j in 0..BINS {
+        totalX[j] = 0
+        totalY[j] = 0
+    }
     for i in 0..N {
-        let ok=i<rows && x[i]==x[i] && y[i]==y[i] && abs(x[i])<1.0e150f64 && abs(y[i])<1.0e150f64
-        present[i]=ok
+        let ok = i < rows && x[i] == x[i] && y[i] == y[i] &&
+            abs(x[i]) < 1.0e150f64 && abs(y[i]) < 1.0e150f64
+        present[i] = ok
         if ok {
-            if valid==0 {lowX=x[i] highX=x[i] lowY=y[i] highY=y[i]}
-            lowX=min(lowX,x[i]) highX=max(highX,x[i])
-            lowY=min(lowY,y[i]) highY=max(highY,y[i])
-            valid+=1
+            if valid == 0 {
+                lowX = x[i]
+                highX = x[i]
+                lowY = y[i]
+                highY = y[i]
+            }
+            lowX = min(lowX, x[i])
+            highX = max(highX, x[i])
+            lowY = min(lowY, y[i])
+            highY = max(highY, y[i])
+            valid += 1
         }
     }
-    if valid==0 {lowX=0.0 lowY=0.0 highX=1.0 highY=1.0}
-    let dx=highX==lowX?1.0:highX-lowX
-    let dy=highY==lowY?1.0:highY-lowY
-    for i in present {
-        let a=clamp(int(64.0*(x[i]-lowX)/dx),0,63)
-        let b=clamp(int(64.0*(y[i]-lowY)/dy),0,63)
-        xBin[i]=a yBin[i]=b
-        totalX[a]+=1 totalY[b]+=1
+    if valid == 0 {
+        lowX = 0.0
+        lowY = 0.0
+        highX = 1.0
+        highY = 1.0
     }
-    filterX(0,63)
-    filterY(0,63)
+    let dx = highX == lowX ? 1.0 : highX - lowX
+    let dy = highY == lowY ? 1.0 : highY - lowY
+    for i in present {
+        let a = clamp(int(64.0 * (x[i] - lowX) / dx), 0, 63)
+        let b = clamp(int(64.0 * (y[i] - lowY) / dy), 0, 63)
+        xBin[i] = a
+        yBin[i] = b
+        totalX[a] += 1
+        totalY[b] += 1
+    }
+    filterX(0, 63)
+    filterY(0, 63)
     aggregate()
 }
+
 pub fn sample() {
-    seed=92481
+    seed = 92481
     for i in 0..N {
-        let g=rand()
-        let t=rand()+rand()+rand()-1.5
-        let price=clamp((g<.64?42.0:96.0)+t*(g<.64?25.0:39.0),1.0,155.0)
-        x[i]=double(int(price*100.0))/100.0
-        y[i]=double(int(max(0.0,12.0+.19*price+(rand()+rand()+rand()-1.5)*15.0+(g>.89?27.0:0.0))))
+        let g = rand()
+        let t = rand() + rand() + rand() - 1.5
+        let price = clamp((g < .64 ? 42.0 : 96.0) +
+                t * (g < .64 ? 25.0 : 39.0), 1.0, 155.0)
+        x[i] = double(int(price * 100.0)) / 100.0
+        y[i] = double(int(max(0.0, 12.0 + .19 * price +
+                        (rand() + rand() + rand() - 1.5) * 15.0 +
+                        (g > .89 ? 27.0 : 0.0))))
     }
     prepare(N)
 }
-pub fn filterX(lo:int,hi:int){for i in 0..rows{horizontal[i]=xBin[i]>=lo && xBin[i]<=hi}}
-pub fn filterY(lo:int,hi:int){for i in 0..rows{vertical[i]=yBin[i]>=lo && yBin[i]<=hi}}
-pub fn combine(){keep=present & horizontal & vertical}
-pub fn aggregate(){
-    combine()
-    sumX=0.0 sumY=0.0
-    for j in 0..BINS {seenX[j]=0 seenY[j]=0}
-    for j in 0..BINS*BINS {density[j]=0}
-    for i in keep {
-        seenX[xBin[i]]+=1 seenY[yBin[i]]+=1
-        density[yBin[i]*BINS+xBin[i]]+=1
-        sumX+=x[i] sumY+=y[i]
+
+pub fn filterX(lo: int, hi: int) {
+    for i in 0..rows {
+        horizontal[i] = xBin[i] >= lo && xBin[i] <= hi
     }
-    selected=count(keep)
+}
+
+pub fn filterY(lo: int, hi: int) {
+    for i in 0..rows {
+        vertical[i] = yBin[i] >= lo && yBin[i] <= hi
+    }
+}
+
+pub fn combine() {
+    keep = present & horizontal & vertical
+}
+
+pub fn aggregate() {
+    combine()
+    sumX = 0.0
+    sumY = 0.0
+    for j in 0..BINS {
+        seenX[j] = 0
+        seenY[j] = 0
+    }
+    for j in 0..BINS * BINS {
+        density[j] = 0
+    }
+    for i in keep {
+        seenX[xBin[i]] += 1
+        seenY[yBin[i]] += 1
+        density[yBin[i] * BINS + xBin[i]] += 1
+        sumX += x[i]
+        sumY += y[i]
+    }
+    selected = count(keep)
 }

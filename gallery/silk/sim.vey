@@ -1,113 +1,154 @@
 // A unilateral rope constraint. Only outward velocity is removed at full extension.
-const DT=1.0/120.0
-const LENGTH=3600.0
-field branch[11] { x:real, y:real, used:bool }
-field silk[21] { x:real, y:real, oldX:real, oldY:real }
-state x=0.0
-state y=305.0
-state vx=232.0
-state vy=5.0
-state rope=0.0
-state elapsed=0.0
-state attached=-1
-state next=0
-state catches=0
-state best=0.0
-state phase=0
-state timing=false
-state last=-1
-state course=0
+const DT = 1.0 / 120.0
+const LENGTH = 3600.0
 
-pub fn reset(difficulty:int=0) {
-    course=difficulty
-    x=0.0 y=305.0 vx=232.0 vy=5.0 elapsed=0.0
-    rope=0.0 phase=0 attached=-1 next=0 last=-1 catches=0 timing=false
+field branch[11] { x: real, y: real, used: bool }
+field silk[21] { x: real, y: real, oldX: real, oldY: real }
+
+state x = 0.0
+state y = 305.0
+state vx = 232.0
+state vy = 5.0
+state rope = 0.0
+state elapsed = 0.0
+state attached = -1
+state next = 0
+state catches = 0
+state best = 0.0
+state phase = 0
+state timing = false
+state last = -1
+state course = 0
+
+pub fn reset(difficulty: int = 0) {
+    course = difficulty
+    x = 0.0
+    y = 305.0
+    vx = 232.0
+    vy = 5.0
+    elapsed = 0.0
+    rope = 0.0
+    phase = 0
+    attached = -1
+    next = 0
+    last = -1
+    catches = 0
+    timing = false
     each b in branch {
-        b.x=221.0+real(b.index)*311.0
-        b.y=124.0+(course==0?18.0:54.0)*sin(real(b.index)*1.59)
-        b.used=false
+        b.x = 221.0 + real(b.index) * 311.0
+        b.y = 124.0 + (course == 0 ? 18.0 : 54.0) * sin(real(b.index) * 1.59)
+        b.used = false
     }
     each p in silk {
-        p.x=x-5.0*real(p.index) p.y=y-13.0
-        p.oldX=p.x p.oldY=p.y
+        p.x = x - 5.0 * real(p.index)
+        p.y = y - 13.0
+        p.oldX = p.x
+        p.oldY = p.y
     }
 }
 
-pub fn grab()->bool {
-    guard phase>=0 && phase<2 else {return false}
-    if phase==0 {phase=1}
-    if attached>=0 {return false}
-    while next<branch.len && branch[next].x<x+12.0 { next+=1 }
-    if next>=branch.len {return false}
-    let dx=branch[next].x-x
-    let dy=branch[next].y-y
-    let length=sqrt(dx*dx+dy*dy)
-    if length>440.0 || dy>0.0 {return false}
-    rope=clamp(length,148.0,319.0)
-    attached=next last=attached next+=1
-    branch[attached].used=true
-    catches+=1
+pub fn grab() -> bool {
+    guard phase >= 0 && phase < 2 else {
+        return false
+    }
+    if phase == 0 {
+        phase = 1
+    }
+    if attached >= 0 {
+        return false
+    }
+    while next < branch.len && branch[next].x < x + 12.0 {
+        next += 1
+    }
+    if next >= branch.len {
+        return false
+    }
+    let dx = branch[next].x - x
+    let dy = branch[next].y - y
+    let length = sqrt(dx * dx + dy * dy)
+    if length > 440.0 || dy > 0.0 {
+        return false
+    }
+    rope = clamp(length, 148.0, 319.0)
+    attached = next
+    last = attached
+    next += 1
+    branch[attached].used = true
+    catches += 1
     return true
 }
+
 pub fn release() {
-    if attached>=0 {
+    if attached >= 0 {
         if timing {
-            vx=min(487.0,vx+59.0)
-            vy=min(vy,-157.0)
+            vx = min(487.0, vx + 59.0)
+            vy = min(vy, -157.0)
         }
-        attached=-1 timing=false
+        attached = -1
+        timing = false
     }
 }
 
-fn cloth(){
-    silk[0].x=x-3.0 silk[0].y=y-11.0
+fn cloth() {
+    silk[0].x = x - 3.0
+    silk[0].y = y - 11.0
     for i in 1..silk.len {
-        let u=silk[i].x
-        let v=silk[i].y
-        silk[i].x+=(u-silk[i].oldX)*.91 - .41
-        silk[i].y+=(v-silk[i].oldY)*.89 + .09*sin(real(i)*.45-elapsed*7.0)
-        silk[i].oldX=u silk[i].oldY=v
+        let u = silk[i].x
+        let v = silk[i].y
+        silk[i].x += (u - silk[i].oldX) * .91 - .41
+        silk[i].y += (v - silk[i].oldY) * .89 + .09 * sin(real(i) * .45 - elapsed * 7.0)
+        silk[i].oldX = u
+        silk[i].oldY = v
     }
     repeat 4 {
         for j in 1..silk.len {
-            let dx=silk[j].x-silk[j-1].x
-            let dy=silk[j].y-silk[j-1].y
-            let d=sqrt(sqr(dx)+sqr(dy))
-            let diff=(d-5.0)/max(.001,d)
-            let adjustment=j==1?1.0:.5
-            silk[j].x-=dx*diff*adjustment
-            silk[j].y-=dy*diff*adjustment
-            if j>1 {
-                silk[j-1].x+=dx*diff*.5
-                silk[j-1].y+=dy*diff*.5
+            let dx = silk[j].x - silk[j - 1].x
+            let dy = silk[j].y - silk[j - 1].y
+            let d = sqrt(sqr(dx) + sqr(dy))
+            let diff = (d - 5.0) / max(.001, d)
+            let adjustment = j == 1 ? 1.0 : .5
+            silk[j].x -= dx * diff * adjustment
+            silk[j].y -= dy * diff * adjustment
+            if j > 1 {
+                silk[j - 1].x += dx * diff * .5
+                silk[j - 1].y += dy * diff * .5
             }
         }
     }
 }
 
 pub fn step() {
-    guard phase==1 else {return}
-    elapsed+=DT
-    vy+=605.0*DT
-    vx+=(196.0-vx)*.21*DT
-    x+=vx*DT
-    y+=vy*DT
-    if attached>=0 {
-        let dx=x-branch[attached].x
-        let dy=y-branch[attached].y
-        let d=sqrt(sqr(dx)+sqr(dy))
-        if d>rope {
-            let a=dx/d let b=dy/d
-            let radial=max(0.0,a*vx+b*vy)
-            x-=a*(d-rope)
-            y-=b*(d-rope)
-            vx-=a*radial vy-=b*radial
+    guard phase == 1 else {
+        return
+    }
+    elapsed += DT
+    vy += 605.0 * DT
+    vx += (196.0 - vx) * .21 * DT
+    x += vx * DT
+    y += vy * DT
+    if attached >= 0 {
+        let dx = x - branch[attached].x
+        let dy = y - branch[attached].y
+        let d = sqrt(sqr(dx) + sqr(dy))
+        if d > rope {
+            let a = dx / d
+            let b = dy / d
+            let radial = max(0.0, a * vx + b * vy)
+            x -= a * (d - rope)
+            y -= b * (d - rope)
+            vx -= a * radial
+            vy -= b * radial
         }
-        timing=dx>34.0 && dx<185.0 && vx>100.0
+        timing = dx > 34.0 && dx < 185.0 && vx > 100.0
     }
     cloth()
-    best=max(best,x)
-    if x>=LENGTH && y<527.0 {phase=2}
-    else if y>593.0 || elapsed>45.0 || x< -100.0 {phase=-1}
+    best = max(best, x)
+    if x >= LENGTH && y < 527.0 {
+        phase = 2
+    }
+    else if y > 593.0 || elapsed > 45.0 || x < -100.0 {
+        phase = -1
+    }
 }
-pub fn finish()->real=LENGTH
+
+pub fn finish() -> real = LENGTH

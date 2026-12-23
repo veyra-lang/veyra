@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Underwater photography / 06</span></div>
       <section class="top"><div><h1>Below the Blue</h1><p class="intro">Switch off your lamp. The creature you came to photograph glows in the dark.</p><div class="row"><a class="btn" href="../d/deep/index.html">Play Below the Blue ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/deep/index.html" aria-label="Launch Below the Blue"><img width="1120" height="630" alt="Below the Blue in a browser" src="../assets/deep.jpg"></a></section>
-      <div class="numbers"><div><b>96</b><small>Veyra code lines</small></div><div><b>4,208 B</b><small>Wasm with metadata</small></div><div><b>384 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>144</b><small>Veyra code lines</small></div><div><b>4,208 B</b><small>Wasm with metadata</small></div><div><b>384 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>step · the shutter model</h2><p>The simulation projects each bell through the viewfinder using the same focal length as the camera. Framing, motion, bell phase and darkness determine which photograph gets recorded.</p><h2>What to try</h2><p>Photograph a moon veil. Pan to the right for the coral bell. Switch off the light, wait for dark adaptation and move left. Revisit a species to improve its score.</p>
           <h2>When to choose it</h2><p>A GPU colour-picking pass would require reading pixels to identify the subject. Nine projected centres fit in a small CPU loop. The procedural bell, tentacles and water still belong to WebGL.</p><h2>Limits</h2><p>This is a fictional field guide. The score is a composition rule. It does not classify the captured image or model an actual camera sensor.</p>
@@ -38,101 +38,156 @@
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/deep/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/deep/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Camera angles are radians. The camera looks along -Z at rest.</span>
 <span class="lit-comment">// Project in the simulation so the shutter and the viewfinder agree.</span>
-<span class="lit-keyword">field</span> bell[<span class="lit-value">9</span>] { x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>,z:<span class="lit-type">real</span>, radius:<span class="lit-type">real</span>, u:<span class="lit-type">real</span>,v:<span class="lit-type">real</span>,size:<span class="lit-type">real</span>,pulse:<span class="lit-type">real</span>, seen:<span class="lit-type">bool</span>, species:<span class="lit-type">int</span> }
-<span class="lit-keyword">field</span> album[<span class="lit-value">3</span>] { best:<span class="lit-type">int</span>,subject:<span class="lit-type">int</span> }
-<span class="lit-keyword">state</span> time=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> lamp=<span class="lit-keyword">true</span>
-<span class="lit-keyword">state</span> dark=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> yaw=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> pitch=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> zoom=<span class="lit-value">1.0</span>
-<span class="lit-keyword">state</span> quality=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> selected=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> saved=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> blur=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> shots=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> found=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> cooldown=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> score=<span class="lit-value">0</span>
+<span class="lit-keyword">field</span> bell[<span class="lit-value">9</span>] {
+    x: <span class="lit-type">real</span>,
+    y: <span class="lit-type">real</span>,
+    z: <span class="lit-type">real</span>,
+    radius: <span class="lit-type">real</span>,
+    u: <span class="lit-type">real</span>,
+    v: <span class="lit-type">real</span>,
+    size: <span class="lit-type">real</span>,
+    pulse: <span class="lit-type">real</span>,
+    seen: <span class="lit-type">bool</span>,
+    species: <span class="lit-type">int</span>
+}
+<span class="lit-keyword">field</span> album[<span class="lit-value">3</span>] { best: <span class="lit-type">int</span>, subject: <span class="lit-type">int</span> }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(){
-    time=<span class="lit-value">0.0</span> lamp=<span class="lit-keyword">true</span> dark=<span class="lit-value">0.0</span> yaw=<span class="lit-value">0.0</span> pitch=<span class="lit-value">0.0</span> zoom=<span class="lit-value">1.0</span>
-    shots=<span class="lit-value">0</span> found=<span class="lit-value">0</span> score=<span class="lit-value">0</span> blur=<span class="lit-value">0.0</span> quality=<span class="lit-value">0.0</span> selected=-<span class="lit-value">1</span> saved=-<span class="lit-value">1</span> cooldown=<span class="lit-value">0.0</span>
-    <span class="lit-keyword">each</span> a <span class="lit-keyword">in</span> album {a.best=<span class="lit-value">0</span> a.subject=-<span class="lit-value">1</span>}
+<span class="lit-keyword">state</span> time = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> lamp = <span class="lit-keyword">true</span>
+<span class="lit-keyword">state</span> dark = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> yaw = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> pitch = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> zoom = <span class="lit-value">1.0</span>
+<span class="lit-keyword">state</span> quality = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> selected = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> saved = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> blur = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> shots = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> found = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> cooldown = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> score = <span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>() {
+    time = <span class="lit-value">0.0</span>
+    lamp = <span class="lit-keyword">true</span>
+    dark = <span class="lit-value">0.0</span>
+    yaw = <span class="lit-value">0.0</span>
+    pitch = <span class="lit-value">0.0</span>
+    zoom = <span class="lit-value">1.0</span>
+    shots = <span class="lit-value">0</span>
+    found = <span class="lit-value">0</span>
+    score = <span class="lit-value">0</span>
+    blur = <span class="lit-value">0.0</span>
+    quality = <span class="lit-value">0.0</span>
+    selected = -<span class="lit-value">1</span>
+    saved = -<span class="lit-value">1</span>
+    cooldown = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">each</span> a <span class="lit-keyword">in</span> album {
+        a.best = <span class="lit-value">0</span>
+        a.subject = -<span class="lit-value">1</span>
+    }
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> bell {
-        p.species=p.index%<span class="lit-value">3</span>
-        p.radius=p.index==<span class="lit-value">0</span>?<span class="lit-value">1.12</span>:p.index&lt;<span class="lit-value">3</span>?<span class="lit-value">1.0</span>:.<span class="lit-value">68</span>
+        p.species = p.index % <span class="lit-value">3</span>
+        p.radius = p.index == <span class="lit-value">0</span> ? <span class="lit-value">1.12</span> : p.index &lt; <span class="lit-value">3</span> ? <span class="lit-value">1.0</span> : .<span class="lit-value">68</span>
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">aim</span>(dx:<span class="lit-type">real</span>,dy:<span class="lit-type">real</span>) {
-    yaw=<span class="lit-call">clamp</span>(yaw+dx/zoom,-<span class="lit-value">1.23</span>,<span class="lit-value">1.23</span>)
-    pitch=<span class="lit-call">clamp</span>(pitch+dy/zoom,-.<span class="lit-value">63</span>,.<span class="lit-value">69</span>)
-    blur=<span class="lit-call">sat</span>(blur+<span class="lit-call">sqrt</span>(dx*dx+dy*dy)*<span class="lit-value">3.3</span>)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">aim</span>(dx: <span class="lit-type">real</span>, dy: <span class="lit-type">real</span>) {
+    yaw = <span class="lit-call">clamp</span>(yaw + dx / zoom, -<span class="lit-value">1.23</span>, <span class="lit-value">1.23</span>)
+    pitch = <span class="lit-call">clamp</span>(pitch + dy / zoom, -.<span class="lit-value">63</span>, .<span class="lit-value">69</span>)
+    blur = <span class="lit-call">sat</span>(blur + <span class="lit-call">sqrt</span>(dx * dx + dy * dy) * <span class="lit-value">3.3</span>)
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">switchLight</span>(){lamp=!lamp}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">lens</span>(mag:<span class="lit-type">real</span>){ zoom=<span class="lit-call">clamp</span>(mag,<span class="lit-value">1.0</span>,<span class="lit-value">3.0</span>) }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt:<span class="lit-type">real</span>,aspect:<span class="lit-type">real</span>,focal:<span class="lit-type">real</span>) {
-    time+=dt
-    blur=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,blur-dt*.<span class="lit-value">8</span>)
-    cooldown=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,cooldown-dt)
-    dark=<span class="lit-call">sat</span>(dark+dt*(lamp?-<span class="lit-value">1.5</span>:.<span class="lit-value">39</span>))
-    <span class="lit-keyword">let</span> cy=<span class="lit-call">cos</span>(yaw)
-    <span class="lit-keyword">let</span> sy=<span class="lit-call">sin</span>(yaw)
-    <span class="lit-keyword">let</span> cp=<span class="lit-call">cos</span>(pitch)
-    <span class="lit-keyword">let</span> sp=<span class="lit-call">sin</span>(pitch)
-    selected=-<span class="lit-value">1</span> quality=<span class="lit-value">0.0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">switchLight</span>() {
+    lamp = !lamp
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">lens</span>(mag: <span class="lit-type">real</span>) {
+    zoom = <span class="lit-call">clamp</span>(mag, <span class="lit-value">1.0</span>, <span class="lit-value">3.0</span>)
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt: <span class="lit-type">real</span>, aspect: <span class="lit-type">real</span>, focal: <span class="lit-type">real</span>) {
+    time += dt
+    blur = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, blur - dt * .<span class="lit-value">8</span>)
+    cooldown = <span class="lit-call">max</span>(<span class="lit-value">0.0</span>, cooldown - dt)
+    dark = <span class="lit-call">sat</span>(dark + dt * (lamp ? -<span class="lit-value">1.5</span> : .<span class="lit-value">39</span>))
+    <span class="lit-keyword">let</span> cy = <span class="lit-call">cos</span>(yaw)
+    <span class="lit-keyword">let</span> sy = <span class="lit-call">sin</span>(yaw)
+    <span class="lit-keyword">let</span> cp = <span class="lit-call">cos</span>(pitch)
+    <span class="lit-keyword">let</span> sp = <span class="lit-call">sin</span>(pitch)
+    selected = -<span class="lit-value">1</span>
+    quality = <span class="lit-value">0.0</span>
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> bell {
-        <span class="lit-keyword">let</span> i=<span class="lit-type">real</span>(p.index)
-        <span class="lit-keyword">let</span> d=p.index==<span class="lit-value">0</span>?<span class="lit-value">6.55</span>:p.index==<span class="lit-value">1</span>?<span class="lit-value">7.4</span>:p.index==<span class="lit-value">2</span>?<span class="lit-value">5.9</span>:<span class="lit-value">10.0</span>+<span class="lit-value">4.8</span>*<span class="lit-call">sin</span>(i*<span class="lit-value">7.7</span>)
-        <span class="lit-keyword">let</span> bearing=p.index==<span class="lit-value">0</span>?-.<span class="lit-value">098</span>:p.index==<span class="lit-value">1</span>?.<span class="lit-value">48</span>:p.index==<span class="lit-value">2</span>?-.<span class="lit-value">49</span>:-.<span class="lit-value">96</span>+(i-<span class="lit-value">3.0</span>)*.<span class="lit-value">39</span>
-        <span class="lit-keyword">let</span> lift=p.index==<span class="lit-value">0</span>?.<span class="lit-value">64</span>:p.index==<span class="lit-value">1</span>?<span class="lit-value">1.96</span>:p.index==<span class="lit-value">2</span>?.<span class="lit-value">04</span>:<span class="lit-value">3.2</span>*<span class="lit-call">sin</span>(<span class="lit-value">3.9</span>*i)
-        <span class="lit-keyword">let</span> a=bearing+.<span class="lit-value">12</span>*<span class="lit-call">sin</span>(time*.<span class="lit-value">27</span>+i*<span class="lit-value">1.1</span>)
-        p.pulse=<span class="lit-call">sin</span>(time*<span class="lit-value">2.35</span>+i*<span class="lit-value">1.63</span>)
-        p.x=<span class="lit-call">sin</span>(a)*d
-        p.z=-<span class="lit-call">cos</span>(a)*d+.<span class="lit-value">3</span>*<span class="lit-call">sin</span>(time*.<span class="lit-value">47</span>+i)
-        p.y=lift+.<span class="lit-value">47</span>*<span class="lit-call">sin</span>(time*.<span class="lit-value">69</span>+i*<span class="lit-value">5.12</span>)+.<span class="lit-value">066</span>*p.pulse
-        <span class="lit-keyword">let</span> center=p.x*sy-p.z*cy
-        <span class="lit-keyword">let</span> depth=<span class="lit-call">max</span>(.<span class="lit-value">01</span>,center*cp+p.y*sp)
-        <span class="lit-keyword">let</span> k=focal*zoom/depth
-        <span class="lit-keyword">let</span> x=(p.x*cy+p.z*sy)*k
-        <span class="lit-keyword">let</span> y=(p.y*cp-center*sp)*k
-        p.u=x/aspect
-        p.v=y
-        p.size=k*p.radius
-        p.seen=p.species==<span class="lit-value">2</span>?dark&gt;.<span class="lit-value">81</span>:dark&lt;.<span class="lit-value">72</span>
-        <span class="lit-keyword">if</span> p.seen &amp;&amp; <span class="lit-call">abs</span>(p.u)&lt;.<span class="lit-value">86</span> &amp;&amp; <span class="lit-call">abs</span>(y)&lt;.<span class="lit-value">82</span> {
-            <span class="lit-keyword">let</span> frame=<span class="lit-call">sat</span>(<span class="lit-value">1.0</span>-<span class="lit-call">sqrt</span>(x*x+y*y)*<span class="lit-value">1.32</span>)
-            <span class="lit-keyword">let</span> scale=<span class="lit-call">sat</span>(<span class="lit-value">1.0</span>-<span class="lit-call">abs</span>(p.size-.<span class="lit-value">41</span>)*<span class="lit-value">2.1</span>)
-            <span class="lit-keyword">let</span> focus=<span class="lit-call">sat</span>(<span class="lit-value">1.0</span>-blur)
-            <span class="lit-keyword">let</span> value=(frame*.<span class="lit-value">50</span>+scale*.<span class="lit-value">33</span>+(.<span class="lit-value">5</span>+.<span class="lit-value">5</span>*p.pulse)*.<span class="lit-value">17</span>)*focus
-            <span class="lit-keyword">if</span> value&gt;quality &amp;&amp; p.size&gt;.<span class="lit-value">13</span> {
-                quality=value selected=p.index
+        <span class="lit-keyword">let</span> i = <span class="lit-type">real</span>(p.index)
+        <span class="lit-keyword">let</span> d = p.index == <span class="lit-value">0</span> ? <span class="lit-value">6.55</span> : p.index == <span class="lit-value">1</span> ? <span class="lit-value">7.4</span> : p.index == <span class="lit-value">2</span> ? <span class="lit-value">5.9</span> : <span class="lit-value">10.0</span> +
+            <span class="lit-value">4.8</span> * <span class="lit-call">sin</span>(i * <span class="lit-value">7.7</span>)
+        <span class="lit-keyword">let</span> bearing = p.index == <span class="lit-value">0</span> ? -.<span class="lit-value">098</span> : p.index == <span class="lit-value">1</span> ?
+            .<span class="lit-value">48</span> : p.index == <span class="lit-value">2</span> ? -.<span class="lit-value">49</span> : -.<span class="lit-value">96</span> + (i - <span class="lit-value">3.0</span>) * .<span class="lit-value">39</span>
+        <span class="lit-keyword">let</span> lift = p.index == <span class="lit-value">0</span> ? .<span class="lit-value">64</span> : p.index == <span class="lit-value">1</span> ?
+            <span class="lit-value">1.96</span> : p.index == <span class="lit-value">2</span> ? .<span class="lit-value">04</span> : <span class="lit-value">3.2</span> * <span class="lit-call">sin</span>(<span class="lit-value">3.9</span> * i)
+        <span class="lit-keyword">let</span> a = bearing + .<span class="lit-value">12</span> * <span class="lit-call">sin</span>(time * .<span class="lit-value">27</span> + i * <span class="lit-value">1.1</span>)
+        p.pulse = <span class="lit-call">sin</span>(time * <span class="lit-value">2.35</span> + i * <span class="lit-value">1.63</span>)
+        p.x = <span class="lit-call">sin</span>(a) * d
+        p.z = -<span class="lit-call">cos</span>(a) * d + .<span class="lit-value">3</span> * <span class="lit-call">sin</span>(time * .<span class="lit-value">47</span> + i)
+        p.y = lift + .<span class="lit-value">47</span> * <span class="lit-call">sin</span>(time * .<span class="lit-value">69</span> + i * <span class="lit-value">5.12</span>) + .<span class="lit-value">066</span> * p.pulse
+        <span class="lit-keyword">let</span> center = p.x * sy - p.z * cy
+        <span class="lit-keyword">let</span> depth = <span class="lit-call">max</span>(.<span class="lit-value">01</span>, center * cp + p.y * sp)
+        <span class="lit-keyword">let</span> k = focal * zoom / depth
+        <span class="lit-keyword">let</span> x = (p.x * cy + p.z * sy) * k
+        <span class="lit-keyword">let</span> y = (p.y * cp - center * sp) * k
+        p.u = x / aspect
+        p.v = y
+        p.size = k * p.radius
+        p.seen = p.species == <span class="lit-value">2</span> ? dark &gt; .<span class="lit-value">81</span> : dark &lt; .<span class="lit-value">72</span>
+        <span class="lit-keyword">if</span> p.seen &amp;&amp; <span class="lit-call">abs</span>(p.u) &lt; .<span class="lit-value">86</span> &amp;&amp; <span class="lit-call">abs</span>(y) &lt; .<span class="lit-value">82</span> {
+            <span class="lit-keyword">let</span> frame = <span class="lit-call">sat</span>(<span class="lit-value">1.0</span> - <span class="lit-call">sqrt</span>(x * x + y * y) * <span class="lit-value">1.32</span>)
+            <span class="lit-keyword">let</span> scale = <span class="lit-call">sat</span>(<span class="lit-value">1.0</span> - <span class="lit-call">abs</span>(p.size - .<span class="lit-value">41</span>) * <span class="lit-value">2.1</span>)
+            <span class="lit-keyword">let</span> focus = <span class="lit-call">sat</span>(<span class="lit-value">1.0</span> - blur)
+            <span class="lit-keyword">let</span> value = (frame * .<span class="lit-value">50</span> + scale * .<span class="lit-value">33</span> + (.<span class="lit-value">5</span> + .<span class="lit-value">5</span> * p.pulse) * .<span class="lit-value">17</span>) * focus
+            <span class="lit-keyword">if</span> value &gt; quality &amp;&amp; p.size &gt; .<span class="lit-value">13</span> {
+                quality = value
+                selected = p.index
             }
         }
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">shoot</span>()-&gt;<span class="lit-type">int</span> {
-    saved=-<span class="lit-value">1</span>
-    <span class="lit-keyword">if</span> cooldown&gt;<span class="lit-value">0.0</span> {<span class="lit-keyword">return</span> -<span class="lit-value">3</span>}
-    cooldown=.<span class="lit-value">51</span> shots+=<span class="lit-value">1</span>
-    <span class="lit-keyword">if</span> selected&lt;<span class="lit-value">0</span> {<span class="lit-keyword">return</span> -<span class="lit-value">1</span>}
-    <span class="lit-keyword">let</span> rating=<span class="lit-type">int</span>(<span class="lit-call">round</span>(quality*<span class="lit-value">100.0</span>))
-    <span class="lit-keyword">let</span> k=bell[selected].species
-    <span class="lit-keyword">if</span> rating&lt;<span class="lit-value">55</span> {<span class="lit-keyword">return</span> -<span class="lit-value">2</span>}
-    <span class="lit-keyword">if</span> rating&gt;album[k].best {
-        <span class="lit-keyword">if</span> album[k].best==<span class="lit-value">0</span> {found+=<span class="lit-value">1</span>}
-        score+=rating-album[k].best
-        album[k].best=rating album[k].subject=selected saved=k
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">shoot</span>() -&gt; <span class="lit-type">int</span> {
+    saved = -<span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> cooldown &gt; <span class="lit-value">0.0</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">3</span>
+    }
+    cooldown = .<span class="lit-value">51</span>
+    shots += <span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> selected &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">let</span> rating = <span class="lit-type">int</span>(<span class="lit-call">round</span>(quality * <span class="lit-value">100.0</span>))
+    <span class="lit-keyword">let</span> k = bell[selected].species
+    <span class="lit-keyword">if</span> rating &lt; <span class="lit-value">55</span> {
+        <span class="lit-keyword">return</span> -<span class="lit-value">2</span>
+    }
+    <span class="lit-keyword">if</span> rating &gt; album[k].best {
+        <span class="lit-keyword">if</span> album[k].best == <span class="lit-value">0</span> {
+            found += <span class="lit-value">1</span>
+        }
+        score += rating - album[k].best
+        album[k].best = rating
+        album[k].subject = selected
+        saved = k
     }
     <span class="lit-keyword">return</span> rating
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;a long enough blackout reveals the lanterns&quot;</span> {
     <span class="lit-call">init</span>()
-    <span class="lit-call">step</span>(.<span class="lit-value">01</span>,<span class="lit-value">1.5</span>,<span class="lit-value">2.0</span>)
-    <span class="lit-keyword">assert</span> selected==<span class="lit-value">0</span>
-    <span class="lit-keyword">assert</span> <span class="lit-call">shoot</span>()&gt;=<span class="lit-value">55</span>
+    <span class="lit-call">step</span>(.<span class="lit-value">01</span>, <span class="lit-value">1.5</span>, <span class="lit-value">2.0</span>)
+    <span class="lit-keyword">assert</span> selected == <span class="lit-value">0</span>
+    <span class="lit-keyword">assert</span> <span class="lit-call">shoot</span>() &gt;= <span class="lit-value">55</span>
     <span class="lit-call">switchLight</span>()
-    <span class="lit-keyword">repeat</span> <span class="lit-value">180</span> {<span class="lit-call">step</span>(<span class="lit-value">1.0</span>/<span class="lit-value">60.0</span>,<span class="lit-value">1.5</span>,<span class="lit-value">2.0</span>)}
+    <span class="lit-keyword">repeat</span> <span class="lit-value">180</span> {
+        <span class="lit-call">step</span>(<span class="lit-value">1.0</span> / <span class="lit-value">60.0</span>, <span class="lit-value">1.5</span>, <span class="lit-value">2.0</span>)
+    }
     <span class="lit-keyword">assert</span> bell[<span class="lit-value">2</span>].seen &amp;&amp; !bell[<span class="lit-value">0</span>].seen
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="silk.html">Next · Red Thread →</a></div>

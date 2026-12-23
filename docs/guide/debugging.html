@@ -55,6 +55,7 @@
       <article class="prose"><h1 id="debugging-and-tests">Debugging and tests</h1><p>The fastest route to a small failing example is to make the failing input an argument. Keep the simulation state inside one instance. A replay then needs only the source and those arguments.</p>
 <h2 id="find-a-failed-write">Find a failed write</h2><p>Save the following as <code>walk.vey</code>.</p>
 <div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">buffer</span> distance: <span class="lit-type">int</span>[<span class="lit-value">8</span>]
+
 <span class="lit-keyword">state</span> total = <span class="lit-value">0</span>
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">walk</span>(count: <span class="lit-type">int</span> = <span class="lit-value">5</span>) -&gt; <span class="lit-type">int</span> {
@@ -104,7 +105,9 @@ npx veyra debug walk.vey walk <span class="lit-value">8</span></code></pre></div
 }
 
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;monotone&quot;</span> <span class="lit-keyword">for</span> a, b <span class="lit-keyword">in</span> <span class="lit-call">samples</span>(<span class="lit-value">256</span>) {
-    <span class="lit-keyword">if</span> a &lt;= b { <span class="lit-keyword">assert</span> <span class="lit-call">clampByte</span>(a) &lt;= <span class="lit-call">clampByte</span>(b) }
+    <span class="lit-keyword">if</span> a &lt;= b {
+        <span class="lit-keyword">assert</span> <span class="lit-call">clampByte</span>(a) &lt;= <span class="lit-call">clampByte</span>(b)
+    }
 }</code></pre></div><div class="snippet"><div class="snippet-top"><span>sh</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra <span class="lit-keyword">test</span> <span class="lit-type">byte</span>.vey --both --coverage
 npx veyra <span class="lit-keyword">test</span> <span class="lit-type">byte</span>.vey --coverage --json</code></pre></div><p><code>samples</code> supplies 1 to 16 immutable signed integer inputs per trial. The count is a literal from 1 through 65,536. The optional seed is an integer from zero through 2,147,483,647 and defaults to 1. The first eight trials rotate through 0, 1, −1, both signed limits, 31, 32 and 255. Later values depend on the seed, argument position and trial number. To sample an index in a 256-entry table, use <code>n &amp; 255</code>.</p>
 <p>All trials in a single test run as a loop in the same instance. Reset any state that should be independent between trials. Use <code>continue</code> to skip an input. An early <code>return</code> or a <code>break</code> from the generated trial loop is a compile error. A <code>break</code> inside an explicit nested loop is allowed. A failed assertion stops the test. Change the first upper bound from 255 to 256 to see the failure on trial 3, with <code>n</code> equal to 2,147,483,647. The debug report includes the zero-based <code>$sample</code> index and the visible inputs at the failed assertion. Keep the concrete failure as a regression test. The runner does not shrink inputs.</p>

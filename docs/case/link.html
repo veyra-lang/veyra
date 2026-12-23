@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Networking / 12</span></div>
       <section class="top"><div><h1>Wire room</h1><p class="intro">Try a WebRTC echo or an in-tab channel. Measure TCP, UDP, HTTP and WebSocket on your machine.</p><div class="row"><a class="btn" href="../d/link/index.html">Open Wire room ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/link/index.html" aria-label="Launch Wire room"><img width="1120" height="630" alt="Wire room in a browser" src="../assets/link.jpg"></a></section>
-      <div class="numbers"><div><b>60</b><small>Veyra code lines</small></div><div><b>4,018 B</b><small>Wasm with metadata</small></div><div><b>7.0 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>94</b><small>Veyra code lines</small></div><div><b>4,018 B</b><small>Wasm with metadata</small></div><div><b>7.0 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>Pulse · fixed wire format</h2><p>The six-byte VY1 header and ten bytes of fields are shared by the browser and the local command. State updates only after full validation. Late echoes count toward latency even when they can no longer update the display.</p><h2>What to try</h2><p>Try WebRTC, then raise simulated delay. A greyed-out connection can be replaced by an explicitly local MessageChannel. Test HTTP separately and import a loopback report for TCP, UDP, WebSocket and HTTP.</p>
           <p><a href="../network/index.html">Try client prediction and rollback →</a></p><h2>When to choose it</h2><p>JSON is convenient for evolving records. A fixed schema gives known frame boundaries, one reusable TCP scratch buffer and a predictable send threshold. A layout change needs a different packet ID.</p><h2>Limits</h2><p>The timing below is the codec and accounting loop only. Host-only ICE can fail. The in-tab fallback never measures a network. Neither mode estimates internet round-trip time.</p>
@@ -37,70 +37,108 @@
         </aside>
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/link/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/link/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Both the on-wire HTTP probe and the RTC/MessageChannel echoes use Pulse.</span>
-<span class="lit-keyword">packet</span> Pulse[<span class="lit-value">37</span>] { seq:<span class="lit-type">int</span>, value:<span class="lit-type">real</span>, pressed:<span class="lit-type">bool</span>, lane:<span class="lit-type">byte</span> }
-<span class="lit-keyword">field</span> sample[<span class="lit-value">256</span>] { sent:<span class="lit-type">real</span>, at:<span class="lit-type">double</span>, arrived:<span class="lit-type">real</span>, smoothed:<span class="lit-type">real</span>, elapsed:<span class="lit-type">real</span>, ok:<span class="lit-type">bool</span> }
-<span class="lit-keyword">state</span> sent=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> arrived=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> late=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> declined=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> newest=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> base=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> deviation=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> forecast=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> current=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> average=<span class="lit-value">0.0</span>
-<span class="lit-keyword">state</span> maxTime=<span class="lit-value">0.0</span>
+<span class="lit-keyword">packet</span> Pulse[<span class="lit-value">37</span>] { seq: <span class="lit-type">int</span>, value: <span class="lit-type">real</span>, pressed: <span class="lit-type">bool</span>, lane: <span class="lit-type">byte</span> }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(){
-    sent=<span class="lit-value">0</span> arrived=<span class="lit-value">0</span> newest=-<span class="lit-value">1</span> late=<span class="lit-value">0</span> declined=<span class="lit-value">0</span> base=<span class="lit-value">0.0</span> deviation=<span class="lit-value">0.0</span> forecast=<span class="lit-value">0.0</span> current=<span class="lit-value">0.0</span>
-    average=<span class="lit-value">0.0</span> maxTime=<span class="lit-value">0.0</span>
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> sample { p.sent=<span class="lit-value">0.0</span> p.at=<span class="lit-value">0.0</span> p.arrived=<span class="lit-value">0.0</span> p.smoothed=<span class="lit-value">0.0</span> p.elapsed=<span class="lit-value">0.0</span> p.ok=<span class="lit-keyword">false</span> }
+<span class="lit-keyword">field</span> sample[<span class="lit-value">256</span>] {
+    sent: <span class="lit-type">real</span>,
+    at: <span class="lit-type">double</span>,
+    arrived: <span class="lit-type">real</span>,
+    smoothed: <span class="lit-type">real</span>,
+    elapsed: <span class="lit-type">real</span>,
+    ok: <span class="lit-type">bool</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">signal</span>(t:<span class="lit-type">real</span>,drag:<span class="lit-type">real</span>,manual:<span class="lit-type">bool</span>)-&gt;<span class="lit-type">real</span> =
-    manual?drag:(.<span class="lit-value">52</span>*<span class="lit-call">sin</span>(t*<span class="lit-value">4.15</span>)+.<span class="lit-value">25</span>*<span class="lit-call">sin</span>(t*<span class="lit-value">8.01</span>)+.<span class="lit-value">18</span>*<span class="lit-call">cos</span>(t*<span class="lit-value">1.25</span>))
+<span class="lit-keyword">state</span> sent = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> arrived = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> late = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> declined = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> newest = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> base = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> deviation = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> forecast = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> current = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> average = <span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> maxTime = <span class="lit-value">0.0</span>
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">commit</span>(value:<span class="lit-type">real</span>,ms:<span class="lit-type">double</span>,accepted:<span class="lit-type">bool</span>){
-    <span class="lit-keyword">if</span> !accepted {declined+=<span class="lit-value">1</span> <span class="lit-keyword">return</span>}
-    sample[sent&amp;<span class="lit-value">255</span>].sent=value
-    sample[sent&amp;<span class="lit-value">255</span>].ok=<span class="lit-keyword">false</span>
-    sample[sent&amp;<span class="lit-value">255</span>].at=ms
-    sent+=<span class="lit-value">1</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>() {
+    sent = <span class="lit-value">0</span>
+    arrived = <span class="lit-value">0</span>
+    newest = -<span class="lit-value">1</span>
+    late = <span class="lit-value">0</span>
+    declined = <span class="lit-value">0</span>
+    base = <span class="lit-value">0.0</span>
+    deviation = <span class="lit-value">0.0</span>
+    forecast = <span class="lit-value">0.0</span>
+    current = <span class="lit-value">0.0</span>
+    average = <span class="lit-value">0.0</span>
+    maxTime = <span class="lit-value">0.0</span>
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> sample {
+        p.sent = <span class="lit-value">0.0</span>
+        p.at = <span class="lit-value">0.0</span>
+        p.arrived = <span class="lit-value">0.0</span>
+        p.smoothed = <span class="lit-value">0.0</span>
+        p.elapsed = <span class="lit-value">0.0</span>
+        p.ok = <span class="lit-keyword">false</span>
+    }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">receive</span>(seq:<span class="lit-type">int</span>,value:<span class="lit-type">real</span>,ms:<span class="lit-type">real</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> seq&gt;=<span class="lit-value">0</span> &amp;&amp; seq&lt;sent &amp;&amp; seq&gt;=sent-<span class="lit-value">256</span> &amp;&amp; ms&gt;=<span class="lit-value">0.0</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">signal</span>(t: <span class="lit-type">real</span>, drag: <span class="lit-type">real</span>, manual: <span class="lit-type">bool</span>) -&gt; <span class="lit-type">real</span> =
+    manual ? drag : (.<span class="lit-value">52</span> * <span class="lit-call">sin</span>(t * <span class="lit-value">4.15</span>) + .<span class="lit-value">25</span> * <span class="lit-call">sin</span>(t * <span class="lit-value">8.01</span>) + .<span class="lit-value">18</span> * <span class="lit-call">cos</span>(t * <span class="lit-value">1.25</span>))
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">commit</span>(value: <span class="lit-type">real</span>, ms: <span class="lit-type">double</span>, accepted: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">if</span> !accepted {
+        declined += <span class="lit-value">1</span>
+        <span class="lit-keyword">return</span>
+    }
+    sample[sent &amp; <span class="lit-value">255</span>].sent = value
+    sample[sent &amp; <span class="lit-value">255</span>].ok = <span class="lit-keyword">false</span>
+    sample[sent &amp; <span class="lit-value">255</span>].at = ms
+    sent += <span class="lit-value">1</span>
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">receive</span>(seq: <span class="lit-type">int</span>, value: <span class="lit-type">real</span>, ms: <span class="lit-type">real</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> seq &gt;= <span class="lit-value">0</span> &amp;&amp; seq &lt; sent &amp;&amp; seq &gt;= sent - <span class="lit-value">256</span> &amp;&amp; ms &gt;= <span class="lit-value">0.0</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
     <span class="lit-comment">// Count each recorded echo in the latency series, even if its value is</span>
     <span class="lit-comment">// obsolete. Only fresh values advance the displayed signal.</span>
-    <span class="lit-keyword">let</span> n=arrived+late+<span class="lit-value">1</span>
-    average+=(ms-average)/<span class="lit-type">real</span>(n)
-    maxTime=<span class="lit-call">max</span>(maxTime,ms)
-    <span class="lit-keyword">if</span> n==<span class="lit-value">1</span> {base=ms current=value}
-    deviation=<span class="lit-call">mix</span>(deviation,<span class="lit-call">abs</span>(ms-base),.<span class="lit-value">25</span>)
-    base=<span class="lit-call">mix</span>(base,ms,.<span class="lit-value">125</span>)
-    forecast=base+<span class="lit-value">4.0</span>*deviation
-    <span class="lit-keyword">if</span> seq&lt;=newest {late+=<span class="lit-value">1</span> <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    newest=seq
-    <span class="lit-keyword">let</span> j=seq&amp;<span class="lit-value">255</span>
-    sample[j].arrived=value
-    sample[j].elapsed=ms
-    sample[j].ok=<span class="lit-keyword">true</span>
-    arrived+=<span class="lit-value">1</span>
-    current=<span class="lit-call">mix</span>(current,value,.<span class="lit-value">61</span>)
-    sample[j].smoothed=current
+    <span class="lit-keyword">let</span> n = arrived + late + <span class="lit-value">1</span>
+    average += (ms - average) / <span class="lit-type">real</span>(n)
+    maxTime = <span class="lit-call">max</span>(maxTime, ms)
+    <span class="lit-keyword">if</span> n == <span class="lit-value">1</span> {
+        base = ms
+        current = value
+    }
+    deviation = <span class="lit-call">mix</span>(deviation, <span class="lit-call">abs</span>(ms - base), .<span class="lit-value">25</span>)
+    base = <span class="lit-call">mix</span>(base, ms, .<span class="lit-value">125</span>)
+    forecast = base + <span class="lit-value">4.0</span> * deviation
+    <span class="lit-keyword">if</span> seq &lt;= newest {
+        late += <span class="lit-value">1</span>
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
+    }
+    newest = seq
+    <span class="lit-keyword">let</span> j = seq &amp; <span class="lit-value">255</span>
+    sample[j].arrived = value
+    sample[j].elapsed = ms
+    sample[j].ok = <span class="lit-keyword">true</span>
+    arrived += <span class="lit-value">1</span>
+    current = <span class="lit-call">mix</span>(current, value, .<span class="lit-value">61</span>)
+    sample[j].smoothed = current
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;two echoes out of order and one transport refusal&quot;</span> {
-    <span class="lit-call">commit</span>(.<span class="lit-value">5</span>,<span class="lit-value">100</span>,<span class="lit-keyword">true</span>)
-    <span class="lit-call">commit</span>(.<span class="lit-value">4</span>,<span class="lit-value">110</span>,<span class="lit-keyword">true</span>)
-    <span class="lit-call">commit</span>(.<span class="lit-value">2</span>,<span class="lit-value">120</span>,<span class="lit-keyword">false</span>)
-    <span class="lit-keyword">assert</span> sent==<span class="lit-value">2</span>
-    <span class="lit-keyword">assert</span> declined==<span class="lit-value">1</span>
-    <span class="lit-keyword">assert</span> <span class="lit-call">receive</span>(<span class="lit-value">1</span>,.<span class="lit-value">4</span>,<span class="lit-value">10</span>)
-    <span class="lit-keyword">assert</span> !<span class="lit-call">receive</span>(<span class="lit-value">0</span>,.<span class="lit-value">5</span>,<span class="lit-value">90</span>)
-    <span class="lit-keyword">assert</span> late==<span class="lit-value">1</span>
-    <span class="lit-keyword">assert</span> arrived==<span class="lit-value">1</span>
-    <span class="lit-keyword">assert</span> average==<span class="lit-value">50.0</span>
-    <span class="lit-keyword">assert</span> sample[<span class="lit-value">1</span>].at+<span class="lit-type">double</span>(sample[<span class="lit-value">1</span>].elapsed)==<span class="lit-value">120.0</span>
+    <span class="lit-call">commit</span>(.<span class="lit-value">5</span>, <span class="lit-value">100</span>, <span class="lit-keyword">true</span>)
+    <span class="lit-call">commit</span>(.<span class="lit-value">4</span>, <span class="lit-value">110</span>, <span class="lit-keyword">true</span>)
+    <span class="lit-call">commit</span>(.<span class="lit-value">2</span>, <span class="lit-value">120</span>, <span class="lit-keyword">false</span>)
+    <span class="lit-keyword">assert</span> sent == <span class="lit-value">2</span>
+    <span class="lit-keyword">assert</span> declined == <span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> <span class="lit-call">receive</span>(<span class="lit-value">1</span>, .<span class="lit-value">4</span>, <span class="lit-value">10</span>)
+    <span class="lit-keyword">assert</span> !<span class="lit-call">receive</span>(<span class="lit-value">0</span>, .<span class="lit-value">5</span>, <span class="lit-value">90</span>)
+    <span class="lit-keyword">assert</span> late == <span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> arrived == <span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> average == <span class="lit-value">50.0</span>
+    <span class="lit-keyword">assert</span> sample[<span class="lit-value">1</span>].at + <span class="lit-type">double</span>(sample[<span class="lit-value">1</span>].elapsed) == <span class="lit-value">120.0</span>
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="wind.html">Next · Wind Works →</a></div>
     </article></main>

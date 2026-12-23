@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Local classifier / 22</span></div>
       <section class="top"><div><h1>Shape School</h1><p class="intro">Sketch a diagram. Correct the model as you draw, then keep the editable shapes.</p><div class="row"><a class="btn" href="../d/draw/index.html">Open Shape School ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/draw/index.html" aria-label="Launch Shape School"><img width="1120" height="630" alt="Shape School in a browser" src="../assets/draw.jpg"></a></section>
-      <div class="numbers"><div><b>89</b><small>Veyra code lines</small></div><div><b>8,137 B</b><small>Wasm with metadata</small></div><div><b>8.3 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>103</b><small>Veyra code lines</small></div><div><b>8,137 B</b><small>Wasm with metadata</small></div><div><b>8.3 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>Sketch.train · from a stroke to SVG</h2><p>The program extracts fourteen size-independent measurements, trains a small dense classifier and predicts four scores. A correction updates the weights locally. The exporter writes editable vector primitives.</p><h2>What to try</h2><p>Clear the page. Draw an ellipse, correct it to a rectangle and save the model. Reopen that model in a new tab. Export a diagram and inspect the separate SVG elements.</p>
           <h2>When to choose it</h2><p>Template rules can be simpler for four fixed shapes. The network provides a way to adapt a wrong classification without changing the source. A downloaded model contains the learned parameters only.</p><h2>Limits</h2><p>Training uses generated strokes. The scores are independent sigmoid outputs. They need not sum to one. Rotated shapes, open contours and repeated corrections can confuse the model.</p>
@@ -39,93 +39,117 @@
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/draw/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/draw/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Learn four shapes from a size-independent distribution of pen positions.</span>
 <span class="lit-comment">// Training, feature extraction and inference all share the same 14 inputs.</span>
 <span class="lit-keyword">net</span> Sketch[<span class="lit-value">14</span>] { <span class="lit-value">16</span> tanh <span class="lit-value">4</span> sigmoid }
-<span class="lit-keyword">field</span> pen[<span class="lit-value">512</span>] {x:<span class="lit-type">real</span>,y:<span class="lit-type">real</span>}
-<span class="lit-keyword">buffer</span> guess:<span class="lit-type">real</span>[<span class="lit-value">4</span>]
-<span class="lit-keyword">state</span> corrections=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> seed=<span class="lit-value">7</span>
-<span class="lit-keyword">state</span> label=<span class="lit-value">0</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">noise</span>()-&gt;<span class="lit-type">real</span>{
-    seed=<span class="lit-value">1664525</span>*seed+<span class="lit-value">1013904223</span>
-    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(seed&gt;&gt;&gt;<span class="lit-value">8</span>)/<span class="lit-value">16777216.0</span>-.<span class="lit-value">5</span>
+<span class="lit-keyword">field</span> pen[<span class="lit-value">512</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span> }
+
+<span class="lit-keyword">buffer</span> guess: <span class="lit-type">real</span>[<span class="lit-value">4</span>]
+
+<span class="lit-keyword">state</span> corrections = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> seed = <span class="lit-value">7</span>
+<span class="lit-keyword">state</span> label = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">noise</span>() -&gt; <span class="lit-type">real</span> {
+    seed = <span class="lit-value">1664525</span> * seed + <span class="lit-value">1013904223</span>
+    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(seed &gt;&gt;&gt; <span class="lit-value">8</span>) / <span class="lit-value">16777216.0</span> - .<span class="lit-value">5</span>
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">features</span>(n:<span class="lit-type">int</span>){
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">14</span> { Sketch.input[j]=<span class="lit-value">0.0</span> }
+
+<span class="lit-keyword">fn</span> <span class="lit-call">features</span>(n: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">14</span> {
+        Sketch.input[j] = <span class="lit-value">0.0</span>
+    }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> x=<span class="lit-value">2.0</span>*pen[i].x-<span class="lit-value">1.0</span>
-        <span class="lit-keyword">let</span> y=<span class="lit-value">2.0</span>*pen[i].y-<span class="lit-value">1.0</span>
-        <span class="lit-keyword">let</span> r=<span class="lit-call">sqrt</span>(x*x+y*y)
-        <span class="lit-keyword">let</span> ax=<span class="lit-call">abs</span>(x)
-        <span class="lit-keyword">let</span> ay=<span class="lit-call">abs</span>(y)
-        Sketch.input[<span class="lit-value">0</span>]+=<span class="lit-call">abs</span>(r-<span class="lit-value">1.0</span>)
-        Sketch.input[<span class="lit-value">1</span>]+=<span class="lit-call">abs</span>(<span class="lit-call">max</span>(ax,ay)-<span class="lit-value">1.0</span>)
-        Sketch.input[<span class="lit-value">2</span>]+=<span class="lit-call">abs</span>(ax+ay-<span class="lit-value">1.0</span>)
-        Sketch.input[<span class="lit-value">3</span>]+=<span class="lit-call">abs</span>(<span class="lit-call">max</span>(<span class="lit-value">2.0</span>*ax-y,y)-<span class="lit-value">1.0</span>)
-        Sketch.input[<span class="lit-value">4</span>]+=x*y
-        Sketch.input[<span class="lit-value">5</span>]+=y
-        Sketch.input[<span class="lit-value">6</span>]+=ax*ax*ay
-        Sketch.input[<span class="lit-value">7</span>]+=<span class="lit-call">sqr</span>(r)
-        Sketch.input[<span class="lit-value">8</span>]+=r&gt;<span class="lit-value">1.09</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        Sketch.input[<span class="lit-value">9</span>]+=r&lt;.<span class="lit-value">84</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        Sketch.input[<span class="lit-value">10</span>]+=ax&gt;.<span class="lit-value">9</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        Sketch.input[<span class="lit-value">11</span>]+=ay&gt;.<span class="lit-value">9</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        Sketch.input[<span class="lit-value">12</span>]+=y&gt;.<span class="lit-value">76</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
-        Sketch.input[<span class="lit-value">13</span>]+=y&lt;-.<span class="lit-value">76</span>?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>
+        <span class="lit-keyword">let</span> x = <span class="lit-value">2.0</span> * pen[i].x - <span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> y = <span class="lit-value">2.0</span> * pen[i].y - <span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> r = <span class="lit-call">sqrt</span>(x * x + y * y)
+        <span class="lit-keyword">let</span> ax = <span class="lit-call">abs</span>(x)
+        <span class="lit-keyword">let</span> ay = <span class="lit-call">abs</span>(y)
+        Sketch.input[<span class="lit-value">0</span>] += <span class="lit-call">abs</span>(r - <span class="lit-value">1.0</span>)
+        Sketch.input[<span class="lit-value">1</span>] += <span class="lit-call">abs</span>(<span class="lit-call">max</span>(ax, ay) - <span class="lit-value">1.0</span>)
+        Sketch.input[<span class="lit-value">2</span>] += <span class="lit-call">abs</span>(ax + ay - <span class="lit-value">1.0</span>)
+        Sketch.input[<span class="lit-value">3</span>] += <span class="lit-call">abs</span>(<span class="lit-call">max</span>(<span class="lit-value">2.0</span> * ax - y, y) - <span class="lit-value">1.0</span>)
+        Sketch.input[<span class="lit-value">4</span>] += x * y
+        Sketch.input[<span class="lit-value">5</span>] += y
+        Sketch.input[<span class="lit-value">6</span>] += ax * ax * ay
+        Sketch.input[<span class="lit-value">7</span>] += <span class="lit-call">sqr</span>(r)
+        Sketch.input[<span class="lit-value">8</span>] += r &gt; <span class="lit-value">1.09</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        Sketch.input[<span class="lit-value">9</span>] += r &lt; .<span class="lit-value">84</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        Sketch.input[<span class="lit-value">10</span>] += ax &gt; .<span class="lit-value">9</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        Sketch.input[<span class="lit-value">11</span>] += ay &gt; .<span class="lit-value">9</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        Sketch.input[<span class="lit-value">12</span>] += y &gt; .<span class="lit-value">76</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+        Sketch.input[<span class="lit-value">13</span>] += y &lt; -.<span class="lit-value">76</span> ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
     }
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">14</span> {Sketch.input[i]/=<span class="lit-type">real</span>(n)}
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">teach</span>(k:<span class="lit-type">int</span>,rate:<span class="lit-type">real</span>){
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {Sketch.target[i]=i==k?<span class="lit-value">1.0</span>:<span class="lit-value">0.0</span>}
-    Sketch.<span class="lit-call">train</span>(rate,.<span class="lit-value">49</span>)
-}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sample</span>(k:<span class="lit-type">int</span>,distortion:<span class="lit-type">real</span>){
-    <span class="lit-keyword">let</span> shift=<span class="lit-call">noise</span>()*<span class="lit-value">6.0</span>
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">72</span> {
-        <span class="lit-keyword">let</span> t=<span class="lit-type">real</span>(i)*<span class="lit-value">360deg</span>/<span class="lit-value">72.0</span>+shift
-        <span class="lit-keyword">let</span> u=<span class="lit-call">cos</span>(t)
-        <span class="lit-keyword">let</span> v=<span class="lit-call">sin</span>(t)
-        <span class="lit-keyword">let</span> scale=<span class="lit-keyword">match</span> k {
-            <span class="lit-value">0</span>=&gt;<span class="lit-value">1.0</span>,
-            <span class="lit-value">1</span>=&gt;<span class="lit-call">max</span>(<span class="lit-call">abs</span>(u),<span class="lit-call">abs</span>(v)),
-            <span class="lit-value">2</span>=&gt;<span class="lit-call">abs</span>(u)+<span class="lit-call">abs</span>(v),
-            _=&gt;<span class="lit-call">max</span>(<span class="lit-value">2.0</span>*<span class="lit-call">abs</span>(u)-v,v)
-        }
-        <span class="lit-keyword">let</span> x=u/scale+<span class="lit-call">noise</span>()*distortion
-        <span class="lit-keyword">let</span> y=v/scale+<span class="lit-call">noise</span>()*distortion
-        pen[i].x=.<span class="lit-value">5</span>+.<span class="lit-value">5</span>*x pen[i].y=.<span class="lit-value">5</span>+.<span class="lit-value">5</span>*y
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">14</span> {
+        Sketch.input[i] /= <span class="lit-type">real</span>(n)
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">classify</span>(size:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span>{
-    <span class="lit-call">features</span>(<span class="lit-call">clamp</span>(size,<span class="lit-value">1</span>,<span class="lit-value">512</span>))
-    Sketch.<span class="lit-call">predict</span>()
-    label=<span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">teach</span>(k: <span class="lit-type">int</span>, rate: <span class="lit-type">real</span>) {
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
-        guess[i]=Sketch.output[i]
-        <span class="lit-keyword">if</span> guess[i]&gt;guess[label] {label=i}
+        Sketch.target[i] = i == k ? <span class="lit-value">1.0</span> : <span class="lit-value">0.0</span>
+    }
+    Sketch.<span class="lit-call">train</span>(rate, .<span class="lit-value">49</span>)
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">sample</span>(k: <span class="lit-type">int</span>, distortion: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">let</span> shift = <span class="lit-call">noise</span>() * <span class="lit-value">6.0</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">72</span> {
+        <span class="lit-keyword">let</span> t = <span class="lit-type">real</span>(i) * <span class="lit-value">360deg</span> / <span class="lit-value">72.0</span> + shift
+        <span class="lit-keyword">let</span> u = <span class="lit-call">cos</span>(t)
+        <span class="lit-keyword">let</span> v = <span class="lit-call">sin</span>(t)
+        <span class="lit-keyword">let</span> scale = <span class="lit-keyword">match</span> k {
+            <span class="lit-value">0</span> =&gt; <span class="lit-value">1.0</span>,
+            <span class="lit-value">1</span> =&gt; <span class="lit-call">max</span>(<span class="lit-call">abs</span>(u), <span class="lit-call">abs</span>(v)),
+            <span class="lit-value">2</span> =&gt; <span class="lit-call">abs</span>(u) + <span class="lit-call">abs</span>(v),
+            _ =&gt; <span class="lit-call">max</span>(<span class="lit-value">2.0</span> * <span class="lit-call">abs</span>(u) - v, v)
+        }
+        <span class="lit-keyword">let</span> x = u / scale + <span class="lit-call">noise</span>() * distortion
+        <span class="lit-keyword">let</span> y = v / scale + <span class="lit-call">noise</span>() * distortion
+        pen[i].x = .<span class="lit-value">5</span> + .<span class="lit-value">5</span> * x
+        pen[i].y = .<span class="lit-value">5</span> + .<span class="lit-value">5</span> * y
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">classify</span>(size: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-call">features</span>(<span class="lit-call">clamp</span>(size, <span class="lit-value">1</span>, <span class="lit-value">512</span>))
+    Sketch.<span class="lit-call">predict</span>()
+    label = <span class="lit-value">0</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
+        guess[i] = Sketch.output[i]
+        <span class="lit-keyword">if</span> guess[i] &gt; guess[label] {
+            label = i
+        }
     }
     <span class="lit-keyword">return</span> label
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">train</span>(n:<span class="lit-type">int</span>=<span class="lit-value">2800</span>){
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">train</span>(n: <span class="lit-type">int</span> = <span class="lit-value">2800</span>) {
     Sketch.<span class="lit-call">seed</span>(<span class="lit-value">713</span>)
-    seed=<span class="lit-value">913</span> corrections=<span class="lit-value">0</span>
+    seed = <span class="lit-value">913</span>
+    corrections = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> k=j%<span class="lit-value">4</span>
-        <span class="lit-call">sample</span>(k,.<span class="lit-value">18</span>+.<span class="lit-value">27</span>*<span class="lit-call">noise</span>())
+        <span class="lit-keyword">let</span> k = j % <span class="lit-value">4</span>
+        <span class="lit-call">sample</span>(k, .<span class="lit-value">18</span> + .<span class="lit-value">27</span> * <span class="lit-call">noise</span>())
         <span class="lit-call">features</span>(<span class="lit-value">72</span>)
-        <span class="lit-call">teach</span>(k,.<span class="lit-value">11</span>)
+        <span class="lit-call">teach</span>(k, .<span class="lit-value">11</span>)
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">correct</span>(k:<span class="lit-type">int</span>,size:<span class="lit-type">int</span>){
-    <span class="lit-keyword">if</span> k&lt;<span class="lit-value">0</span> || k&gt;<span class="lit-value">3</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-call">features</span>(<span class="lit-call">clamp</span>(size,<span class="lit-value">1</span>,<span class="lit-value">512</span>))
-    <span class="lit-keyword">repeat</span> <span class="lit-value">14</span> {<span class="lit-call">teach</span>(k,.<span class="lit-value">098</span>)}
-    corrections+=<span class="lit-value">1</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">correct</span>(k: <span class="lit-type">int</span>, size: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> k &lt; <span class="lit-value">0</span> || k &gt; <span class="lit-value">3</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-call">features</span>(<span class="lit-call">clamp</span>(size, <span class="lit-value">1</span>, <span class="lit-value">512</span>))
+    <span class="lit-keyword">repeat</span> <span class="lit-value">14</span> {
+        <span class="lit-call">teach</span>(k, .<span class="lit-value">098</span>)
+    }
+    corrections += <span class="lit-value">1</span>
 }
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;four unseen sketches&quot;</span> {
     <span class="lit-call">train</span>(<span class="lit-value">1400</span>)
     <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
-        <span class="lit-call">sample</span>(k,.<span class="lit-value">155</span>)
-        <span class="lit-keyword">assert</span> <span class="lit-call">classify</span>(<span class="lit-value">72</span>)==k
+        <span class="lit-call">sample</span>(k, .<span class="lit-value">155</span>)
+        <span class="lit-keyword">assert</span> <span class="lit-call">classify</span>(<span class="lit-value">72</span>) == k
     }
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="loom.html">Next · Handloom →</a></div>

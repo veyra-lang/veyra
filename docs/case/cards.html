@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Card strategy / 10</span></div>
       <section class="top"><div><h1>Borrowed Crown</h1><p class="intro">Pass a law to strip the king of his powers. Remember, you have to obey it too.</p><div class="row"><a class="btn" href="../d/cards/index.html">Play Borrowed Crown ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/cards/index.html" aria-label="Launch Borrowed Crown"><img width="1120" height="630" alt="Borrowed Crown in a browser" src="../assets/cards.jpg"></a></section>
-      <div class="numbers"><div><b>129</b><small>Veyra code lines</small></div><div><b>4,152 B</b><small>Wasm with metadata</small></div><div><b>20 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>195</b><small>Veyra code lines</small></div><div><b>4,152 B</b><small>Wasm with metadata</small></div><div><b>20 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>actions · shared law</h2><p>Availability, cost and legality are distinct masks. Their intersection is the playable hand. A new edict changes both sides of the fight. Until an edict is in force the king limits every hit to three damage.</p><h2>What to try</h2><p>Play an edict before a heal or a shield. Look at the opponent’s next action and the cards that remain available. Try meeting the king without any edict.</p>
           <h2>When to choose it</h2><p>Four ordinary boolean checks would also be fast. The gain here is one rule for highlighting, input validation and replay. Snapshotting the small state lets the player undo a decision.</p><h2>Limits</h2><p>The draw order starts from a fixed seed. The cards demonstrate rule composition and undo, without claiming a speed advantage for such a small hand.</p>
@@ -37,136 +37,214 @@
         </aside>
       </div>
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/cards/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/cards/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Four cards per round. Each edict affects both sides.</span>
-<span class="lit-keyword">buffer</span> hand:<span class="lit-type">int</span>[<span class="lit-value">4</span>]
+<span class="lit-keyword">buffer</span> hand: <span class="lit-type">int</span>[<span class="lit-value">4</span>]
+
 <span class="lit-keyword">mask</span> dealt[<span class="lit-value">4</span>]
 <span class="lit-keyword">mask</span> cheap[<span class="lit-value">4</span>]
 <span class="lit-keyword">mask</span> useful[<span class="lit-value">4</span>]
 <span class="lit-keyword">mask</span> legal[<span class="lit-value">4</span>]
-<span class="lit-keyword">state</span> hp=<span class="lit-value">26</span>
-<span class="lit-keyword">state</span> cap=<span class="lit-value">26</span>
-<span class="lit-keyword">state</span> foe=<span class="lit-value">23</span>
-<span class="lit-keyword">state</span> maxFoe=<span class="lit-value">23</span>
-<span class="lit-keyword">state</span> block=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> armour=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> roundNo=<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> act=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> points=<span class="lit-value">3</span>
-<span class="lit-keyword">state</span> edict=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> intent=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> power=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> outcome=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> seed=<span class="lit-value">1124</span>
-<span class="lit-keyword">state</span> extra=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> last=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> skipped=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> strikes=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> turns=<span class="lit-value">0</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">next</span>()-&gt;<span class="lit-type">int</span> {
-    seed ^= seed &lt;&lt; <span class="lit-value">13</span> seed ^= seed &gt;&gt;&gt; <span class="lit-value">17</span> seed ^= seed &lt;&lt; <span class="lit-value">5</span>
+<span class="lit-keyword">state</span> hp = <span class="lit-value">26</span>
+<span class="lit-keyword">state</span> cap = <span class="lit-value">26</span>
+<span class="lit-keyword">state</span> foe = <span class="lit-value">23</span>
+<span class="lit-keyword">state</span> maxFoe = <span class="lit-value">23</span>
+<span class="lit-keyword">state</span> block = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> armour = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> roundNo = <span class="lit-value">1</span>
+<span class="lit-keyword">state</span> act = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> points = <span class="lit-value">3</span>
+<span class="lit-keyword">state</span> edict = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> intent = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> power = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> outcome = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> seed = <span class="lit-value">1124</span>
+<span class="lit-keyword">state</span> extra = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> last = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> skipped = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> strikes = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> turns = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">next</span>() -&gt; <span class="lit-type">int</span> {
+    seed ^= seed &lt;&lt; <span class="lit-value">13</span>
+    seed ^= seed &gt;&gt;&gt; <span class="lit-value">17</span>
+    seed ^= seed &lt;&lt; <span class="lit-value">5</span>
     <span class="lit-keyword">return</span> seed &gt;&gt;&gt; <span class="lit-value">1</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cost</span>(id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> = <span class="lit-keyword">match</span> id {<span class="lit-value">3</span>=&gt;<span class="lit-value">2</span>,<span class="lit-value">4</span>=&gt;<span class="lit-value">2</span>,<span class="lit-value">5</span>=&gt;<span class="lit-value">0</span>,_=&gt;<span class="lit-value">1</span>}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">actions</span>()-&gt;<span class="lit-type">int</span> {
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cost</span>(id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> = <span class="lit-keyword">match</span> id { <span class="lit-value">3</span> =&gt; <span class="lit-value">2</span>, <span class="lit-value">4</span> =&gt; <span class="lit-value">2</span>, <span class="lit-value">5</span> =&gt; <span class="lit-value">0</span>, _ =&gt; <span class="lit-value">1</span> }
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">actions</span>() -&gt; <span class="lit-type">int</span> {
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
-        <span class="lit-keyword">let</span> c=hand[i]
-        cheap[i]=<span class="lit-call">cost</span>(c)&lt;=points
-        useful[i]=!(c==<span class="lit-value">1</span> &amp;&amp; edict==<span class="lit-value">2</span> || c==<span class="lit-value">2</span> &amp;&amp; (edict==<span class="lit-value">1</span> || hp&gt;=cap) || c==<span class="lit-value">4</span> &amp;&amp; skipped)
+        <span class="lit-keyword">let</span> c = hand[i]
+        cheap[i] = <span class="lit-call">cost</span>(c) &lt;= points
+        useful[i] = !(c == <span class="lit-value">1</span> &amp;&amp; edict == <span class="lit-value">2</span> || c == <span class="lit-value">2</span> &amp;&amp;
+                (edict == <span class="lit-value">1</span> || hp &gt;= cap) || c == <span class="lit-value">4</span> &amp;&amp; skipped)
     }
-    legal=dealt &amp; cheap &amp; useful
+    legal = dealt &amp; cheap &amp; useful
     <span class="lit-keyword">return</span> <span class="lit-call">count</span>(legal)
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">plan</span>(){
-    <span class="lit-keyword">let</span> i=(roundNo-<span class="lit-value">1</span>)%<span class="lit-value">5</span>
-    intent=<span class="lit-keyword">match</span> act {
-        <span class="lit-value">0</span>=&gt;<span class="lit-keyword">match</span> i {<span class="lit-value">1</span>=&gt;<span class="lit-value">1</span>,<span class="lit-value">3</span>=&gt;<span class="lit-value">2</span>,_=&gt;<span class="lit-value">0</span>},
-        <span class="lit-value">1</span>=&gt;<span class="lit-keyword">match</span> i {<span class="lit-value">0</span>=&gt;<span class="lit-value">1</span>,<span class="lit-value">3</span>=&gt;<span class="lit-value">1</span>,_=&gt;<span class="lit-value">0</span>},
-        _=&gt;<span class="lit-keyword">match</span> i {<span class="lit-value">2</span>=&gt;<span class="lit-value">2</span>,<span class="lit-value">4</span>=&gt;<span class="lit-value">1</span>,_=&gt;<span class="lit-value">0</span>}
+<span class="lit-keyword">fn</span> <span class="lit-call">plan</span>() {
+    <span class="lit-keyword">let</span> i = (roundNo - <span class="lit-value">1</span>) % <span class="lit-value">5</span>
+    intent = <span class="lit-keyword">match</span> act {
+        <span class="lit-value">0</span> =&gt; <span class="lit-keyword">match</span> i { <span class="lit-value">1</span> =&gt; <span class="lit-value">1</span>, <span class="lit-value">3</span> =&gt; <span class="lit-value">2</span>, _ =&gt; <span class="lit-value">0</span> },
+        <span class="lit-value">1</span> =&gt; <span class="lit-keyword">match</span> i { <span class="lit-value">0</span> =&gt; <span class="lit-value">1</span>, <span class="lit-value">3</span> =&gt; <span class="lit-value">1</span>, _ =&gt; <span class="lit-value">0</span> },
+        _ =&gt; <span class="lit-keyword">match</span> i { <span class="lit-value">2</span> =&gt; <span class="lit-value">2</span>, <span class="lit-value">4</span> =&gt; <span class="lit-value">1</span>, _ =&gt; <span class="lit-value">0</span> }
     }
-    power=<span class="lit-keyword">match</span> intent {<span class="lit-value">0</span>=&gt;<span class="lit-value">6</span>+act*<span class="lit-value">2</span>+i%<span class="lit-value">3</span>,<span class="lit-value">1</span>=&gt;<span class="lit-value">5</span>+act*<span class="lit-value">2</span>,_=&gt;<span class="lit-value">5</span>+act}
+    power = <span class="lit-keyword">match</span> intent { <span class="lit-value">0</span> =&gt; <span class="lit-value">6</span> + act * <span class="lit-value">2</span> + i % <span class="lit-value">3</span>, <span class="lit-value">1</span> =&gt; <span class="lit-value">5</span> + act * <span class="lit-value">2</span>, _ =&gt; <span class="lit-value">5</span> + act }
 }
+
 <span class="lit-keyword">fn</span> <span class="lit-call">deal</span>() {
-    points=<span class="lit-value">3</span> skipped=<span class="lit-keyword">false</span> block=<span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {dealt[i]=<span class="lit-keyword">true</span>}
-    hand[<span class="lit-value">0</span>]=roundNo%<span class="lit-value">3</span>==<span class="lit-value">0</span>?<span class="lit-value">3</span>:<span class="lit-value">0</span>
-    hand[<span class="lit-value">1</span>]=roundNo%<span class="lit-value">3</span>==<span class="lit-value">0</span>?<span class="lit-value">0</span>:<span class="lit-value">1</span>
-    hand[<span class="lit-value">2</span>]=roundNo%<span class="lit-value">2</span>==<span class="lit-value">0</span>?<span class="lit-value">4</span>:<span class="lit-value">3</span>
-    <span class="lit-keyword">if</span> hand[<span class="lit-value">2</span>]==hand[<span class="lit-value">0</span>] {hand[<span class="lit-value">2</span>]=<span class="lit-value">2</span>}
-    hand[<span class="lit-value">3</span>]=roundNo%<span class="lit-value">2</span>==<span class="lit-value">1</span>?<span class="lit-value">5</span>:<span class="lit-value">2</span>
-    <span class="lit-keyword">if</span> hand[<span class="lit-value">3</span>]==hand[<span class="lit-value">2</span>] {hand[<span class="lit-value">3</span>]=<span class="lit-value">4</span>}
+    points = <span class="lit-value">3</span>
+    skipped = <span class="lit-keyword">false</span>
+    block = <span class="lit-value">0</span>
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
-        <span class="lit-keyword">let</span> j=<span class="lit-call">next</span>()%(i+<span class="lit-value">1</span>)
-        <span class="lit-keyword">let</span> v=hand[j] hand[j]=hand[i] hand[i]=v
+        dealt[i] = <span class="lit-keyword">true</span>
+    }
+    hand[<span class="lit-value">0</span>] = roundNo % <span class="lit-value">3</span> == <span class="lit-value">0</span> ? <span class="lit-value">3</span> : <span class="lit-value">0</span>
+    hand[<span class="lit-value">1</span>] = roundNo % <span class="lit-value">3</span> == <span class="lit-value">0</span> ? <span class="lit-value">0</span> : <span class="lit-value">1</span>
+    hand[<span class="lit-value">2</span>] = roundNo % <span class="lit-value">2</span> == <span class="lit-value">0</span> ? <span class="lit-value">4</span> : <span class="lit-value">3</span>
+    <span class="lit-keyword">if</span> hand[<span class="lit-value">2</span>] == hand[<span class="lit-value">0</span>] {
+        hand[<span class="lit-value">2</span>] = <span class="lit-value">2</span>
+    }
+    hand[<span class="lit-value">3</span>] = roundNo % <span class="lit-value">2</span> == <span class="lit-value">1</span> ? <span class="lit-value">5</span> : <span class="lit-value">2</span>
+    <span class="lit-keyword">if</span> hand[<span class="lit-value">3</span>] == hand[<span class="lit-value">2</span>] {
+        hand[<span class="lit-value">3</span>] = <span class="lit-value">4</span>
+    }
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">4</span> {
+        <span class="lit-keyword">let</span> j = <span class="lit-call">next</span>() % (i + <span class="lit-value">1</span>)
+        <span class="lit-keyword">let</span> v = hand[j]
+        hand[j] = hand[i]
+        hand[i] = v
     }
     <span class="lit-call">plan</span>()
     <span class="lit-call">actions</span>()
 }
+
 <span class="lit-keyword">fn</span> <span class="lit-call">begin</span>() {
-    roundNo=<span class="lit-value">1</span>
-    edict=<span class="lit-value">0</span>
-    armour=<span class="lit-value">0</span>
-    maxFoe=<span class="lit-value">23</span>+act*<span class="lit-value">10</span>
-    foe=maxFoe
-    last=<span class="lit-value">0</span>
-    outcome=<span class="lit-value">0</span>
+    roundNo = <span class="lit-value">1</span>
+    edict = <span class="lit-value">0</span>
+    armour = <span class="lit-value">0</span>
+    maxFoe = <span class="lit-value">23</span> + act * <span class="lit-value">10</span>
+    foe = maxFoe
+    last = <span class="lit-value">0</span>
+    outcome = <span class="lit-value">0</span>
     <span class="lit-call">deal</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(){
-    seed=<span class="lit-value">1124</span> cap=<span class="lit-value">26</span> hp=cap act=<span class="lit-value">0</span> extra=<span class="lit-value">0</span> strikes=<span class="lit-value">0</span> turns=<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>() {
+    seed = <span class="lit-value">1124</span>
+    cap = <span class="lit-value">26</span>
+    hp = cap
+    act = <span class="lit-value">0</span>
+    extra = <span class="lit-value">0</span>
+    strikes = <span class="lit-value">0</span>
+    turns = <span class="lit-value">0</span>
     <span class="lit-call">begin</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">boon</span>(kind:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">guard</span> outcome==<span class="lit-value">1</span> &amp;&amp; act&lt;<span class="lit-value">2</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">if</span> kind==<span class="lit-value">0</span> {cap+=<span class="lit-value">5</span> hp=cap}
-    <span class="lit-keyword">else</span> {extra+=<span class="lit-value">2</span> hp=<span class="lit-call">min</span>(cap,hp+<span class="lit-value">8</span>)}
-    act+=<span class="lit-value">1</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">boon</span>(kind: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">guard</span> outcome == <span class="lit-value">1</span> &amp;&amp; act &lt; <span class="lit-value">2</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">if</span> kind == <span class="lit-value">0</span> {
+        cap += <span class="lit-value">5</span>
+        hp = cap
+    }
+    <span class="lit-keyword">else</span> {
+        extra += <span class="lit-value">2</span>
+        hp = <span class="lit-call">min</span>(cap, hp + <span class="lit-value">8</span>)
+    }
+    act += <span class="lit-value">1</span>
     <span class="lit-call">begin</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">preview</span>(id:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">let</span> plus=edict==<span class="lit-value">3</span>?<span class="lit-value">3</span>:<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">preview</span>(id: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">let</span> plus = edict == <span class="lit-value">3</span> ? <span class="lit-value">3</span> : <span class="lit-value">0</span>
     <span class="lit-comment">// The crown caps damage until the player accepts a binding law.</span>
-    <span class="lit-keyword">if</span> act==<span class="lit-value">2</span> &amp;&amp; edict==<span class="lit-value">0</span> &amp;&amp; (id==<span class="lit-value">0</span> || id==<span class="lit-value">3</span> || id==<span class="lit-value">4</span>) {<span class="lit-keyword">return</span> <span class="lit-value">3</span>}
-    <span class="lit-keyword">return</span> <span class="lit-keyword">match</span> id {<span class="lit-value">0</span>=&gt;<span class="lit-value">5</span>+extra+plus,<span class="lit-value">1</span>=&gt;<span class="lit-value">7</span>,<span class="lit-value">2</span>=&gt;<span class="lit-call">min</span>(<span class="lit-value">6</span>,cap-hp),<span class="lit-value">3</span>=&gt;<span class="lit-value">8</span>+extra+plus,<span class="lit-value">4</span>=&gt;<span class="lit-value">3</span>+extra+plus,_=&gt;<span class="lit-value">0</span>}
+    <span class="lit-keyword">if</span> act == <span class="lit-value">2</span> &amp;&amp; edict == <span class="lit-value">0</span> &amp;&amp; (id == <span class="lit-value">0</span> || id == <span class="lit-value">3</span> || id == <span class="lit-value">4</span>) {
+        <span class="lit-keyword">return</span> <span class="lit-value">3</span>
+    }
+    <span class="lit-keyword">return</span> <span class="lit-keyword">match</span> id {
+        <span class="lit-value">0</span> =&gt; <span class="lit-value">5</span> + extra + plus,
+        <span class="lit-value">1</span> =&gt; <span class="lit-value">7</span>,
+        <span class="lit-value">2</span> =&gt; <span class="lit-call">min</span>(<span class="lit-value">6</span>, cap - hp),
+        <span class="lit-value">3</span> =&gt; <span class="lit-value">8</span> + extra + plus,
+        <span class="lit-value">4</span> =&gt; <span class="lit-value">3</span> + extra + plus,
+        _ =&gt; <span class="lit-value">0</span>
+    }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">incoming</span>()-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">if</span> skipped {<span class="lit-keyword">return</span> <span class="lit-value">0</span>}
-    <span class="lit-keyword">if</span> intent==<span class="lit-value">0</span> {<span class="lit-keyword">return</span> <span class="lit-call">max</span>(<span class="lit-value">0</span>,power+(edict==<span class="lit-value">3</span>?<span class="lit-value">3</span>:<span class="lit-value">0</span>)-block)}
-    <span class="lit-keyword">if</span> intent==<span class="lit-value">1</span> &amp;&amp; edict==<span class="lit-value">2</span> || intent==<span class="lit-value">2</span> &amp;&amp; edict==<span class="lit-value">1</span> {<span class="lit-keyword">return</span> <span class="lit-value">0</span>}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">incoming</span>() -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> skipped {
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword">if</span> intent == <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> <span class="lit-call">max</span>(<span class="lit-value">0</span>, power + (edict == <span class="lit-value">3</span> ? <span class="lit-value">3</span> : <span class="lit-value">0</span>) - block)
+    }
+    <span class="lit-keyword">if</span> intent == <span class="lit-value">1</span> &amp;&amp; edict == <span class="lit-value">2</span> || intent == <span class="lit-value">2</span> &amp;&amp; edict == <span class="lit-value">1</span> {
+        <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+    }
     <span class="lit-keyword">return</span> power
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">play</span>(i:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span> {
-    <span class="lit-keyword">guard</span> i&gt;=<span class="lit-value">0</span> &amp;&amp; i&lt;<span class="lit-value">4</span> &amp;&amp; outcome==<span class="lit-value">0</span> &amp;&amp; legal[i] <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
-    <span class="lit-keyword">let</span> id=hand[i]
-    points-=<span class="lit-call">cost</span>(id)
-    dealt[i]=<span class="lit-keyword">false</span>
-    <span class="lit-keyword">let</span> amount=<span class="lit-call">preview</span>(id)
-    last=id+<span class="lit-value">1</span>
-    <span class="lit-keyword">if</span> id==<span class="lit-value">5</span> {
-        edict=edict%<span class="lit-value">3</span>+<span class="lit-value">1</span>
-        <span class="lit-keyword">if</span> edict==<span class="lit-value">2</span> {block=<span class="lit-value">0</span> armour=<span class="lit-value">0</span>}
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> id==<span class="lit-value">1</span> {block+=amount}
-    <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> id==<span class="lit-value">2</span> {hp=<span class="lit-call">min</span>(cap,hp+amount)}
-    <span class="lit-keyword">else</span> {
-        <span class="lit-keyword">let</span> guardUsed=id==<span class="lit-value">3</span>?<span class="lit-value">0</span>:<span class="lit-call">min</span>(armour,amount)
-        armour-=guardUsed
-        foe=<span class="lit-call">max</span>(<span class="lit-value">0</span>,foe-amount+guardUsed)
-        <span class="lit-keyword">if</span> id==<span class="lit-value">4</span> {skipped=<span class="lit-keyword">true</span>}
-        strikes+=<span class="lit-value">1</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">play</span>(i: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> i &gt;= <span class="lit-value">0</span> &amp;&amp; i &lt; <span class="lit-value">4</span> &amp;&amp; outcome == <span class="lit-value">0</span> &amp;&amp; legal[i] <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>
     }
-    <span class="lit-keyword">if</span> foe==<span class="lit-value">0</span> {outcome=act==<span class="lit-value">2</span>?<span class="lit-value">2</span>:<span class="lit-value">1</span>}
+    <span class="lit-keyword">let</span> id = hand[i]
+    points -= <span class="lit-call">cost</span>(id)
+    dealt[i] = <span class="lit-keyword">false</span>
+    <span class="lit-keyword">let</span> amount = <span class="lit-call">preview</span>(id)
+    last = id + <span class="lit-value">1</span>
+    <span class="lit-keyword">if</span> id == <span class="lit-value">5</span> {
+        edict = edict % <span class="lit-value">3</span> + <span class="lit-value">1</span>
+        <span class="lit-keyword">if</span> edict == <span class="lit-value">2</span> {
+            block = <span class="lit-value">0</span>
+            armour = <span class="lit-value">0</span>
+        }
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> id == <span class="lit-value">1</span> {
+        block += amount
+    }
+    <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> id == <span class="lit-value">2</span> {
+        hp = <span class="lit-call">min</span>(cap, hp + amount)
+    }
+    <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">let</span> guardUsed = id == <span class="lit-value">3</span> ? <span class="lit-value">0</span> : <span class="lit-call">min</span>(armour, amount)
+        armour -= guardUsed
+        foe = <span class="lit-call">max</span>(<span class="lit-value">0</span>, foe - amount + guardUsed)
+        <span class="lit-keyword">if</span> id == <span class="lit-value">4</span> {
+            skipped = <span class="lit-keyword">true</span>
+        }
+        strikes += <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> foe == <span class="lit-value">0</span> {
+        outcome = act == <span class="lit-value">2</span> ? <span class="lit-value">2</span> : <span class="lit-value">1</span>
+    }
     <span class="lit-call">actions</span>()
     <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>(){
-    <span class="lit-keyword">guard</span> outcome==<span class="lit-value">0</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">let</span> v=<span class="lit-call">incoming</span>()
-    <span class="lit-keyword">if</span> intent==<span class="lit-value">0</span> {hp=<span class="lit-call">max</span>(<span class="lit-value">0</span>,hp-v)}
-    <span class="lit-keyword">if</span> intent==<span class="lit-value">1</span> {armour=<span class="lit-call">min</span>(<span class="lit-value">19</span>,armour+v)}
-    <span class="lit-keyword">if</span> intent==<span class="lit-value">2</span> {foe=<span class="lit-call">min</span>(maxFoe,foe+v)}
-    <span class="lit-keyword">if</span> hp==<span class="lit-value">0</span> {outcome=-<span class="lit-value">1</span>}
-    roundNo+=<span class="lit-value">1</span> turns+=<span class="lit-value">1</span>
-    last=<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>() {
+    <span class="lit-keyword">guard</span> outcome == <span class="lit-value">0</span> <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">let</span> v = <span class="lit-call">incoming</span>()
+    <span class="lit-keyword">if</span> intent == <span class="lit-value">0</span> {
+        hp = <span class="lit-call">max</span>(<span class="lit-value">0</span>, hp - v)
+    }
+    <span class="lit-keyword">if</span> intent == <span class="lit-value">1</span> {
+        armour = <span class="lit-call">min</span>(<span class="lit-value">19</span>, armour + v)
+    }
+    <span class="lit-keyword">if</span> intent == <span class="lit-value">2</span> {
+        foe = <span class="lit-call">min</span>(maxFoe, foe + v)
+    }
+    <span class="lit-keyword">if</span> hp == <span class="lit-value">0</span> {
+        outcome = -<span class="lit-value">1</span>
+    }
+    roundNo += <span class="lit-value">1</span>
+    turns += <span class="lit-value">1</span>
+    last = <span class="lit-value">0</span>
     <span class="lit-call">deal</span>()
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="radio.html">Next · Dead Air →</a></div>

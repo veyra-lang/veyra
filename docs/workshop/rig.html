@@ -85,34 +85,38 @@
 ctx.<span class="lit-call">setTransform</span>(...pose.<span class="lit-call">subarray</span>(<span class="lit-value">6</span>, <span class="lit-value">12</span>))</code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>rig.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// 2D local translations and rotation in radians. Parents precede children.</span>
 <span class="lit-comment">// The output has the six coefficients expected by a Canvas 2D transform.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">64</span>
-<span class="lit-keyword">buffer</span> parent:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> a:<span class="lit-type">real</span>[CAP*<span class="lit-value">3</span>]
-<span class="lit-keyword">buffer</span> b:<span class="lit-type">real</span>[CAP*<span class="lit-value">3</span>]
-<span class="lit-keyword">buffer</span> matrix:<span class="lit-type">real</span>[CAP*<span class="lit-value">6</span>]
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">blend</span>(n:<span class="lit-type">int</span>,phase:<span class="lit-type">real</span>){
-    <span class="lit-keyword">let</span> t=<span class="lit-call">sat</span>(phase)
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">64</span>
+
+<span class="lit-keyword">buffer</span> parent: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> a: <span class="lit-type">real</span>[CAP * <span class="lit-value">3</span>]
+<span class="lit-keyword">buffer</span> b: <span class="lit-type">real</span>[CAP * <span class="lit-value">3</span>]
+<span class="lit-keyword">buffer</span> matrix: <span class="lit-type">real</span>[CAP * <span class="lit-value">6</span>]
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">blend</span>(n: <span class="lit-type">int</span>, phase: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">let</span> t = <span class="lit-call">sat</span>(phase)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
-        <span class="lit-keyword">let</span> j=i*<span class="lit-value">3</span>
-        <span class="lit-keyword">let</span> m=i*<span class="lit-value">6</span>
-        <span class="lit-keyword">let</span> p=parent[i]*<span class="lit-value">6</span>
-        <span class="lit-keyword">let</span> x=<span class="lit-call">mix</span>(a[j],b[j],t)
-        <span class="lit-keyword">let</span> y=<span class="lit-call">mix</span>(a[j+<span class="lit-value">1</span>],b[j+<span class="lit-value">1</span>],t)
-        <span class="lit-keyword">let</span> delta=b[j+<span class="lit-value">2</span>]-a[j+<span class="lit-value">2</span>]
-        <span class="lit-keyword">let</span> r=a[j+<span class="lit-value">2</span>]+t*<span class="lit-call">atan2</span>(<span class="lit-call">sin</span>(delta),<span class="lit-call">cos</span>(delta))
-        <span class="lit-keyword">let</span> c=<span class="lit-call">cos</span>(r)
-        <span class="lit-keyword">let</span> s=<span class="lit-call">sin</span>(r)
-        <span class="lit-keyword">if</span> p&lt;<span class="lit-value">0</span> {
-            matrix[m]=c matrix[m+<span class="lit-value">1</span>]=s
-            matrix[m+<span class="lit-value">4</span>]=x matrix[m+<span class="lit-value">5</span>]=y
+        <span class="lit-keyword">let</span> j = i * <span class="lit-value">3</span>
+        <span class="lit-keyword">let</span> m = i * <span class="lit-value">6</span>
+        <span class="lit-keyword">let</span> p = parent[i] * <span class="lit-value">6</span>
+        <span class="lit-keyword">let</span> x = <span class="lit-call">mix</span>(a[j], b[j], t)
+        <span class="lit-keyword">let</span> y = <span class="lit-call">mix</span>(a[j + <span class="lit-value">1</span>], b[j + <span class="lit-value">1</span>], t)
+        <span class="lit-keyword">let</span> delta = b[j + <span class="lit-value">2</span>] - a[j + <span class="lit-value">2</span>]
+        <span class="lit-keyword">let</span> r = a[j + <span class="lit-value">2</span>] + t * <span class="lit-call">atan2</span>(<span class="lit-call">sin</span>(delta), <span class="lit-call">cos</span>(delta))
+        <span class="lit-keyword">let</span> c = <span class="lit-call">cos</span>(r)
+        <span class="lit-keyword">let</span> s = <span class="lit-call">sin</span>(r)
+        <span class="lit-keyword">if</span> p &lt; <span class="lit-value">0</span> {
+            matrix[m] = c
+            matrix[m + <span class="lit-value">1</span>] = s
+            matrix[m + <span class="lit-value">4</span>] = x
+            matrix[m + <span class="lit-value">5</span>] = y
         } <span class="lit-keyword">else</span> {
-            matrix[m]=matrix[p]*c-matrix[p+<span class="lit-value">1</span>]*s
-            matrix[m+<span class="lit-value">1</span>]=matrix[p+<span class="lit-value">1</span>]*c+matrix[p]*s
-            matrix[m+<span class="lit-value">4</span>]=matrix[p+<span class="lit-value">4</span>]+matrix[p]*x-matrix[p+<span class="lit-value">1</span>]*y
-            matrix[m+<span class="lit-value">5</span>]=matrix[p+<span class="lit-value">5</span>]+matrix[p+<span class="lit-value">1</span>]*x+matrix[p]*y
+            matrix[m] = matrix[p] * c - matrix[p + <span class="lit-value">1</span>] * s
+            matrix[m + <span class="lit-value">1</span>] = matrix[p + <span class="lit-value">1</span>] * c + matrix[p] * s
+            matrix[m + <span class="lit-value">4</span>] = matrix[p + <span class="lit-value">4</span>] + matrix[p] * x - matrix[p + <span class="lit-value">1</span>] * y
+            matrix[m + <span class="lit-value">5</span>] = matrix[p + <span class="lit-value">5</span>] + matrix[p + <span class="lit-value">1</span>] * x + matrix[p] * y
         }
-        matrix[m+<span class="lit-value">2</span>]=-matrix[m+<span class="lit-value">1</span>]
-        matrix[m+<span class="lit-value">3</span>]=matrix[m]
+        matrix[m + <span class="lit-value">2</span>] = -matrix[m + <span class="lit-value">1</span>]
+        matrix[m + <span class="lit-value">3</span>] = matrix[m]
     }
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools</code></pre></div>

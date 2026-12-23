@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Fluid mechanics / 13</span></div>
       <section class="top"><div><h1>Wind Works</h1><p class="intro">Draw an obstacle in a current and watch the wake break into vortices.</p><div class="row"><a class="btn" href="../d/wind/index.html">Open Wind Works ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/wind/index.html" aria-label="Launch Wind Works"><img width="1120" height="630" alt="Wind Works in a browser" src="../assets/wind.jpg"></a></section>
-      <div class="numbers"><div><b>170</b><small>Veyra code lines</small></div><div><b>8,307 B</b><small>Wasm with metadata</small></div><div><b>8.57 MiB</b><small>Declared array data</small></div><div><b>8.63 MiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>219</b><small>Veyra code lines</small></div><div><b>8,308 B</b><small>Wasm with metadata</small></div><div><b>8.57 MiB</b><small>Declared array data</small></div><div><b>8.63 MiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>advance · stream and collide</h2><p>Nine direction fields move density over a 432 × 216 lattice. Separate old and new populations keep neighbours from observing a partially written step. The host samples the resulting velocity and vorticity fields.</p><h2>What to try</h2><p>Start from the precomputed wake, switch to a wing and draw a barrier. Compare vorticity and speed, then erase a gap. The fine paths use display resolution.</p>
           <h2>When to choose it</h2><p>Texture ping-pong on a GPU is another good fit. CPU arrays make it cheap to probe a cell or paint an obstacle between steps, and the same equations run in native tests.</p><h2>Limits</h2><p>This is an illustrative lattice simulation with a prescribed inlet and vertical wrap. It does not predict drag or validate an airfoil.</p>
@@ -40,11 +40,33 @@
 <span class="lit-comment">// Rows wrap vertically. Inlet velocity is prescribed, outlet copies the previous column.</span>
 <span class="lit-keyword">const</span> W = <span class="lit-value">432</span>
 <span class="lit-keyword">const</span> H = <span class="lit-value">216</span>
-<span class="lit-keyword">const</span> N = W*H
-<span class="lit-keyword">field</span> f[N] { o:<span class="lit-type">real</span>, e:<span class="lit-type">real</span>, w:<span class="lit-type">real</span>, n:<span class="lit-type">real</span>, s:<span class="lit-type">real</span>, ne:<span class="lit-type">real</span>, nw:<span class="lit-type">real</span>, se:<span class="lit-type">real</span>, sw:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> next[N] { o:<span class="lit-type">real</span>, e:<span class="lit-type">real</span>, w:<span class="lit-type">real</span>, n:<span class="lit-type">real</span>, s:<span class="lit-type">real</span>, ne:<span class="lit-type">real</span>, nw:<span class="lit-type">real</span>, se:<span class="lit-type">real</span>, sw:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> flow[N] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, rho:<span class="lit-type">real</span>, wall:<span class="lit-type">int</span>, curl:<span class="lit-type">real</span> }
-<span class="lit-keyword">field</span> dust[<span class="lit-value">6800</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span> }
+<span class="lit-keyword">const</span> N = W * H
+
+<span class="lit-keyword">field</span> f[N] {
+    o: <span class="lit-type">real</span>,
+    e: <span class="lit-type">real</span>,
+    w: <span class="lit-type">real</span>,
+    n: <span class="lit-type">real</span>,
+    s: <span class="lit-type">real</span>,
+    ne: <span class="lit-type">real</span>,
+    nw: <span class="lit-type">real</span>,
+    se: <span class="lit-type">real</span>,
+    sw: <span class="lit-type">real</span>
+}
+<span class="lit-keyword">field</span> next[N] {
+    o: <span class="lit-type">real</span>,
+    e: <span class="lit-type">real</span>,
+    w: <span class="lit-type">real</span>,
+    n: <span class="lit-type">real</span>,
+    s: <span class="lit-type">real</span>,
+    ne: <span class="lit-type">real</span>,
+    nw: <span class="lit-type">real</span>,
+    se: <span class="lit-type">real</span>,
+    sw: <span class="lit-type">real</span>
+}
+<span class="lit-keyword">field</span> flow[N] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, rho: <span class="lit-type">real</span>, wall: <span class="lit-type">int</span>, curl: <span class="lit-type">real</span> }
+<span class="lit-keyword">field</span> dust[<span class="lit-value">6800</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span> }
+
 <span class="lit-keyword">state</span> inlet = <span class="lit-value">0.097</span>
 <span class="lit-keyword">state</span> relax = <span class="lit-value">1.8292683</span>
 <span class="lit-keyword">state</span> frame = <span class="lit-value">0</span>
@@ -55,168 +77,198 @@
     seed ^= seed &lt;&lt; <span class="lit-value">13</span>
     seed ^= seed &gt;&gt;&gt; <span class="lit-value">17</span>
     seed ^= seed &lt;&lt; <span class="lit-value">5</span>
-    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(seed &gt;&gt;&gt; <span class="lit-value">8</span>)*(<span class="lit-value">1.0</span>/<span class="lit-value">16777216.0</span>)
+    <span class="lit-keyword">return</span> <span class="lit-type">real</span>(seed &gt;&gt;&gt; <span class="lit-value">8</span>) * (<span class="lit-value">1.0</span> / <span class="lit-value">16777216.0</span>)
 }
 
-<span class="lit-keyword">fn</span> <span class="lit-call">eq</span>(i:<span class="lit-type">int</span>, u:<span class="lit-type">real</span>, v:<span class="lit-type">real</span>) {
-    <span class="lit-keyword">let</span> a = <span class="lit-value">1.0</span> - <span class="lit-value">1.5</span>*(<span class="lit-call">sqr</span>(u)+<span class="lit-call">sqr</span>(v))
-    f[i].o = (<span class="lit-value">4.0</span>/<span class="lit-value">9.0</span>)*a
-    f[i].e = (a+<span class="lit-value">3.0</span>*u+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u))/<span class="lit-value">9.0</span>
-    f[i].w = (a-<span class="lit-value">3.0</span>*u+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u))/<span class="lit-value">9.0</span>
-    f[i].n = (a-<span class="lit-value">3.0</span>*v+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(v))/<span class="lit-value">9.0</span>
-    f[i].s = (a+<span class="lit-value">3.0</span>*v+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(v))/<span class="lit-value">9.0</span>
-    f[i].ne = (a+<span class="lit-value">3.0</span>*(u-v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u-v))/<span class="lit-value">36.0</span>
-    f[i].sw = (a-<span class="lit-value">3.0</span>*(u-v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u-v))/<span class="lit-value">36.0</span>
-    f[i].nw = (a-<span class="lit-value">3.0</span>*(u+v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u+v))/<span class="lit-value">36.0</span>
-    f[i].se = (a+<span class="lit-value">3.0</span>*(u+v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u+v))/<span class="lit-value">36.0</span>
+<span class="lit-keyword">fn</span> <span class="lit-call">eq</span>(i: <span class="lit-type">int</span>, u: <span class="lit-type">real</span>, v: <span class="lit-type">real</span>) {
+    <span class="lit-keyword">let</span> a = <span class="lit-value">1.0</span> - <span class="lit-value">1.5</span> * (<span class="lit-call">sqr</span>(u) + <span class="lit-call">sqr</span>(v))
+    f[i].o = (<span class="lit-value">4.0</span> / <span class="lit-value">9.0</span>) * a
+    f[i].e = (a + <span class="lit-value">3.0</span> * u + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u)) / <span class="lit-value">9.0</span>
+    f[i].w = (a - <span class="lit-value">3.0</span> * u + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u)) / <span class="lit-value">9.0</span>
+    f[i].n = (a - <span class="lit-value">3.0</span> * v + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(v)) / <span class="lit-value">9.0</span>
+    f[i].s = (a + <span class="lit-value">3.0</span> * v + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(v)) / <span class="lit-value">9.0</span>
+    f[i].ne = (a + <span class="lit-value">3.0</span> * (u - v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u - v)) / <span class="lit-value">36.0</span>
+    f[i].sw = (a - <span class="lit-value">3.0</span> * (u - v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u - v)) / <span class="lit-value">36.0</span>
+    f[i].nw = (a - <span class="lit-value">3.0</span> * (u + v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u + v)) / <span class="lit-value">36.0</span>
+    f[i].se = (a + <span class="lit-value">3.0</span> * (u + v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u + v)) / <span class="lit-value">36.0</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">paint</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,r:<span class="lit-type">int</span>,value:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-call">max</span>(<span class="lit-value">1</span>,y-r)..<span class="lit-call">min</span>(H-<span class="lit-value">1</span>,y+r+<span class="lit-value">1</span>) {
-        <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-call">max</span>(<span class="lit-value">4</span>,x-r)..<span class="lit-call">min</span>(W-<span class="lit-value">4</span>,x+r+<span class="lit-value">1</span>) {
-            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(k-x)+<span class="lit-call">sqr</span>(j-y)&lt;=<span class="lit-call">sqr</span>(r) {
-                <span class="lit-keyword">let</span> i=j*W+k
-                flow[i].wall=value
-                <span class="lit-call">eq</span>(i,<span class="lit-value">0.0</span>,<span class="lit-value">0.0</span>)
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">paint</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, r: <span class="lit-type">int</span>, value: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-call">max</span>(<span class="lit-value">1</span>, y - r)..<span class="lit-call">min</span>(H - <span class="lit-value">1</span>, y + r + <span class="lit-value">1</span>) {
+        <span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-call">max</span>(<span class="lit-value">4</span>, x - r)..<span class="lit-call">min</span>(W - <span class="lit-value">4</span>, x + r + <span class="lit-value">1</span>) {
+            <span class="lit-keyword">if</span> <span class="lit-call">sqr</span>(k - x) + <span class="lit-call">sqr</span>(j - y) &lt;= <span class="lit-call">sqr</span>(r) {
+                <span class="lit-keyword">let</span> i = j * W + k
+                flow[i].wall = value
+                <span class="lit-call">eq</span>(i, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
             }
         }
     }
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(kind:<span class="lit-type">int</span>) {
-    frame=<span class="lit-value">0</span>
-    repairs=<span class="lit-value">0</span>
-    seed=<span class="lit-value">891</span>
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">init</span>(kind: <span class="lit-type">int</span>) {
+    frame = <span class="lit-value">0</span>
+    repairs = <span class="lit-value">0</span>
+    seed = <span class="lit-value">891</span>
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> flow {
-        p.wall=<span class="lit-value">0</span>
-        p.x=inlet
-        p.y=<span class="lit-value">0.0</span>
-        p.curl=<span class="lit-value">0.0</span>
-        p.rho=<span class="lit-value">1.0</span>
-        <span class="lit-keyword">let</span> x=<span class="lit-type">real</span>(p.index%W)*.<span class="lit-value">5</span>
-        <span class="lit-keyword">let</span> y=<span class="lit-type">real</span>(p.index/W)*.<span class="lit-value">5</span>
+        p.wall = <span class="lit-value">0</span>
+        p.x = inlet
+        p.y = <span class="lit-value">0.0</span>
+        p.curl = <span class="lit-value">0.0</span>
+        p.rho = <span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> x = <span class="lit-type">real</span>(p.index % W) * .<span class="lit-value">5</span>
+        <span class="lit-keyword">let</span> y = <span class="lit-type">real</span>(p.index / W) * .<span class="lit-value">5</span>
         <span class="lit-comment">// Break the symmetry with a transverse gust in the initial flow.</span>
-        <span class="lit-keyword">let</span> gust=kind==<span class="lit-value">3</span> ? <span class="lit-value">0.0</span> : .<span class="lit-value">053</span>*<span class="lit-call">sin</span>(x*.<span class="lit-value">163</span>)*<span class="lit-call">exp</span>(-<span class="lit-call">sqr</span>((y-<span class="lit-value">53.0</span>)/<span class="lit-value">24.0</span>))
-        <span class="lit-call">eq</span>(p.index,inlet,gust)
+        <span class="lit-keyword">let</span> gust = kind == <span class="lit-value">3</span> ? <span class="lit-value">0.0</span> : .<span class="lit-value">053</span> * <span class="lit-call">sin</span>(x * .<span class="lit-value">163</span>) * <span class="lit-call">exp</span>(-<span class="lit-call">sqr</span>((y - <span class="lit-value">53.0</span>) / <span class="lit-value">24.0</span>))
+        <span class="lit-call">eq</span>(p.index, inlet, gust)
     }
-    <span class="lit-keyword">if</span> kind==<span class="lit-value">0</span> {
-        <span class="lit-call">paint</span>(<span class="lit-value">106</span>,<span class="lit-value">106</span>,<span class="lit-value">16</span>,<span class="lit-value">1</span>)
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> kind==<span class="lit-value">1</span> {
+    <span class="lit-keyword">if</span> kind == <span class="lit-value">0</span> {
+        <span class="lit-call">paint</span>(<span class="lit-value">106</span>, <span class="lit-value">106</span>, <span class="lit-value">16</span>, <span class="lit-value">1</span>)
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> kind == <span class="lit-value">1</span> {
         <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">110</span> {
-            <span class="lit-keyword">let</span> k=<span class="lit-type">real</span>(i)/<span class="lit-value">110.0</span>
-            <span class="lit-keyword">let</span> y=<span class="lit-value">106</span>+<span class="lit-type">int</span>(k*<span class="lit-value">20.0</span> - <span class="lit-value">10.0</span>*<span class="lit-call">sin</span>(pi*k))
-            <span class="lit-call">paint</span>(<span class="lit-value">74</span>+i,y,<span class="lit-value">2</span>+<span class="lit-type">int</span>(<span class="lit-value">10.4</span>*<span class="lit-call">sqrt</span>(k)*(<span class="lit-value">1.0</span>-k)*<span class="lit-value">2.1</span>),<span class="lit-value">1</span>)
+            <span class="lit-keyword">let</span> k = <span class="lit-type">real</span>(i) / <span class="lit-value">110.0</span>
+            <span class="lit-keyword">let</span> y = <span class="lit-value">106</span> + <span class="lit-type">int</span>(k * <span class="lit-value">20.0</span> - <span class="lit-value">10.0</span> * <span class="lit-call">sin</span>(pi * k))
+            <span class="lit-call">paint</span>(<span class="lit-value">74</span> + i, y, <span class="lit-value">2</span> + <span class="lit-type">int</span>(<span class="lit-value">10.4</span> * <span class="lit-call">sqrt</span>(k) * (<span class="lit-value">1.0</span> - k) * <span class="lit-value">2.1</span>), <span class="lit-value">1</span>)
         }
-    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> kind==<span class="lit-value">2</span> {
-        <span class="lit-call">paint</span>(<span class="lit-value">88</span>,<span class="lit-value">110</span>,<span class="lit-value">14</span>,<span class="lit-value">1</span>)
-        <span class="lit-call">paint</span>(<span class="lit-value">146</span>,<span class="lit-value">68</span>,<span class="lit-value">16</span>,<span class="lit-value">1</span>)
-        <span class="lit-call">paint</span>(<span class="lit-value">146</span>,<span class="lit-value">148</span>,<span class="lit-value">16</span>,<span class="lit-value">1</span>)
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> kind == <span class="lit-value">2</span> {
+        <span class="lit-call">paint</span>(<span class="lit-value">88</span>, <span class="lit-value">110</span>, <span class="lit-value">14</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">paint</span>(<span class="lit-value">146</span>, <span class="lit-value">68</span>, <span class="lit-value">16</span>, <span class="lit-value">1</span>)
+        <span class="lit-call">paint</span>(<span class="lit-value">146</span>, <span class="lit-value">148</span>, <span class="lit-value">16</span>, <span class="lit-value">1</span>)
     }
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> dust { p.x=<span class="lit-call">rand</span>()*<span class="lit-value">432.0</span> p.y=<span class="lit-call">rand</span>()*<span class="lit-value">216.0</span> }
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> dust {
+        p.x = <span class="lit-call">rand</span>() * <span class="lit-value">432.0</span>
+        p.y = <span class="lit-call">rand</span>() * <span class="lit-value">216.0</span>
+    }
 }
 
 <span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>() {
     <span class="lit-comment">// Collision. Reflect opposite populations at solid sites.</span>
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> f {
-        <span class="lit-keyword">let</span> i=p.index
-        <span class="lit-keyword">if</span> flow[i].wall!=<span class="lit-value">0</span> {
-            next[i].o=p.o
-            next[i].e=p.w next[i].w=p.e
-            next[i].n=p.s next[i].s=p.n
-            next[i].ne=p.sw next[i].nw=p.se
-            next[i].se=p.nw next[i].sw=p.ne
-            flow[i].x=<span class="lit-value">0.0</span> flow[i].y=<span class="lit-value">0.0</span>
+        <span class="lit-keyword">let</span> i = p.index
+        <span class="lit-keyword">if</span> flow[i].wall != <span class="lit-value">0</span> {
+            next[i].o = p.o
+            next[i].e = p.w
+            next[i].w = p.e
+            next[i].n = p.s
+            next[i].s = p.n
+            next[i].ne = p.sw
+            next[i].nw = p.se
+            next[i].se = p.nw
+            next[i].sw = p.ne
+            flow[i].x = <span class="lit-value">0.0</span>
+            flow[i].y = <span class="lit-value">0.0</span>
             <span class="lit-keyword">continue</span>
         }
-        <span class="lit-keyword">let</span> rho=p.o+p.n+p.s+p.e+p.w+p.ne+p.nw+p.se+p.sw
-        <span class="lit-keyword">let</span> u=(p.e+p.ne+p.se-p.w-p.nw-p.sw)/rho
-        <span class="lit-keyword">let</span> v=(p.s+p.se+p.sw-p.n-p.ne-p.nw)/rho
-        <span class="lit-keyword">if</span> !(rho&gt;<span class="lit-value">0.45</span> &amp;&amp; rho&lt;<span class="lit-value">1.6</span> &amp;&amp; <span class="lit-call">abs</span>(u)&lt;<span class="lit-value">0.31</span> &amp;&amp; <span class="lit-call">abs</span>(v)&lt;<span class="lit-value">0.31</span>) {
-            <span class="lit-call">eq</span>(i,inlet,<span class="lit-value">0.0</span>)
-            repairs+=<span class="lit-value">1</span>
-            next[i].o=p.o next[i].e=p.e next[i].w=p.w
-            next[i].n=p.n next[i].s=p.s next[i].ne=p.ne next[i].nw=p.nw next[i].se=p.se next[i].sw=p.sw
-            flow[i].x=inlet flow[i].y=<span class="lit-value">0.0</span> flow[i].rho=<span class="lit-value">1.0</span>
+        <span class="lit-keyword">let</span> rho = p.o + p.n + p.s + p.e + p.w + p.ne + p.nw + p.se + p.sw
+        <span class="lit-keyword">let</span> u = (p.e + p.ne + p.se - p.w - p.nw - p.sw) / rho
+        <span class="lit-keyword">let</span> v = (p.s + p.se + p.sw - p.n - p.ne - p.nw) / rho
+        <span class="lit-keyword">if</span> !(rho &gt; <span class="lit-value">0.45</span> &amp;&amp; rho &lt; <span class="lit-value">1.6</span> &amp;&amp; <span class="lit-call">abs</span>(u) &lt; <span class="lit-value">0.31</span> &amp;&amp; <span class="lit-call">abs</span>(v) &lt; <span class="lit-value">0.31</span>) {
+            <span class="lit-call">eq</span>(i, inlet, <span class="lit-value">0.0</span>)
+            repairs += <span class="lit-value">1</span>
+            next[i].o = p.o
+            next[i].e = p.e
+            next[i].w = p.w
+            next[i].n = p.n
+            next[i].s = p.s
+            next[i].ne = p.ne
+            next[i].nw = p.nw
+            next[i].se = p.se
+            next[i].sw = p.sw
+            flow[i].x = inlet
+            flow[i].y = <span class="lit-value">0.0</span>
+            flow[i].rho = <span class="lit-value">1.0</span>
             <span class="lit-keyword">continue</span>
         }
-        flow[i].x=u flow[i].y=v flow[i].rho=rho
-        <span class="lit-keyword">let</span> a=<span class="lit-value">1.0</span>-<span class="lit-value">1.5</span>*(<span class="lit-call">sqr</span>(u)+<span class="lit-call">sqr</span>(v))
-        <span class="lit-keyword">let</span> c=rho*(<span class="lit-value">1.0</span>/<span class="lit-value">9.0</span>)
-        <span class="lit-keyword">let</span> d=c*.<span class="lit-value">25</span>
-        next[i].o=<span class="lit-call">mix</span>(p.o,<span class="lit-value">4.0</span>*c*a,relax)
-        next[i].e=<span class="lit-call">mix</span>(p.e,c*(a+<span class="lit-value">3.0</span>*u+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u)),relax)
-        next[i].w=<span class="lit-call">mix</span>(p.w,c*(a-<span class="lit-value">3.0</span>*u+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u)),relax)
-        next[i].n=<span class="lit-call">mix</span>(p.n,c*(a-<span class="lit-value">3.0</span>*v+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(v)),relax)
-        next[i].s=<span class="lit-call">mix</span>(p.s,c*(a+<span class="lit-value">3.0</span>*v+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(v)),relax)
-        next[i].ne=<span class="lit-call">mix</span>(p.ne,d*(a+<span class="lit-value">3.0</span>*(u-v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u-v)),relax)
-        next[i].sw=<span class="lit-call">mix</span>(p.sw,d*(a-<span class="lit-value">3.0</span>*(u-v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u-v)),relax)
-        next[i].nw=<span class="lit-call">mix</span>(p.nw,d*(a-<span class="lit-value">3.0</span>*(u+v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u+v)),relax)
-        next[i].se=<span class="lit-call">mix</span>(p.se,d*(a+<span class="lit-value">3.0</span>*(u+v)+<span class="lit-value">4.5</span>*<span class="lit-call">sqr</span>(u+v)),relax)
+        flow[i].x = u
+        flow[i].y = v
+        flow[i].rho = rho
+        <span class="lit-keyword">let</span> a = <span class="lit-value">1.0</span> - <span class="lit-value">1.5</span> * (<span class="lit-call">sqr</span>(u) + <span class="lit-call">sqr</span>(v))
+        <span class="lit-keyword">let</span> c = rho * (<span class="lit-value">1.0</span> / <span class="lit-value">9.0</span>)
+        <span class="lit-keyword">let</span> d = c * .<span class="lit-value">25</span>
+        next[i].o = <span class="lit-call">mix</span>(p.o, <span class="lit-value">4.0</span> * c * a, relax)
+        next[i].e = <span class="lit-call">mix</span>(p.e, c * (a + <span class="lit-value">3.0</span> * u + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u)), relax)
+        next[i].w = <span class="lit-call">mix</span>(p.w, c * (a - <span class="lit-value">3.0</span> * u + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u)), relax)
+        next[i].n = <span class="lit-call">mix</span>(p.n, c * (a - <span class="lit-value">3.0</span> * v + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(v)), relax)
+        next[i].s = <span class="lit-call">mix</span>(p.s, c * (a + <span class="lit-value">3.0</span> * v + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(v)), relax)
+        next[i].ne = <span class="lit-call">mix</span>(p.ne, d * (a + <span class="lit-value">3.0</span> * (u - v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u - v)), relax)
+        next[i].sw = <span class="lit-call">mix</span>(p.sw, d * (a - <span class="lit-value">3.0</span> * (u - v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u - v)), relax)
+        next[i].nw = <span class="lit-call">mix</span>(p.nw, d * (a - <span class="lit-value">3.0</span> * (u + v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u + v)), relax)
+        next[i].se = <span class="lit-call">mix</span>(p.se, d * (a + <span class="lit-value">3.0</span> * (u + v) + <span class="lit-value">4.5</span> * <span class="lit-call">sqr</span>(u + v)), relax)
     }
     <span class="lit-comment">// Pull from neighbours. No in-place streaming, so traversal order cannot change the result.</span>
     <span class="lit-keyword">for</span> y <span class="lit-keyword">in</span> <span class="lit-value">0</span>..H {
-        <span class="lit-keyword">let</span> up=((y+H-<span class="lit-value">1</span>)%H)*W
-        <span class="lit-keyword">let</span> down=((y+<span class="lit-value">1</span>)%H)*W
-        <span class="lit-keyword">let</span> j=y*W
-        <span class="lit-keyword">let</span> wave=<span class="lit-value">0.0</span>
-        <span class="lit-call">eq</span>(j,inlet,wave)
+        <span class="lit-keyword">let</span> up = ((y + H - <span class="lit-value">1</span>) % H) * W
+        <span class="lit-keyword">let</span> down = ((y + <span class="lit-value">1</span>) % H) * W
+        <span class="lit-keyword">let</span> j = y * W
+        <span class="lit-keyword">let</span> wave = <span class="lit-value">0.0</span>
+        <span class="lit-call">eq</span>(j, inlet, wave)
         <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">1</span>..W {
-            <span class="lit-keyword">let</span> i=j+x
-            <span class="lit-keyword">let</span> right=<span class="lit-call">min</span>(i+<span class="lit-value">1</span>,j+W-<span class="lit-value">1</span>)
-            <span class="lit-keyword">let</span> xr=<span class="lit-call">min</span>(x+<span class="lit-value">1</span>,W-<span class="lit-value">1</span>)
-            f[i].o=next[i].o
-            f[i].e=next[i-<span class="lit-value">1</span>].e
-            f[i].w=next[right].w
-            f[i].s=next[up+x].s
-            f[i].n=next[down+x].n
-            f[i].se=next[up+x-<span class="lit-value">1</span>].se
-            f[i].sw=next[up+xr].sw
-            f[i].ne=next[down+x-<span class="lit-value">1</span>].ne
-            f[i].nw=next[down+xr].nw
-            flow[i].curl=<span class="lit-value">0.5</span>*(flow[right].y-flow[i-<span class="lit-value">1</span>].y-flow[down+x].x+flow[up+x].x)
+            <span class="lit-keyword">let</span> i = j + x
+            <span class="lit-keyword">let</span> right = <span class="lit-call">min</span>(i + <span class="lit-value">1</span>, j + W - <span class="lit-value">1</span>)
+            <span class="lit-keyword">let</span> xr = <span class="lit-call">min</span>(x + <span class="lit-value">1</span>, W - <span class="lit-value">1</span>)
+            f[i].o = next[i].o
+            f[i].e = next[i - <span class="lit-value">1</span>].e
+            f[i].w = next[right].w
+            f[i].s = next[up + x].s
+            f[i].n = next[down + x].n
+            f[i].se = next[up + x - <span class="lit-value">1</span>].se
+            f[i].sw = next[up + xr].sw
+            f[i].ne = next[down + x - <span class="lit-value">1</span>].ne
+            f[i].nw = next[down + xr].nw
+            flow[i].curl = <span class="lit-value">0.5</span> * (flow[right].y -
+                    flow[i - <span class="lit-value">1</span>].y - flow[down + x].x + flow[up + x].x)
         }
     }
-    frame+=<span class="lit-value">1</span>
+    frame += <span class="lit-value">1</span>
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">advance</span>(n:<span class="lit-type">int</span>) {
-    <span class="lit-keyword">repeat</span> n { <span class="lit-call">step</span>() }
-    <span class="lit-keyword">if</span> n &gt; <span class="lit-value">16</span> { <span class="lit-keyword">return</span> }
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">advance</span>(n: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">repeat</span> n {
+        <span class="lit-call">step</span>()
+    }
+    <span class="lit-keyword">if</span> n &gt; <span class="lit-value">16</span> {
+        <span class="lit-keyword">return</span>
+    }
     <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> dust {
-        <span class="lit-keyword">let</span> i=<span class="lit-call">clamp</span>(<span class="lit-type">int</span>(p.y),<span class="lit-value">0</span>,H-<span class="lit-value">1</span>)*W+<span class="lit-call">clamp</span>(<span class="lit-type">int</span>(p.x),<span class="lit-value">0</span>,W-<span class="lit-value">1</span>)
-        p.x+=flow[i].x*<span class="lit-type">real</span>(n)*<span class="lit-value">1.6</span>
-        p.y+=flow[i].y*<span class="lit-type">real</span>(n)*<span class="lit-value">1.6</span>
-        <span class="lit-keyword">if</span> p.x&gt;=<span class="lit-value">431.0</span> || p.x&lt;<span class="lit-value">0.0</span> || p.y&gt;=<span class="lit-value">215.0</span> || p.y&lt;<span class="lit-value">0.0</span> || flow[i].wall!=<span class="lit-value">0</span> || <span class="lit-call">rand</span>()&lt;.<span class="lit-value">001</span> {
-            p.x=<span class="lit-call">rand</span>()*<span class="lit-value">2.0</span> p.y=<span class="lit-call">rand</span>()*<span class="lit-value">215.0</span>
+        <span class="lit-keyword">let</span> i = <span class="lit-call">clamp</span>(<span class="lit-type">int</span>(p.y), <span class="lit-value">0</span>, H - <span class="lit-value">1</span>) * W + <span class="lit-call">clamp</span>(<span class="lit-type">int</span>(p.x), <span class="lit-value">0</span>, W - <span class="lit-value">1</span>)
+        p.x += flow[i].x * <span class="lit-type">real</span>(n) * <span class="lit-value">1.6</span>
+        p.y += flow[i].y * <span class="lit-type">real</span>(n) * <span class="lit-value">1.6</span>
+        <span class="lit-keyword">if</span> p.x &gt;= <span class="lit-value">431.0</span> || p.x &lt; <span class="lit-value">0.0</span> || p.y &gt;= <span class="lit-value">215.0</span> ||
+            p.y &lt; <span class="lit-value">0.0</span> || flow[i].wall != <span class="lit-value">0</span> || <span class="lit-call">rand</span>() &lt; .<span class="lit-value">001</span> {
+            p.x = <span class="lit-call">rand</span>() * <span class="lit-value">2.0</span>
+            p.y = <span class="lit-call">rand</span>() * <span class="lit-value">215.0</span>
         }
     }
 }
 
 <span class="lit-comment">// Integrate short streamlines through the actual cell velocities. The view</span>
 <span class="lit-comment">// draws these as device-resolution paths, independent of the lattice pitch.</span>
-<span class="lit-keyword">field</span> stream[<span class="lit-value">128</span>*<span class="lit-value">223</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, speed:<span class="lit-type">real</span> }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">trace</span>(){
+<span class="lit-keyword">field</span> stream[<span class="lit-value">128</span> * <span class="lit-value">223</span>] { x: <span class="lit-type">real</span>, y: <span class="lit-type">real</span>, speed: <span class="lit-type">real</span> }
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">trace</span>() {
     <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">128</span> {
-        <span class="lit-keyword">var</span> x=<span class="lit-value">0.5</span>
-        <span class="lit-keyword">var</span> y=(<span class="lit-type">real</span>(j)+.<span class="lit-value">5</span>)*<span class="lit-value">216.0</span>/<span class="lit-value">128.0</span>
+        <span class="lit-keyword">var</span> x = <span class="lit-value">0.5</span>
+        <span class="lit-keyword">var</span> y = (<span class="lit-type">real</span>(j) + .<span class="lit-value">5</span>) * <span class="lit-value">216.0</span> / <span class="lit-value">128.0</span>
         <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">223</span> {
-            <span class="lit-keyword">let</span> at=j*<span class="lit-value">223</span>+i
-            <span class="lit-keyword">let</span> k=<span class="lit-type">int</span>(y)*W+<span class="lit-type">int</span>(x)
-            stream[at].x=x stream[at].y=y
-            <span class="lit-keyword">if</span> x&lt;<span class="lit-value">0.0</span> || x&gt;=<span class="lit-value">431.0</span> || y&lt;<span class="lit-value">0.0</span> || y&gt;=<span class="lit-value">215.0</span> || flow[k].wall!=<span class="lit-value">0</span> {
-                stream[at].speed=-<span class="lit-value">1.0</span>
-                x=-<span class="lit-value">1.0</span>
+            <span class="lit-keyword">let</span> at = j * <span class="lit-value">223</span> + i
+            <span class="lit-keyword">let</span> k = <span class="lit-type">int</span>(y) * W + <span class="lit-type">int</span>(x)
+            stream[at].x = x
+            stream[at].y = y
+            <span class="lit-keyword">if</span> x &lt; <span class="lit-value">0.0</span> || x &gt;= <span class="lit-value">431.0</span> || y &lt; <span class="lit-value">0.0</span> || y &gt;= <span class="lit-value">215.0</span> || flow[k].wall != <span class="lit-value">0</span> {
+                stream[at].speed = -<span class="lit-value">1.0</span>
+                x = -<span class="lit-value">1.0</span>
                 <span class="lit-keyword">continue</span>
             }
-            <span class="lit-keyword">let</span> fx=<span class="lit-call">fract</span>(x)
-            <span class="lit-keyword">let</span> fy=<span class="lit-call">fract</span>(y)
-            <span class="lit-keyword">let</span> ux=<span class="lit-call">mix</span>(<span class="lit-call">mix</span>(flow[k].x,flow[k+<span class="lit-value">1</span>].x,fx),<span class="lit-call">mix</span>(flow[k+W].x,flow[k+W+<span class="lit-value">1</span>].x,fx),fy)
-            <span class="lit-keyword">let</span> uy=<span class="lit-call">mix</span>(<span class="lit-call">mix</span>(flow[k].y,flow[k+<span class="lit-value">1</span>].y,fx),<span class="lit-call">mix</span>(flow[k+W].y,flow[k+W+<span class="lit-value">1</span>].y,fx),fy)
-            <span class="lit-keyword">let</span> speed=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(ux)+<span class="lit-call">sqr</span>(uy))
-            <span class="lit-keyword">let</span> sc=<span class="lit-value">2.1</span> / <span class="lit-call">max</span>(.<span class="lit-value">002</span>,speed)
-            stream[at].speed=speed
-            x+=ux*sc
-            y+=uy*sc
+            <span class="lit-keyword">let</span> fx = <span class="lit-call">fract</span>(x)
+            <span class="lit-keyword">let</span> fy = <span class="lit-call">fract</span>(y)
+            <span class="lit-keyword">let</span> ux = <span class="lit-call">mix</span>(<span class="lit-call">mix</span>(flow[k].x, flow[k + <span class="lit-value">1</span>].x, fx),
+                <span class="lit-call">mix</span>(flow[k + W].x, flow[k + W + <span class="lit-value">1</span>].x, fx), fy)
+            <span class="lit-keyword">let</span> uy = <span class="lit-call">mix</span>(<span class="lit-call">mix</span>(flow[k].y, flow[k + <span class="lit-value">1</span>].y, fx),
+                <span class="lit-call">mix</span>(flow[k + W].y, flow[k + W + <span class="lit-value">1</span>].y, fx), fy)
+            <span class="lit-keyword">let</span> speed = <span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(ux) + <span class="lit-call">sqr</span>(uy))
+            <span class="lit-keyword">let</span> sc = <span class="lit-value">2.1</span> / <span class="lit-call">max</span>(.<span class="lit-value">002</span>, speed)
+            stream[at].speed = speed
+            x += ux * sc
+            y += uy * sc
         }
     }
 }</code></pre></div></details></section>

@@ -3,6 +3,7 @@
 const GATES = 24
 const DT = 1.0 / 120.0
 const WALL = 108.0
+
 field ring[GATES] { x: real, y: real, depth: real, radius: real, result: int }
 
 state x = 0.0
@@ -63,16 +64,21 @@ pub fn reset() {
 // Seed 0 keeps the original course. Other seeds change the way bends line up.
 pub fn course(key: int) {
     reset()
-    guard key != 0 else { return }
+    guard key != 0 else {
+        return
+    }
     let h = real(key & 65535)
     let offset = h * 2.39996323
     let sinuosity = 0.79 + 0.19 * cos(h * 7.249)
     let mirror = key % 2 == 0 ? 1.0 : -1.0
     for i in 1..GATES {
         let j = real(i)
-        let gain = 35.0 + real(i/8) * 14.0
-        ring[i].x = mirror * (gain * sin(j*sinuosity + offset) + 10.0 * sin(j*.43 + h))
-        ring[i].y = max(20.0, 36.0 + (10.0+real(i/8)*4.0) * sin(j*1.08+offset) + 6.0 * cos(j*.53+h))
+        let gain = 35.0 + real(i / 8) * 14.0
+        ring[i].x = mirror * (gain * sin(j * sinuosity + offset) +
+                10.0 * sin(j * .43 + h))
+        ring[i].y = max(20.0, 36.0 +
+                (10.0 + real(i / 8) * 4.0) * sin(j * 1.08 + offset) +
+                6.0 * cos(j * .53 + h))
     }
 }
 
@@ -97,8 +103,12 @@ fn hit(error: real) {
     bestStreak = max(streak, bestStreak)
     lastEvent = perfect ? 2 : 1
     ring[gate].result = lastEvent
-    if perfect { clean += 1 }
-    if streak % 6 == 0 { shield = min(4, shield + 1) }
+    if perfect {
+        clean += 1
+    }
+    if streak % 6 == 0 {
+        shield = min(4, shield + 1)
+    }
     let base = perfect ? 300 : 150
     lastAward = (base + int(speed * 0.6)) * min(5, 1 + streak / 3)
     points += lastAward
@@ -117,15 +127,21 @@ fn miss() {
 }
 
 pub fn tick(steerX: real, steerY: real, thrust: bool, pilot: bool,
-            cruise: real, overdrive: real, response: real, assist: real) {
-    guard outcome == 0 else { return }
+    cruise: real, overdrive: real, response: real, assist: real) {
+    guard outcome == 0 else {
+        return
+    }
     clock += DT
     flash = max(0.0, flash - DT * 1.45)
-    if energy >= 0.18 || !thrust { locked = false }
+    if energy >= 0.18 || !thrust {
+        locked = false
+    }
     let firing = thrust && !locked && energy > 0.0
     if firing {
         energy = max(0.0, energy - DT * 0.34)
-        if energy == 0.0 { locked = true }
+        if energy == 0.0 {
+            locked = true
+        }
     } else {
         energy = min(1.0, energy + DT * 0.072)
     }
@@ -158,15 +174,25 @@ pub fn tick(steerX: real, steerY: real, thrust: bool, pilot: bool,
         let ex = mix(oldX, x, q) - ring[gate].x
         let ey = mix(oldY, y, q) - ring[gate].y
         let error = sqrt(sqr(ex) + sqr(ey)) / ring[gate].radius
-        if error <= 1.0 { hit(error) } else { miss() }
+        if error <= 1.0 {
+            hit(error)
+        } else {
+            miss()
+        }
         flash = 1.0
         gate += 1
         stage = min(2, gate / 8)
-        if shield == 0 { outcome = -1 }
-        else if gate == GATES { outcome = 1 }
+        if shield == 0 {
+            outcome = -1
+        }
+        else if gate == GATES {
+            outcome = 1
+        }
     }
 }
 
-pub fn finish() -> real = ring[GATES-1].depth
+pub fn finish() -> real = ring[GATES - 1].depth
+
 pub fn multiplier() -> int = min(5, 1 + streak / 3)
-pub fn nextDistance() -> real = ring[min(gate, GATES-1)].depth - distance
+
+pub fn nextDistance() -> real = ring[min(gate, GATES - 1)].depth - distance

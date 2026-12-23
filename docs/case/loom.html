@@ -24,7 +24,7 @@
       <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Textile design / 23</span></div>
       <section class="top"><div><h1>Handloom</h1><p class="intro">Draw a weave, see every crossing and find long floats before threading a loom.</p><div class="row"><a class="btn" href="../d/loom/index.html">Open Handloom ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
       <a href="../d/loom/index.html" aria-label="Launch Handloom"><img width="1120" height="630" alt="Handloom in a browser" src="../assets/loom.jpg"></a></section>
-      <div class="numbers"><div><b>67</b><small>Veyra code lines</small></div><div><b>2,599 B</b><small>Wasm with metadata</small></div><div><b>64 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="numbers"><div><b>84</b><small>Veyra code lines</small></div><div><b>2,599 B</b><small>Wasm with metadata</small></div><div><b>64 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
       <div class="body">
         <section><h2>inspect · across the repeat boundary</h2><p>A 16 × 16 weave uses 256 bits. The warp and warning masks together need 64 payload bytes. Counting runs across the repeat boundary catches long floats that two separate rows would hide.</p><h2>What to try</h2><p>Choose Plain, then paint across the last three cells and first three cells of a row. Check the longest float. Flip the design and confirm the length is unchanged.</p>
           <h2>When to choose it</h2><p>A table of booleans is easy to inspect. A packed grid is also cheap to copy for undo. Keeping the grid independent from the textile preview lets a CSV and a rendered swatch share the same crossings.</p><h2>Limits</h2><p>A complete unbound repeat is flagged separately. This model checks crossing runs only. It cannot determine yarn strength, tension or loom compatibility.</p>
@@ -39,71 +39,95 @@
       <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/loom/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/loom/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A 16 × 16 repeat. Set means that the vertical thread passes on top.</span>
 <span class="lit-keyword">mask</span> warp[<span class="lit-value">256</span>]
 <span class="lit-keyword">mask</span> warnings[<span class="lit-value">256</span>]
-<span class="lit-keyword">state</span> limit=<span class="lit-value">5</span>
-<span class="lit-keyword">state</span> longest=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> broken=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> full=<span class="lit-keyword">false</span>
-<span class="lit-keyword">state</span> revision=<span class="lit-value">0</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">at</span>(axis:<span class="lit-type">int</span>,row:<span class="lit-type">int</span>,u:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> = axis==<span class="lit-value">0</span> ? row*<span class="lit-value">16</span>+(u&amp;<span class="lit-value">15</span>) : (u&amp;<span class="lit-value">15</span>)*<span class="lit-value">16</span>+row
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">inspect</span>(){
-    warnings=warp ^ warp
-    longest=<span class="lit-value">0</span> full=<span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> limit = <span class="lit-value">5</span>
+<span class="lit-keyword">state</span> longest = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> broken = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> full = <span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> revision = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">at</span>(axis: <span class="lit-type">int</span>, row: <span class="lit-type">int</span>, u: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> =
+    axis == <span class="lit-value">0</span> ? row * <span class="lit-value">16</span> + (u &amp; <span class="lit-value">15</span>) : (u &amp; <span class="lit-value">15</span>) * <span class="lit-value">16</span> + row
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">inspect</span>() {
+    warnings = warp ^ warp
+    longest = <span class="lit-value">0</span>
+    full = <span class="lit-keyword">false</span>
     <span class="lit-keyword">for</span> axis <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">2</span> {
         <span class="lit-keyword">for</span> row <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">16</span> {
             <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">16</span> {
-                <span class="lit-keyword">let</span> v=warp[<span class="lit-call">at</span>(axis,row,i)]
-                <span class="lit-keyword">if</span> i!=<span class="lit-value">0</span> &amp;&amp; warp[<span class="lit-call">at</span>(axis,row,i-<span class="lit-value">1</span>)]==v {<span class="lit-keyword">continue</span>}
-                <span class="lit-keyword">var</span> n=<span class="lit-value">1</span>
-                <span class="lit-keyword">while</span> n&lt;<span class="lit-value">16</span> &amp;&amp; warp[<span class="lit-call">at</span>(axis,row,i+n)]==v {n+=<span class="lit-value">1</span>}
-                <span class="lit-keyword">if</span> n==<span class="lit-value">16</span> {full=<span class="lit-keyword">true</span>}
-                longest=<span class="lit-call">max</span>(longest,n)
-                <span class="lit-keyword">if</span> n&gt;limit {
-                    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n { warnings[<span class="lit-call">at</span>(axis,row,i+j)]=<span class="lit-keyword">true</span> }
+                <span class="lit-keyword">let</span> v = warp[<span class="lit-call">at</span>(axis, row, i)]
+                <span class="lit-keyword">if</span> i != <span class="lit-value">0</span> &amp;&amp; warp[<span class="lit-call">at</span>(axis, row, i - <span class="lit-value">1</span>)] == v {
+                    <span class="lit-keyword">continue</span>
+                }
+                <span class="lit-keyword">var</span> n = <span class="lit-value">1</span>
+                <span class="lit-keyword">while</span> n &lt; <span class="lit-value">16</span> &amp;&amp; warp[<span class="lit-call">at</span>(axis, row, i + n)] == v {
+                    n += <span class="lit-value">1</span>
+                }
+                <span class="lit-keyword">if</span> n == <span class="lit-value">16</span> {
+                    full = <span class="lit-keyword">true</span>
+                }
+                longest = <span class="lit-call">max</span>(longest, n)
+                <span class="lit-keyword">if</span> n &gt; limit {
+                    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">0</span>..n {
+                        warnings[<span class="lit-call">at</span>(axis, row, i + j)] = <span class="lit-keyword">true</span>
+                    }
                 }
             }
         }
     }
-    broken=<span class="lit-call">count</span>(warnings)
-    revision+=<span class="lit-value">1</span>
+    broken = <span class="lit-call">count</span>(warnings)
+    revision += <span class="lit-value">1</span>
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">pattern</span>(n:<span class="lit-type">int</span>){
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">pattern</span>(n: <span class="lit-type">int</span>) {
     <span class="lit-keyword">for</span> y <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">16</span> {
         <span class="lit-keyword">for</span> x <span class="lit-keyword">in</span> <span class="lit-value">0</span>..<span class="lit-value">16</span> {
-            <span class="lit-keyword">let</span> a=<span class="lit-call">abs</span>(<span class="lit-value">2</span>*x-<span class="lit-value">15</span>)
-            <span class="lit-keyword">let</span> b=<span class="lit-call">abs</span>(<span class="lit-value">2</span>*y-<span class="lit-value">15</span>)
-            warp[x+y*<span class="lit-value">16</span>]=<span class="lit-keyword">match</span> n {
-                <span class="lit-value">0</span>=&gt;((a+b)&gt;&gt;<span class="lit-value">1</span>)%<span class="lit-value">4</span>&lt;<span class="lit-value">2</span>,
-                <span class="lit-value">1</span>=&gt;(x+y)%<span class="lit-value">4</span>&lt;<span class="lit-value">2</span>,
-                <span class="lit-value">2</span>=&gt;((x&gt;&gt;<span class="lit-value">1</span>)+(y&gt;&gt;<span class="lit-value">1</span>))%<span class="lit-value">2</span>==<span class="lit-value">0</span>,
-                <span class="lit-value">3</span>=&gt;(x*<span class="lit-value">3</span>+y*<span class="lit-value">5</span>)%<span class="lit-value">8</span>&lt;<span class="lit-value">3</span>,
-                <span class="lit-value">4</span>=&gt;(x+y)%<span class="lit-value">2</span>==<span class="lit-value">0</span>,
-                _=&gt;(a&lt;<span class="lit-value">5</span>)==(b&gt;=<span class="lit-value">5</span>)
+            <span class="lit-keyword">let</span> a = <span class="lit-call">abs</span>(<span class="lit-value">2</span> * x - <span class="lit-value">15</span>)
+            <span class="lit-keyword">let</span> b = <span class="lit-call">abs</span>(<span class="lit-value">2</span> * y - <span class="lit-value">15</span>)
+            warp[x + y * <span class="lit-value">16</span>] = <span class="lit-keyword">match</span> n {
+                <span class="lit-value">0</span> =&gt; ((a + b) &gt;&gt; <span class="lit-value">1</span>) % <span class="lit-value">4</span> &lt; <span class="lit-value">2</span>,
+                <span class="lit-value">1</span> =&gt; (x + y) % <span class="lit-value">4</span> &lt; <span class="lit-value">2</span>,
+                <span class="lit-value">2</span> =&gt; ((x &gt;&gt; <span class="lit-value">1</span>) + (y &gt;&gt; <span class="lit-value">1</span>)) % <span class="lit-value">2</span> == <span class="lit-value">0</span>,
+                <span class="lit-value">3</span> =&gt; (x * <span class="lit-value">3</span> + y * <span class="lit-value">5</span>) % <span class="lit-value">8</span> &lt; <span class="lit-value">3</span>,
+                <span class="lit-value">4</span> =&gt; (x + y) % <span class="lit-value">2</span> == <span class="lit-value">0</span>,
+                _ =&gt; (a &lt; <span class="lit-value">5</span>) == (b &gt;= <span class="lit-value">5</span>)
             }
         }
     }
     <span class="lit-call">inspect</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">flip</span>(x:<span class="lit-type">int</span>,y:<span class="lit-type">int</span>,value:<span class="lit-type">bool</span>,mirror:<span class="lit-type">bool</span>){
-    <span class="lit-keyword">if</span> x&lt;<span class="lit-value">0</span> || y&lt;<span class="lit-value">0</span> || x&gt;=<span class="lit-value">16</span> || y&gt;=<span class="lit-value">16</span> {<span class="lit-keyword">return</span>}
-    warp[x+<span class="lit-value">16</span>*y]=value
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">flip</span>(x: <span class="lit-type">int</span>, y: <span class="lit-type">int</span>, value: <span class="lit-type">bool</span>, mirror: <span class="lit-type">bool</span>) {
+    <span class="lit-keyword">if</span> x &lt; <span class="lit-value">0</span> || y &lt; <span class="lit-value">0</span> || x &gt;= <span class="lit-value">16</span> || y &gt;= <span class="lit-value">16</span> {
+        <span class="lit-keyword">return</span>
+    }
+    warp[x + <span class="lit-value">16</span> * y] = value
     <span class="lit-keyword">if</span> mirror {
-        warp[<span class="lit-value">15</span>-x+y*<span class="lit-value">16</span>]=value
-        warp[x+<span class="lit-value">16</span>*(<span class="lit-value">15</span>-y)]=value
-        warp[<span class="lit-value">255</span>-x-y*<span class="lit-value">16</span>]=value
+        warp[<span class="lit-value">15</span> - x + y * <span class="lit-value">16</span>] = value
+        warp[x + <span class="lit-value">16</span> * (<span class="lit-value">15</span> - y)] = value
+        warp[<span class="lit-value">255</span> - x - y * <span class="lit-value">16</span>] = value
     }
     <span class="lit-call">inspect</span>()
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">invert</span>(){warp=!warp <span class="lit-call">inspect</span>()}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cell</span>(i:<span class="lit-type">int</span>)-&gt;<span class="lit-type">bool</span>=warp[i]
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">invert</span>() {
+    warp = !warp
+    <span class="lit-call">inspect</span>()
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">cell</span>(i: <span class="lit-type">int</span>) -&gt; <span class="lit-type">bool</span> = warp[i]
+
 <span class="lit-keyword">test</span> <span class="lit-value">&quot;a float crosses the boundary of the repeat&quot;</span> {
     <span class="lit-call">pattern</span>(<span class="lit-value">4</span>)
-    <span class="lit-keyword">assert</span> longest==<span class="lit-value">1</span>
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">13</span>..<span class="lit-value">19</span> {<span class="lit-call">flip</span>(i%<span class="lit-value">16</span>,<span class="lit-value">4</span>,<span class="lit-keyword">true</span>,<span class="lit-keyword">false</span>)}
-    <span class="lit-keyword">assert</span> longest==<span class="lit-value">7</span>
+    <span class="lit-keyword">assert</span> longest == <span class="lit-value">1</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">13</span>..<span class="lit-value">19</span> {
+        <span class="lit-call">flip</span>(i % <span class="lit-value">16</span>, <span class="lit-value">4</span>, <span class="lit-keyword">true</span>, <span class="lit-keyword">false</span>)
+    }
+    <span class="lit-keyword">assert</span> longest == <span class="lit-value">7</span>
     <span class="lit-keyword">assert</span> warnings[<span class="lit-value">64</span>]
     <span class="lit-call">invert</span>()
-    <span class="lit-keyword">assert</span> longest==<span class="lit-value">7</span>
+    <span class="lit-keyword">assert</span> longest == <span class="lit-value">7</span>
 }</code></pre></div></details></section>
       <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="play.html">Next · Skyline Rush →</a></div>
     </article></main>

@@ -94,57 +94,70 @@ pub fn sprint() {
                     .<span class="lit-call">map</span>(e =&gt; e.text).<span class="lit-call">join</span>(<span class="lit-value">''</span>)</code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>diff.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Hirschberg LCS, two rows of scratch. The host interns exact lines,</span>
 <span class="lit-comment">// including endings, so equal IDs mean byte-for-byte equal text.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">128</span>
-<span class="lit-keyword">buffer</span> left:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> right:<span class="lit-type">int</span>[CAP]
-<span class="lit-keyword">buffer</span> forward:<span class="lit-type">int</span>[CAP+<span class="lit-value">1</span>]
-<span class="lit-keyword">buffer</span> backward:<span class="lit-type">int</span>[CAP+<span class="lit-value">1</span>]
-<span class="lit-keyword">field</span> common[CAP] { ai:<span class="lit-type">int</span>, bi:<span class="lit-type">int</span> }
-<span class="lit-keyword">state</span> matches=<span class="lit-value">0</span>
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">128</span>
 
-<span class="lit-keyword">fn</span> <span class="lit-call">split</span>(start:<span class="lit-type">int</span>,end:<span class="lit-type">int</span>,lo:<span class="lit-type">int</span>,hi:<span class="lit-type">int</span>){
-    <span class="lit-keyword">if</span> start==end || lo==hi {<span class="lit-keyword">return</span>}
-    <span class="lit-keyword">if</span> start+<span class="lit-value">1</span>==end {
+<span class="lit-keyword">buffer</span> left: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> right: <span class="lit-type">int</span>[CAP]
+<span class="lit-keyword">buffer</span> forward: <span class="lit-type">int</span>[CAP + <span class="lit-value">1</span>]
+<span class="lit-keyword">buffer</span> backward: <span class="lit-type">int</span>[CAP + <span class="lit-value">1</span>]
+
+<span class="lit-keyword">field</span> common[CAP] { ai: <span class="lit-type">int</span>, bi: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">state</span> matches = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">split</span>(start: <span class="lit-type">int</span>, end: <span class="lit-type">int</span>, lo: <span class="lit-type">int</span>, hi: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">if</span> start == end || lo == hi {
+        <span class="lit-keyword">return</span>
+    }
+    <span class="lit-keyword">if</span> start + <span class="lit-value">1</span> == end {
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> lo..hi {
-            <span class="lit-keyword">if</span> left[start]==right[j] {
-                common[matches].ai=start common[matches].bi=j matches+=<span class="lit-value">1</span>
+            <span class="lit-keyword">if</span> left[start] == right[j] {
+                common[matches].ai = start
+                common[matches].bi = j
+                matches += <span class="lit-value">1</span>
                 <span class="lit-keyword">break</span>
             }
         }
         <span class="lit-keyword">return</span>
     }
-    <span class="lit-keyword">let</span> mid=(start+end)/<span class="lit-value">2</span>
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> lo..=hi {forward[j]=<span class="lit-value">0</span> backward[j]=<span class="lit-value">0</span>}
+    <span class="lit-keyword">let</span> mid = (start + end) / <span class="lit-value">2</span>
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> lo..=hi {
+        forward[j] = <span class="lit-value">0</span>
+        backward[j] = <span class="lit-value">0</span>
+    }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> start..mid {
-        <span class="lit-keyword">var</span> diag=<span class="lit-value">0</span>
+        <span class="lit-keyword">var</span> diag = <span class="lit-value">0</span>
         <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> lo..hi {
-            <span class="lit-keyword">let</span> prev=forward[j+<span class="lit-value">1</span>]
-            forward[j+<span class="lit-value">1</span>]=left[i]==right[j]?diag+<span class="lit-value">1</span>:<span class="lit-call">max</span>(prev,forward[j])
-            diag=prev
+            <span class="lit-keyword">let</span> prev = forward[j + <span class="lit-value">1</span>]
+            forward[j + <span class="lit-value">1</span>] = left[i] == right[j] ? diag + <span class="lit-value">1</span> : <span class="lit-call">max</span>(prev, forward[j])
+            diag = prev
         }
     }
-    <span class="lit-keyword">var</span> i=end
-    <span class="lit-keyword">while</span> i&gt;mid {
-        i-=<span class="lit-value">1</span>
-        <span class="lit-keyword">var</span> diag=<span class="lit-value">0</span>
-        <span class="lit-keyword">var</span> j=hi
-        <span class="lit-keyword">while</span> j&gt;lo {
-            j-=<span class="lit-value">1</span>
-            <span class="lit-keyword">let</span> prev=backward[j]
-            backward[j]=left[i]==right[j]?diag+<span class="lit-value">1</span>:<span class="lit-call">max</span>(prev,backward[j+<span class="lit-value">1</span>])
-            diag=prev
+    <span class="lit-keyword">var</span> i = end
+    <span class="lit-keyword">while</span> i &gt; mid {
+        i -= <span class="lit-value">1</span>
+        <span class="lit-keyword">var</span> diag = <span class="lit-value">0</span>
+        <span class="lit-keyword">var</span> j = hi
+        <span class="lit-keyword">while</span> j &gt; lo {
+            j -= <span class="lit-value">1</span>
+            <span class="lit-keyword">let</span> prev = backward[j]
+            backward[j] = left[i] == right[j] ? diag + <span class="lit-value">1</span> : <span class="lit-call">max</span>(prev, backward[j + <span class="lit-value">1</span>])
+            diag = prev
         }
     }
-    <span class="lit-keyword">var</span> cut=lo
-    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> lo+<span class="lit-value">1</span>..=hi {
-        <span class="lit-keyword">if</span> forward[j]+backward[j]&gt;forward[cut]+backward[cut] {cut=j}
+    <span class="lit-keyword">var</span> cut = lo
+    <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> lo + <span class="lit-value">1</span>..=hi {
+        <span class="lit-keyword">if</span> forward[j] + backward[j] &gt; forward[cut] + backward[cut] {
+            cut = j
+        }
     }
-    <span class="lit-call">split</span>(start,mid,lo,cut)
-    <span class="lit-call">split</span>(mid,end,cut,hi)
+    <span class="lit-call">split</span>(start, mid, lo, cut)
+    <span class="lit-call">split</span>(mid, end, cut, hi)
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">compare</span>(n:<span class="lit-type">int</span>,m:<span class="lit-type">int</span>){
-    matches=<span class="lit-value">0</span>
-    <span class="lit-call">split</span>(<span class="lit-value">0</span>,n,<span class="lit-value">0</span>,m)
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">compare</span>(n: <span class="lit-type">int</span>, m: <span class="lit-type">int</span>) {
+    matches = <span class="lit-value">0</span>
+    <span class="lit-call">split</span>(<span class="lit-value">0</span>, n, <span class="lit-value">0</span>, m)
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools</code></pre></div>
       <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/veyra/tree/main/packages/tools">Package sources ↗</a> · <a href="../downloads/veyra-0.1.1-packages.zip">npm archives ↓</a></p></details>

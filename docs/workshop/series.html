@@ -85,64 +85,101 @@ samples.<span class="lit-call">range</span>()   <span class="lit-comment">// max
 samples.<span class="lit-call">window</span>(<span class="lit-value">2</span>) <span class="lit-comment">// two columns with original peak indices</span></code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>series.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A segment tree of extrema indices. -1 denotes a gap. Each plotted</span>
 <span class="lit-comment">// column carries the number of missing samples and the exact peak offsets.</span>
-<span class="lit-keyword">const</span> CAP=<span class="lit-value">1024</span>
-<span class="lit-keyword">const</span> BINS=<span class="lit-value">1024</span>
-<span class="lit-keyword">buffer</span> value:<span class="lit-type">double</span>[CAP]
-<span class="lit-keyword">field</span> tree[CAP*<span class="lit-value">2</span>] { lo:<span class="lit-type">int</span>,hi:<span class="lit-type">int</span>,gaps:<span class="lit-type">int</span> }
-<span class="lit-keyword">field</span> bins[BINS] { lo:<span class="lit-type">int</span>,hi:<span class="lit-type">int</span>,gaps:<span class="lit-type">int</span> }
-<span class="lit-keyword">state</span> size=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> root=<span class="lit-value">0</span>
-<span class="lit-keyword">state</span> low=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> high=-<span class="lit-value">1</span>
-<span class="lit-keyword">state</span> missing=<span class="lit-value">0</span>
-<span class="lit-keyword">fn</span> <span class="lit-call">lower</span>(a:<span class="lit-type">int</span>,b:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">if</span> a&lt;<span class="lit-value">0</span> {<span class="lit-keyword">return</span> b}
-    <span class="lit-keyword">if</span> b&lt;<span class="lit-value">0</span> {<span class="lit-keyword">return</span> a}
-    <span class="lit-keyword">if</span> value[a]==value[b] {<span class="lit-keyword">return</span> <span class="lit-call">min</span>(a,b)}
-    <span class="lit-keyword">return</span> value[a]&lt;value[b]?a:b
+<span class="lit-keyword">const</span> CAP = <span class="lit-value">1024</span>
+<span class="lit-keyword">const</span> BINS = <span class="lit-value">1024</span>
+
+<span class="lit-keyword">buffer</span> value: <span class="lit-type">double</span>[CAP]
+
+<span class="lit-keyword">field</span> tree[CAP * <span class="lit-value">2</span>] { lo: <span class="lit-type">int</span>, hi: <span class="lit-type">int</span>, gaps: <span class="lit-type">int</span> }
+<span class="lit-keyword">field</span> bins[BINS] { lo: <span class="lit-type">int</span>, hi: <span class="lit-type">int</span>, gaps: <span class="lit-type">int</span> }
+
+<span class="lit-keyword">state</span> size = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> root = <span class="lit-value">0</span>
+<span class="lit-keyword">state</span> low = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> high = -<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> missing = <span class="lit-value">0</span>
+
+<span class="lit-keyword">fn</span> <span class="lit-call">lower</span>(a: <span class="lit-type">int</span>, b: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> a &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> b
+    }
+    <span class="lit-keyword">if</span> b &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> a
+    }
+    <span class="lit-keyword">if</span> value[a] == value[b] {
+        <span class="lit-keyword">return</span> <span class="lit-call">min</span>(a, b)
+    }
+    <span class="lit-keyword">return</span> value[a] &lt; value[b] ? a : b
 }
-<span class="lit-keyword">fn</span> <span class="lit-call">upper</span>(a:<span class="lit-type">int</span>,b:<span class="lit-type">int</span>)-&gt;<span class="lit-type">int</span> {
-    <span class="lit-keyword">if</span> a&lt;<span class="lit-value">0</span> {<span class="lit-keyword">return</span> b}
-    <span class="lit-keyword">if</span> b&lt;<span class="lit-value">0</span> {<span class="lit-keyword">return</span> a}
-    <span class="lit-keyword">if</span> value[a]==value[b] {<span class="lit-keyword">return</span> <span class="lit-call">min</span>(a,b)}
-    <span class="lit-keyword">return</span> value[a]&gt;value[b]?a:b
+
+<span class="lit-keyword">fn</span> <span class="lit-call">upper</span>(a: <span class="lit-type">int</span>, b: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> a &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> b
+    }
+    <span class="lit-keyword">if</span> b &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> a
+    }
+    <span class="lit-keyword">if</span> value[a] == value[b] {
+        <span class="lit-keyword">return</span> <span class="lit-call">min</span>(a, b)
+    }
+    <span class="lit-keyword">return</span> value[a] &gt; value[b] ? a : b
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">build</span>(n:<span class="lit-type">int</span>){
-    size=n root=<span class="lit-value">1</span>
-    <span class="lit-keyword">while</span> root&lt;n {root*=<span class="lit-value">2</span>}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">build</span>(n: <span class="lit-type">int</span>) {
+    size = n
+    root = <span class="lit-value">1</span>
+    <span class="lit-keyword">while</span> root &lt; n {
+        root *= <span class="lit-value">2</span>
+    }
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..root {
-        <span class="lit-keyword">let</span> valid=i&lt;n &amp;&amp; value[i]==value[i]
-        tree[root+i].lo=valid?i:-<span class="lit-value">1</span>
-        tree[root+i].hi=tree[root+i].lo
-        tree[root+i].gaps=valid?<span class="lit-value">0</span>:<span class="lit-value">1</span>
+        <span class="lit-keyword">let</span> valid = i &lt; n &amp;&amp; value[i] == value[i]
+        tree[root + i].lo = valid ? i : -<span class="lit-value">1</span>
+        tree[root + i].hi = tree[root + i].lo
+        tree[root + i].gaps = valid ? <span class="lit-value">0</span> : <span class="lit-value">1</span>
     }
-    <span class="lit-keyword">var</span> i=root-<span class="lit-value">1</span>
-    <span class="lit-keyword">while</span> i&gt;<span class="lit-value">0</span> {
-        tree[i].lo=<span class="lit-call">lower</span>(tree[i*<span class="lit-value">2</span>].lo,tree[i*<span class="lit-value">2</span>+<span class="lit-value">1</span>].lo)
-        tree[i].hi=<span class="lit-call">upper</span>(tree[i*<span class="lit-value">2</span>].hi,tree[i*<span class="lit-value">2</span>+<span class="lit-value">1</span>].hi)
-        tree[i].gaps=tree[i*<span class="lit-value">2</span>].gaps+tree[i*<span class="lit-value">2</span>+<span class="lit-value">1</span>].gaps
-        i-=<span class="lit-value">1</span>
-    }
-}
-<span class="lit-keyword">fn</span> <span class="lit-call">include</span>(i:<span class="lit-type">int</span>){
-    low=<span class="lit-call">lower</span>(low,tree[i].lo)
-    high=<span class="lit-call">upper</span>(high,tree[i].hi)
-    missing+=tree[i].gaps
-}
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">range</span>(start:<span class="lit-type">int</span>,end:<span class="lit-type">int</span>){
-    <span class="lit-keyword">var</span> i=root+start <span class="lit-keyword">var</span> j=root+end
-    low=-<span class="lit-value">1</span> high=-<span class="lit-value">1</span> missing=<span class="lit-value">0</span>
-    <span class="lit-keyword">while</span> i&lt;j {
-        <span class="lit-call">if</span> (i&amp;<span class="lit-value">1</span>)!=<span class="lit-value">0</span> {<span class="lit-call">include</span>(i) i+=<span class="lit-value">1</span>}
-        <span class="lit-call">if</span> (j&amp;<span class="lit-value">1</span>)!=<span class="lit-value">0</span> {j-=<span class="lit-value">1</span> <span class="lit-call">include</span>(j)}
-        i&gt;&gt;=<span class="lit-value">1</span> j&gt;&gt;=<span class="lit-value">1</span>
+    <span class="lit-keyword">var</span> i = root - <span class="lit-value">1</span>
+    <span class="lit-keyword">while</span> i &gt; <span class="lit-value">0</span> {
+        tree[i].lo = <span class="lit-call">lower</span>(tree[i * <span class="lit-value">2</span>].lo, tree[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].lo)
+        tree[i].hi = <span class="lit-call">upper</span>(tree[i * <span class="lit-value">2</span>].hi, tree[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].hi)
+        tree[i].gaps = tree[i * <span class="lit-value">2</span>].gaps + tree[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].gaps
+        i -= <span class="lit-value">1</span>
     }
 }
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">window</span>(start:<span class="lit-type">int</span>,end:<span class="lit-type">int</span>,width:<span class="lit-type">int</span>){
-    <span class="lit-keyword">let</span> delta=<span class="lit-type">double</span>(end-start)/<span class="lit-type">double</span>(width)
+
+<span class="lit-keyword">fn</span> <span class="lit-call">include</span>(i: <span class="lit-type">int</span>) {
+    low = <span class="lit-call">lower</span>(low, tree[i].lo)
+    high = <span class="lit-call">upper</span>(high, tree[i].hi)
+    missing += tree[i].gaps
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">range</span>(start: <span class="lit-type">int</span>, end: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">var</span> i = root + start
+    <span class="lit-keyword">var</span> j = root + end
+    low = -<span class="lit-value">1</span>
+    high = -<span class="lit-value">1</span>
+    missing = <span class="lit-value">0</span>
+    <span class="lit-keyword">while</span> i &lt; j {
+        <span class="lit-call">if</span> (i &amp; <span class="lit-value">1</span>) != <span class="lit-value">0</span> {
+            <span class="lit-call">include</span>(i)
+            i += <span class="lit-value">1</span>
+        }
+        <span class="lit-call">if</span> (j &amp; <span class="lit-value">1</span>) != <span class="lit-value">0</span> {
+            j -= <span class="lit-value">1</span>
+            <span class="lit-call">include</span>(j)
+        }
+        i &gt;&gt;= <span class="lit-value">1</span>
+        j &gt;&gt;= <span class="lit-value">1</span>
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">window</span>(start: <span class="lit-type">int</span>, end: <span class="lit-type">int</span>, width: <span class="lit-type">int</span>) {
+    <span class="lit-keyword">let</span> delta = <span class="lit-type">double</span>(end - start) / <span class="lit-type">double</span>(width)
     <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">0</span>..width {
-        <span class="lit-call">range</span>(start+<span class="lit-type">int</span>(<span class="lit-call">floor</span>(<span class="lit-type">double</span>(i)*delta)),i==width-<span class="lit-value">1</span>?end:start+<span class="lit-type">int</span>(<span class="lit-call">floor</span>(<span class="lit-type">double</span>(i+<span class="lit-value">1</span>)*delta)))
-        bins[i].lo=low bins[i].hi=high bins[i].gaps=missing
+        <span class="lit-call">range</span>(start + <span class="lit-type">int</span>(<span class="lit-call">floor</span>(<span class="lit-type">double</span>(i) * delta)), i == width -
+                <span class="lit-value">1</span> ? end : start + <span class="lit-type">int</span>(<span class="lit-call">floor</span>(<span class="lit-type">double</span>(i + <span class="lit-value">1</span>) * delta)))
+        bins[i].lo = low
+        bins[i].hi = high
+        bins[i].gaps = missing
     }
 }</code></pre></div></details>
       <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools</code></pre></div>

@@ -1,106 +1,129 @@
 // Integer translation, with a robust patch score and an exact overlap count.
 // Frames are interleaved RGBA. No temporary canvas is needed during alignment.
-const W=720
-const H=405
-const STRIDE=W*H*4
-buffer shots:byte[8*STRIDE]
-buffer composite:byte[STRIDE]
-buffer reference:byte[STRIDE]
-field move[8] {dx:int,dy:int,loss:real}
-state rms=0.0
-state total=8
-state used=8
-state aligned=true
-state simulated=true
-state noise=32
-state seed=3517
+const W = 720
+const H = 405
+const STRIDE = W * H * 4
 
-fn random()->int{
-    seed=seed*1664525+1013904223
-    return seed>>>24
+buffer shots: byte[8 * STRIDE]
+buffer composite: byte[STRIDE]
+buffer reference: byte[STRIDE]
+
+field move[8] { dx: int, dy: int, loss: real }
+
+state rms = 0.0
+state total = 8
+state used = 8
+state aligned = true
+state simulated = true
+state noise = 32
+state seed = 3517
+
+fn random() -> int {
+    seed = seed * 1664525 + 1013904223
+    return seed >>> 24
 }
-fn shifted(i:int,x:int,y:int)->int=4*(clamp(x,0,W-1)+clamp(y,0,H-1)*W)+i*STRIDE
 
-pub fn synth(grain:int) {
-    simulated=true total=8 seed=7876 noise=clamp(grain,0,48)
+fn shifted(i: int, x: int, y: int) -> int =
+    4 * (clamp(x, 0, W - 1) + clamp(y, 0, H - 1) * W) + i * STRIDE
+
+pub fn synth(grain: int) {
+    simulated = true
+    total = 8
+    seed = 7876
+    noise = clamp(grain, 0, 48)
     each m in move {
-        let i=m.index
-        let dx=i==0?0:((i*5)%13)-6
-        let dy=i==0?0:((i*7)%11)-5
+        let i = m.index
+        let dx = i == 0 ? 0 : ((i * 5) % 13) - 6
+        let dy = i == 0 ? 0 : ((i * 7) % 11) - 5
         for y in 0..H {
             for x in 0..W {
-                let j=4*(x+y*W)+i*STRIDE
-                let r=shifted(0,x-dx,y-dy)
-                let n=((random()-128)*noise)>>7
+                let j = 4 * (x + y * W) + i * STRIDE
+                let r = shifted(0, x - dx, y - dy)
+                let n = ((random() - 128) * noise) >> 7
                 for k in 0..3 {
-                    let v=reference[r+k]*(255-noise*2)/255+noise
-                    shots[j+k]=clamp(v+n+((random()-127)>>4),0,255)
+                    let v = reference[r + k] * (255 - noise * 2) / 255 + noise
+                    shots[j + k] = clamp(v + n + ((random() - 127) >> 4), 0, 255)
                 }
-                shots[j+3]=255
+                shots[j + 3] = 255
             }
         }
     }
 }
 
-fn loss(i:int,dx:int,dy:int)->int{
-    let off=i*STRIDE+4*(dy*W+dx)
-    var error=0
-    var y=11
-    while y<H-10 {
-        var j=4*(y*W+12)+1
-        let end=4*(y*W+W-11)
-        while j<end {
-            let d=shots[j]-shots[j+off]
-            error+=min(d*d,8100)
-            j+=4*9
+fn loss(i: int, dx: int, dy: int) -> int {
+    let off = i * STRIDE + 4 * (dy * W + dx)
+    var error = 0
+    var y = 11
+    while y < H - 10 {
+        var j = 4 * (y * W + 12) + 1
+        let end = 4 * (y * W + W - 11)
+        while j < end {
+            let d = shots[j] - shots[j + off]
+            error += min(d * d, 8100)
+            j += 4 * 9
         }
-        y+=7
+        y += 7
     }
     return error
 }
-pub fn register(n:int,fromCamera:bool){
-    total=clamp(n,1,8)
-    simulated=!fromCamera
+
+pub fn register(n: int, fromCamera: bool) {
+    total = clamp(n, 1, 8)
+    simulated = !fromCamera
     for i in 0..total {
-        var best=loss(i,0,0)
-        move[i].dx=0 move[i].dy=0
-        if i>0 {
+        var best = loss(i, 0, 0)
+        move[i].dx = 0
+        move[i].dy = 0
+        if i > 0 {
             for dy in -8..=8 {
                 for dx in -8..=8 {
-                    let v=loss(i,dx,dy)
-                    if v<best {best=v move[i].dx=dx move[i].dy=dy}
+                    let v = loss(i, dx, dy)
+                    if v < best {
+                        best = v
+                        move[i].dx = dx
+                        move[i].dy = dy
+                    }
                 }
             }
         }
-        move[i].loss=real(best)
+        move[i].loss = real(best)
     }
 }
-pub fn stack(n:int,align:bool) {
-    used=clamp(n,1,total)
-    aligned=align
-    var metric=0.0f64
+
+pub fn stack(n: int, align: bool) {
+    used = clamp(n, 1, total)
+    aligned = align
+    var metric = 0.0f64
     for y in 0..H {
         for x in 0..W {
-            var r=0 var g=0 var b=0 var num=0
-            let dst=4*(y*W+x)
+            var r = 0
+            var g = 0
+            var b = 0
+            var num = 0
+            let dst = 4 * (y * W + x)
             for i in 0..used {
-                let u=align?x+move[i].dx:x
-                let v=align?y+move[i].dy:y
-                if u<0 || u>=W || v<0 || v>=H {continue}
-                let src=i*STRIDE+4*(u+v*W)
-                r+=shots[src] g+=shots[src+1] b+=shots[src+2] num+=1
+                let u = align ? x + move[i].dx : x
+                let v = align ? y + move[i].dy : y
+                if u < 0 || u >= W || v < 0 || v >= H {
+                    continue
+                }
+                let src = i * STRIDE + 4 * (u + v * W)
+                r += shots[src]
+                g += shots[src + 1]
+                b += shots[src + 2]
+                num += 1
             }
-            composite[dst]=(r+num/2)/num
-            composite[dst+1]=(g+num/2)/num
-            composite[dst+2]=(b+num/2)/num
-            composite[dst+3]=255
+            composite[dst] = (r + num / 2) / num
+            composite[dst + 1] = (g + num / 2) / num
+            composite[dst + 2] = (b + num / 2) / num
+            composite[dst + 3] = 255
             if simulated {
                 for k in 0..3 {
-                    let target=reference[dst+k]*(255-noise*2)/255+noise
-                    metric+=double(sqr(target-composite[dst+k]))
+                    let target = reference[dst + k] * (255 - noise * 2) / 255 + noise
+                    metric += double(sqr(target - composite[dst + k]))
                 }
             }
         }
     }
-    rms=real(sqrt(metric/double(W*H*3)))
+    rms = real(sqrt(metric / double(W * H * 3)))
 }
