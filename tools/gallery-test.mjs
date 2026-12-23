@@ -69,10 +69,10 @@ async function check(meta, mobile) {
     })
     await page.screenshot({ path: '.tmp/gallery/' + tag + '.png' })
     if (has('cover') && !mobile) {
-      mkdirSync('docs/assets', { recursive: true })
+      mkdirSync('web/static/assets', { recursive: true })
       await page
         .locator('#area')
-        .screenshot({ path: 'docs/assets/' + meta.id + '.jpg', type: 'jpeg', quality: 88 })
+        .screenshot({ path: 'web/static/assets/' + meta.id + '.jpg', type: 'jpeg', quality: 88 })
     }
     await page.click('#code')
     assert.ok((await page.locator('#program').textContent()).includes('fn '))

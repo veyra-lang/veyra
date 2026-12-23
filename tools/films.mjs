@@ -6,7 +6,7 @@ import { program } from './brand.mjs'
 import { motion, cuts } from '../brand/motion.mjs'
 
 const k = motion(program),
-  folder = 'docs/mark/'
+  folder = 'web/static/mark/'
 mkdirSync(folder, { recursive: true })
 const frame = (i, t) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="400" viewBox="-360 -200 720 400" overflow="hidden">${k.frame(i, t)}</svg>`

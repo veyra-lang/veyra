@@ -10,10 +10,14 @@ import { buildCases } from '../web/case/build.mjs'
 import { buildCharts } from '../web/benchmarks/build.mjs'
 import { buildWorkshop } from '../web/workshop/build.mjs'
 import { buildMotion } from './motion.mjs'
-import { readdirSync } from 'node:fs'
+import { readdirSync, cpSync } from 'node:fs'
 import { verifyExamples } from './doc-examples.mjs'
 export async function site() {
   verifyExamples()
+  cpSync('web/static', 'docs', {
+    recursive: true,
+    filter: path => !path.split(/[\\/]/).at(-1).startsWith('.'),
+  })
   await common()
   await buildGuide()
   await landing(chapters.map(c => c[0]))

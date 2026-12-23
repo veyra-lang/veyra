@@ -10,7 +10,7 @@ import tarfile
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-roots = "bench brand docs editor examples gallery game manual packages results src tests tools web".split()
+roots = "bench brand compiler docs editor examples gallery game manual packages results src tests tools web".split()
 top = ".gitignore .gitattributes package.json package-lock.json README.md SECURITY.md LICENSE THIRD_PARTY.md CONTRIBUTING.md".split()
 paths = [root / name for name in top] + [path for folder in roots for path in (root / folder).rglob("*")
                                          if not set(path.parts) & {"__pycache__", "node_modules", ".tmp"}]

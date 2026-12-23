@@ -127,6 +127,12 @@ export const chapters = [
     'Language features, ecosystem trade-offs and what is missing.',
   ],
   [
+    'repository',
+    'Repository map',
+    'Evaluation',
+    'Find the code behind a demo, follow the package boundaries and check a clean site build.',
+  ],
+  [
     'verification',
     'Release checks',
     'Evaluation',

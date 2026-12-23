@@ -329,9 +329,9 @@ if (!test && (!ids.length || args.includes('--join'))) {
     ],
     { cwd: out, stdio: 'inherit' },
   )
-  mkdir('docs/tour', { recursive: true })
+  mkdir('web/static/tour', { recursive: true })
   mkdir('dist/press', { recursive: true })
-  copy(out + '/play-frame.jpg', 'docs/tour/poster.jpg')
+  copy(out + '/play-frame.jpg', 'web/static/tour/poster.jpg')
   copy(out + '/veyra.mp4', 'dist/press/veyra-master.mp4')
   execFileSync(
     ffmpeg,
@@ -364,9 +364,9 @@ if (!test && (!ids.length || args.includes('--join'))) {
       '60',
       '-movflags',
       '+faststart',
-      'docs/tour/veyra.mp4',
+      'web/static/tour/veyra.mp4',
     ],
     { stdio: 'inherit' },
   )
-  console.log('Finished', 'docs/tour/veyra.mp4')
+  console.log('Finished', 'web/static/tour/veyra.mp4')
 }

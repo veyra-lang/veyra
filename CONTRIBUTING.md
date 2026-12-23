@@ -16,7 +16,11 @@ npm run test:links
 npm start
 ```
 
-Open the address printed by `npm start`. The development server listens on 127.0.0.1. The published tree is `docs/`. Edit the sources under `web/`, `manual/`, `game/`, `gallery/` and `brand/`, then rebuild. A plain checkout includes the benchmark data, sample weights, gallery covers, original animation exports and release archives.
+Open the address printed by `npm start`. The server binds to 127.0.0.1. A checkout includes the benchmark data, example weights, covers, video and release kits. The build writes to an ignored `docs/` folder. GitHub Pages serves the [gh-pages branch](https://github.com/veyra-lang/veyra/tree/gh-pages). You can build and test locally without permission to publish.
+
+## Where a change belongs
+
+Start with the [repository map](manual/repository.md). Change language rules, tests, guides and examples together when a rule affects all four. Keep generated pages out of source commits. Run `npm run check:layout` to check imports and package boundaries. Run `npm run check:pages` to test a clean build of the latest local commit. The latter uses a temporary checkout. It never pushes to GitHub.
 
 ## A compiler change
 

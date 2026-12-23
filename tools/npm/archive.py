@@ -9,8 +9,10 @@ from sys import executable
 
 run([executable, "tools/npm/inspect.py"], check=True)
 src = Path("dist/npm")
-dst = Path("docs/downloads")
-dst.mkdir(parents=True, exist_ok=True)
+dst = Path("web/static/downloads")
+destinations = (dst, Path("docs/downloads"))
+for folder in destinations:
+    folder.mkdir(parents=True, exist_ok=True)
 manifest = json.loads((src / "manifest.json").read_text())
 version = json.loads(Path("package.json").read_text())["version"]
 release_info = json.loads(Path("tools/npm/release.json").read_text())
@@ -64,11 +66,13 @@ release = {name: all_files[name] for name in names}
 release[zip_name] = buffer.getvalue()
 release[f"veyra-{kit}-SHA256SUMS.txt"] = checksums(release)
 release[f"veyra-{kit}-manifest.json"] = all_files["manifest.json"]
-for name, data in release.items():
-    path = dst / name
-    if path.exists() and path.read_bytes() != data:
-        raise ValueError(f"{name} already exists with different bytes. Bump the relevant release version.")
-for name, data in release.items():
-    if not (dst / name).exists():
-        (dst / name).write_bytes(data)
+for folder in destinations:
+    for name, data in release.items():
+        path = folder / name
+        if path.exists() and path.read_bytes() != data:
+            raise ValueError(f"{path} already exists with different bytes. Bump the relevant release version.")
+for folder in destinations:
+    for name, data in release.items():
+        if not (folder / name).exists():
+            (folder / name).write_bytes(data)
 print(zip_name, (dst / zip_name).stat().st_size, "bytes")

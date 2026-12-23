@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 const stage = '.tmp/editor'
 mkdirSync(stage, { recursive: true })
-mkdirSync('docs/downloads', { recursive: true })
+mkdirSync('web/static/downloads', { recursive: true })
 for (const file of ['package.json', 'README.md', 'syntax.json', 'language.json'])
   copyFileSync('editor/' + file, stage + '/' + file)
 copyFileSync('LICENSE', stage + '/LICENSE')
@@ -19,6 +19,8 @@ await build({
 })
 execFileSync(
   process.env.VSCE || 'vsce',
-  ['package', '--no-dependencies', '--out', resolve('docs/downloads/veyra.vsix')],
+  ['package', '--no-dependencies', '--out', resolve('web/static/downloads/veyra.vsix')],
   { cwd: stage, stdio: 'inherit' },
 )
+mkdirSync('docs/downloads', { recursive: true })
+copyFileSync('web/static/downloads/veyra.vsix', 'docs/downloads/veyra.vsix')

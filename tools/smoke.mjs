@@ -165,8 +165,8 @@ async function desktop() {
   await page.evaluate(() => window.demo.draw())
   await shot('photo')
   if (has('cover')) {
-    mkdirSync('docs/assets', { recursive: true })
-    await page.screenshot({ path: 'docs/assets/play.jpg', type: 'jpeg', quality: 90 })
+    mkdirSync('web/static/assets', { recursive: true })
+    await page.screenshot({ path: 'web/static/assets/play.jpg', type: 'jpeg', quality: 90 })
   }
   await click('#leavePhoto')
   await click('#menu')

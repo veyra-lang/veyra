@@ -43,8 +43,8 @@ try {
             ]),
           ),
         )
-        await p.locator('.island').screenshot({ path: 'docs/assets/island.png' })
-        await p.locator('.hero').screenshot({ path: 'docs/assets/share.png' })
+        await p.locator('.island').screenshot({ path: 'web/static/assets/island.png' })
+        await p.locator('.hero').screenshot({ path: 'web/static/assets/share.png' })
       }
     }
     await p.close()
