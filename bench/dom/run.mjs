@@ -1,18 +1,22 @@
 import {chromium,webkit} from 'playwright-core'
 import {writeFileSync as write,readFileSync as read} from 'node:fs'
 import {cpus,arch,platform,release} from 'node:os'
-import {bundle} from '../../tools/build.mjs'
 import assert from 'node:assert/strict'
+import {domBundle,prev} from './bundle.mjs'
 
-const source=await bundle('bench/dom/client.mjs',{'process.env.NODE_ENV':'"production"'})
+const source=await domBundle()
 const quick=process.argv.includes('--quick')
-const sizes=quick?[120]:[120,1200],rounds=quick?3:21,frames=quick?0:21
+const sizes=quick?[1200]:[120,1200],rounds=quick?6:36,frames=quick?0:21
 const report={when:new Date().toISOString(),cpu:cpus()[0]?.model,os:[platform(),arch(),release()].join(' '),
+  baseline:prev.integrity,previous:prev.version,veyra:'0.1.2',
   react:JSON.parse(read('node_modules/react-dom/package.json')).version,rounds,frames,unit:'ms',
   definitions:'commit = root creation (mount only), element creation, reconciliation and synchronous DOM commit. ms = commit plus forced layout. moves = existing list items added again in a separate observed run. nextFrame = [ms, time until next requestAnimationFrame] on right rotations, no paint guarantee.',
   engines:[]}
-const median=values=>values.slice().sort((a,b)=>a-b)[values.length>>1]
-for(const type of [chromium,webkit]){
+const median=values=>{
+  const v=values.slice().sort((a,b)=>a-b)
+  return (v[v.length>>1]+v[(v.length-1)>>1])/2
+}
+for(const type of (quick?[chromium]:[chromium,webkit])){
   const browser=await type.launch({headless:true})
   try{
     const page=await browser.newPage({viewport:{width:1280,height:800}})
@@ -22,13 +26,14 @@ for(const type of [chromium,webkit]){
     await page.addScriptTag({content:source})
     const tests=[]
     for(const size of sizes){
-      const test=await page.evaluate(args=>window.run(...args),[size,rounds,size===sizes.at(-1)?frames:0])
+      const test=await page.evaluate(args=>window.runVeyraLists(...args),[size,rounds,size===sizes.at(-1)?frames:0])
       tests.push(test)
-      console.log(type.name(),size,'rows / Veyra, React DOM, TypeScript (ms / moves)')
+      console.log(type.name(),size,'rows / Veyra, React DOM, TypeScript, Rows, ClassicTS, Previous (layout ms / commit ms / moves)')
       for(const row of test.results){
         for(const v of Object.values(row.versions))assert.equal(v.ms.length,rounds)
-        assert.equal(row.versions.Veyra.moves,row.versions.TypeScript.moves)
-        console.log(row.name,...Object.values(row.versions).map(s=>median(s.ms).toFixed(2)+'/'+s.moves))
+        for(const entry of ['Veyra','Previous','ClassicTS','Rows'])
+          assert.equal(row.versions[entry].moves,row.versions.TypeScript.moves,entry+' '+row.name)
+        console.log(row.name,...Object.values(row.versions).map(s=>median(s.ms).toFixed(3)+'/'+median(s.commit).toFixed(3)+'/'+s.moves))
       }
       if(frames&&size===sizes.at(-1))console.log('Frame callback',Object.values(test.nextFrame).map(a=>median(a.map(r=>r[1]))))
       assert.deepEqual(errors,[])
@@ -36,4 +41,4 @@ for(const type of [chromium,webkit]){
     report.engines.push({name:type.name(),version:browser.version(),tests})
   }finally{await browser.close()}
 }
-if(!quick)write('results/dom.json',JSON.stringify(report,null,2)+'\n')
+if(!quick)write('results/dom-0.1.2.json',JSON.stringify(report,null,2)+'\n')

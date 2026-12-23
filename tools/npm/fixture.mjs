@@ -61,7 +61,14 @@ console.log(demo.main(),create().main(5),item.value,first.accept(3),sum.get(2),a
 export const app=<><VirtualList label="Items" count={12} renderItem={i=>String(i)} />
   <PointCloud label="A" description="One point." x={[1]} y={[1]} domain={[0,2,0,2]}/></>`)
   file('simple.tsx',`/** @jsxImportSource @veyra-lang/react */
-import {useState} from '@veyra-lang/react/dom'
+import {useState,createRows} from '@veyra-lang/react/dom'
+export function records(host:HTMLUListElement){
+  const list=createRows<{id:number,name:string}>(host,{key:r=>r.id,text:r=>r.name,keyAttribute:'data-id'})
+  list.render([{id:1,name:'First'}])
+  list.columns(Int32Array.of(7,8),[1,2])
+  list.write([0],['Updated'])
+  return list
+}
 export function Badge({n}:{n:number}){const [v,set]=useState(n);return <button onClick={()=>set(x=>x+1)}>{v}</button>}
 export const app=<Badge n={3}/>`)
   file('vite.config.ts',`import {defineConfig} from 'vite'

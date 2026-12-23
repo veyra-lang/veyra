@@ -4,6 +4,7 @@ import {mkdirSync,readFileSync as read,writeFileSync as write,copyFileSync as co
 import {dirname} from 'node:path'
 import {withBrand} from '../../tools/brand.mjs'
 import {bundle,text,inline} from '../../tools/build.mjs'
+import {release} from '../../tools/npm/manifests.mjs'
 import {version} from '../../src/index.mjs'
 import {displaySource} from '../../tools/style.mjs'
 export const url='https://veyra-lang.github.io/veyra/'
@@ -55,7 +56,7 @@ export function page(path,{title,description,active='',body,styles='',head='',js
 </div></header>
 <main id="content">${body}</main>
 <footer class="frame site-footer"><div><a class="wordmark" href="${home}"><!--MARK-->VEYRA</a><small>${version} · Preview</small></div>
-<nav aria-label="Project links"><a href="${prefix}downloads/veyra-${version}-packages.zip" download>npm kit ↓</a><a href="${link('mark/')}">Motion</a><a href="${prefix}llms.txt">llms.txt</a><a href="${prefix}LICENSE.txt">MITNC-1.0</a><a href="${prefix}assets/fonts.txt">Fonts</a>${github}</nav></footer>
+<nav aria-label="Project links"><a href="${prefix}downloads/veyra-${release.kit}-packages.zip" download>npm kit ↓</a><a href="${link('mark/')}">Motion</a><a href="${prefix}llms.txt">llms.txt</a><a href="${prefix}LICENSE.txt">MITNC-1.0</a><a href="${prefix}assets/fonts.txt">Fonts</a>${github}</nav></footer>
 <script src="${prefix}assets/site.js"></script>${js?'<script>'+inline(js)+'</script>':''}</body></html>`
   file(path,protect(withBrand(markup)))
 }

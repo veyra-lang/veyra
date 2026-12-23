@@ -13,7 +13,7 @@ npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.1.
 npx veyra --version
 ```
 
-The URL installs the exact npm archive served with this guide. Its [digest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-SHA256SUMS.txt) and [file manifest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-manifest.json) are available separately. The npm registry spelling is `@veyra-lang/veyra@0.1.1`. If your registry lists only a placeholder, use the direct link. For the other chapters, download the [complete package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-packages.zip) and install the listed tarballs together as described in `INSTALL.txt`.
+The URL installs the exact npm archive served with this guide. Its [digest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-SHA256SUMS.txt) and [file manifest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-manifest.json) are available separately. The npm registry spelling is `@veyra-lang/veyra@0.1.1`. If your registry lists only a placeholder, use the direct link. For the other chapters, download the [complete package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.2-packages.zip) and install the listed tarballs together as described in `INSTALL.txt`. Package kit 0.1.2 includes the 0.1.2 renderer. The compiler and the other four packages are still at 0.1.1.
 
 Save the following program as `flight.vey`. It moves three bodies by a quarter of a second and returns the position of the last one.
 

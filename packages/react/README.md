@@ -34,3 +34,25 @@ For full React trees, the hooks above use React's own scheduler and server snaps
 Pass new coordinate arrays to `PointCloud` when the data changes. For arrays mutated in place, pass a changing `version` prop on the next React render. The [DOM comparison](https://veyra-lang.github.io/veyra/benchmarks/dom.html) shows when keyed planning saves work and when it costs more than a direct update.
 
 [Live examples](https://veyra-lang.github.io/veyra/workshop/) · [MITNC-1.0](https://github.com/veyra-lang/veyra/blob/main/LICENSE)
+
+## Keyed text rows in 0.1.2
+
+For a fixed template such as a score list or a queue, `createRows` keeps one ordinary HTML element per record. Keys are unique signed 32-bit integers. Each render reads all the input records. Label changes update existing text nodes.
+
+```ts
+import {createRows} from '@veyra-lang/react/dom'
+
+const scores = createRows<{id: number, name: string}>(
+    document.querySelector('ol')!,
+    {key: r => r.id, text: r => r.name, keyAttribute: 'data-id'}
+)
+
+scores.render([{id: 3, name: 'Ash'}, {id: 7, name: 'Pine'}])
+scores.columns(Int32Array.of(7, 3), ['Pine', 'Ash']) // move one element
+scores.write([1], ['Cedar'])                       // edit position 1
+scores.unmount()
+```
+
+`columns(keys, labels)` accepts typed arrays from a Veyra module. It snapshots both arrays so they can be filled again. `write(positions, labels)` checks all positions before editing the current order. Positions are zero-based. The maximum row count is 1,048,576. Rendering that many HTML nodes is expensive. Use `VirtualList` for a scrolling viewport. Keep nested markup, per-row hooks, refs and mixed tag names in the JSX renderer.
+
+The release uses `@veyra-lang/veyra@0.1.1`. See the [package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.2-packages.zip) for the exact tarballs.

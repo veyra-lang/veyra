@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process'
 import {mkdirSync} from 'node:fs'
 
 export async function buildCharts(){
-  buildDOM()
+  await buildDOM()
   const data=JSON.parse(text('results/atlas.json')),micro=JSON.parse(text('results/measurements.json'))
   const tasks=JSON.parse(text('bench/atlas/generated/tasks.json'))
   const fixtures=JSON.parse(text('bench/atlas/generated/fixtures.json'))

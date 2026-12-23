@@ -16,7 +16,7 @@ const sizes={
   atlas:[128,4096],
   rig:[64,1024,16384],
   profile:[256,8192,131072],
-  keys:column,height:column,scene:column
+  keys:[128,256,512,1024,2048,4096,...column.slice(3)],height:column,scene:column
 }
 for(const folder of ['packages/tools','packages/react']){
 mkdirSync(folder+'/gen',{recursive:true})
@@ -24,7 +24,7 @@ for(const file of readdirSync(folder+'/kernels').filter(f=>f.endsWith('.vey')).s
   const id=file.slice(0,-4),input=read(folder+'/kernels/'+file,'utf8')
   const variants=sizes[id].map(spec=>{
     const [cap,rows=cap]=Array.isArray(spec)?spec:[spec]
-    const src=input.replace(/^const CAP=\d+$/m,'const CAP='+cap).replace(/^const ROWS=\d+$/m,'const ROWS='+rows)
+    const src=input.replace(/^const CAP\s*=\s*\d+$/m,'const CAP='+cap).replace(/^const ROWS=\d+$/m,'const ROWS='+rows)
       .replace(/^const BINS=.*$/m,'const BINS='+Math.min(8192,cap))
     const {bytes}=compile(src,{file,simd:false})
     return [cap,rows,Buffer.from(bytes).toString('base64')]

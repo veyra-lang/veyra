@@ -84,7 +84,7 @@ const tests=[
         assert.equal(await table.locator('.domrow').count(),10)
         if(metric==='moves'){
           const row=table.locator('.domrow').filter({hasText:'Move last to first'})
-          assert.deepEqual(await row.locator('.domstat>span:nth-child(2)').allTextContents(),['1',(n-1).toLocaleString('en-US'),'1'])
+          assert.deepEqual(await row.locator('.domstat:visible>span:nth-child(2)').allTextContents(),['1','1',(n-1).toLocaleString('en-US'),'1'])
         }
       }
     }

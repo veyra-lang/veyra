@@ -5,7 +5,7 @@ import {engine,integer,finite} from './runtime.mjs'
 
 export function planner(){
   let vm
-  return function plan(previous) {
+  function plan(previous) {
     const n=integer(previous.length,0,1048576)
     if(!vm||vm.capacity<n)vm=engine(keys,n)
     const {e,a}=vm
@@ -13,6 +13,8 @@ export function planner(){
     e.reconcile(n)
     return {moves:e.moves.value,inserts:e.inserts.value,keep:a.keep.slice(0,n)}
   }
+  plan.release=()=>{vm=undefined}
+  return plan
 }
 export function planKeys(before,after){
   const indices=new Map()
@@ -70,4 +72,45 @@ export function pointLayout(x,y){
     },
     pick:(x,y,radius=8)=>e.pick(finite(x),finite(y),size(radius))
   }
+}
+
+// The common scratch buffer is used synchronously with owned Int32Arrays.
+// Results are copied before the caller can run refs, hooks or DOM callbacks.
+let shared
+export function rowPlanner(){
+  let large
+  function match(before,after){
+    const m=before.length,n=after.length,count=Math.max(m,n)
+    integer(count,0,1048576)
+    if(count<=2048){
+      if(!shared||shared.capacity<count)shared=engine(keys,count)
+    }else if(!large||large.capacity<count)large=engine(keys,count)
+    const {e,a}=count<=2048?shared:large
+    a.before.set(before)
+    a.after.set(after)
+    const status=e.matchRows(m,n)
+    if(status<0)throw Error('Duplicate key')
+    if(!status){
+      // Probe bounds keep pathological distributions out of the hot loop.
+      const indices=new Map()
+      for(let j=0;j<m;j++){
+        if(indices.has(before[j]))throw Error('Duplicate key')
+        indices.set(before[j],j)
+      }
+      const seen=new Set(),live=new Uint8Array(m)
+      for(let i=0;i<n;i++){
+        const key=after[i]
+        if(seen.has(key))throw Error('Duplicate key')
+        seen.add(key)
+        const j=indices.get(key)??-1
+        a.old[i]=j
+        if(j>=0)live[j]=1
+      }
+      e.reconcile(n)
+      return {order:a.old.slice(0,n),live,keep:e.moves.value?a.keep.slice(0,n):null}
+    }
+    return {order:a.old.slice(0,n),live:a.live.slice(0,m),keep:e.moves.value?a.keep.slice(0,n):null}
+  }
+  match.release=()=>{large=undefined}
+  return match
 }

@@ -98,6 +98,77 @@ The host maps keys to previous positions. A Veyra kernel computes the longest in
 
 This independent renderer supports basic HTML, SVG, refs, function components with one root, state, reducers, memoisation, callbacks and effects. It has no React context, concurrent scheduling, Suspense, portals, server components or hydration. Use React DOM for these requirements. Do not mix the two hook implementations inside a component.
 
+A keyed fragment can group siblings without adding an HTML wrapper. Keys are local to their group. When you move the group, the children keep their own state. Refs attach before layout effects run, and child effects run before parent effects. Duplicate keys in a plain JSX subtree are rejected before it changes the host. A component can still throw during a commit. If updates already began, the renderer discards that tree so a later valid render can start cleanly.
+
+## A score list backed by Veyra
+
+Use `createRows` from `@veyra-lang/react@0.1.2` when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.
+
+```veyra
+// scores.vey
+buffer player: int[3]
+buffer score: int[3]
+
+pub fn start() {
+    player[0] = 15
+    player[1] = 27
+    player[2] = 41
+    score[0] = 810
+    score[1] = 770
+    score[2] = 740
+}
+
+pub fn bonus() {
+    score[1] += 15
+}
+
+test "bonus changes one position" {
+    start()
+    bonus()
+    assert score[1] == 785
+}
+```
+
+Place `<ol id="scores" aria-label="Player scores"></ol>` in the page. Compile `scores.vey` with `npx veyra build scores.vey -o scores.wasm` and serve the files from the same origin.
+
+```ts
+import {instantiate} from '@veyra-lang/veyra'
+import {createRows} from '@veyra-lang/react/dom'
+
+const source = await fetch('./scores.wasm')
+const vm = instantiate(new Uint8Array(await source.arrayBuffer()))
+const scores = createRows(document.querySelector<HTMLOListElement>('#scores')!, {
+    tag: 'li',
+    keyAttribute: 'data-player'
+})
+
+vm.call('start')
+const player = vm.arrays.player as Int32Array
+const score = vm.arrays.score as Int32Array
+scores.columns(player, score)
+
+vm.call('bonus')
+scores.write([1], score.subarray(1, 2))
+```
+
+Use `columns` for a complete snapshot, including a change in rank. It copies the values before returning, so Veyra can reuse both buffers. Pass up to 1,048,576 distinct signed 32-bit keys. `write` takes zero-based positions in the **current order**. A player ID may be unrelated to its current position. Call `scores.unmount()` when the owning view goes away.
+
+For object records, use the same component with two selectors.
+
+```ts
+const players = createRows<{id: number, name: string}>(host, {
+    tag: 'li',
+    key: player => player.id,
+    text: player => player.name
+})
+players.render([{id: 5, name: 'Willow'}, {id: 7, name: 'Pine'}])
+players.render([{id: 7, name: 'Pine'}, {id: 5, name: 'Willow'}])
+```
+
+Every record still has a real HTML element. A full update visits every record, even when only one label changed. Use `write` for known edits and a virtualised view for very large data sets. For rich components choose the JSX renderer. For server output and hydration use React DOM.
+
+Integer-key matching uses a bounded probe table in WebAssembly and falls back to a host map after 32 probes. The planner finds an increasing subsequence of old positions in destination order. Moving the remaining elements preserves the maximum number of existing positions. The browser moves existing elements atomically when possible. The fallback uses `insertBefore` and restores the active control and input selection. Focus events can still fire on this path.
+
 ## What to measure
 
 An algorithm can avoid scanning a million rows on one edit. It cannot remove the browser's costs for layout, painting and assistive technology. Measure the same inputs and visible result in production builds. Include startup, transfer and keyboard interactions. A React render measurement alone excludes part of the [render and commit cycle](https://react.dev/learn/render-and-commit).

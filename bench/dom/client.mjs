@@ -1,6 +1,18 @@
 import {renderers} from './renderers.ts'
 
-const makers=Object.entries(renderers)
+import {createElement as h,createRoot} from 'previous:dom.mjs'
+
+const previous=host=>{
+  const root=createRoot(host)
+  return {
+    render:rows=>root.render(rows.map(({id,label})=>h('li',{key:id,'data-id':id},label))),
+    unmount:()=>root.unmount()
+  }
+}
+const makers=Object.entries({...renderers,Previous:previous})
+// A balanced Latin square. Over six rounds each implementation occurs once
+// in each position and follows every other implementation exactly once.
+const order=[0,1,5,2,4,3]
 const assert=(ok,comment)=>{if(!ok)throw Error(comment)}
 function workload(n) {
   const base=Array.from({length:n},(_,id)=>({id,label:'Record '+id}))
@@ -26,9 +38,9 @@ const sample=()=>({ms:[],commit:[],moves:undefined})
 const tick=()=>new Promise(requestAnimationFrame)
 const rounded=x=>+x.toFixed(5)
 
-function attach(){
+function attach(target=document.body){
   const host=document.createElement('ul')
-  document.body.appendChild(host)
+  target.appendChild(host)
   void host.offsetHeight
   return host
 }
@@ -44,10 +56,10 @@ function verify(host,expected,before){
     if(before.has(id))assert(el===before.get(id),'Replaced retained node '+id)
   }
 }
-function one(make,base,rows,checkMoves,batch){
+function one(make,base,rows,checkMoves,batch,target){
   const count=checkMoves?1:batch
   const group=Array.from({length:count},()=>{
-    const host=attach()
+    const host=attach(target)
     let api
     if(rows!==base){
       api=make(host)
@@ -102,25 +114,36 @@ async function presentation(make,base,rounds) {
   api.unmount();host.remove()
   return frames
 }
-window.run=async function(n,rounds,frames) {
-  const {base,tasks}=workload(n)
+async function run(n,rounds,frames,local) {
+  const workloadData=workload(n)
+  const base=workloadData.base,tasks=local?[workloadData.tasks[local.task]]:workloadData.tasks
   const batch=n===120?40:4
   const results=tasks.map(([name])=>({name,versions:Object.fromEntries(makers.map(([title])=>[title,sample()]))}))
+  // Give the browser a chance to paint the cancel control before starting.
+  if(local){await tick();await tick()}
   // Rotate both operation and engine order. Take mutation counts separately.
   for(let round=-4;round<rounds;round++){
     for(let j=0;j<tasks.length;j++){
       const i=(j+round+tasks.length)%tasks.length
       for(let k=0;k<makers.length;k++){
-        const [title,make]=makers[(k+round+i+6)%makers.length]
-        const data=one(make,base,tasks[i][1],round===-4,batch)
+        const [title,make]=makers[(order[k]+round+i+6)%makers.length]
+        if(local?.signal.aborted)throw new DOMException('Run cancelled','AbortError')
+        const data=one(make,base,tasks[i][1],round===-4,batch,local?.target)
         const dest=results[i].versions[title]
         if(round===-4)dest.moves=data.moves
         if(round>=0){dest.ms.push(data.ms);dest.commit.push(data.commit)}
+        // Yield only outside each timed batch in the on-device version.
+        if(local)await new Promise(resolve=>setTimeout(resolve,0))
       }
     }
-    if(round%3===0)await tick()
+    if(local){
+      local.progress(round+5,rounds+4)
+      await tick()
+      if(local.signal.aborted)throw new DOMException('Run cancelled','AbortError')
+    }else if(round%3===0)await tick()
   }
   const nextFrame={}
   if(frames)for(const [title,make] of makers)nextFrame[title]=await presentation(make,base,frames)
-  return {n,batch,results,nextFrame}
+  return {n,batch,results,nextFrame,atomic:typeof Element.prototype.moveBefore==='function'}
 }
+window.runVeyraLists=run

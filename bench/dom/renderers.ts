@@ -1,4 +1,4 @@
-import {createElement as h, createRoot as veyraRoot} from '../../packages/react/dom.mjs'
+import {createElement as h, createRoot as veyraRoot, createRows} from '../../packages/react/dom.mjs'
 import {createElement as react} from 'react'
 import {createRoot as reactRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
@@ -14,6 +14,9 @@ const veyra:Implementation=host=>{
     unmount:()=>root.unmount()
   }
 }
+const rows:Implementation=host=>createRows<Row>(host,{
+  tag:'li',key:r=>r.id,text:r=>r.label,keyAttribute:'data-id'
+})
 const reactDOM:Implementation=host=>{
   const root=reactRoot(host)
   return {
@@ -44,13 +47,28 @@ function increasing(order:Int32Array){
   for(let i=n?tails[n-1]:-1;i>=0;i=prev[i])keep[i]=1
   return keep
 }
-type NodeInfo={el:HTMLLIElement,label:string,position:number}
-const direct:Implementation=host=>{
-  let nodes=new Map<number,NodeInfo>()
+type NodeInfo={id:number,el:HTMLLIElement,label:string,position:number}
+const direct=(atomic:boolean):Implementation=>host=>{
+  let nodes=new Map<number,NodeInfo>(),current:NodeInfo[]=[]
   return {render(rows){
+    // Like Veyra, avoid rebuilding a key index for a text-only update.
+    if(rows.length===current.length){
+      let i=0
+      while(i<rows.length&&current[i].id===rows[i].id)i++
+      if(i===rows.length){
+        for(let j=0;j<rows.length;j++){
+          const node=current[j],label=rows[j].label
+          if(label!==node.label){
+            node.el.firstChild!.nodeValue=label
+            node.label=label
+          }
+        }
+        return
+      }
+    }
     let changed=false,previous=-1
     const order=new Int32Array(rows.length),next=new Map<number,NodeInfo>()
-    const elements=new Array<HTMLLIElement>(rows.length)
+    const elements=new Array<NodeInfo>(rows.length)
     for(let i=0;i<rows.length;i++){
       const {id,label}=rows[i]
       let node=nodes.get(id)
@@ -58,7 +76,7 @@ const direct:Implementation=host=>{
         const el=document.createElement('li')
         el.setAttribute('data-id',String(id))
         el.textContent=label
-        node={el,label,position:i}
+        node={id,el,label,position:i}
         order[i]=-1
       }else{
         order[i]=node.position
@@ -70,17 +88,21 @@ const direct:Implementation=host=>{
           node.label=label
         }
       }
-      elements[i]=node.el
+      elements[i]=node
       next.set(id,node)
     }
     for(const [id,old] of nodes)if(!next.has(id))old.el.remove()
-    nodes=next
+    nodes=next;current=elements
     const keep=changed?increasing(order):undefined
     let anchor:HTMLLIElement|null=null
     for(let i=rows.length-1;i>=0;i--){
-      if(order[i]===-1||keep&&!keep[i])host.insertBefore(elements[i],anchor)
-      anchor=elements[i]
+      if(order[i]===-1)host.insertBefore(elements[i].el,anchor)
+      else if(keep&&!keep[i]){
+        if(atomic&&host.moveBefore)host.moveBefore(elements[i].el,anchor)
+        else host.insertBefore(elements[i].el,anchor)
+      }
+      anchor=elements[i].el
     }
-  },unmount(){host.replaceChildren();nodes.clear()}}
+  },unmount(){host.replaceChildren();nodes.clear();current=[]}}
 }
-export const renderers={Veyra:veyra,React:reactDOM,TypeScript:direct}
+export const renderers={Veyra:veyra,React:reactDOM,TypeScript:direct(true),Rows:rows,ClassicTS:direct(false)}

@@ -1,6 +1,7 @@
 import {buildNetwork} from '../web/network/build.mjs'
 import {fileURLToPath} from 'node:url'
 import {common,file,url} from '../web/site/base.mjs'
+import {tour} from '../web/site/tour.mjs'
 import {landing} from '../web/site/landing.mjs'
 import {chapters} from '../web/guide/catalog.mjs'
 import {buildGuide} from '../web/guide/build.mjs'
@@ -16,6 +17,7 @@ export async function site(){
   await common()
   await buildGuide()
   await landing(chapters.map(c=>c[0]))
+  tour()
   await buildNetwork()
   await buildLab()
   await buildCharts()

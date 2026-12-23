@@ -1,3 +1,4 @@
+import {measurements} from './measurements.mjs'
 import {renderToString} from 'react-dom/server'
 import {createElement as h} from 'react'
 import {views} from './views.mjs'
@@ -7,6 +8,9 @@ import {bundle,text} from '../../tools/build.mjs'
 import {fileURLToPath} from 'node:url'
 
 export async function buildWorkshop(){
+  const samples=text('results/workshop.json')
+  const report=JSON.parse(samples)
+  file('benchmarks/workshop.json',samples)
   const js=await bundle('web/workshop/client.mjs',{'process.env.NODE_ENV':'"production"'})
   file('workshop/app.js',js)
   file('workshop/THIRD_PARTY.txt',['react','react-dom','scheduler'].map(name=>name+'\n'+text('node_modules/'+name+'/LICENSE')).join('\n\n'))
@@ -21,11 +25,12 @@ export async function buildWorkshop(){
     <article class="readout"><h1>${name}</h1><p class="lead">${pitch}</p>
     <div id="sample" data-view="${id}">${ssr}</div>
     <p class="reading">${about} ${id==='renderer'?'<a class="text-link" href="../benchmarks/dom.html">Compare nine updates across two browsers →</a>':''}</p>
+    ${measurements(id,report)}
     <div class="code">
       ${code(snippet,'TypeScript · @veyra-lang/'+pkg)}
       <details><summary>Read the Veyra kernel</summary>${code(text(kernel),kernel.split('/').at(-1))}</details>
       <details><summary>Install in a project</summary>${code('npm install @veyra-lang/'+pkg+(pkg==='react'?' react react-dom':''),'Shell')}
-      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="${repo}/tree/main/packages/${pkg}">Package sources ↗</a> · <a href="../downloads/veyra-0.1.1-packages.zip">npm archives ↓</a></p></details>
+      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="${repo}/tree/main/packages/${pkg}">Package sources ↗</a> · <a href="../downloads/veyra-0.1.2-packages.zip">npm archives ↓</a></p></details>
     </div>
     <div class="journey"><a href="../guide/react.html">React integration</a><a href="${route(next[0])}">${next[1]} →</a></div>
     <p class="small sub" style="margin-top:25px"><a href="THIRD_PARTY.txt">Third-party notices</a></p>

@@ -1,5 +1,6 @@
 import {readFileSync as read} from 'node:fs'
 const root=JSON.parse(read(new URL('../../package.json',import.meta.url)))
+export const release=JSON.parse(read(new URL('./release.json',import.meta.url)))
 const {version,repository,homepage,engines,publishConfig,license}=root
 const core={'@veyra-lang/veyra':version}
 const toolsMap={
@@ -31,7 +32,7 @@ export const configs=[
 ]
 export function manifest({id,description,bin,exports,files,dependencies,peerDependencies,peerDependenciesMeta}) {
   const name='@veyra-lang/'+id
-  return {name,version,description,type:'module',license,engines,homepage,
+  return {name,version:release.packages[id]??version,description,type:'module',license,engines,homepage,
     repository:id==='veyra'?repository:{...repository,directory:'packages/'+id},
     bugs:{url:'https://github.com/veyra-lang/veyra/issues'},
     exports:{...exports,'./package.json':'./package.json'},bin,

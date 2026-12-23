@@ -111,6 +111,56 @@ root.<span class="lit-call">render</span>([<span class="lit-value">'a'</span>,<s
 root.<span class="lit-call">render</span>([<span class="lit-value">'c'</span>,<span class="lit-value">'a'</span>,<span class="lit-value">'b'</span>].<span class="lit-call">map</span>(key =&gt; &lt;Counter key={key} label={key} /&gt;))
 console.<span class="lit-call">log</span>(root.stats.moves) <span class="lit-comment">// 1</span></code></pre></div><p>The host maps keys to previous positions. A Veyra kernel computes the longest increasing subsequence. Existing nodes in that sequence stay put and the others move in reverse destination order. A retained key of the same type keeps its component state. Stable keys matter for <a href="https://react.dev/learn/preserving-and-resetting-state">state identity</a>.</p>
 <p>This independent renderer supports basic HTML, SVG, refs, function components with one root, state, reducers, memoisation, callbacks and effects. It has no React context, concurrent scheduling, Suspense, portals, server components or hydration. Use React DOM for these requirements. Do not mix the two hook implementations inside a component.</p>
+<p>A keyed fragment can group siblings without adding an HTML wrapper. Keys are local to their group. When you move the group, the children keep their own state. Refs attach before layout effects run, and child effects run before parent effects. Duplicate keys in a plain JSX subtree are rejected before it changes the host. A component can still throw during a commit. If updates already began, the renderer discards that tree so a later valid render can start cleanly.</p>
+<h2 id="a-score-list-backed-by-veyra">A score list backed by Veyra</h2><p>Use <code>createRows</code> from <code>@veyra-lang/react@0.1.2</code> when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.</p>
+<div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// scores.vey</span>
+<span class="lit-keyword">buffer</span> player: <span class="lit-type">int</span>[<span class="lit-value">3</span>]
+<span class="lit-keyword">buffer</span> score: <span class="lit-type">int</span>[<span class="lit-value">3</span>]
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">start</span>() {
+    player[<span class="lit-value">0</span>] = <span class="lit-value">15</span>
+    player[<span class="lit-value">1</span>] = <span class="lit-value">27</span>
+    player[<span class="lit-value">2</span>] = <span class="lit-value">41</span>
+    score[<span class="lit-value">0</span>] = <span class="lit-value">810</span>
+    score[<span class="lit-value">1</span>] = <span class="lit-value">770</span>
+    score[<span class="lit-value">2</span>] = <span class="lit-value">740</span>
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">bonus</span>() {
+    score[<span class="lit-value">1</span>] += <span class="lit-value">15</span>
+}
+
+<span class="lit-keyword">test</span> <span class="lit-value">&quot;bonus changes one position&quot;</span> {
+    <span class="lit-call">start</span>()
+    <span class="lit-call">bonus</span>()
+    <span class="lit-keyword">assert</span> score[<span class="lit-value">1</span>] == <span class="lit-value">785</span>
+}</code></pre></div><p>Place <code>&lt;ol id=&quot;scores&quot; aria-label=&quot;Player scores&quot;&gt;&lt;/ol&gt;</code> in the page. Compile <code>scores.vey</code> with <code>npx veyra build scores.vey -o scores.wasm</code> and serve the files from the same origin.</p>
+<div class="snippet"><div class="snippet-top"><span>ts</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {instantiate} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<span class="lit-keyword">import</span> {createRows} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+
+<span class="lit-keyword">const</span> source = <span class="lit-keyword">await</span> <span class="lit-call">fetch</span>(<span class="lit-value">'./scores.wasm'</span>)
+<span class="lit-keyword">const</span> vm = <span class="lit-call">instantiate</span>(<span class="lit-keyword">new</span> <span class="lit-type">Uint8Array</span>(<span class="lit-keyword">await</span> source.<span class="lit-call">arrayBuffer</span>()))
+<span class="lit-keyword">const</span> scores = <span class="lit-call">createRows</span>(document.querySelector&lt;HTMLOListElement&gt;(<span class="lit-value">'#scores'</span>)!, {
+    tag: <span class="lit-value">'li'</span>,
+    keyAttribute: <span class="lit-value">'data-player'</span>
+})
+
+vm.<span class="lit-call">call</span>(<span class="lit-value">'start'</span>)
+<span class="lit-keyword">const</span> player = vm.arrays.player <span class="lit-keyword">as</span> Int32Array
+<span class="lit-keyword">const</span> score = vm.arrays.score <span class="lit-keyword">as</span> Int32Array
+scores.<span class="lit-call">columns</span>(player, score)
+
+vm.<span class="lit-call">call</span>(<span class="lit-value">'bonus'</span>)
+scores.<span class="lit-call">write</span>([<span class="lit-value">1</span>], score.<span class="lit-call">subarray</span>(<span class="lit-value">1</span>, <span class="lit-value">2</span>))</code></pre></div><p>Use <code>columns</code> for a complete snapshot, including a change in rank. It copies the values before returning, so Veyra can reuse both buffers. Pass up to 1,048,576 distinct signed 32-bit keys. <code>write</code> takes zero-based positions in the <strong>current order</strong>. A player ID may be unrelated to its current position. Call <code>scores.unmount()</code> when the owning view goes away.</p>
+<p>For object records, use the same component with two selectors.</p>
+<div class="snippet"><div class="snippet-top"><span>ts</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> players = createRows&lt;{id: <span class="lit-type">number</span>, name: <span class="lit-type">string</span>}&gt;(host, {
+    tag: <span class="lit-value">'li'</span>,
+    key: player =&gt; player.id,
+    text: player =&gt; player.name
+})
+players.<span class="lit-call">render</span>([{id: <span class="lit-value">5</span>, name: <span class="lit-value">'Willow'</span>}, {id: <span class="lit-value">7</span>, name: <span class="lit-value">'Pine'</span>}])
+players.<span class="lit-call">render</span>([{id: <span class="lit-value">7</span>, name: <span class="lit-value">'Pine'</span>}, {id: <span class="lit-value">5</span>, name: <span class="lit-value">'Willow'</span>}])</code></pre></div><p>Every record still has a real HTML element. A full update visits every record, even when only one label changed. Use <code>write</code> for known edits and a virtualised view for very large data sets. For rich components choose the JSX renderer. For server output and hydration use React DOM.</p>
+<p>Integer-key matching uses a bounded probe table in WebAssembly and falls back to a host map after 32 probes. The planner finds an increasing subsequence of old positions in destination order. Moving the remaining elements preserves the maximum number of existing positions. The browser moves existing elements atomically when possible. The fallback uses <code>insertBefore</code> and restores the active control and input selection. Focus events can still fire on this path.</p>
 <h2 id="what-to-measure">What to measure</h2><p>An algorithm can avoid scanning a million rows on one edit. It cannot remove the browser&#39;s costs for layout, painting and assistive technology. Measure the same inputs and visible result in production builds. Include startup, transfer and keyboard interactions. A React render measurement alone excludes part of the <a href="https://react.dev/learn/render-and-commit">render and commit cycle</a>.</p>
 <p>The <a href="../benchmarks/dom.html">keyed-list measurements</a> compare nine updates with React DOM and a direct TypeScript implementation in Chromium and WebKit. Inspect moves and time separately. An update with fewer moves can still lose if planning or layout dominates.</p>
 <p>Try <a href="../workshop/renderer.html">the two renderers</a> together and the <a href="../workshop/index.html">virtualised formula table</a>.</p>
@@ -120,11 +170,11 @@ console.<span class="lit-call">log</span>(root.stats.moves) <span class="lit-com
           <a href="tools.html"><small>Next</small>Ten ready-made tools →</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#subscribe-to-a-scalar">Subscribe to a scalar</a><a href="#display-many-rows">Display many rows</a><a href="#use-canvas-for-points">Use Canvas for points</a><a href="#a-client-root-without-react-dom">A client root without React DOM</a><a href="#what-to-measure">What to measure</a></nav>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#subscribe-to-a-scalar">Subscribe to a scalar</a><a href="#display-many-rows">Display many rows</a><a href="#use-canvas-for-points">Use Canvas for points</a><a href="#a-client-root-without-react-dom">A client root without React DOM</a><a href="#a-score-list-backed-by-veyra">A score list backed by Veyra</a><a href="#what-to-measure">What to measure</a></nav>
         <a class="edit" href="https://github.com/veyra-lang/veyra/blob/main/manual/react.md">Read Markdown ↗</a></aside>
       </div></main>
 <footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.1 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.1-packages.zip" download>npm kit ↓</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
+<nav aria-label="Project links"><a href="../downloads/veyra-0.1.2-packages.zip" download>npm kit ↓</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   let wasm,p

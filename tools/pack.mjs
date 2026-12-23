@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
 import {configs,manifest} from './npm/manifests.mjs'
-import {compile,version} from '../src/index.mjs'
+import {compile} from '../src/index.mjs'
 
 process.chdir(fileURLToPath(new URL('../',import.meta.url)))
 const cmd=process.platform==='win32'?'npm.cmd':'npm'
@@ -47,7 +47,7 @@ for(const cfg of configs) {
   assert.equal(list.name,pkg.name)
   assert.deepEqual(new Set(list.files.map(f=>f.path)),expected)
   const tarball=join(base,list.filename)
-  reports.push({name:pkg.name,version,archive:list.filename,bytes:list.size,unpacked:list.unpackedSize,
+  reports.push({name:pkg.name,version:pkg.version,archive:list.filename,bytes:list.size,unpacked:list.unpackedSize,
     integrity:list.integrity,files:list.files.map(f=>f.path)})
   archives.push(tarball)
   console.log(pkg.name,list.files.length,'files',list.size,'bytes')

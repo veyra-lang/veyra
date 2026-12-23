@@ -43,7 +43,7 @@ For each [demo](https://veyra-lang.github.io/veyra/#gallery), the measured opera
 
 ## User interface measurements
 
-The [DOM comparison](https://veyra-lang.github.io/veyra/benchmarks/dom.html) measures attached lists with 120 or 1,200 keyed rows. It includes a direct TypeScript implementation with the same minimum-move algorithm as Veyra. Use `npm run bench:dom` with Playwright's Chromium and WebKit installed. The [raw report](https://veyra-lang.github.io/veyra/benchmarks/dom.json) separates commit, forced layout, mutation counts and frame callbacks.
+The [DOM comparison](https://veyra-lang.github.io/veyra/benchmarks/dom.html) measures attached lists with 120 or 1,200 keyed rows. It includes a direct TypeScript implementation with the same minimum-move algorithm as Veyra. Use `npm run bench:dom` with Playwright's Chromium and WebKit installed. The [raw report](https://veyra-lang.github.io/veyra/benchmarks/dom-0.1.2.json) separates commit, forced layout, mutation counts and frame callbacks.
 
 ## Memory experiments
 
