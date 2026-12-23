@@ -7,9 +7,9 @@ import assert from 'node:assert/strict'
 
 // Use the original release, including its Wasm and JSX runtime. Extract only
 // the requested files to memory. Both releases use the same core compiler.
-const manifest = JSON.parse(read('docs/downloads/veyra-0.1.1-manifest.json'))
+const manifest = JSON.parse(read('web/static/downloads/veyra-0.1.1-manifest.json'))
 export const prev = manifest.find(p => p.name === '@veyra-lang/react')
-const archive = 'docs/downloads/' + prev.archive
+const archive = 'web/static/downloads/' + prev.archive
 assert.equal(
   prev.integrity,
   'sha512-' + createHash('sha512').update(read(archive)).digest('base64'),

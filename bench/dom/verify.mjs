@@ -5,7 +5,9 @@ import { createHash } from 'node:crypto'
 const data = JSON.parse(read('results/dom-0.1.2.json'))
 assert.equal(
   'sha512-' +
-    createHash('sha512').update(read('docs/downloads/veyra-lang-react-0.1.1.tgz')).digest('base64'),
+    createHash('sha512')
+      .update(read('web/static/downloads/veyra-lang-react-0.1.1.tgz'))
+      .digest('base64'),
   data.baseline,
 )
 assert.deepEqual(
