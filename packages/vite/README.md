@@ -1,8 +1,7 @@
 # @veyra-lang/vite
 
 ```sh
-npm install @veyra-lang/veyra
-npm install -D vite @veyra-lang/vite @veyra-lang/typescript
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-typescript-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-vite-0.1.3.tgz typescript vite
 ```
 
 ```ts

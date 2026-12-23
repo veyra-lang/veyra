@@ -3,7 +3,7 @@
 Define a fixed-size packet in Veyra. Use the same little-endian wire format with a WebSocket, an RTC data channel, a byte stream or an HTTP response.
 
 ```sh
-npm install @veyra-lang/veyra @veyra-lang/net
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-net-0.1.3.tgz
 npx veyra-net --json > local.json
 ```
 

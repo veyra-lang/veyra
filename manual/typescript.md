@@ -5,8 +5,7 @@ There are three different tasks here. One checks a TypeScript project. Another r
 ## Add a Veyra file
 
 ```sh
-npm install @veyra-lang/veyra
-npm install --save-dev @veyra-lang/typescript typescript
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-typescript-0.1.3.tgz typescript
 ```
 
 Save `tax.vey`.
@@ -96,7 +95,7 @@ Save this as `scan.ts` and run `npx tsv fast scan.ts -o scan.mjs`. Another entry
 
 The subset includes primitive annotations, homogeneous arrays, simple aliases, some unions, arithmetic, declarations, function calls, conditionals and structured loops. Unsupported syntax can report TSV90001. It has a 256 KiB source buffer, a bounded token table and an execution budget. Its successful result does not guarantee that the full TypeScript project is valid.
 
-The recorded [compatibility corpus](https://github.com/veyra-lang/veyra/blob/main/results/typescript.json) contains 187 focused examples and seven outside the subset. The supported examples agreed on success versus failure with TypeScript 5.9.3 and 7.1.2. Diagnostic numbers and wording may differ. Test your own project with its installed compiler.
+The recorded [compatibility corpus](https://github.com/veyra-lang/veyra/blob/main/results/typescript.json) contains 191 focused examples and seven outside the subset. The supported examples agreed on success versus failure with TypeScript 5.9.3 and 7.1.2. Diagnostic numbers and wording may differ. Test your own project with its installed compiler.
 
 ## Move a loop into WebAssembly
 
@@ -109,7 +108,9 @@ export function drift(x: Float32Array, vx: Float32Array, dt: number): void {
 }
 ```
 
-Save this as `particles.ts`. Run `npx tsv inspect particles.ts` to see the generated Veyra. The marker applies to a named exported function with a single forward loop. Use an index starting at zero, float arrays, numeric scalars, element-wise assignments and supported arithmetic. Separate a marked function from syntax that the scanner cannot tokenise.
+Save this as `particles.ts`. Run `npx tsv inspect particles.ts` to see the generated Veyra. The marker applies to a named exported function with a single forward loop. Use an index starting at zero, float arrays, numeric scalars, element-wise assignments and supported arithmetic. Use `+`, `-`, `*`, `/` and parentheses. The available `Math` functions are `abs`, `min`, `max`, `floor`, `ceil`, `trunc` and `sqrt`. Array writes may use `=`, `+=`, `-=`, `*=` and `/=`. Put separate writes on separate lines or end them with semicolons.
+
+If a loop uses unsupported syntax or a different index, TSV keeps the original TypeScript. The CLI and plugins report the location and reason. `tsv inspect` returns both `kernels` and `skipped`. Collect these diagnostics in code with `onSkip` on the esbuild plugin or read `transformKernels(source).skipped`. Use `transformKernels(source, {strict: true})` to reject an unsupported marker explicitly.
 
 The marker changes arithmetic to Float32 intermediates. JavaScript normally evaluates intermediates as doubles. The generated function copies referenced inputs into Wasm and written outputs back. If the array lengths differ, their underlying buffers alias, or WebAssembly validation fails, it calls the original loop. For many consecutive steps, a persistent Veyra module avoids repeated copies.
 

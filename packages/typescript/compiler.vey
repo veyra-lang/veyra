@@ -6,560 +6,1003 @@
 const CAP = 262_144
 const TOKENS = 49_152
 const SYMBOLS = 8192
-buffer source:byte[CAP]
-buffer output:byte[CAP]
-field token[TOKENS] { start:int, end:int, kind:int }
-field binding[SYMBOLS] { name:int, ty:int, arity:int, param:int, locked:bool }
-buffer params:int[SYMBOLS]
-field alias[1024] { name:int, ty:int }
 
-const IDENT=256
-const NUM=257
-const STRING=258
-const EQ=259
-const NE=260
-const GE=261
-const LE=262
-const AND=263
-const OR=264
-const CONST=270
-const LET=271
-const EXPORT=272
-const FUNCTION=273
-const RETURN=274
-const BOOL=275
-const IF=276
-const ELSE=277
-const WHILE=278
-const TYPE=279
-const AS=280
-const AWAIT=281
-const IMPORT=282
-const FOR=283
-const POSTFIX=267
-const COMPOUND=268
-const NUMBER_T=1
-const STRING_T=2
-const BOOLEAN_T=4
-const VOID_T=8
-const NULL_T=16
-const UNDEFINED_T=32
-const ARRAY=64
-const UNSUPPORTED=90001
-state length=0
-state total=0
-state cursor=0
-state error=0
-state location=0
-state wanted=0
-state actual=0
-state symbols=0
-state scope=0
-state aliases=0
-state arguments=0
-state inside=false
-state resultType=0
-state inferred=0
-state depth=0
-state erased=0
-state marked=0
-buffer marks:int[256]
+buffer source: byte[CAP]
+buffer output: byte[CAP]
 
-fn failAt(code:int,at:int)->int {
-    if error==0 {
-        error=code
-        location=clamp(at,0,length)
+field token[TOKENS] { start: int, end: int, kind: int }
+field binding[SYMBOLS] { name: int, ty: int, arity: int, param: int, locked: bool }
+
+buffer params: int[SYMBOLS]
+
+field alias[1024] { name: int, ty: int }
+
+const IDENT = 256
+const NUM = 257
+const STRING = 258
+const EQ = 259
+const NE = 260
+const GE = 261
+const LE = 262
+const AND = 263
+const OR = 264
+const CONST = 270
+const LET = 271
+const EXPORT = 272
+const FUNCTION = 273
+const RETURN = 274
+const BOOL = 275
+const IF = 276
+const ELSE = 277
+const WHILE = 278
+const TYPE = 279
+const AS = 280
+const AWAIT = 281
+const IMPORT = 282
+const FOR = 283
+const POSTFIX = 267
+const COMPOUND = 268
+const NUMBER_T = 1
+const STRING_T = 2
+const BOOLEAN_T = 4
+const VOID_T = 8
+const NULL_T = 16
+const UNDEFINED_T = 32
+const ARRAY = 64
+const UNSUPPORTED = 90001
+
+state length = 0
+state total = 0
+state cursor = 0
+state error = 0
+state location = 0
+state wanted = 0
+state actual = 0
+state symbols = 0
+state scope = 0
+state aliases = 0
+state arguments = 0
+state inside = false
+state resultType = 0
+state inferred = 0
+state depth = 0
+state erased = 0
+state marked = 0
+
+buffer marks: int[256]
+
+fn failAt(code: int, at: int) -> int {
+    if error == 0 {
+        error = code
+        location = clamp(at, 0, length)
     }
     return 0
 }
-fn code(i:int)->int {
-    if i<0 || i>=length {return -1}
+
+fn code(i: int) -> int {
+    if i < 0 || i >= length {
+        return -1
+    }
     return source[i]
 }
-fn digit(c:int)->bool=c>=48 && c<=57
-fn letter(c:int)->bool=(c>=65&&c<=90)||(c>=97&&c<=122)||c==95||c==36
-fn keyword(i:int,n:int)->int {
-    if n==2 {
-        if textAt(source,i,"if"){return IF}
-        if textAt(source,i,"as"){return AS}
+
+fn digit(c: int) -> bool = c >= 48 && c <= 57
+
+fn letter(c: int) -> bool =
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36
+
+fn keyword(i: int, n: int) -> int {
+    if n == 2 {
+        if textAt(source, i, "if") {
+            return IF
+        }
+        if textAt(source, i, "as") {
+            return AS
+        }
     }
-    if n==3 && textAt(source,i,"for"){return FOR}
-    if n==3 && textAt(source,i,"let"){return LET}
-    if n==4 {
-        if textAt(source,i,"true"){return BOOL}
-        if textAt(source,i,"else"){return ELSE}
-        if textAt(source,i,"type"){return TYPE}
+    if n == 3 && textAt(source, i, "for") {
+        return FOR
     }
-    if n==5 {
-        if textAt(source,i,"false"){return BOOL}
-        if textAt(source,i,"const"){return CONST}
-        if textAt(source,i,"while"){return WHILE}
-        if textAt(source,i,"await"){return AWAIT}
+    if n == 3 && textAt(source, i, "let") {
+        return LET
     }
-    if n==6 {
-        if textAt(source,i,"return"){return RETURN}
-        if textAt(source,i,"export"){return EXPORT}
-        if textAt(source,i,"import"){return IMPORT}
+    if n == 4 {
+        if textAt(source, i, "true") {
+            return BOOL
+        }
+        if textAt(source, i, "else") {
+            return ELSE
+        }
+        if textAt(source, i, "type") {
+            return TYPE
+        }
     }
-    if n==8 && textAt(source,i,"function"){return FUNCTION}
+    if n == 5 {
+        if textAt(source, i, "false") {
+            return BOOL
+        }
+        if textAt(source, i, "const") {
+            return CONST
+        }
+        if textAt(source, i, "while") {
+            return WHILE
+        }
+        if textAt(source, i, "await") {
+            return AWAIT
+        }
+    }
+    if n == 6 {
+        if textAt(source, i, "return") {
+            return RETURN
+        }
+        if textAt(source, i, "export") {
+            return EXPORT
+        }
+        if textAt(source, i, "import") {
+            return IMPORT
+        }
+    }
+    if n == 8 && textAt(source, i, "function") {
+        return FUNCTION
+    }
     return IDENT
 }
-fn push(start:int,end:int,kind:int) {
-    if total>=TOKENS-2 {failAt(UNSUPPORTED,start) return}
-    token[total].start=start token[total].end=end token[total].kind=kind
-    total+=1
+
+fn push(start: int, end: int, kind: int) {
+    if total >= TOKENS - 2 {
+        failAt(UNSUPPORTED, start)
+        return
+    }
+    token[total].start = start
+    token[total].end = end
+    token[total].kind = kind
+    total += 1
 }
-pub fn scan(n:int)->int {
-    length=clamp(n,0,CAP)
-    error=0 location=0 cursor=0 total=0 wanted=0 actual=0 erased=0 marked=0
-    if n!=length {return failAt(UNSUPPORTED,length)}
-    for k in 0..length {output[k]=source[k]}
-    var i=0
-    while i<n && error==0 {
-        let start=i
-        let c=code(i)
-        let d=code(i+1)
-        if c==32 || c==9 || c==10 || c==13 {i+=1 continue}
-        if c==47 && d==47 {
-            if i+9<=n && textAt(source,i,"// @veyra") {
-                if marked==marks.len {return failAt(UNSUPPORTED,i)}
-                marks[marked]=total
-                marked+=1
-            }
-            i+=2
-            while i<n && code(i)!=10 && code(i)!=13 {i+=1}
+
+pub fn scan(n: int) -> int {
+    length = clamp(n, 0, CAP)
+    error = 0
+    location = 0
+    cursor = 0
+    total = 0
+    wanted = 0
+    actual = 0
+    erased = 0
+    marked = 0
+    if n != length {
+        return failAt(UNSUPPORTED, length)
+    }
+    for k in 0..length {
+        output[k] = source[k]
+    }
+    var i = 0
+    while i < n && error == 0 {
+        let start = i
+        let c = code(i)
+        let d = code(i + 1)
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            i += 1
             continue
         }
-        if c==47 && d==42 {
-            i+=2
-            while i<n && !(code(i)==42 && code(i+1)==47) {i+=1}
-            if i>=n {failAt(1010,start) break}
-            i+=2
+        if c == 47 && d == 47 {
+            if i + 9 <= n && textAt(source, i, "// @veyra") {
+                if marked == marks.len {
+                    return failAt(UNSUPPORTED, i)
+                }
+                marks[marked] = total
+                marked += 1
+            }
+            i += 2
+            while i < n && code(i) != 10 && code(i) != 13 {
+                i += 1
+            }
+            continue
+        }
+        if c == 47 && d == 42 {
+            i += 2
+            while i < n && !(code(i) == 42 && code(i + 1) == 47) {
+                i += 1
+            }
+            if i >= n {
+                failAt(1010, start)
+                break
+            }
+            i += 2
             continue
         }
         if letter(c) {
-            i+=1
-            while i<n && (letter(code(i)) || digit(code(i))) {i+=1}
-            push(start,i,keyword(start,i-start))
+            i += 1
+            while i < n && (letter(code(i)) || digit(code(i))) {
+                i += 1
+            }
+            push(start, i, keyword(start, i - start))
             continue
         }
-        if digit(c) || c==46 && digit(d) {
-            if c==48 && digit(d) {failAt(UNSUPPORTED,i) break}
-            while digit(code(i)) {i+=1}
-            if code(i)==46 {i+=1 while digit(code(i)){i+=1}}
-            if code(i)==101 || code(i)==69 {
-                i+=1
-                if code(i)==45 || code(i)==43 {i+=1}
-                if !digit(code(i)){failAt(1124,i) break}
-                while digit(code(i)){i+=1}
+        if digit(c) || c == 46 && digit(d) {
+            if c == 48 && digit(d) {
+                failAt(UNSUPPORTED, i)
+                break
             }
-            if letter(code(i)){failAt(UNSUPPORTED,i) break}
-            push(start,i,NUM)
+            while digit(code(i)) {
+                i += 1
+            }
+            if code(i) == 46 {
+                i += 1
+                while digit(code(i)) {
+                    i += 1
+                }
+            }
+            if code(i) == 101 || code(i) == 69 {
+                i += 1
+                if code(i) == 45 || code(i) == 43 {
+                    i += 1
+                }
+                if !digit(code(i)) {
+                    failAt(1124, i)
+                    break
+                }
+                while digit(code(i)) {
+                    i += 1
+                }
+            }
+            if letter(code(i)) {
+                failAt(UNSUPPORTED, i)
+                break
+            }
+            push(start, i, NUM)
             continue
         }
-        if c==34 || c==39 || c==96 {
-            i+=1
-            while i<n && code(i)!=c {
-                if c!=96 && (code(i)==10||code(i)==13){failAt(1002,i) break}
-                if c==96 && code(i)==36 && code(i+1)==123 {failAt(UNSUPPORTED,i) break}
-                if code(i)==92 {i+=1}
-                i+=1
+        if c == 34 || c == 39 || c == 96 {
+            i += 1
+            while i < n && code(i) != c {
+                if c != 96 && (code(i) == 10 || code(i) == 13) {
+                    failAt(1002, i)
+                    break
+                }
+                if c == 96 && code(i) == 36 && code(i + 1) == 123 {
+                    failAt(UNSUPPORTED, i)
+                    break
+                }
+                if code(i) == 92 {
+                    i += 1
+                }
+                i += 1
             }
-            if i>=n {failAt(1002,start) break}
-            i+=1 push(start,i,STRING) continue
+            if i >= n {
+                failAt(1002, start)
+                break
+            }
+            i += 1
+            push(start, i, STRING)
+            continue
         }
-        if c<32 || c>126 {failAt(UNSUPPORTED,i) break}
-        var k=c
-        i+=1
-        if d==61 && (c==61||c==33||c==60||c==62){
-            k=match c {61=>EQ,33=>NE,60=>LE,_=>GE}
-            i+=1
-            if (k==EQ || k==NE) && code(i)==61 {i+=1}
-        } else if c==38 && d==38 { k=AND i+=1 }
-        else if c==124 && d==124 { k=OR i+=1 }
-        else if (c==43||c==45) && c==d {k=267 i+=1}
-        else if d==61 && (c==43||c==45||c==42||c==47) {k=268 i+=1}
-        push(start,i,k)
+        if c < 32 || c > 126 {
+            failAt(UNSUPPORTED, i)
+            break
+        }
+        var k = c
+        i += 1
+        if d == 61 && (c == 61 || c == 33 || c == 60 || c == 62) {
+            k = match c { 61 => EQ, 33 => NE, 60 => LE, _ => GE }
+            i += 1
+            if (k == EQ || k == NE) && code(i) == 61 {
+                i += 1
+            }
+        } else if c == 38 && d == 38 {
+            k = AND
+            i += 1
+        }
+        else if c == 124 && d == 124 {
+            k = OR
+            i += 1
+        }
+        else if (c == 43 || c == 45) && c == d {
+            k = 267
+            i += 1
+        }
+        else if d == 61 && (c == 43 || c == 45 || c == 42 || c == 47) {
+            k = 268
+            i += 1
+        }
+        push(start, i, k)
     }
-    token[total].start=length token[total].end=length token[total].kind=0
-    token[total+1].start=length token[total+1].end=length token[total+1].kind=0
+    token[total].start = length
+    token[total].end = length
+    token[total].kind = 0
+    token[total + 1].start = length
+    token[total + 1].end = length
+    token[total + 1].kind = 0
     return total
 }
 
-fn peek()->int=token[min(total,cursor)].kind
-fn at()->int=token[min(total,cursor)].start
-fn issue(code:int)->int=failAt(code,at())
-fn eat(k:int)->bool {
-    if error==0 && peek()==k {cursor+=1 return true}
+fn peek() -> int = token[min(total, cursor)].kind
+
+fn at() -> int = token[min(total, cursor)].start
+
+fn issue(code: int) -> int = failAt(code, at())
+
+fn eat(k: int) -> bool {
+    if error == 0 && peek() == k {
+        cursor += 1
+        return true
+    }
     return false
 }
-fn require(k:int) {
-    if !eat(k){issue(UNSUPPORTED)}
+
+fn require(k: int) {
+    if !eat(k) {
+        issue(UNSUPPORTED)
+    }
 }
-fn size(i:int)->int=token[i].end-token[i].start
-fn same(i:int,j:int)->bool {
-    if size(i)!=size(j){return false}
-    for p in 0..size(i){
-        if source[token[i].start+p]!=source[token[j].start+p]{return false}
+
+fn size(i: int) -> int = token[i].end - token[i].start
+
+fn same(i: int, j: int) -> bool {
+    if size(i) != size(j) {
+        return false
+    }
+    for p in 0..size(i) {
+        if source[token[i].start + p] != source[token[j].start + p] {
+            return false
+        }
     }
     return true
 }
-fn erase(left:int,right:int) {
-    if error!=0 || left>=right {return}
-    for p in token[left].start..token[right-1].end {
-        if source[p]!=10 && source[p]!=13 {output[p]=32 erased+=1}
+
+fn erase(left: int, right: int) {
+    if error != 0 || left >= right {
+        return
+    }
+    for p in token[left].start..token[right - 1].end {
+        if source[p] != 10 && source[p] != 13 {
+            output[p] = 32
+            erased += 1
+        }
     }
 }
-fn newline()->bool {
-    if cursor==0 {return false}
-    for i in token[cursor-1].end..at(){if source[i]==10 || source[i]==13 {return true}}
+
+fn newline() -> bool {
+    if cursor == 0 {
+        return false
+    }
+    for i in token[cursor - 1].end..at() {
+        if source[i] == 10 || source[i] == 13 {
+            return true
+        }
+    }
     return false
 }
-fn endStmt(){
-    if !eat(59)&&peek()!=0&&peek()!=125&&!newline(){issue(UNSUPPORTED)}
+
+fn endStmt() {
+    if !eat(59) && peek() != 0 && peek() != 125 && !newline() {
+        issue(UNSUPPORTED)
+    }
 }
-fn reservedWord(id:int)->bool{
-    let n=size(id) let p=token[id].start
-    if n==2 {return textAt(source,p,"do") || textAt(source,p,"in")}
-    if n==3 {return textAt(source,p,"new") || textAt(source,p,"try") || textAt(source,p,"var")}
-    if n==4 {return textAt(source,p,"case") || textAt(source,p,"enum") || textAt(source,p,"this") || textAt(source,p,"with") || textAt(source,p,"eval")}
-    if n==5 {return textAt(source,p,"break") || textAt(source,p,"catch") || textAt(source,p,"class") || textAt(source,p,"super") || textAt(source,p,"throw") || textAt(source,p,"yield")}
-    if n==6 {return textAt(source,p,"delete") || textAt(source,p,"switch") || textAt(source,p,"typeof") || textAt(source,p,"public") || textAt(source,p,"static")}
-    if n==7 {return textAt(source,p,"default") || textAt(source,p,"extends") || textAt(source,p,"finally") || textAt(source,p,"package") || textAt(source,p,"private")}
-    if n==8 {return textAt(source,p,"continue") || textAt(source,p,"debugger")}
-    if n==9 {return textAt(source,p,"interface") || textAt(source,p,"protected") || textAt(source,p,"arguments")}
-    if n==10 {return textAt(source,p,"instanceof") || textAt(source,p,"implements")}
+
+fn reservedWord(id: int) -> bool {
+    let n = size(id)
+    let p = token[id].start
+    if n == 2 {
+        return textAt(source, p, "do") || textAt(source, p, "in")
+    }
+    if n == 3 {
+        return textAt(source, p, "new") || textAt(source, p, "try") || textAt(source, p, "var")
+    }
+    if n == 4 {
+        return textAt(source, p, "case") || textAt(source, p, "enum") || textAt(source, p, "this") || textAt(source, p, "with") || textAt(source, p, "eval")
+    }
+    if n == 5 {
+        return textAt(source, p, "break") || textAt(source, p, "catch") || textAt(source, p, "class") || textAt(source, p, "super") || textAt(source, p, "throw") || textAt(source, p, "yield")
+    }
+    if n == 6 {
+        return textAt(source, p, "delete") || textAt(source, p, "switch") || textAt(source, p, "typeof") || textAt(source, p, "public") || textAt(source, p, "static")
+    }
+    if n == 7 {
+        return textAt(source, p, "default") || textAt(source, p, "extends") || textAt(source, p, "finally") || textAt(source, p, "package") || textAt(source, p, "private")
+    }
+    if n == 8 {
+        return textAt(source, p, "continue") || textAt(source, p, "debugger")
+    }
+    if n == 9 {
+        return textAt(source, p, "interface") || textAt(source, p, "protected") || textAt(source, p, "arguments")
+    }
+    if n == 10 {
+        return textAt(source, p, "instanceof") || textAt(source, p, "implements")
+    }
     return false
 }
-fn nameToken()->int {
-    let k=cursor
-    if !eat(IDENT) || reservedWord(k) {issue(UNSUPPORTED)}
+
+fn nameToken() -> int {
+    let k = cursor
+    if !eat(IDENT) || reservedWord(k) {
+        issue(UNSUPPORTED)
+    }
     return k
 }
-fn find(tok:int)->int {
-    var p=symbols-1
-    while p>=0 {
-        if same(tok,binding[p].name){return p}
-        p-=1
+
+fn find(tok: int) -> int {
+    var p = symbols - 1
+    while p >= 0 {
+        if same(tok, binding[p].name) {
+            return p
+        }
+        p -= 1
     }
     return -1
 }
-fn bind(tok:int,ty:int,locked:bool)->int {
-    if symbols>=SYMBOLS {return issue(UNSUPPORTED)}
-    if find(tok)>=scope {return failAt(2451,token[tok].start)}
-    let i=symbols symbols+=1
-    binding[i].name=tok binding[i].ty=ty
-    binding[i].locked=locked binding[i].arity=-1
+
+fn bind(tok: int, ty: int, locked: bool) -> int {
+    if symbols >= SYMBOLS {
+        return issue(UNSUPPORTED)
+    }
+    if find(tok) >= scope {
+        return failAt(2451, token[tok].start)
+    }
+    let i = symbols
+    symbols += 1
+    binding[i].name = tok
+    binding[i].ty = ty
+    binding[i].locked = locked
+    binding[i].arity = -1
     return i
 }
-fn assignable(dest:int,src:int,where:int) {
-    if error==0 && dest!=0 && src!=0 && ((dest & src)!=src || (dest&ARRAY)!=(src&ARRAY)) {
-        wanted=dest actual=src failAt(2322,where)
-    }
-}
-fn atomType()->int {
-    let tok=cursor
-    let pos=at()
-    let n=size(cursor)
-    let id=nameToken()
-    var ty=0
-    if n==6 && textAt(source,pos,"number") {ty=NUMBER_T}
-    else if n==6 && textAt(source,pos,"string") {ty=STRING_T}
-    else if n==7 && textAt(source,pos,"boolean") {ty=BOOLEAN_T}
-    else if n==4 && textAt(source,pos,"void") {ty=VOID_T}
-    else if n==4 && textAt(source,pos,"null") {ty=NULL_T}
-    else if n==9 && textAt(source,pos,"undefined") {ty=UNDEFINED_T}
-    else {
-        for j in 0..aliases { if same(id,alias[j].name){ty=alias[j].ty} }
-        if ty==0 {return failAt(UNSUPPORTED,token[tok].start)}
-    }
-    if eat(91){if (ty&ARRAY)!=0 {return issue(UNSUPPORTED)} require(93) ty|=ARRAY}
-    return ty
-}
-fn readType()->int {
-    var ty=atomType()
-    while eat(124) {
-        let patch=atomType()
-        if (ty&ARRAY)!=0 || (patch&ARRAY)!=0 {return issue(UNSUPPORTED)}
-        ty|=patch
-    }
-    return ty
-}
-fn annotation()->int {
-    let start=cursor
-    if !eat(58) {return 0}
-    let ty=readType()
-    erase(start,cursor)
-    return ty
-}
-fn priority(k:int)->int =
-    match k {264=>1,263=>2,259=>3,260=>3,60=>4,62=>4,261=>4,262=>4,43=>5,45=>5,42=>6,47=>6,37=>6,_=>0}
 
-fn invoke(id:int)->int {
-    let arity=binding[id].arity
-    if arity<0 {return issue(2349)}
-    var count=0
-    while peek()!=41 && error==0 {
-        let p=at()
-        let ty=expr(1)
-        if count<arity { assignable(params[binding[id].param+count],ty,p) }
-        count+=1
-        if !eat(44){break}
+fn assignable(dest: int, src: int, where: int) {
+    if error == 0 && dest != 0 && src != 0 &&
+        ((dest & src) != src || (dest & ARRAY) != (src & ARRAY)) {
+        wanted = dest
+        actual = src
+        failAt(2322, where)
     }
-    if count!=arity {return issue(2554)}
+}
+
+fn atomType() -> int {
+    let tok = cursor
+    let pos = at()
+    let n = size(cursor)
+    let id = nameToken()
+    var ty = 0
+    if n == 6 && textAt(source, pos, "number") {
+        ty = NUMBER_T
+    }
+    else if n == 6 && textAt(source, pos, "string") {
+        ty = STRING_T
+    }
+    else if n == 7 && textAt(source, pos, "boolean") {
+        ty = BOOLEAN_T
+    }
+    else if n == 4 && textAt(source, pos, "void") {
+        ty = VOID_T
+    }
+    else if n == 4 && textAt(source, pos, "null") {
+        ty = NULL_T
+    }
+    else if n == 9 && textAt(source, pos, "undefined") {
+        ty = UNDEFINED_T
+    }
+    else {
+        for j in 0..aliases {
+            if same(id, alias[j].name) {
+                ty = alias[j].ty
+            }
+        }
+        if ty == 0 {
+            return failAt(UNSUPPORTED, token[tok].start)
+        }
+    }
+    if eat(91) {
+        if (ty & ARRAY) != 0 {
+            return issue(UNSUPPORTED)
+        }
+        require(93)
+        ty |= ARRAY
+    }
+    return ty
+}
+
+fn readType() -> int {
+    var ty = atomType()
+    while eat(124) {
+        let patch = atomType()
+        if (ty & ARRAY) != 0 || (patch & ARRAY) != 0 {
+            return issue(UNSUPPORTED)
+        }
+        ty |= patch
+    }
+    return ty
+}
+
+fn annotation() -> int {
+    let start = cursor
+    if !eat(58) {
+        return 0
+    }
+    let ty = readType()
+    erase(start, cursor)
+    return ty
+}
+
+fn priority(k: int) -> int =
+    match k {
+    264 => 1,
+    263 => 2,
+    259 => 3,
+    260 => 3,
+    60 => 4,
+    62 => 4,
+    261 => 4,
+    262 => 4,
+    43 => 5,
+    45 => 5,
+    42 => 6,
+    47 => 6,
+    37 => 6,
+    _ => 0
+}
+
+fn invoke(id: int) -> int {
+    let arity = binding[id].arity
+    if arity < 0 {
+        return issue(2349)
+    }
+    var count = 0
+    while peek() != 41 && error == 0 {
+        let p = at()
+        let ty = expr(1)
+        if count < arity {
+            assignable(params[binding[id].param + count], ty, p)
+        }
+        count += 1
+        if !eat(44) {
+            break
+        }
+    }
+    if count != arity {
+        return issue(2554)
+    }
     require(41)
     return binding[id].ty
 }
 
-fn primary()->int {
-    let tok=cursor
-    if eat(NUM){return NUMBER_T}
-    if eat(STRING){return STRING_T}
-    if eat(BOOL){return BOOLEAN_T}
-    if eat(40){
-        let t=expr(1)
+fn primary() -> int {
+    let tok = cursor
+    if eat(NUM) {
+        return NUMBER_T
+    }
+    if eat(STRING) {
+        return STRING_T
+    }
+    if eat(BOOL) {
+        return BOOLEAN_T
+    }
+    if eat(40) {
+        let t = expr(1)
         require(41)
         return t
     }
-    if eat(33) {expr(7) return BOOLEAN_T}
-    if eat(43)||eat(45){let v=expr(7) if v!=NUMBER_T {return issue(2362)} return NUMBER_T}
+    if eat(33) {
+        expr(7)
+        return BOOLEAN_T
+    }
+    if eat(43) || eat(45) {
+        let v = expr(7)
+        if v != NUMBER_T {
+            return issue(2362)
+        }
+        return NUMBER_T
+    }
     if eat(91) {
-        var item=0
-        while peek()!=93 && error==0 {item|=expr(1) if !eat(44){break}}
+        var item = 0
+        while peek() != 93 && error == 0 {
+            item |= expr(1)
+            if !eat(44) {
+                break
+            }
+        }
         require(93)
-        if item==0 || (item&ARRAY)!=0 {return issue(UNSUPPORTED)}
-        return item|ARRAY
+        if item == 0 || (item & ARRAY) != 0 {
+            return issue(UNSUPPORTED)
+        }
+        return item | ARRAY
     }
-    if !eat(IDENT)||reservedWord(tok){return issue(UNSUPPORTED)}
-    if size(tok)==4 && textAt(source,token[tok].start,"null") {return NULL_T}
-    if size(tok)==9 && textAt(source,token[tok].start,"undefined") {return UNDEFINED_T}
-    let id=find(tok)
-    if id<0 {return failAt(UNSUPPORTED,token[tok].start)}
-    var ty=binding[id].ty
-    if eat(40){ ty=invoke(id) if ty==0 {return issue(UNSUPPORTED)} }
-    else if binding[id].arity>=0 {return issue(UNSUPPORTED)}
-    if eat(46){
-        if size(cursor)!=6 || !textAt(source,at(),"length"){return issue(UNSUPPORTED)}
-        if ty!=STRING_T && (ty&ARRAY)==0 {return issue(2339)}
-        cursor+=1 return NUMBER_T
+    if !eat(IDENT) || reservedWord(tok) {
+        return issue(UNSUPPORTED)
     }
-    if eat(91){
-        if (ty&ARRAY)==0 && ty!=STRING_T {return issue(UNSUPPORTED)}
-        let item=expr(1)
-        if item!=NUMBER_T {return issue(2538)}
+    if size(tok) == 4 && textAt(source, token[tok].start, "null") {
+        return NULL_T
+    }
+    if size(tok) == 9 && textAt(source, token[tok].start, "undefined") {
+        return UNDEFINED_T
+    }
+    let id = find(tok)
+    if id < 0 {
+        return failAt(UNSUPPORTED, token[tok].start)
+    }
+    var ty = binding[id].ty
+    if eat(40) {
+        ty = invoke(id)
+        if ty == 0 {
+            return issue(UNSUPPORTED)
+        }
+    }
+    else if binding[id].arity >= 0 {
+        return issue(UNSUPPORTED)
+    }
+    if eat(46) {
+        if size(cursor) != 6 || !textAt(source, at(), "length") {
+            return issue(UNSUPPORTED)
+        }
+        if ty != STRING_T && (ty & ARRAY) == 0 {
+            return issue(2339)
+        }
+        cursor += 1
+        return NUMBER_T
+    }
+    if eat(91) {
+        if (ty & ARRAY) == 0 && ty != STRING_T {
+            return issue(UNSUPPORTED)
+        }
+        let item = expr(1)
+        if item != NUMBER_T {
+            return issue(2538)
+        }
         require(93)
-        return ty&63
+        return ty & 63
     }
     return ty
 }
 
-fn expr(level:int)->int {
-    if error!=0 {return 0}
-    depth+=1
-    if depth>80 {return issue(UNSUPPORTED)}
-    var lhs=primary()
-    while error==0 && peek()==AS && level<=4 {
-        let start=cursor
-        cursor+=1
-        let dest=readType()
-        if (lhs&dest&63)==0 || (lhs&ARRAY)!=(dest&ARRAY) {return issue(UNSUPPORTED)}
-        erase(start,cursor) lhs=dest
+fn expr(level: int) -> int {
+    if error != 0 {
+        return 0
     }
-    while error==0 && priority(peek())>=level {
-        let op=peek()
-        let where=at()
-        cursor+=1
-        let rhs=expr(priority(op)+1)
-        if op==AND||op==OR {
-            if lhs!=BOOLEAN_T||rhs!=BOOLEAN_T {return failAt(UNSUPPORTED,where)}
-            lhs=BOOLEAN_T
-        } else if op==EQ||op==NE||op==GE||op==LE||op==60||op==62 {
-            if lhs!=rhs{return failAt(UNSUPPORTED,where)}
-            lhs=BOOLEAN_T
-        } else if op==43 && (lhs==STRING_T||rhs==STRING_T){lhs=STRING_T}
+    depth += 1
+    if depth > 80 {
+        return issue(UNSUPPORTED)
+    }
+    var lhs = primary()
+    while error == 0 && peek() == AS && level <= 4 {
+        let start = cursor
+        cursor += 1
+        let dest = readType()
+        if (lhs & dest & 63) == 0 || (lhs & ARRAY) != (dest & ARRAY) {
+            return issue(UNSUPPORTED)
+        }
+        erase(start, cursor)
+        lhs = dest
+    }
+    while error == 0 && priority(peek()) >= level {
+        let op = peek()
+        let where = at()
+        cursor += 1
+        let rhs = expr(priority(op) + 1)
+        if op == AND || op == OR {
+            if lhs != BOOLEAN_T || rhs != BOOLEAN_T {
+                return failAt(UNSUPPORTED, where)
+            }
+            lhs = BOOLEAN_T
+        } else if op == EQ || op == NE || op == GE || op == LE || op == 60 || op == 62 {
+            if lhs != rhs {
+                return failAt(UNSUPPORTED, where)
+            }
+            lhs = BOOLEAN_T
+        } else if op == 43 && (lhs == STRING_T || rhs == STRING_T) {
+            lhs = STRING_T
+        }
         else {
-            if lhs!=NUMBER_T||rhs!=NUMBER_T{return failAt(2365,where)}
-            lhs=NUMBER_T
+            if lhs != NUMBER_T || rhs != NUMBER_T {
+                return failAt(2365, where)
+            }
+            lhs = NUMBER_T
         }
     }
-    if level==1 && eat(63) {
-        let yes=expr(1) require(58)
-        let no=expr(1)
-        lhs=yes|no
+    if level == 1 && eat(63) {
+        let yes = expr(1)
+        require(58)
+        let no = expr(1)
+        lhs = yes | no
     }
-    depth-=1
+    depth -= 1
     return lhs
 }
 
-fn declaration(locked:bool){
-    let name=nameToken()
-    if size(name)==4 && textAt(source,token[name].start,"null") {issue(UNSUPPORTED) return}
-    let specified=annotation()
+fn declaration(locked: bool) {
+    let name = nameToken()
+    if size(name) == 4 && textAt(source, token[name].start, "null") {
+        issue(UNSUPPORTED)
+        return
+    }
+    let specified = annotation()
     require(61)
-    let p=at()
-    let init=expr(1)
-    assignable(specified,init,p)
-    bind(name,specified==0?init:specified,locked)
+    let p = at()
+    let init = expr(1)
+    assignable(specified, init, p)
+    bind(name, specified == 0 ? init : specified, locked)
     endStmt()
 }
-fn block()->bool {
-    depth+=1
-    if depth>80 {issue(UNSUPPORTED) return false}
+
+fn block(functionBody: bool = false) -> bool {
+    depth += 1
+    if depth > 80 {
+        issue(UNSUPPORTED)
+        return false
+    }
     require(123)
-    let saved=scope
-    scope=symbols
-    var exits=false
-    while error==0 && peek()!=0 && peek()!=125 {
-        let returned=statement()
-        exits=returned||exits
+    let saved = scope
+    // Function parameters and the immediate body share a lexical scope.
+    if !functionBody {
+        scope = symbols
+    }
+    var exits = false
+    while error == 0 && peek() != 0 && peek() != 125 {
+        let returned = statement()
+        exits = returned || exits
     }
     require(125)
-    symbols=scope scope=saved
-    depth-=1
+    symbols = scope
+    scope = saved
+    depth -= 1
     return exits
 }
+
 fn functionDecl() {
-    if inside {issue(UNSUPPORTED) return}
-    let name=nameToken()
-    let fnId=bind(name,0,true)
-    let saved=scope let head=symbols
-    scope=symbols inside=true inferred=0
+    if inside {
+        issue(UNSUPPORTED)
+        return
+    }
+    let name = nameToken()
+    let fnId = bind(name, 0, true)
+    let saved = scope
+    let head = symbols
+    scope = symbols
+    inside = true
+    inferred = 0
     require(40)
-    binding[fnId].param=arguments
-    var count=0
-    while error==0 && peek()!=41 {
-        let param=nameToken()
-        let ty=annotation()
-        if ty==0 || arguments>=params.len{issue(UNSUPPORTED) return}
-        params[arguments]=ty arguments+=1 count+=1
-        bind(param,ty,false)
-        if !eat(44){break}
+    binding[fnId].param = arguments
+    var count = 0
+    while error == 0 && peek() != 41 {
+        let param = nameToken()
+        let ty = annotation()
+        if ty == 0 || arguments >= params.len {
+            issue(UNSUPPORTED)
+            return
+        }
+        params[arguments] = ty
+        arguments += 1
+        count += 1
+        bind(param, ty, false)
+        if !eat(44) {
+            break
+        }
     }
     require(41)
-    binding[fnId].arity=count
-    resultType=annotation()
-    binding[fnId].ty=resultType
-    let returns=block()
-    if !returns && resultType!=VOID_T && resultType!=0 && (resultType&UNDEFINED_T)==0 {
-        failAt(2366,token[name].start)
+    binding[fnId].arity = count
+    resultType = annotation()
+    binding[fnId].ty = resultType
+    let returns = block(true)
+    if !returns && resultType != VOID_T && resultType != 0 &&
+        (resultType & UNDEFINED_T) == 0 {
+        failAt(2366, token[name].start)
     }
-    if resultType==0 {
-        binding[fnId].ty=inferred==0 ? VOID_T:returns?inferred:inferred|UNDEFINED_T
+    if resultType == 0 {
+        binding[fnId].ty =
+            inferred == 0 ? VOID_T : returns ? inferred : inferred | UNDEFINED_T
     }
-    inside=false scope=saved symbols=head resultType=0
+    inside = false
+    scope = saved
+    symbols = head
+    resultType = 0
 }
-fn mutation()->bool {
-    let save=cursor
-    let prefix=eat(POSTFIX)
-    if peek()!=IDENT {cursor=save return false}
-    let name=nameToken()
-    let id=find(name)
-    if id<0 {cursor=save return false}
-    var ty=binding[id].ty
-    let indexed=eat(91)
-    if indexed {
-        if (ty&ARRAY)==0 {issue(UNSUPPORTED) return true}
-        if expr(1)!=NUMBER_T {issue(2538) return true}
-        require(93)
-        ty&=63
+
+fn mutation() -> bool {
+    let save = cursor
+    let prefix = eat(POSTFIX)
+    if peek() != IDENT {
+        cursor = save
+        return false
     }
-    if !prefix && peek()!=POSTFIX && peek()!=61 && peek()!=COMPOUND {cursor=save return false}
-    if !indexed && binding[id].locked {failAt(2588,token[name].start) return true}
-    if prefix || eat(POSTFIX) {
-        if ty!=NUMBER_T {failAt(2362,token[name].start)}
+    let name = nameToken()
+    let id = find(name)
+    if id < 0 {
+        cursor = save
+        return false
+    }
+    var ty = binding[id].ty
+    let indexed = eat(91)
+    if indexed {
+        if (ty & ARRAY) == 0 {
+            issue(UNSUPPORTED)
+            return true
+        }
+        if expr(1) != NUMBER_T {
+            issue(2538)
+            return true
+        }
+        require(93)
+        ty &= 63
+    }
+    if !prefix && peek() != POSTFIX && peek() != 61 && peek() != COMPOUND {
+        cursor = save
+        return false
+    }
+    if !indexed && binding[id].locked {
+        failAt(2588, token[name].start)
         return true
     }
-    let compound=peek()==COMPOUND
-    let op=code(at())
-    cursor+=1
-    let pos=at()
-    let value=expr(1)
+    if prefix || eat(POSTFIX) {
+        if ty != NUMBER_T {
+            failAt(2362, token[name].start)
+        }
+        return true
+    }
+    let compound = peek() == COMPOUND
+    let op = code(at())
+    cursor += 1
+    let pos = at()
+    let value = expr(1)
     if compound {
-        if op==43 && ty==STRING_T {return true}
-        if ty!=NUMBER_T || value!=NUMBER_T {failAt(2365,pos)}
-    } else {assignable(ty,value,pos)}
+        if op == 43 && ty == STRING_T {
+            return true
+        }
+        if ty != NUMBER_T || value != NUMBER_T {
+            failAt(2365, pos)
+        }
+    } else {
+        assignable(ty, value, pos)
+    }
     return true
 }
-fn loopStatement(){
-    let saved=scope
-    scope=symbols
+
+fn loopStatement() {
+    let saved = scope
+    scope = symbols
     require(40)
     require(LET)
     declaration(false)
     expr(1)
     require(59)
-    if !mutation(){issue(UNSUPPORTED)}
+    if !mutation() {
+        issue(UNSUPPORTED)
+    }
     require(41)
     block()
-    symbols=scope scope=saved
+    symbols = scope
+    scope = saved
 }
-fn statement()->bool {
-    let offset=cursor
-    if eat(59){return false}
-    let exported=eat(EXPORT)
-    if exported && (inside || depth>0) {issue(UNSUPPORTED) return false}
-    if eat(CONST){declaration(true) return false}
-    if eat(LET){declaration(false) return false}
-    if eat(FUNCTION){functionDecl() return false}
-    if eat(TYPE){
-        if aliases>=1024 || inside || depth>0 {issue(UNSUPPORTED) return false}
-        let name=nameToken()
-        for i in 0..aliases { if same(name,alias[i].name){failAt(2300,token[name].start) return false} }
-        require(61)
-        alias[aliases].name=name alias[aliases].ty=readType() aliases+=1
-        endStmt()
-        erase(offset,cursor)
+
+fn statement() -> bool {
+    let offset = cursor
+    if eat(59) {
         return false
     }
-    if exported {issue(UNSUPPORTED) return false}
+    let exported = eat(EXPORT)
+    if exported && (inside || depth > 0) {
+        issue(UNSUPPORTED)
+        return false
+    }
+    if eat(CONST) {
+        declaration(true)
+        return false
+    }
+    if eat(LET) {
+        declaration(false)
+        return false
+    }
+    if eat(FUNCTION) {
+        functionDecl()
+        return false
+    }
+    if eat(TYPE) {
+        if aliases >= 1024 || inside || depth > 0 {
+            issue(UNSUPPORTED)
+            return false
+        }
+        let name = nameToken()
+        for i in 0..aliases {
+            if same(name, alias[i].name) {
+                failAt(2300, token[name].start)
+                return false
+            }
+        }
+        require(61)
+        alias[aliases].name = name
+        alias[aliases].ty = readType()
+        aliases += 1
+        endStmt()
+        erase(offset, cursor)
+        return false
+    }
+    if exported {
+        issue(UNSUPPORTED)
+        return false
+    }
     if eat(RETURN) {
-        if !inside {issue(1108) return false}
-        let where=at()
-        var t=VOID_T
-        if peek()!=59 && peek()!=125 && !newline() {t=expr(1)}
-        assignable(resultType,t,where)
-        inferred|=t endStmt()
+        if !inside {
+            issue(1108)
+            return false
+        }
+        let where = at()
+        var t = VOID_T
+        if peek() != 59 && peek() != 125 && !newline() {
+            t = expr(1)
+        }
+        assignable(resultType, t, where)
+        inferred |= t
+        endStmt()
         return true
     }
-    if eat(IF){
-        require(40) expr(1) require(41)
-        let yes=block()
-        if eat(ELSE){let no=block() return yes&&no}
+    if eat(IF) {
+        require(40)
+        expr(1)
+        require(41)
+        let yes = block()
+        if eat(ELSE) {
+            let no = block()
+            return yes && no
+        }
         return false
     }
-    if eat(WHILE){require(40) expr(1) require(41) block() return false}
-    if eat(FOR) {loopStatement() return false}
-    if mutation() {endStmt() return false}
-    expr(1) endStmt()
+    if eat(WHILE) {
+        require(40)
+        expr(1)
+        require(41)
+        block()
+        return false
+    }
+    if eat(FOR) {
+        loopStatement()
+        return false
+    }
+    if peek() == 123 {
+        return block()
+    }
+    if mutation() {
+        endStmt()
+        return false
+    }
+    expr(1)
+    endStmt()
     return false
 }
-pub fn check(n:int)->int {
+
+pub fn check(n: int) -> int {
     scan(n)
-    symbols=0 scope=0 aliases=0 arguments=0 depth=0
-    inside=false resultType=0 inferred=0
-    while error==0 && cursor<total {statement()}
+    symbols = 0
+    scope = 0
+    aliases = 0
+    arguments = 0
+    depth = 0
+    inside = false
+    resultType = 0
+    inferred = 0
+    while error == 0 && cursor < total {
+        statement()
+    }
     return error
 }
 
 test "erases a typed function and checks its call" {
-    let n=writeText(source,0,"function square(x: number): number { return x * x } const y = square(4)")
-    assert check(n)==0
-    assert erased>0
+    let n = writeText(source, 0, "function square(x: number): number { return x * x } const y = square(4)")
+    assert check(n) == 0
+    assert erased > 0
 }
+
 test "flags a wrong result" {
-    let n=writeText(source,0,"export function ready(): boolean { return 1 }")
-    assert check(n)==2322
+    let n = writeText(source, 0, "export function ready(): boolean { return 1 }")
+    assert check(n) == 2322
 }
+
 test "asks for the project compiler instead of inventing an import type" {
-    let n=writeText(source,0,"import {read} from './file.js'")
-    assert check(n)==90001
+    let n = writeText(source, 0, "import {read} from './file.js'")
+    assert check(n) == 90001
 }
 
 test "for loop over a numeric array" {
-    let n=writeText(source,0,"const a: number[]=[2,4,8]; let x=0; for(let i=0;i<a.length;i++){ x+=a[i]; a[i]=x; }")
-    assert check(n)==0
+    let n = writeText(source, 0, "const a: number[]=[2,4,8]; let x=0; for(let i=0;i<a.length;i++){ x+=a[i]; a[i]=x; }")
+    assert check(n) == 0
 }
+
 test "a const array still checks its element assignment" {
-    let n=writeText(source,0,"const xs: number[]=[1,2]; xs[0]=true")
-    assert check(n)==2322
+    let n = writeText(source, 0, "const xs: number[]=[1,2]; xs[0]=true")
+    assert check(n) == 2322
 }

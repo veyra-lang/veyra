@@ -1,28 +1,42 @@
 import * as T from 'three'
 
 // All procedural materials produce display-referred colours; no external textures.
-export function random(seed=73841) {
-  return ()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296}
-}
-
-export function uniforms() {
-  const rand=random(48015)
-  const data=Uint8Array.from({length:256*256*4},()=>Math.floor(256*rand()))
-  const noise=new T.DataTexture(data,256,256,T.RGBAFormat)
-  noise.wrapS=noise.wrapT=T.RepeatWrapping
-  noise.magFilter=T.LinearFilter
-  noise.minFilter=T.LinearMipmapLinearFilter
-  noise.generateMipmaps=true
-  noise.needsUpdate=true
-  return {
-    uTime:{value:0},uTravel:{value:0},uStage:{value:0},uMirror:{value:0},uNoise:{value:noise},
-    uSun:{value:new T.Vector3(-0.25,0.102,-1).normalize()},
-    uRatio:{value:1},uHeight:{value:800},uAspect:{value:1.6},uBoost:{value:0},
-    uGlow:{value:new T.Vector3(.11,.84,1)},uFinish:{value:0},uFlash:{value:0}
+export function random(seed = 73841) {
+  return () => {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return (seed >>> 0) / 4294967296
   }
 }
 
-export const shared=`
+export function uniforms() {
+  const rand = random(48015)
+  const data = Uint8Array.from({ length: 256 * 256 * 4 }, () => Math.floor(256 * rand()))
+  const noise = new T.DataTexture(data, 256, 256, T.RGBAFormat)
+  noise.wrapS = noise.wrapT = T.RepeatWrapping
+  noise.magFilter = T.LinearFilter
+  noise.minFilter = T.LinearMipmapLinearFilter
+  noise.generateMipmaps = true
+  noise.needsUpdate = true
+  return {
+    uTime: { value: 0 },
+    uTravel: { value: 0 },
+    uStage: { value: 0 },
+    uMirror: { value: 0 },
+    uNoise: { value: noise },
+    uSun: { value: new T.Vector3(-0.25, 0.102, -1).normalize() },
+    uRatio: { value: 1 },
+    uHeight: { value: 800 },
+    uAspect: { value: 1.6 },
+    uBoost: { value: 0 },
+    uGlow: { value: new T.Vector3(0.11, 0.84, 1) },
+    uFinish: { value: 0 },
+    uFlash: { value: 0 },
+  }
+}
+
+export const shared = `
   uniform sampler2D uNoise;
   uniform float uTime,uTravel,uStage,uMirror,uBoost,uHeight,uRatio,uAspect,uFinish,uFlash;
   uniform vec3 uSun,uGlow;
@@ -60,7 +74,9 @@ export const shared=`
   }
 `
 
-const skyFrag=shared+`
+const skyFrag =
+  shared +
+  `
 varying vec3 vDir;
 float stars(vec2 p,float s,float th) {
   vec2 q=p*s;
@@ -172,23 +188,32 @@ void main() {
   gl_FragColor=vec4(col,1.);
 }`
 
-export function sky(scene,uniforms) {
-  const sphere=new T.Mesh(new T.SphereGeometry(1000,48,32),new T.ShaderMaterial({
-    uniforms,side:T.BackSide,depthWrite:false,depthTest:false,
-    vertexShader:`varying vec3 vDir;
+export function sky(scene, uniforms) {
+  const sphere = new T.Mesh(
+    new T.SphereGeometry(1000, 48, 32),
+    new T.ShaderMaterial({
+      uniforms,
+      side: T.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      vertexShader: `varying vec3 vDir;
       void main(){
         vDir=position;
         vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
         gl_Position=p.xyww;
-      }`,fragmentShader:skyFrag
-  }))
-  sphere.frustumCulled=false
-  sphere.renderOrder=-2000
+      }`,
+      fragmentShader: skyFrag,
+    }),
+  )
+  sphere.frustumCulled = false
+  sphere.renderOrder = -2000
   scene.add(sphere)
   return sphere
 }
 
-const waterVert=shared+`
+const waterVert =
+  shared +
+  `
   varying vec3 vP;
   varying vec4 vReflect;
   uniform mat4 uMatrix;
@@ -202,7 +227,9 @@ const waterVert=shared+`
     vReflect=uMatrix*vec4(p.x,0.,p.z,1.);
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`
-const waterFrag=shared+`
+const waterFrag =
+  shared +
+  `
   uniform sampler2D uReflection;
   uniform float uReflect;
   varying vec3 vP;
@@ -243,39 +270,59 @@ const waterFrag=shared+`
     gl_FragColor=vec4(col,1.);
   }`
 
-export function sea(scene,sharedUniforms) {
-  const geo=new T.PlaneGeometry(1,1,160,222)
-  const pos=geo.attributes.position
-  for(let i=0;i<pos.count;i++) {
-    const x=pos.getX(i)*2,z=pos.getY(i)*2
-    pos.setXYZ(i,145*x+2600*x**5,0,-281*z-2452*z**5)
+export function sea(scene, sharedUniforms) {
+  const geo = new T.PlaneGeometry(1, 1, 160, 222)
+  const pos = geo.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) * 2,
+      z = pos.getY(i) * 2
+    pos.setXYZ(i, 145 * x + 2600 * x ** 5, 0, -281 * z - 2452 * z ** 5)
   }
   // The reflecting camera is mirrored across the mean water plane.
-  const target=new T.WebGLRenderTarget(800,450,{depthBuffer:true})
-  const mirror=new T.PerspectiveCamera(),look=new T.Vector3(),up=new T.Vector3()
-  const u={...sharedUniforms,uMatrix:{value:new T.Matrix4()},uReflection:{value:target.texture},uReflect:{value:1}}
-  const water=new T.Mesh(geo,new T.ShaderMaterial({uniforms:u,vertexShader:waterVert,fragmentShader:waterFrag,side:T.DoubleSide}))
-  water.frustumCulled=false
+  const target = new T.WebGLRenderTarget(800, 450, { depthBuffer: true })
+  const mirror = new T.PerspectiveCamera(),
+    look = new T.Vector3(),
+    up = new T.Vector3()
+  const u = {
+    ...sharedUniforms,
+    uMatrix: { value: new T.Matrix4() },
+    uReflection: { value: target.texture },
+    uReflect: { value: 1 },
+  }
+  const water = new T.Mesh(
+    geo,
+    new T.ShaderMaterial({
+      uniforms: u,
+      vertexShader: waterVert,
+      fragmentShader: waterFrag,
+      side: T.DoubleSide,
+    }),
+  )
+  water.frustumCulled = false
   scene.add(water)
-  return (renderer,camera,quality)=>{
-    u.uReflect.value=quality?1:0
-    if(!quality) return
-    const width=Math.round(Math.min(930,renderer.domElement.width*.52))
-    target.setSize(Math.max(100,width),Math.max(100,Math.round(width/camera.aspect)))
+  return (renderer, camera, quality) => {
+    u.uReflect.value = quality ? 1 : 0
+    if (!quality) return
+    const width = Math.round(Math.min(930, renderer.domElement.width * 0.52))
+    target.setSize(Math.max(100, width), Math.max(100, Math.round(width / camera.aspect)))
     camera.updateMatrixWorld()
     camera.getWorldDirection(look)
-    up.set(0,1,0).applyQuaternion(camera.quaternion)
+    up.set(0, 1, 0).applyQuaternion(camera.quaternion)
     mirror.position.copy(camera.position)
-    mirror.position.y*=-1
-    look.y*=-1;up.y*=-1
+    mirror.position.y *= -1
+    look.y *= -1
+    up.y *= -1
     mirror.up.copy(up)
     mirror.lookAt(look.add(mirror.position))
     mirror.projectionMatrix.copy(camera.projectionMatrix)
     mirror.updateMatrixWorld()
-    u.uMatrix.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
-    water.visible=false;u.uMirror.value=1
-    renderer.setRenderTarget(target);renderer.render(scene,mirror)
+    u.uMatrix.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
+    water.visible = false
+    u.uMirror.value = 1
+    renderer.setRenderTarget(target)
+    renderer.render(scene, mirror)
     renderer.setRenderTarget(null)
-    water.visible=true;u.uMirror.value=0
+    water.visible = true
+    u.uMirror.value = 0
   }
 }

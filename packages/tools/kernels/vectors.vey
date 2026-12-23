@@ -1,40 +1,63 @@
 // Exact cosine ranking. Normalise database rows once and keep only k winners.
 // Double-precision sums keep short vectors and large finite f32 values stable.
-const CAP=8192
-const ROWS=1024
-buffer data:real[CAP]
-buffer query:real[4096]
-buffer scale:double[ROWS]
-field top[256] {row:int, score:double}
-state size=0
-state width=0
-state found=0
-pub fn index(n:int,dim:int){
-    size=n width=dim
+const CAP = 8192
+const ROWS = 1024
+
+buffer data: real[CAP]
+buffer query: real[4096]
+buffer scale: double[ROWS]
+
+field top[256] { row: int, score: double }
+
+state size = 0
+state width = 0
+state found = 0
+
+pub fn index(n: int, dim: int) {
+    size = n
+    width = dim
     for row in 0..n {
-        var sum=0.0f64
-        for j in 0..dim {sum+=sqr(double(data[row*dim+j]))}
-        scale[row]=sum>0.0?1.0/sqrt(sum):0.0
+        var sum = 0.0f64
+        for j in 0..dim {
+            sum += sqr(double(data[row * dim + j]))
+        }
+        scale[row] = sum > 0.0 ? 1.0 / sqrt(sum) : 0.0
     }
 }
-pub fn search(k:int){
-    var norm=0.0f64
-    for i in 0..width {norm+=sqr(double(query[i]))}
-    found=0
-    if norm<=0.0 {return}
-    let length=sqrt(norm)
+
+pub fn search(k: int) {
+    var norm = 0.0f64
+    for i in 0..width {
+        norm += sqr(double(query[i]))
+    }
+    found = 0
+    if norm <= 0.0 {
+        return
+    }
+    let length = sqrt(norm)
     for i in 0..size {
-        if scale[i]==0.0 {continue}
-        var score=0.0f64
-        let base=i*width
-        for j in 0..width {score+=double(data[base+j])*double(query[j])}
-        score=score*scale[i]/length
-        if found==k && score<=top[k-1].score {continue}
-        var slot=found
-        while slot>0 && top[slot-1].score<score {
-            if slot<k {top[slot].row=top[slot-1].row top[slot].score=top[slot-1].score}
-            slot-=1
+        if scale[i] == 0.0 {
+            continue
         }
-        top[slot].row=i top[slot].score=score found=min(found+1,k)
+        var score = 0.0f64
+        let base = i * width
+        for j in 0..width {
+            score += double(data[base + j]) * double(query[j])
+        }
+        score = score * scale[i] / length
+        if found == k && score <= top[k - 1].score {
+            continue
+        }
+        var slot = found
+        while slot > 0 && top[slot - 1].score < score {
+            if slot < k {
+                top[slot].row = top[slot - 1].row
+                top[slot].score = top[slot - 1].score
+            }
+            slot -= 1
+        }
+        top[slot].row = i
+        top[slot].score = score
+        found = min(found + 1, k)
     }
 }

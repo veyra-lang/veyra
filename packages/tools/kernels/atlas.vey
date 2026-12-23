@@ -1,29 +1,48 @@
 // Skyline placement with a monotone deque for the moving maximum.
 // Candidate rows are tested from left to right with stable ties.
-const CAP=128
-field sprite[CAP] { w:int,h:int,x:int,y:int }
-buffer skyline:int[8192]
-buffer deque:int[8192]
-state height=0
-pub fn pack(n:int,width:int,gap:int){
-    height=0
-    for x in 0..width {skyline[x]=0}
+const CAP = 128
+
+field sprite[CAP] { w: int, h: int, x: int, y: int }
+
+buffer skyline: int[8192]
+buffer deque: int[8192]
+
+state height = 0
+
+pub fn pack(n: int, width: int, gap: int) {
+    height = 0
+    for x in 0..width {
+        skyline[x] = 0
+    }
     for i in 0..n {
-        let w=sprite[i].w+gap*2
-        let h=sprite[i].h+gap*2
-        var top=2147483647 var pos=0
-        var front=0 var end=0
+        let w = sprite[i].w + gap * 2
+        let h = sprite[i].h + gap * 2
+        var top = 2147483647
+        var pos = 0
+        var front = 0
+        var end = 0
         for x in 0..width {
-            while end>front && deque[front]<=x-w {front+=1}
-            while end>front && skyline[deque[end-1]]<=skyline[x] {end-=1}
-            deque[end]=x end+=1
-            if x+1>=w && skyline[deque[front]]<top {
-                top=skyline[deque[front]] pos=x-w+1
-                if top==0 {break}
+            while end > front && deque[front] <= x - w {
+                front += 1
+            }
+            while end > front && skyline[deque[end - 1]] <= skyline[x] {
+                end -= 1
+            }
+            deque[end] = x
+            end += 1
+            if x + 1 >= w && skyline[deque[front]] < top {
+                top = skyline[deque[front]]
+                pos = x - w + 1
+                if top == 0 {
+                    break
+                }
             }
         }
-        for j in pos..pos+w {skyline[j]=top+h}
-        sprite[i].x=pos+gap sprite[i].y=top+gap
-        height=max(height,top+h)
+        for j in pos..pos + w {
+            skyline[j] = top + h
+        }
+        sprite[i].x = pos + gap
+        sprite[i].y = top + gap
+        height = max(height, top + h)
     }
 }

@@ -1,7 +1,7 @@
 import * as T from 'three'
-import {rng} from '../paint.mjs'
+import { rng } from '../paint.mjs'
 
-const water=`
+const water = `
   varying vec2 uv0;
   uniform float seconds, light, aspect, azimuth;
   float hash(vec2 p){return fract(sin(dot(p,vec2(128.77,311.3)))*43758.54);}
@@ -27,7 +27,7 @@ const water=`
     col+=.015*(hash(floor(gl_FragCoord.xy))-.5);
     gl_FragColor=vec4(col,1.);
   }`
-const bellShader=`
+const bellShader = `
   varying vec2 uv0;
   varying float edge;
   uniform float seconds, pulse, opacity, kind;
@@ -51,7 +51,7 @@ const bellShader=`
     c+=tint*(pulse*.049+.07);
     gl_FragColor=vec4(c,opacity*(v+.77*pearls+glint*.65));
   }`
-const sway=`
+const sway = `
   uniform float seconds,pulse,kind;
   varying vec2 uv0;
   varying float edge;
@@ -69,7 +69,7 @@ const sway=`
     edge=1.-abs(dot(n,normalize(-v.xyz)));
     gl_Position=projectionMatrix*v;
   }`
-const strand=`
+const strand = `
   attribute vec4 spec;
   varying vec2 uv0;
   uniform float seconds,pulse;
@@ -94,7 +94,7 @@ const strand=`
     mv.z+=lace*.051*sin(fall*31.+phase);
     gl_Position=projectionMatrix*mv;
   }`
-const thread=`
+const thread = `
   varying vec2 uv0;
   uniform float seconds,opacity;
   uniform vec3 tint;
@@ -106,46 +106,71 @@ const thread=`
     gl_FragColor=vec4(mix(tint,vec3(.95,.91,1.),f*.44),opacity*a*(1.-t*t));
   }`
 
-function tentacles(){
-  const uv=[],spec=[],idx=[],v=[],rand=rng(297)
-  for(let i=0;i<42;i++){
-    const lace=i<7,k=lace?i/7:(i-7)/35
-    const base=k*Math.PI*2,r=lace?.18+rand()*.21:.74+rand()*.21
-    const len=lace?1.27+rand()*1.28:.47+rand()*3.37
-    for(let j=0;j<=65;j++){
-      const n=v.length/3
-      for(const side of [-1,1]){
-        uv.push(side,j/65)
-        spec.push(base,r,len,+lace)
-        v.push(0,0,0)
+function tentacles() {
+  const uv = [],
+    spec = [],
+    idx = [],
+    v = [],
+    rand = rng(297)
+  for (let i = 0; i < 42; i++) {
+    const lace = i < 7,
+      k = lace ? i / 7 : (i - 7) / 35
+    const base = k * Math.PI * 2,
+      r = lace ? 0.18 + rand() * 0.21 : 0.74 + rand() * 0.21
+    const len = lace ? 1.27 + rand() * 1.28 : 0.47 + rand() * 3.37
+    for (let j = 0; j <= 65; j++) {
+      const n = v.length / 3
+      for (const side of [-1, 1]) {
+        uv.push(side, j / 65)
+        spec.push(base, r, len, +lace)
+        v.push(0, 0, 0)
       }
-      if(j<65)idx.push(n,n+1,n+2,n+1,n+2,n+3)
+      if (j < 65) idx.push(n, n + 1, n + 2, n + 1, n + 2, n + 3)
     }
   }
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(v,3))
-  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-  geo.setAttribute('spec',new T.Float32BufferAttribute(spec,4))
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(v, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.setAttribute('spec', new T.Float32BufferAttribute(spec, 4))
   geo.setIndex(idx)
   return geo
 }
 export function ocean(app) {
-  const {c,a,get}=app
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(54,1,.1,55)
-  const renderer=new T.WebGLRenderer({canvas:c,antialias:true,alpha:false})
-  const seconds={value:0},light={value:1},aspect={value:1},azimuth={value:0}
-  const wall=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-    uniforms:{seconds,light,aspect,azimuth},depthTest:false,depthWrite:false,
-    vertexShader:'varying vec2 uv0; void main(){uv0=uv;gl_Position=vec4(position.xy,0.99,1.);}',fragmentShader:water
-  }))
-  wall.frustumCulled=false;wall.renderOrder=-10;scene.add(wall)
-  const rand=rng(73001),p=[]
-  for(let i=0;i<8300;i++)p.push(rand()*43-21,rand()*25-12,rand()*-25)
-  const dust=new T.BufferGeometry()
-  dust.setAttribute('position',new T.Float32BufferAttribute(p,3))
-  scene.add(new T.Points(dust,new T.ShaderMaterial({
-    uniforms:{seconds,light},transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-    vertexShader:`varying float bright; uniform float seconds;
+  const { c, a, get } = app
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(54, 1, 0.1, 55)
+  const renderer = new T.WebGLRenderer({ canvas: c, antialias: true, alpha: false })
+  const seconds = { value: 0 },
+    light = { value: 1 },
+    aspect = { value: 1 },
+    azimuth = { value: 0 }
+  const wall = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      uniforms: { seconds, light, aspect, azimuth },
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'varying vec2 uv0; void main(){uv0=uv;gl_Position=vec4(position.xy,0.99,1.);}',
+      fragmentShader: water,
+    }),
+  )
+  wall.frustumCulled = false
+  wall.renderOrder = -10
+  scene.add(wall)
+  const rand = rng(73001),
+    p = []
+  for (let i = 0; i < 8300; i++) p.push(rand() * 43 - 21, rand() * 25 - 12, rand() * -25)
+  const dust = new T.BufferGeometry()
+  dust.setAttribute('position', new T.Float32BufferAttribute(p, 3))
+  scene.add(
+    new T.Points(
+      dust,
+      new T.ShaderMaterial({
+        uniforms: { seconds, light },
+        transparent: true,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        vertexShader: `varying float bright; uniform float seconds;
       void main(){
         vec3 p=position;
         p.y=mod(p.y+12.+seconds*(.064+.019*sin(p.z)),24.)-12.;
@@ -155,55 +180,101 @@ export function ocean(app) {
         bright=fract(sin(position.x*53.9)*6783.34);
         gl_PointSize=clamp(23./max(.3,-mv.z),.9,10.)*(.46+.76*bright);
       }`,
-    fragmentShader:`uniform float light;varying float bright;
+        fragmentShader: `uniform float light;varying float bright;
       void main(){float v=1.-smoothstep(0.,.5,length(gl_PointCoord-.5));
-      gl_FragColor=vec4(.71,.95,1.,v*(.026+.41*bright*bright)*(.63+.37*light));}`
-  })))
-  const shell=new T.PlaneGeometry(2,2,112,30),veils=tentacles()
-  const halo=new T.PlaneGeometry(7.5,7.5)
-  const pods=Array.from({length:9},(_,i)=>{
-    const node=new T.Group(),kind=i%3
-    const uniforms={seconds,pulse:{value:0},opacity:{value:1},kind:{value:kind},tint:{value:new T.Vector3(...[[.13,.91,1],[1,.36,.225],[.66,.47,1]][kind])}}
-    const common={uniforms,transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending}
-    function mesh(geo,vs,fs){
-      const obj=new T.Mesh(geo,new T.ShaderMaterial({...common,vertexShader:vs,fragmentShader:fs}))
-      obj.material.forceSinglePass=true
-      obj.frustumCulled=false
+      gl_FragColor=vec4(.71,.95,1.,v*(.026+.41*bright*bright)*(.63+.37*light));}`,
+      }),
+    ),
+  )
+  const shell = new T.PlaneGeometry(2, 2, 112, 30),
+    veils = tentacles()
+  const halo = new T.PlaneGeometry(7.5, 7.5)
+  const pods = Array.from({ length: 9 }, (_, i) => {
+    const node = new T.Group(),
+      kind = i % 3
+    const uniforms = {
+      seconds,
+      pulse: { value: 0 },
+      opacity: { value: 1 },
+      kind: { value: kind },
+      tint: {
+        value: new T.Vector3(
+          ...[
+            [0.13, 0.91, 1],
+            [1, 0.36, 0.225],
+            [0.66, 0.47, 1],
+          ][kind],
+        ),
+      },
+    }
+    const common = {
+      uniforms,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }
+    function mesh(geo, vs, fs) {
+      const obj = new T.Mesh(
+        geo,
+        new T.ShaderMaterial({ ...common, vertexShader: vs, fragmentShader: fs }),
+      )
+      obj.material.forceSinglePass = true
+      obj.frustumCulled = false
       node.add(obj)
     }
-    mesh(shell,sway,bellShader)
-    mesh(veils,strand,thread)
-    mesh(halo,`varying vec2 uv0;
+    mesh(shell, sway, bellShader)
+    mesh(veils, strand, thread)
+    mesh(
+      halo,
+      `varying vec2 uv0;
       void main(){uv0=uv;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);
       p.xy+=position.xy*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*p;}`,
       `uniform float opacity;uniform vec3 tint; varying vec2 uv0;
-      void main(){float d=length(uv0-.5);gl_FragColor=vec4(tint,opacity*.223*exp(-d*d*42.)*(1.-smoothstep(.35,.5,d)));}`)
+      void main(){float d=length(uv0-.5);gl_FragColor=vec4(tint,opacity*.223*exp(-d*d*42.)*(1.-smoothstep(.35,.5,d)));}`,
+    )
     scene.add(node)
-    return {node,uniforms}
+    return { node, uniforms }
   })
-  let focal=2
-  function resize(){
-    renderer.setPixelRatio(app.ratio);renderer.setSize(app.px,app.py,false)
-    aspect.value=camera.aspect=app.px/app.py
-    camera.fov=aspect.value<1?72:54
-    focal=1/Math.tan(camera.fov*Math.PI/360)
+  let focal = 2
+  function resize() {
+    renderer.setPixelRatio(app.ratio)
+    renderer.setSize(app.px, app.py, false)
+    aspect.value = camera.aspect = app.px / app.py
+    camera.fov = aspect.value < 1 ? 72 : 54
+    focal = 1 / Math.tan((camera.fov * Math.PI) / 360)
     camera.updateProjectionMatrix()
   }
-  function draw(){
-    seconds.value=get('time');light.value=1-get('dark');azimuth.value=get('yaw')
-    camera.rotation.set(get('pitch'),-get('yaw'),0,'YXZ')
-    if(camera.zoom!==get('zoom')){camera.zoom=get('zoom');camera.updateProjectionMatrix()}
-    pods.forEach(({node,uniforms},i)=>{
-      node.position.set(a['bell.x'][i],a['bell.y'][i],a['bell.z'][i])
-      node.rotation.set(.26+.18*Math.sin(i+seconds.value*.44),i*1.173+seconds.value*.082,.22*Math.sin(3.127*i+seconds.value*.63))
+  function draw() {
+    seconds.value = get('time')
+    light.value = 1 - get('dark')
+    azimuth.value = get('yaw')
+    camera.rotation.set(get('pitch'), -get('yaw'), 0, 'YXZ')
+    if (camera.zoom !== get('zoom')) {
+      camera.zoom = get('zoom')
+      camera.updateProjectionMatrix()
+    }
+    pods.forEach(({ node, uniforms }, i) => {
+      node.position.set(a['bell.x'][i], a['bell.y'][i], a['bell.z'][i])
+      node.rotation.set(
+        0.26 + 0.18 * Math.sin(i + seconds.value * 0.44),
+        i * 1.173 + seconds.value * 0.082,
+        0.22 * Math.sin(3.127 * i + seconds.value * 0.63),
+      )
       node.scale.setScalar(a['bell.radius'][i])
-      uniforms.pulse.value=a['bell.pulse'][i]
-      const k=i%3===2?get('dark')**4:light.value**1.25
-      uniforms.opacity.value=k*(i<3?.98:.635)
-      node.visible=k>.015
+      uniforms.pulse.value = a['bell.pulse'][i]
+      const k = i % 3 === 2 ? get('dark') ** 4 : light.value ** 1.25
+      uniforms.opacity.value = k * (i < 3 ? 0.98 : 0.635)
+      node.visible = k > 0.015
     })
-    renderer.render(scene,camera)
+    renderer.render(scene, camera)
   }
   resize()
-  return {resize,draw,get focal(){return focal}}
+  return {
+    resize,
+    draw,
+    get focal() {
+      return focal
+    },
+  }
 }

@@ -3,7 +3,7 @@
 Use Veyra state and layouts in React, or try the separate small JSX renderer for client-only components.
 
 ```sh
-npm install @veyra-lang/react @veyra-lang/veyra react react-dom
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-react-0.1.3.tgz react react-dom
 ```
 
 ```tsx
@@ -35,7 +35,7 @@ Pass new coordinate arrays to `PointCloud` when the data changes. For arrays mut
 
 [Live examples](https://veyra-lang.github.io/veyra/workshop/) · [MITNC-1.0](https://github.com/veyra-lang/veyra/blob/main/LICENSE)
 
-## Keyed text rows in 0.1.2
+## Keyed text rows
 
 For a fixed template such as a score list or a queue, `createRows` keeps one ordinary HTML element per record. Keys are unique signed 32-bit integers. Each render reads all the input records. Label changes update existing text nodes.
 
@@ -55,4 +55,4 @@ scores.unmount()
 
 `columns(keys, labels)` accepts typed arrays from a Veyra module. It snapshots both arrays so they can be filled again. `write(positions, labels)` checks all positions before editing the current order. Positions are zero-based. The maximum row count is 1,048,576. Rendering that many HTML nodes is expensive. Use `VirtualList` for a scrolling viewport. Keep nested markup, per-row hooks, refs and mixed tag names in the JSX renderer.
 
-The release uses `@veyra-lang/veyra@0.1.1`. See the [package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.2-packages.zip) for the exact tarballs.
+The release uses `@veyra-lang/veyra@0.1.3`. See the [package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip) for the exact tarballs.

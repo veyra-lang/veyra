@@ -20,12 +20,14 @@ pub fn main() -> real {
 }
 ```
 
-The count is intentionally uneven. The CPU has a scalar tail. The shader checks the global invocation ID at the end of the last workgroup.
+Serve the example as `particle.vey` beside the browser entry point. The count is intentionally uneven. The CPU has a scalar tail. The shader checks the global invocation ID at the end of the last workgroup.
 
 ```js
 import {load, prepareCompute} from '@veyra-lang/veyra'
 
-const vm = load(source)
+const response = await fetch('./particle.vey')
+if (!response.ok) throw Error('Could not load particle.vey')
+const vm = load(await response.text())
 vm.arrays['particle.vx'].fill(8)
 const step = await prepareCompute(vm, 'step', {backend: 'auto'})
 try {
@@ -38,6 +40,8 @@ try {
 ```
 
 `auto` tries WebGPU and falls back to Wasm if setup fails. `wasm` selects the CPU explicitly. `webgpu` requires the GPU path and reports setup failure. Passing an existing `device` gives the host ownership of that device. Veyra still disposes its own buffers.
+
+The generated `affine` shader sums four lanes separately, combines pairs in workgroup storage and adds any remaining features. This follows the CPU reduction order for the tested inputs. [WGSL allows reassociation and fusion](https://www.w3.org/TR/WGSL/#reassociation-and-fusion), so compare results with a tolerance on your target hardware. Keep deterministic replays on one backend.
 
 ## Dispatch and synchronisation
 

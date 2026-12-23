@@ -9,11 +9,11 @@ This is the 0.1 preview. Start with a function that you can check against the cu
 Open the [playground](https://veyra-lang.github.io/veyra/lab/) or use Node.js 22.18 or later. These examples use a local installation. The compiler emits WebAssembly itself. A native executable additionally needs a C compiler and system linker.
 
 ```sh
-npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.1.tgz
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz
 npx veyra --version
 ```
 
-The URL installs the exact npm archive served with this guide. Its [digest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-SHA256SUMS.txt) and [file manifest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-manifest.json) are available separately. The npm registry spelling is `@veyra-lang/veyra@0.1.1`. If your registry lists only a placeholder, use the direct link. For the other chapters, download the [complete package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.2-packages.zip) and install the listed tarballs together as described in `INSTALL.txt`. Package kit 0.1.2 includes the 0.1.2 renderer. The compiler and the other four packages are still at 0.1.1.
+The URL installs the exact npm archive served with this guide. Its [digest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-SHA256SUMS.txt) and [file manifest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-manifest.json) are available separately. The npm registry spelling is `@veyra-lang/veyra@0.1.3`. If your registry lists only a placeholder, use the direct link. For the other chapters, download the [complete package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip) and install the listed tarballs together as described in `INSTALL.txt`. All six tarballs in the kit have the same version.
 
 Save the following program as `flight.vey`. It moves three bodies by a quarter of a second and returns the position of the last one.
 
@@ -75,7 +75,7 @@ Both runs print `2`. A call to `main` on the same live instance a second time re
 
 A web application benefits when a small, well-defined part of its work dominates an interaction. For example, an image editor can pass decoded pixels into one buffer, register a frame stack and then draw the result. Calling across the language boundary for each pixel would erase much of that benefit.
 
-Use the platform libraries for dynamic text handling, persistent collections, TLS, databases and UI controls. Veyra 0.1 has no general object heap, garbage collector, promises, OS thread library or built-in package resolver. A package can supply these services through its host.
+Use [lists, rings and UTF-8 text](collections.md) when you can choose a maximum size. Use platform libraries for unbounded storage, TLS, databases and UI controls. Veyra 0.1 has no general object heap, garbage collector, promises, OS thread library or built-in package resolver. A package can supply these services through its host.
 
 ## Why now
 

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { compile, instantiate, version } from '../src/index.mjs'
 import { catalog } from '../gallery/catalog.mjs'
 import { workload, cases } from './lib/demo-work.mjs'
+import { createHash } from 'node:crypto'
+import { describeTrial, timeLabel } from '../gallery/measure.mjs'
 import { studies } from '../gallery/studies.mjs'
 const text = p => read(p, 'utf8')
 function build(meta) {
@@ -88,33 +90,37 @@ function build(meta) {
   )
   const [work, unit] = cases[meta.id]
   const [entry, design, alternative, experiment, limit] = studies[meta.id]
+  const trial = describeTrial(meta.id, {
+    work,
+    unit,
+    value,
+    optimized,
+    scalar,
+    samples: main.times,
+    scalarSamples: baseline.times,
+  })
   const panel = [
-    [entry, design],
-    [
-      'On this machine',
-      work +
-        '. Median ' +
-        optimized.toLocaleString('en-US') +
-        ' µs on ' +
-        cpus()[0].model +
-        ' in Node. The same source without the optimiser or SIMD took ' +
-        scalar.toLocaleString('en-US') +
-        ' µs. Rendering and I/O are excluded.',
-    ],
-    [
-      'Storage',
-      manifest.footprint.payload.toLocaleString('en-US') +
-        ' bytes of declared arrays in ' +
-        manifest.footprint.pages +
-        ' fixed Wasm pages. The renderer, JavaScript and browser are separate.',
-    ],
-    ['Alternative', alternative],
+    ['Why Veyra fits', design],
     ['Try it', experiment],
-    ['Limit', limit],
+    [trial.title, trial.task + ' ' + trial.outcome],
+    [
+      trial.label,
+      'The same Veyra code took ' +
+        timeLabel(optimized) +
+        ' with compiler optimisations and ' +
+        timeLabel(scalar) +
+        ' with them disabled. ' +
+        trial.reading +
+        ' Only the calculation is timed.',
+    ],
+    ['When to use another approach', alternative],
+    ['Limits', limit],
   ]
   console.log(meta.id, optimized, scalar, 'µs ×', n, value)
   return {
     paths,
+    sourceHashes: inputs.map(f => createHash('sha256').update(f.source).digest('hex')),
+    moduleHash: createHash('sha256').update(bytes).digest('hex'),
     lines,
     bytes: bytes.length,
     memory: manifest.memory,

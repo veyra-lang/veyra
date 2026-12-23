@@ -1,6 +1,16 @@
 # Veyra
 
-A statically typed language for browser simulations, small neural networks and voxel worlds. A single source file can run in WebAssembly or compile to a native executable. Selected data-parallel kernels also compile to WGSL for WebGPU.
+**An AI-native programming language for people and coding agents.** Train a small model in the browser, then compile the same code to a native executable. Veyra also targets WebAssembly and, for selected parallel loops, WebGPU.
+
+[Teach the windmill](https://veyra-lang.github.io/veyra/#teach) how fast to turn. Choose two speeds, press **Train** and change the wind. The orange dot is the network's prediction. Open the program to edit it or copy a task for your coding agent. Training runs on your device.
+
+```veyra
+net Mill[1] { 1 linear }
+```
+
+This line declares one input, one output, a weight and a bias. The [full program](examples/mill.vey) supplies the data and runs the learning loop. [Run it with your own inputs](https://veyra-lang.github.io/veyra/lab/#mill) or [inspect the compiler's implementation](https://veyra-lang.github.io/veyra/guide/learning.html).
+
+Coding agents can read [a compact language guide](https://veyra-lang.github.io/veyra/llms.txt), check a patch against a memory budget and get structured diagnostics from `veyra check --json`. You choose your own assistant. Veyra never sends your source to a model.
 
 [Language guide](https://veyra-lang.github.io/veyra/guide/) · [Demos](https://veyra-lang.github.io/veyra/#gallery) · [Benchmarks](https://veyra-lang.github.io/veyra/benchmarks/) · [Voxel sandbox](https://veyra-lang.github.io/veyra/d/islands/) · [Motion](https://veyra-lang.github.io/veyra/mark/)
 
@@ -20,10 +30,10 @@ The compiler lays out positions and velocities in two contiguous arrays. The Web
 
 [Open the playground](https://veyra-lang.github.io/veyra/lab/) to edit a program without installing anything. For a local project, use Node.js 22.18 or newer.
 
-The [six-package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-packages.zip) contains the preview tarballs, integrity data and installation instructions. To use the compiler directly from the project site, run the following command.
+The [six-package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip) contains the preview tarballs, integrity data and installation instructions. To use the compiler directly from the project site, run the following command.
 
 ```sh
-npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.1.tgz
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz
 npx veyra guide
 ```
 
@@ -46,9 +56,33 @@ npx veyra build quote.vey --native -o quote
 
 Both versions print `56`. A native build needs a local C compiler. The executable runs without Node.js or WebAssembly. Use `--lib -o quote.a` to generate an archive and C header.
 
+## Keep memory predictable
+
+A [bounded collection](https://veyra-lang.github.io/veyra/guide/collections.html) has a logical length and a declared capacity. In this example the fourth reading evicts the oldest one. The label uses UTF-8 and stores at most 32 bytes.
+
+```veyra
+ring samples: int[3]
+text label[32]
+
+pub fn main() -> int {
+    samples.clear()
+    for n in 1..=4 { samples.push(n) }
+    label.set("Oldest ")
+    label.appendInt(samples.first())
+    return samples.first()
+}
+
+test "sliding window" {
+    assert main() == 2
+    assert label.equals("Oldest 2")
+}
+```
+
+Use `list` when dropping an item would be a mistake. `tryPush` reports a full list without changing it. `push` on a full list stops the program at that operation.
+
 ## Packages
 
-The table gives the npm names. For a pinned release, request `@0.1.1`. If the registry only lists `0.0.0-stage`, use the [downloaded packages](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.1-packages.zip). Every component comes from this repository and has a public manifest. Files with a stage placeholder version do not contain the compiler.
+The table gives the npm names. For a pinned release, request `@0.1.3`. If the registry only lists `0.0.0-stage`, use the [downloaded packages](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip). Every component comes from this repository and has a public manifest. Files with a stage placeholder version do not contain the compiler.
 
 | Name | What it provides |
 | --- | --- |
@@ -60,6 +94,19 @@ The table gives the npm names. For a pinned release, request `@0.1.1`. If the re
 | [@veyra-lang/tools](https://www.npmjs.com/package/@veyra-lang/tools) | Ten precompiled tools for data, search, graphics and profiling |
 
 The [workshop](https://veyra-lang.github.io/veyra/workshop/) shows how to use each tool. The [TypeScript guide](https://veyra-lang.github.io/veyra/guide/typescript.html) distinguishes the small Veyra checker from the official compiler used for full project semantics. The independent DOM renderer covers a subset of React-style components. Existing React applications can use the bindings with React DOM.
+
+## How this repository is built
+
+The bootstrap compiler runs in Node or in a browser. Its JavaScript frontend checks the program and writes WebAssembly bytes directly. The native backend emits C11 and invokes a C compiler. The output executable does not require JavaScript. The browser host supplies drawing, files and device APIs. The .vey modules own the numerical work.
+
+| Directory | What to read |
+| --- | --- |
+| [src](src) | Parser, type checker, optimiser and backends |
+| [game](game) and [gallery](gallery) | Veyra simulation code alongside its browser controls and rendering |
+| [packages](packages) | The TypeScript frontend in Veyra, kernels and host bindings |
+| [manual](manual) and [web](web) | Guides, runnable examples and the site |
+
+GitHub's [language chart](https://github.com/github-linguist/linguist/blob/main/docs/overrides.md) omits extensions outside its language catalogue. Run `node tools/source-count.mjs` to count Veyra, JavaScript and TypeScript bytes per directory, excluding build output, dependencies and generated sources.
 
 ## A reproducible preview
 

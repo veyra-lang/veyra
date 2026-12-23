@@ -137,7 +137,7 @@ Snapshots need a trusted source. The helper does not establish identity, validat
 ## Reproduce the transport tests
 
 ```sh
-npm install @veyra-lang/net
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-net-0.1.3.tgz
 npx veyra-net --json > local.json
 ```
 

@@ -62,6 +62,7 @@ The host prints `30.00`. Every public function takes a state pointer first. The 
 | 3 | Budget exhausted |
 | 4 | Invalid arguments or unexpected fallthrough |
 | 5 | Assertion failed |
+| 6 | Collection capacity, empty access or out-of-range position. Call `vy_error_line(state)` and `vy_error_column(state)` for the location. |
 
 A metered native library starts every public `vy_call_*` with its original budget. Internal calls share that budget. A metered Wasm instance keeps the remaining balance across calls. Set `vm.exports.$fuel.value` before the next operation to replenish it. Neither interface automatically reverses the effects of earlier statements when a trap occurs.
 

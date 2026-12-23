@@ -3,8 +3,7 @@
 Bring a Veyra module into an existing TypeScript application. Keep the project's own TypeScript compiler for project semantics and use Veyra for selected numeric loops.
 
 ```sh
-npm install @veyra-lang/veyra
-npm install -D @veyra-lang/typescript typescript
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-typescript-0.1.3.tgz typescript
 ```
 
 ```veyra

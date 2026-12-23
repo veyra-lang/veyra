@@ -1,42 +1,67 @@
 // Fenwick tree over row heights. A stored zero means the default height.
-const CAP=128
-buffer tree:double[CAP+1]
-buffer actual:double[CAP]
-state base=0.0f64
-state size=0
-state bit=0
-pub fn init(n:int,height:double){
-    size=n base=height bit=1
-    while bit*2<=size {bit*=2}
-    for i in 1..=n {tree[i]=double(i& -i)*base actual[i-1]=0.0}
+const CAP = 128
+
+buffer tree: double[CAP + 1]
+buffer actual: double[CAP]
+
+state base = 0.0f64
+state size = 0
+state bit = 0
+
+pub fn init(n: int, height: double) {
+    size = n
+    base = height
+    bit = 1
+    while bit * 2 <= size {
+        bit *= 2
+    }
+    for i in 1..=n {
+        tree[i] = double(i & -i) * base
+        actual[i - 1] = 0.0
+    }
 }
-pub fn height(i:int)->double=actual[i]==0.0?base:actual[i]
-pub fn measure(i:int,h:double){
-    let delta=h-height(i)
-    actual[i]=h
-    var j=i+1
-    while j<=size {tree[j]+=delta j+=j& -j}
+
+pub fn height(i: int) -> double = actual[i] == 0.0 ? base : actual[i]
+
+pub fn measure(i: int, h: double) {
+    let delta = h - height(i)
+    actual[i] = h
+    var j = i + 1
+    while j <= size {
+        tree[j] += delta
+        j += j & -j
+    }
 }
-pub fn offset(row:int)->double{
-    var t=row
-    var sum=0.0f64
-    while t>0 {sum+=tree[t] t-=t& -t}
+
+pub fn offset(row: int) -> double {
+    var t = row
+    var sum = 0.0f64
+    while t > 0 {
+        sum += tree[t]
+        t -= t & -t
+    }
     return sum
 }
-pub fn index(scroll:double)->int{
-    var k=bit var pos=0
-    var y=scroll
-    while k>0 {
-        let p=pos+k
-        if p<=size && tree[p]<=y {y-=tree[p] pos=p}
-        k>>=1
+
+pub fn index(scroll: double) -> int {
+    var k = bit
+    var pos = 0
+    var y = scroll
+    while k > 0 {
+        let p = pos + k
+        if p <= size && tree[p] <= y {
+            y -= tree[p]
+            pos = p
+        }
+        k >>= 1
     }
-    return min(size-1,pos)
+    return min(size - 1, pos)
 }
+
 test "a resize above the viewport shifts the anchor by its delta" {
-    init(100,20.0)
-    assert index(600.0)==30
-    measure(5,70.0)
-    assert index(650.0)==30
-    assert offset(30)==650.0
+    init(100, 20.0)
+    assert index(600.0) == 30
+    measure(5, 70.0)
+    assert index(650.0) == 30
+    assert offset(30) == 650.0
 }

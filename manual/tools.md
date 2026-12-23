@@ -1,7 +1,7 @@
 # Ten modules for an application
 
 ```sh
-npm install @veyra-lang/tools
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-tools-0.1.3.tgz
 ```
 
 Import a function from the package or its named subpath. The package ships precompiled kernels for several capacities. A wrapper selects the smallest fitting binary and creates state on demand. Compiled modules are cached by size. Work buffers are separate for each instance.

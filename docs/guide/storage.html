@@ -1,117 +1,513 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nYldVOBEFqkbzBti249gnGVPT2NSvSM9teqLJ13VhlI='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Storage and masks · Guide · Veyra</title><meta name="description" content="Fixed arrays, column layout, bit sets, UTF-8 bytes and memory accounting."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/storage.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Storage and masks · Guide · Veyra"><meta property="og:description" content="Fixed arrays, column layout, bit sets, UTF-8 bytes and memory accounting."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
-<link rel="stylesheet" href="../assets/site.css"><style>.book{display:grid;grid-template-columns:220px minmax(0,1fr) 165px;gap:clamp(29px,4.2vw,77px);position:relative;padding:42px 0 95px}
-.book .side{position:sticky;top:24px;align-self:start;max-height:calc(100dvh - 45px);overflow:auto;padding-right:10px;scrollbar-width:thin;scrollbar-color:#d4d1c5 transparent}
-.book #search-docs{width:100%;margin-bottom:20px;min-height:39px}
-.book nav{display:grid;justify-items:start;gap:4px;font-size:14px;letter-spacing:-.01em}
-.book .side h2,.book .onpage h2{font:500 11px/1.5 var(--mono);letter-spacing:.07em;color:var(--sub);text-transform:uppercase;margin:24px 0 8px}
-.book .side h2:first-child,.book .onpage h2:first-child{margin-top:0}
-.book .side a{font-weight:600;display:block;padding:4px 0}
-.book .side [aria-current=page]{font-weight:800;text-decoration:underline;text-decoration-color:#ec704c;text-decoration-thickness:2px;text-underline-offset:5px}
-#matches{gap:12px}#matches small{font-size:11px;display:block;color:var(--sub)}
-.book .onpage{position:sticky;top:26px;align-self:start;font-size:13px;font-weight:600}
-.book .onpage a{font-weight:600;color:var(--sub);font-size:13px;line-height:1.55;padding:4px 0}.book .onpage a:hover{color:var(--red)}
-.book .onpage .edit{border-top:1px solid var(--hair);padding-top:16px;margin-top:24px;font-weight:800;display:block}
-#open-docs{display:none}
-.prose{min-width:0;max-width:83ch;overflow-wrap:anywhere;line-height:1.79}
-.prose h1{font-size:clamp(38px,4vw,65px);margin-bottom:21px}
-.prose h1+p{font-size:clamp(17px,1.35vw,21px);line-height:1.63;color:#484c44}
-.prose h2{font-size:clamp(27px,2.1vw,36px);margin:46px 0 18px;line-height:1.18}
-.prose h3{margin:28px 0 12px;font-size:22px}
-.prose p,.prose ul,.prose ol{margin:16px 0}
-.prose ul,.prose ol{padding-left:22px}.prose li{padding-left:7px;margin:6px 0}
-.prose p a,.prose td a,.prose li a{color:var(--red)}
-.prose .snippet{margin:22px 0}
-.prose .snippet pre{font-size:13.5px;line-height:1.66}
-.prose .snippet-top button{margin-left:auto}
-.prose .snippet-top a{color:#ffc19a;margin-left:10px}
-.prose .snippet-top{justify-content:flex-start}
-.prose table{border-collapse:collapse;width:100%;margin:23px 0 29px;line-height:1.6;font-size:14px}
-.prose thead{background:#e8e7dd}
-.prose th,.prose td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--hair);vertical-align:top}
-.prose td:first-child{min-width:95px}
-.prose code{font-size:.87em}.prose pre code{font:inherit}
-.book .paging{display:flex;flex-direction:row;align-items:flex-start;justify-content:space-between;margin-top:58px;padding-top:24px;border-top:1px solid var(--hair)}
-.paging small{display:block;color:var(--sub)}
-.paging a:last-child{text-align:right;margin-left:auto}
-@media(min-width:1650px){.book{grid-template-columns:235px minmax(0,1fr) 180px}}
-@media(max-width:1160px){.book{grid-template-columns:191px minmax(0,1fr);gap:40px}.book .onpage{display:none}.prose{max-width:100%}}
-@media(max-width:850px){.book{display:block;padding-top:16px}.book .side{position:static;padding-right:0;max-height:none;overflow:visible;margin-bottom:26px}.book .searchbar{display:flex;gap:17px;align-items:center}
-#open-docs{display:block;white-space:nowrap;font-size:14px;font-weight:800}.book #search-docs{margin-bottom:0}
-.book .side:not(.expanded) .directory{display:none}.book .directory{padding:18px 0;border-bottom:1px solid var(--hair)}.prose table{font-size:13px}
-.prose .wide-table{overflow:auto;max-width:100%}.prose th,.prose td{min-width:133px}.prose .snippet pre{font-size:12px}
-.prose{font-size:15px}.book .paging{gap:20px}.prose h2{margin-top:38px}}
-</style><script defer src="search.js"></script></head><body class="">
+<link rel="stylesheet" href="../assets/site.css"><style>.book {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 165px;
+  gap: clamp(29px, 4.2vw, 77px);
+  position: relative;
+  padding: 42px 0 95px;
+}
+.book .side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d1c5 transparent;
+}
+.book #search-docs {
+  width: 100%;
+  margin-bottom: 20px;
+  min-height: 39px;
+}
+.book nav {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.book .side h2,
+.book .onpage h2 {
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+  color: var(--sub);
+  text-transform: uppercase;
+  margin: 24px 0 8px;
+}
+.book .side h2:first-child,
+.book .onpage h2:first-child {
+  margin-top: 0;
+}
+.book .side a {
+  font-weight: 600;
+  display: block;
+  padding: 4px 0;
+}
+.book .side [aria-current='page'] {
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: #ec704c;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+#matches {
+  gap: 12px;
+}
+#matches small {
+  font-size: 11px;
+  display: block;
+  color: var(--sub);
+}
+.book .onpage {
+  position: sticky;
+  top: 26px;
+  align-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+.book .onpage a {
+  font-weight: 600;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+.book .onpage a:hover {
+  color: var(--red);
+}
+.book .onpage .edit {
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+  margin-top: 24px;
+  font-weight: 800;
+  display: block;
+}
+#open-docs {
+  display: none;
+}
+.prose {
+  min-width: 0;
+  max-width: 83ch;
+  overflow-wrap: anywhere;
+  line-height: 1.79;
+}
+.prose h1 {
+  font-size: clamp(38px, 4vw, 65px);
+  margin-bottom: 21px;
+}
+.prose h1 + p {
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.63;
+  color: #484c44;
+}
+.prose h2 {
+  font-size: clamp(27px, 2.1vw, 36px);
+  margin: 46px 0 18px;
+  line-height: 1.18;
+}
+.prose h3 {
+  margin: 28px 0 12px;
+  font-size: 22px;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 16px 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  padding-left: 7px;
+  margin: 6px 0;
+}
+.prose p a,
+.prose td a,
+.prose li a {
+  color: var(--red);
+}
+.prose .snippet {
+  margin: 22px 0;
+}
+.prose .snippet pre {
+  font-size: 13.5px;
+  line-height: 1.66;
+}
+.prose .snippet-top button {
+  margin-left: auto;
+}
+.prose .snippet-top a {
+  color: #ffc19a;
+  margin-left: 10px;
+}
+.prose .snippet-top {
+  justify-content: flex-start;
+}
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 23px 0 29px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.prose thead {
+  background: #e8e7dd;
+}
+.prose th,
+.prose td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+}
+.prose td:first-child {
+  min-width: 95px;
+}
+.prose code {
+  font-size: 0.87em;
+}
+.prose pre code {
+  font: inherit;
+}
+.book .paging {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-top: 58px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+}
+.paging small {
+  display: block;
+  color: var(--sub);
+}
+.paging a:last-child {
+  text-align: right;
+  margin-left: auto;
+}
+@media (min-width: 1650px) {
+  .book {
+    grid-template-columns: 235px minmax(0, 1fr) 180px;
+  }
+}
+@media (max-width: 1160px) {
+  .book {
+    grid-template-columns: 191px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .book .onpage {
+    display: none;
+  }
+  .prose {
+    max-width: 100%;
+  }
+}
+@media (max-width: 850px) {
+  .book {
+    display: block;
+    padding-top: 16px;
+  }
+  .book .side {
+    position: static;
+    padding-right: 0;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 26px;
+  }
+  .book .searchbar {
+    display: flex;
+    gap: 17px;
+    align-items: center;
+  }
+  #open-docs {
+    display: block;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .book #search-docs {
+    margin-bottom: 0;
+  }
+  .book .side:not(.expanded) .directory {
+    display: none;
+  }
+  .book .directory {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .prose table {
+    font-size: 13px;
+  }
+  .prose .wide-table {
+    overflow: auto;
+    max-width: 100%;
+  }
+  .prose th,
+  .prose td {
+    min-width: 133px;
+  }
+  .prose .snippet pre {
+    font-size: 12px;
+  }
+  .prose {
+    font-size: 15px;
+  }
+  .book .paging {
+    gap: 20px;
+  }
+  .prose h2 {
+    margin-top: 38px;
+  }
+}
+.prose .listing {
+  margin: 24px 0 32px;
+}
+.prose .listing .snippet {
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose .listing .snippet-top {
+  gap: 15px;
+  flex-wrap: wrap;
+}
+.prose .listing .snippet-top a {
+  margin-left: auto;
+}
+.prose .listing .snippet-top button {
+  margin-left: 0;
+}
+.prose .build-product {
+  background: #eeeee3;
+  padding: 17px 22px 14px;
+  border: 1px solid #d6d6c7;
+  border-radius: 0 0 7px 7px;
+  font-size: 14px;
+}
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.file-line + .file-line {
+  margin-top: 11px;
+}
+.file-line b {
+  font-size: 14px;
+}
+.file-line .compiled-file,
+.artifact a {
+  font: 500 13px/1.65 var(--mono);
+  color: #144f3e;
+  text-decoration-color: #8fa89b;
+}
+.file-line span {
+  color: var(--sub);
+  font: 500 12px var(--mono);
+}
+.file-line output {
+  line-height: 1.55;
+  font: 500 13px/1.6 var(--mono);
+  color: #174939;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.file-line output.different {
+  color: var(--red);
+}
+.file-line button {
+  font: 800 13px/1.4 Manrope;
+  padding: 8px 13px;
+  border-radius: 3px;
+  background: #1a2a21;
+  color: #fff9dd;
+}
+.file-line button:hover {
+  background: #34473c;
+}
+.file-line button:disabled {
+  opacity: 0.68;
+}
+.prose .artifact {
+  border-top: 1px solid #d6d6c7;
+  margin-top: 13px;
+  padding-top: 9px;
+}
+.prose .artifact summary {
+  font-size: 13px;
+  color: #44483f;
+}
+.prose .build-product p {
+  margin: 8px 0 10px;
+}
+.prose .artifact pre {
+  overflow: auto;
+  font-size: 13px;
+  max-height: 17em;
+}
+.prose .artifact samp {
+  color: #2e584e;
+}
+@media (max-width: 540px) {
+  .prose .listing .snippet-top {
+    gap: 10px;
+    font-size: 11px;
+  }
+  .prose .build-product {
+    padding: 14px;
+  }
+  .prose .listing .snippet-top a {
+    font-size: 11px;
+  }
+  .file-line {
+    gap: 7px 13px;
+  }
+  .file-line output {
+    font-size: 12px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
-<nav id="sections" aria-label="Main"><a href="../guide/index.html" aria-current="page">Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" aria-current="page">Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
 </div></header>
 <main id="content"><div class="frame book">
-      <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters ↓</button></div>
+      <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" aria-current="page">Storage and masks</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="verification.html" >Release checks</a><a href="security.html" >Security</a></nav></div></aside>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" aria-current="page">Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
       <article class="prose"><h1 id="storage-records-and-masks">Storage, records and masks</h1><p>All storage declarations have a positive capacity known at compile time. An instance starts with zeroed buffers. Data survives across function calls on that instance. Indices start at zero.</p>
-<h2 id="buffers">Buffers</h2><div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">buffer</span> samples: <span class="lit-type">double</span>[<span class="lit-value">8</span>]
-<span class="lit-keyword">buffer</span> pixels: <span class="lit-type">byte</span>[<span class="lit-value">64</span>]
+<h2 id="buffers">Buffers</h2><section class="listing" data-example="storage-1">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · storage-1.vey</span><a href="programs/storage/storage-1.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="buffer" data-context="samples · 8 slots">buffer</span> <span data-v="buffer" data-context="samples · 8 slots">samples</span>: <span class="lit-type" data-v="double">double</span>[<span class="lit-value">8</span>]
+<span class="lit-keyword" data-v="buffer" data-context="pixels · 64 slots">buffer</span> <span data-v="buffer" data-context="pixels · 64 slots">pixels</span>: <span class="lit-type" data-v="byte">byte</span>[<span class="lit-value">64</span>]
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">main</span>() -&gt; <span class="lit-type">int</span> {
-    samples[<span class="lit-value">3</span>] = <span class="lit-value">45.875</span>
-    pixels[<span class="lit-value">0</span>] = <span class="lit-value">257</span>
-    <span class="lit-keyword">return</span> <span class="lit-type">int</span>(samples[<span class="lit-value">3</span>]) + pixels[<span class="lit-value">0</span>]
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span data-v="buffer" data-context="samples · 8 slots">samples</span>[<span class="lit-value">3</span>] = <span class="lit-value">45.875</span>
+    <span data-v="buffer" data-context="pixels · 64 slots">pixels</span>[<span class="lit-value">0</span>] = <span class="lit-value">257</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-type" data-v="int">int</span>(<span data-v="buffer" data-context="samples · 8 slots">samples</span>[<span class="lit-value">3</span>]) + <span data-v="buffer" data-context="pixels · 64 slots">pixels</span>[<span class="lit-value">0</span>]
 }
 
-<span class="lit-keyword">test</span> <span class="lit-value">&quot;byte writes keep the low eight bits&quot;</span> {
-    <span class="lit-keyword">assert</span> <span class="lit-call">main</span>() == <span class="lit-value">46</span>
-}</code></pre></div><p>A constant invalid index is a compile-time error. A dynamic invalid index traps unless the compiler proves the access is within the same allocation. Both negative indices and indices equal to <code>buffer.len</code> are outside the buffer. A Wasm bounds check alone would miss a write into the next column, so the language checks the logical allocation too.</p>
-<h2 id="fields">Fields</h2><div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">field</span> mote[<span class="lit-value">10003</span>] { x: <span class="lit-type">real</span>, speed: <span class="lit-type">real</span>, age: <span class="lit-type">real</span> }
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;byte writes keep the low eight bits&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() == <span class="lit-value">46</span>
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/storage/storage-1.wasm" class="compiled-file" download>storage-1.wasm</a><span>595 bytes</span></div>
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;46&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 46</output></div>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>65,536 bytes of linear memory · 1 exported function</p>
+    <pre tabindex="0">main() → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/storage/storage-1.c">C source (.c)</a><a download href="programs/storage/storage-1.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><p>A constant invalid index is a compile-time error. A dynamic invalid index traps unless the compiler proves the access is within the same allocation. Both negative indices and indices equal to <code>buffer.len</code> are outside the buffer. A Wasm bounds check alone would miss a write into the next column, so the language checks the logical allocation too.</p>
+<h2 id="fields">Fields</h2><section class="listing" data-example="storage-2">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · storage-2.vey</span><a href="programs/storage/storage-2.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="field" data-context="mote · 10,003 slots">field</span> <span data-v="field" data-context="mote · 10,003 slots">mote</span>[<span class="lit-value">10003</span>] { x: <span class="lit-type" data-v="real">real</span>, speed: <span class="lit-type" data-v="real">real</span>, age: <span class="lit-type" data-v="real">real</span> }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>(dt: <span class="lit-type">real</span>) {
-    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> mote {
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="step(dt: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="step(dt: real) → void">step</span>(dt: <span class="lit-type" data-v="real">real</span>) {
+    <span class="lit-keyword" data-v="each">each</span> p <span class="lit-keyword" data-v="in">in</span> <span data-v="field" data-context="mote · 10,003 slots">mote</span> {
         p.age += dt
         p.x += p.speed * dt
     }
 }
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">main</span>() -&gt; <span class="lit-type">real</span> {
-    mote[<span class="lit-value">10002</span>].speed = <span class="lit-value">25.0</span>
-    <span class="lit-call">step</span>(<span class="lit-value">40ms</span>)
-    <span class="lit-keyword">return</span> mote[<span class="lit-value">10002</span>].x
-}</code></pre></div><p>The three columns each contain 10,003 floats. Their combined payload is 120,036 bytes. Use <code>mote[i].x</code> for random access, <code>p.x</code> inside <code>each</code> and <code>p.index</code> for its row number. In JavaScript the typed view is <code>vm.arrays[&#39;mote.x&#39;]</code>.</p>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → real">fn</span> <span class="lit-call" data-v="fn" data-context="main() → real">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="real">real</span> {
+    <span data-v="field" data-context="mote · 10,003 slots">mote</span>[<span class="lit-value">10002</span>].speed = <span class="lit-value">25.0</span>
+    <span class="lit-call" data-v="fn" data-context="step(dt: real) → void">step</span>(<span class="lit-value" data-v="ms">40ms</span>)
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="field" data-context="mote · 10,003 slots">mote</span>[<span class="lit-value">10002</span>].x
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/storage/storage-2.wasm" class="compiled-file" download>storage-2.wasm</a><span>1,097 bytes</span></div>
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;real&quot;,&quot;expected&quot;:&quot;1&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 1</output></div>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>131,072 bytes of linear memory · 2 exported functions</p>
+    <pre tabindex="0">step(dt: real) → void
+main() → real</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 09 02 60 01 7d 00 60</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/storage/storage-2.c">C source (.c)</a><a download href="programs/storage/storage-2.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><p>The three columns each contain 10,003 floats. Their combined payload is 120,036 bytes. Use <code>mote[i].x</code> for random access, <code>p.x</code> inside <code>each</code> and <code>p.index</code> for its row number. In JavaScript the typed view is <code>vm.arrays[&#39;mote.x&#39;]</code>.</p>
 <p>An eligible <code>each</code> updates four real values at a time in WebAssembly SIMD. The last three rows above use the scalar path. An earlier row can influence a later row in a general loop. When row independence cannot be established, the compiler leaves the loop scalar. Inspect the decision with <code>veyra inspect</code> and compare against <code>--scalar</code>.</p>
-<h2 id="masks">Masks</h2><div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">mask</span> active[<span class="lit-value">65</span>]
-<span class="lit-keyword">mask</span> hidden[<span class="lit-value">65</span>]
-<span class="lit-keyword">mask</span> visible[<span class="lit-value">65</span>]
+<h2 id="masks">Masks</h2><section class="listing" data-example="storage-3">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · storage-3.vey</span><a href="programs/storage/storage-3.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="mask" data-context="active · 65 slots">mask</span> <span data-v="mask" data-context="active · 65 slots">active</span>[<span class="lit-value">65</span>]
+<span class="lit-keyword" data-v="mask" data-context="hidden · 65 slots">mask</span> <span data-v="mask" data-context="hidden · 65 slots">hidden</span>[<span class="lit-value">65</span>]
+<span class="lit-keyword" data-v="mask" data-context="visible · 65 slots">mask</span> <span data-v="mask" data-context="visible · 65 slots">visible</span>[<span class="lit-value">65</span>]
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">main</span>() -&gt; <span class="lit-type">int</span> {
-    active[<span class="lit-value">0</span>] = <span class="lit-keyword">true</span>
-    active[<span class="lit-value">41</span>] = <span class="lit-keyword">true</span>
-    active[<span class="lit-value">64</span>] = <span class="lit-keyword">true</span>
-    hidden[<span class="lit-value">41</span>] = <span class="lit-keyword">true</span>
-    visible = active &amp; !hidden
-    <span class="lit-keyword">var</span> sum = <span class="lit-value">0</span>
-    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> visible {
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span data-v="mask" data-context="active · 65 slots">active</span>[<span class="lit-value">0</span>] = <span class="lit-value" data-v="true">true</span>
+    <span data-v="mask" data-context="active · 65 slots">active</span>[<span class="lit-value">41</span>] = <span class="lit-value" data-v="true">true</span>
+    <span data-v="mask" data-context="active · 65 slots">active</span>[<span class="lit-value">64</span>] = <span class="lit-value" data-v="true">true</span>
+    <span data-v="mask" data-context="hidden · 65 slots">hidden</span>[<span class="lit-value">41</span>] = <span class="lit-value" data-v="true">true</span>
+    <span data-v="mask" data-context="visible · 65 slots">visible</span> = <span data-v="mask" data-context="active · 65 slots">active</span> &amp; !<span data-v="mask" data-context="hidden · 65 slots">hidden</span>
+    <span class="lit-keyword" data-v="var">var</span> sum = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span data-v="mask" data-context="visible · 65 slots">visible</span> {
         sum += i
     }
-    <span class="lit-keyword">return</span> sum
+    <span class="lit-keyword" data-v="return">return</span> sum
 }
 
-<span class="lit-keyword">test</span> <span class="lit-value">&quot;last bit&quot;</span> {
-    <span class="lit-keyword">assert</span> <span class="lit-call">main</span>() == <span class="lit-value">64</span>
-    <span class="lit-keyword">assert</span> <span class="lit-call">count</span>(visible) == <span class="lit-value">2</span>
-}</code></pre></div><p><code>&amp;</code> intersects, <code>|</code> unions, <code>^</code> computes symmetric difference and <code>!</code> complements. Whole-mask assignments require equal lengths. <code>for i in visible</code> enumerates set indices in increasing order. Avoid changing the iterated mask during traversal. A traversal reads one word at a time.</p>
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;last bit&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() == <span class="lit-value">64</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="count">count</span>(<span data-v="mask" data-context="visible · 65 slots">visible</span>) == <span class="lit-value">2</span>
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/storage/storage-3.wasm" class="compiled-file" download>storage-3.wasm</a><span>1,001 bytes</span></div>
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;64&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 64</output></div>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>65,536 bytes of linear memory · 1 exported function</p>
+    <pre tabindex="0">main() → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/storage/storage-3.c">C source (.c)</a><a download href="programs/storage/storage-3.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><p><code>&amp;</code> intersects, <code>|</code> unions, <code>^</code> computes symmetric difference and <code>!</code> complements. Whole-mask assignments require equal lengths. <code>for i in visible</code> enumerates set indices in increasing order. Avoid changing the iterated mask during traversal. A traversal reads one word at a time.</p>
 <p>The first flag is bit zero of word zero. JavaScript sees a <code>Uint32Array</code>. A 65-bit set needs nine payload bytes and three visible words. The compiler can reserve more bytes for SIMD alignment. Padding bits do not belong to the set.</p>
-<h2 id="utf-8-bytes">UTF-8 bytes</h2><div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">buffer</span> label: <span class="lit-type">byte</span>[<span class="lit-value">32</span>]
+<h2 id="utf-8-bytes">UTF-8 bytes</h2><section class="listing" data-example="storage-4">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · storage-4.vey</span><a href="programs/storage/storage-4.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="buffer" data-context="label · 32 slots">buffer</span> <span data-v="buffer" data-context="label · 32 slots">label</span>: <span class="lit-type" data-v="byte">byte</span>[<span class="lit-value">32</span>]
 
-<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">main</span>() -&gt; <span class="lit-type">int</span> {
-    <span class="lit-keyword">let</span> end = <span class="lit-call">writeText</span>(label, <span class="lit-value">0</span>, <span class="lit-value">&quot;Café&quot;</span>)
-    <span class="lit-keyword">assert</span> end == <span class="lit-value">5</span>
-    <span class="lit-keyword">assert</span> <span class="lit-call">textAt</span>(label, <span class="lit-value">0</span>, <span class="lit-value">&quot;Café&quot;</span>)
-    <span class="lit-keyword">assert</span> label[<span class="lit-value">0</span>] == <span class="lit-call">byteAt</span>(<span class="lit-value">&quot;C&quot;</span>)
-    <span class="lit-keyword">return</span> <span class="lit-call">utf8len</span>(<span class="lit-value">&quot;Café&quot;</span>)
-}</code></pre></div><p><code>writeText</code> returns the offset just past the written bytes or −1 on failure. An out-of-range write leaves the destination unchanged. <code>textAt</code> returns a boolean. <code>byteAt</code> accepts a literal encoding to exactly one byte. String literals use double quotes and JSON escapes. Inline text operations are limited to 4,096 encoded bytes.</p>
-<p>For variable strings, the host can use <code>TextEncoder.encodeInto</code> to populate a byte buffer and pass the byte count to Veyra. The compiler for the <a href="typescript.html">TypeScript subset</a> uses this approach.</p>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="let">let</span> end = <span class="lit-call" data-v="writeText">writeText</span>(<span data-v="buffer" data-context="label · 32 slots">label</span>, <span class="lit-value">0</span>, <span class="lit-value">&quot;Café&quot;</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> end == <span class="lit-value">5</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="textAt">textAt</span>(<span data-v="buffer" data-context="label · 32 slots">label</span>, <span class="lit-value">0</span>, <span class="lit-value">&quot;Café&quot;</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="label · 32 slots">label</span>[<span class="lit-value">0</span>] == <span class="lit-call" data-v="byteAt">byteAt</span>(<span class="lit-value">&quot;C&quot;</span>)
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="utf8len">utf8len</span>(<span class="lit-value">&quot;Café&quot;</span>)
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/storage/storage-4.wasm" class="compiled-file" download>storage-4.wasm</a><span>854 bytes</span></div>
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;5&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 5</output></div>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>65,536 bytes of linear memory · 1 exported function</p>
+    <pre tabindex="0">main() → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 0a 02 60 00 01 7f 60</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/storage/storage-4.c">C source (.c)</a><a download href="programs/storage/storage-4.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><p><code>writeText</code> returns the offset just past the written bytes or −1 on failure. An out-of-range write leaves the destination unchanged. <code>textAt</code> returns a boolean. <code>byteAt</code> accepts a literal encoding to exactly one byte. String literals use double quotes and JSON escapes. <code>writeText</code> and <code>textAt</code> accept up to 4,096 encoded bytes per literal. <code>utf8len</code> computes the encoded length at compile time, including for longer strings.</p>
+<p>For a variable-length label, declare a bounded <a href="collections.html">text collection</a>. For raw input, the host can use <code>TextEncoder.encodeInto</code> to populate a byte buffer and pass the byte count to Veyra. The compiler for the <a href="typescript.html">TypeScript subset</a> uses this approach.</p>
 <h2 id="what-the-footprint-means">What the footprint means</h2><p>Run <code>veyra inspect example.vey --json</code> and find <code>footprint</code>.</p>
 <div class="wide-table" tabindex="0"><table>
 <thead>
@@ -144,51 +540,54 @@
 </div><p>A function using only scalar values can emit no linear memory. One byte of declared buffer storage still needs a Wasm page. Host objects, compiled machine code, stacks, snapshots and renderer allocations are additional costs.</p>
 
         <nav class="paging" aria-label="Continue reading">
-          <a href="language.html"><small>Previous</small>← Expressions and functions</a>
-          <a href="numbers.html"><small>Next</small>Numerical reference →</a>
+          <a href="language.html"><small>Previous</small>Expressions and functions</a>
+          <a href="collections.html"><small>Next</small>Lists, rings and text</a>
         </nav>
       </article>
       <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#buffers">Buffers</a><a href="#fields">Fields</a><a href="#masks">Masks</a><a href="#utf-8-bytes">UTF-8 bytes</a><a href="#what-the-footprint-means">What the footprint means</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/veyra/blob/main/manual/storage.md">Read Markdown ↗</a></aside>
+        <a class="edit" href="https://github.com/veyra-lang/veyra/blob/main/manual/storage.md">Read Markdown</a></aside>
       </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.1 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.2-packages.zip" download>npm kit ↓</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
-<script src="../assets/site.js"></script><script>(function smallMark(encoded){
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  let wasm,p
-  const xy=i=>p[i]+' '+p[i+1]
-  function shape(i,t){
-    wasm.pose(0,i,t)
-    return 'M'+xy(0)+' Q'+xy(2)+' '+xy(4)+' L'+xy(6)+' Z'
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
+<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
   }
-  for(const node of document.querySelectorAll('svg[data-sails]')){
-    const trigger=node.closest('a,button')||node.parentNode
-    let busy=false
-    const play=()=>{
-      if(busy||reduced.matches||!globalThis.WebAssembly)return
-      if(!wasm){
-        const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
-        wasm=new WebAssembly.Instance(new WebAssembly.Module(bytes),{math:Math}).exports
-        p=new Float32Array(wasm.memory.buffer,0,8)
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
       }
-      busy=true
-      const start=performance.now(),original=node.cloneNode(true)
-      node.setAttribute('viewBox','-109.2 -134.95 213.9 213.9')
-      node.innerHTML='<path fill="#ff5429"/><path/>'
-      function step(now){
-        const t=Math.max(0,(now-start)/610)
-        if(reduced.matches||t>=1) {
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
           node.replaceChildren(...original.childNodes)
-          node.setAttribute('viewBox',original.getAttribute('viewBox'));busy=false;return
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
         }
-        node.children[0].setAttribute('d',[0,1,2].map(i=>shape(i,t-.07)).join(''))
-        node.children[1].setAttribute('d',[0,1,2].map(i=>shape(i,t)).join(''))
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
         requestAnimationFrame(step)
       }
       requestAnimationFrame(step)
     }
-    trigger.addEventListener('pointerenter',play)
-    trigger.addEventListener('focusin',play)
-    if(node.hasAttribute('data-intro'))play()
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
   }
 })("AGFzbQEAAAABKQZgAX0BfWADfX19AX1gB399fX19fX0AYAN/f30AYAR/fX19AGACf30AAhcCBG1hdGgDY29zAAAEbWF0aANzaW4AAAMHBgEAAgMEBQUEAQEBAQYRAn0BQwAAAAALfQFDAAAAAAsHLwYGbWVtb3J5AgAFZGVwdGgDAARzaWRlAwEEcG9zZQAFBHRpbGUABgVvcmJpdAAHCrAQBjEBAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liIDIAOUQwAAQEBDAAAAQCADlJOUDwALOAECfSAAQwAAAACXQwAAgD+WIQFDAACAP0MAAIA/IAGTIgIgApRDAACAP0PNzDxAIAGUk5STDwALXQECfyAAQQJsIgdBCE8EQAALIAdBAnQgBSADEAAgAZQgAxABIAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgAxABIAGUIAMQACAClJIgBJSSOAIAC5IMBxB9AX8UfQN/An0CfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlBABlJKUIQggCSALlCEJCyAAQQNGBEAgA0O+n5o+kyAEQ39qvDyUk0OamRk/lRADIQwgB0MAAIA/IAyTQ01RpT+UkyEHIAggDJQhCCAJIAyUIQkLIABBBkYEQCADQ1yPQj4gBENvEgM9lJJD4XpUPyAEQwrXIz2UkhACIQ0gB0M1+g4/QwAAgD8gDZOUkyEHIAhDAACAP0NmZiZAQwAAgD8gDZMiJCAklJSSlCEIIAkgBUPbD8k/kxAAQwAA2EOUQwAAgD8gDZMiJSAllJSSIQkgCiAFQ9sPyT+TEAFDAADYQ5RDAACAPyANkyImICaUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyEOIAdDUHfWPkMAAIA/IA6TlJMhByAIIA6UIQggCkMAAIA/IA6TQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiEPQ7n85EBDAACAPyADkyInICeUlCEQIAcgEJIhB0MAAIA/IA+TQwAANEOUIRFDAACoQSAPlCARIAUgEJIQAJSSIQkgCiARQ4/C9T6UIAUgEJIQAZSSIQogCCAPlCEIIAUgEJIQASQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRIgB0MAAIA/IBKTQ60a5j+UkyEHIAggEpQhCAtBACETAkADQCATQQRODQECQCATISggKEEARgR9QwAAoMAFIChBAUYEfUMAAIDABSAoQQJGBH1DAABgQQVDAADgQAsLCyEUIBMhKSApQQBGBH1DAACgwAUgKUEBRgR9QwAAoMEFIClBAkYEfUMAAKjBBUMAAKDACwsLIRUgAEEARgRAIBMhKiAqQQBGBH1DAAAAAAUgKkEBRgR9Q83MzD0FICpBAkYEfUOPwnU+BUMK1yM+CwsLIRYgA0O4HoU9IASUkyAWk0P2KBw/lRADIRcgA0PNzMw9Q4cWWT0gBJSSQ/YoHD9DrkdhPSAElJIQAiEYIAUQACAUlCAFEAEgFZSTIRkgBRABIBSUIAUQACAVlJIhGkMAAAzEIBZDAABmRJSSIRtDAABowiAEQwAAWEKUkiATQQBGIBNBA0ZyBH1DAAAAQQVDAAAAwQuSIRwgE0ECbEECdCAbIitDAACoQUPNzJRAIBmUkiArkyAXlJI4AgAgE0ECbEEBakECdEMAAODBIBwiLEPNzJRAIBqUICyTIBiUkpJDAABwQUPbD0lAIBiUEAGUkzgCAAwBCyAAQQFGBEAgA0MK16M8Q4/C9T0gBJSSQ8P1KD9Dj8L1PSAElJIQAkOuR2E9Q9sPSUAgA0O4HgU/Q83MzD0gBJSSQ7pJTD9DzczMPSAElJIQApQQAZSSIR1DAACAPyAdkyABQQFGBH1D/CItwAVD/CItQAuUIR4gFUMAAKBAkiAeEAGUIR9DAACwQkMAALBCIB+TlSEgIBQgIJQhFCAVQwAAoECSIB4QAJQgIJRDAACgQCAdlJMhFSAeEAAkASAfJAAgEyAUIBUgBUMAAIA/IB2TQ2OCCj+Uk0PNzJRAQz0K1z5D4XoUPyAdlJKUQwAAqEEgHZRDAADgwRAEDAELIABBAkYEQCADQ4/C9T1DUrhePxACISEgEyEtIC1BAEYEfUMAAAAABSAtQQFGBH1DAAAQwQUgLUECRgR9Q83MmEEFQwAAAAALCwshIiATIS4gLkEARgR9QwAAAAAFIC5BAUYEfUMAAAzCBSAuQQJGBH1DAAAwwQVDAAAAAAsLCyEjICIiLyAUIC+TICGUkiEUICMiMCAVIDCTICGUkiEVCyATIBQgFSAHIAggCSAKEAQLIBNBAWohEwwACwsLsAEBA30gAEHPBWxBiQFqQdkAb7JDAACyQpUhBCABIARDFK7HPpRDhevRPiAEQwrXoz6UkhACIQVDAACAPyAFkyEGQQBBAnQgAiAGIAJDexSuP5QgBEMAAAA/k0MAAEpDlJKUkjgCAEEBQQJ0IAMgBkMAAJpCIARDAABLQ5SSlJMgBkPNzMw+lCADlJI4AgBBAkECdCAFOAIAQQNBAnQgBUPbD0lAlBABQwAA4ECUOAIAC54BAQV9IAFDAAAAAJdDAACAP5YhAkO5/ORAQwAAgD8gApMiBiAGlJQhAyAAskOSCgZAlCADkiEEQwAAgD8gAkPsUbg+Q8P1aD8QApNDAAA0Q5QhBUEAQQJ0QwAAqEEgAkPsUbg+Q8P1aD8QApQgBSAEEACUkjgCAEEBQQJ0QwAA4MFDj8L1PiAFlCAEEAGUkjgCAEECQQJ0IAQQATgCAAs=")</script></body></html>

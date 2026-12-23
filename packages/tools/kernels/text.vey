@@ -1,42 +1,65 @@
 // BM25 with k1=1.2, b=.75. The host tokenises and writes posting lists.
 // Searching touches only the matching lists and the corresponding documents.
-const CAP=4096
-const ROWS=512
-field posting[CAP] { doc:int, freq:int }
-field document[ROWS] { size:int, norm:double, score:double }
-buffer hits:int[ROWS]
-buffer best:int[256]
-state matched=0
-state total=0
-state found=0
-pub fn build(n:int,mean:double) {
-    total=n
-    for i in 0..n {document[i].norm=1.2*(.25+.75*double(document[i].size)/mean)}
-}
-pub fn begin(){
-    for j in 0..matched {document[hits[j]].score=0.0}
-    matched=0 found=0
-}
-pub fn term(start:int,df:int) {
-    let w=log(1.0+(double(total-df)+.5)/(double(df)+.5))
-    for j in start..start+df {
-        let i=posting[j].doc
-        let tf=double(posting[j].freq)
-        if document[i].score==0.0 {hits[matched]=i matched+=1}
-        document[i].score+=w*tf*2.2/(tf+document[i].norm)
+const CAP = 4096
+const ROWS = 512
+
+field posting[CAP] { doc: int, freq: int }
+field document[ROWS] { size: int, norm: double, score: double }
+
+buffer hits: int[ROWS]
+buffer best: int[256]
+
+state matched = 0
+state total = 0
+state found = 0
+
+pub fn build(n: int, mean: double) {
+    total = n
+    for i in 0..n {
+        document[i].norm = 1.2 * (.25 + .75 * double(document[i].size) / mean)
     }
 }
-pub fn rank(k:int){
+
+pub fn begin() {
     for j in 0..matched {
-        let i=hits[j]
-        let value=document[i].score
-        var pos=found
-        while pos>0 {
-            let prev=best[pos-1]
-            if document[prev].score>value || document[prev].score==value && prev<i {break}
-            if pos<k {best[pos]=prev}
-            pos-=1
+        document[hits[j]].score = 0.0
+    }
+    matched = 0
+    found = 0
+}
+
+pub fn term(start: int, df: int) {
+    let w = log(1.0 + (double(total - df) + .5) / (double(df) + .5))
+    for j in start..start + df {
+        let i = posting[j].doc
+        let tf = double(posting[j].freq)
+        if document[i].score == 0.0 {
+            hits[matched] = i
+            matched += 1
         }
-        if pos<k {best[pos]=i found=min(k,found+1)}
+        document[i].score += w * tf * 2.2 / (tf + document[i].norm)
+    }
+}
+
+pub fn rank(k: int) {
+    for j in 0..matched {
+        let i = hits[j]
+        let value = document[i].score
+        var pos = found
+        while pos > 0 {
+            let prev = best[pos - 1]
+            if document[prev].score > value ||
+                document[prev].score == value && prev < i {
+                break
+            }
+            if pos < k {
+                best[pos] = prev
+            }
+            pos -= 1
+        }
+        if pos < k {
+            best[pos] = i
+            found = min(k, found + 1)
+        }
     }
 }

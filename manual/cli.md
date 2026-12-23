@@ -66,3 +66,7 @@ The first command prints `321` and the last prints `642`.
 ## Package commands
 
 The [TypeScript integration](typescript.md) installs `tsv` and `veyra-tsc`. The [network package](network.md) installs `veyra-net`. Their release versions match the compiler version.
+
+## Special numeric results
+
+JSON has no number syntax for non-finite results. `run --json` returns the strings `"NaN"`, `"Infinity"` and `"-Infinity"` for them and `"-0"` for negative zero. A function without a return value produces `null`. Finite values other than negative zero remain numbers. The same encoding applies to numeric defaults in the module's JSON metadata. `readManifest` and `instantiate` decode the defaults before a call.

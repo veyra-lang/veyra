@@ -8,6 +8,7 @@ Save the following as `walk.vey`.
 
 ```veyra
 buffer distance: int[8]
+
 state total = 0
 
 pub fn walk(count: int = 5) -> int {
@@ -34,8 +35,8 @@ npx veyra debug walk.vey walk 9 --trace 3
 The buffer has eight entries. At the ninth write the debugger reports `V3001`, index 8, length 8 and the name `distance`. The earlier writes have already happened. At this point `total` is 36 and the new local `step` is 9.
 
 ```sh
-npx veyra debug walk.vey walk 9 --break 7
-npx veyra debug walk.vey walk 9 --break 7 --skip 3
+npx veyra debug walk.vey walk 9 --break 8
+npx veyra debug walk.vey walk 9 --break 8 --skip 3
 npx veyra debug walk.vey walk 9 --step 27 --json
 npx veyra debug walk.vey walk 8
 ```
@@ -114,12 +115,16 @@ For a programmatic session, enable `vm.inspector.watch({coverage: true})` on a d
 | V3001 | Dynamic bounds failure | Inspect `buffer`, `index` and `length` |
 | V3002 | Integer division trap | Check the divisor and signed limits |
 | V3003 | Failed assertion | Inspect the source expression and available operands |
+| V3005 | Collection bounds or capacity | Check `.len` and `.capacity`. Use `tryPush` or `tryAppend` to handle a full collection. |
 | V3004 | Budget exhausted | Check termination before raising the limit |
 
 ## Inspect an instance programmatically
 
 ```js
+import {readFileSync} from 'node:fs'
 import {load, RuntimeFault} from '@veyra-lang/veyra'
+
+const source = readFileSync('walk.vey', 'utf8')
 
 const vm = load(source, {debug: true, fuel: 50000, file: 'walk.vey'})
 vm.inspector.watch({trace: 10, step: 7})

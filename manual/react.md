@@ -5,7 +5,7 @@ There are two ways to put Veyra behind a user interface. Keep React DOM for an e
 ## Subscribe to a scalar
 
 ```sh
-npm install react react-dom @veyra-lang/veyra @veyra-lang/react
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-react-0.1.3.tgz react react-dom
 ```
 
 ```tsx
@@ -102,7 +102,7 @@ A keyed fragment can group siblings without adding an HTML wrapper. Keys are loc
 
 ## A score list backed by Veyra
 
-Use `createRows` from `@veyra-lang/react@0.1.2` when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.
+Use `createRows` from `@veyra-lang/react@0.1.3` when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.
 
 ```veyra
 // scores.vey

@@ -1,18 +1,29 @@
-import {generated,fail} from './parser.mjs'
-import {evaluate} from './tensors.mjs'
+import { generated, fail } from './parser.mjs'
+import { constantScope } from './check.mjs'
 
-const members=new Set('width height depth side chunks chunkX chunkY chunkZ dirty solid hitX hitY hitZ nx ny nz distance faces filled cells'.split(' '))
-const methods=new Set('inside index get set chunkId markAll rebuild fill replace ball line count top overlaps neighbors pick mesh noise'.split(' '))
+const members = new Set(
+  'width height depth side chunks chunkX chunkY chunkZ dirty solid hitX hitY hitZ nx ny nz distance faces filled cells'.split(
+    ' ',
+  ),
+)
+const methods = new Set(
+  'inside index get set chunkId markAll rebuild fill replace ball line count top overlaps neighbors pick mesh noise'.split(
+    ' ',
+  ),
+)
 
 // Coordinate draws use half-open extents. X is the contiguous coordinate.
 // The native implementation of world operations is Veyra itself.
 export function worldSource(spec) {
-  const {name,width:w,height:h,depth:d,side:s,palette}=spec
-  const kx=Math.ceil(w/s),ky=Math.ceil(h/s),kz=Math.ceil(d/s),n=kx*ky*kz
-  const chunkShift=Math.log2(s)
-  Object.assign(spec,{chunks:n,chunkX:kx,chunkY:ky,chunkZ:kz})
-  const paletteDefs=palette.map((p,i)=>'const V_'+p+' = '+i).join('\n')
-  const template=`
+  const { name, width: w, height: h, depth: d, side: s, palette } = spec
+  const kx = Math.ceil(w / s),
+    ky = Math.ceil(h / s),
+    kz = Math.ceil(d / s),
+    n = kx * ky * kz
+  const chunkShift = Math.log2(s)
+  Object.assign(spec, { chunks: n, chunkX: kx, chunkY: ky, chunkZ: kz })
+  const paletteDefs = palette.map((p, i) => 'const V_' + p + ' = ' + i).join('\n')
+  const template = `
 const V_width=${w}
 const V_height=${h}
 const V_depth=${d}
@@ -23,11 +34,11 @@ const V_chunkY=${ky}
 const V_chunkZ=${kz}
 ${paletteDefs}
 
-buffer V_cells:byte[${w*h*d}]
+buffer V_cells:byte[${w * h * d}]
 mask V_dirty[${n}]
 buffer V_filled:int[${n}]
-buffer V_plane:int[${s*s}]
-buffer V_faces:int[${12*s*s*s}]
+buffer V_plane:int[${s * s}]
+buffer V_faces:int[${12 * s * s * s}]
 state V_solid=0
 state V_hitX=0
 state V_hitY=0
@@ -67,12 +78,12 @@ pub fn V_set(x:int,y:int,z:int,id:int)->bool {
     // Complete all metered calls before committing the edit.
     V_dirty[c]=true
     if change!=0 {
-        if (x & ${s-1})==0 { V_touch(x-1,y,z) }
-        if (y & ${s-1})==0 { V_touch(x,y-1,z) }
-        if (z & ${s-1})==0 { V_touch(x,y,z-1) }
-        if (x & ${s-1})==${s-1} { V_touch(x+1,y,z) }
-        if (y & ${s-1})==${s-1} { V_touch(x,y+1,z) }
-        if (z & ${s-1})==${s-1} { V_touch(x,y,z+1) }
+        if (x & ${s - 1})==0 { V_touch(x-1,y,z) }
+        if (y & ${s - 1})==0 { V_touch(x,y-1,z) }
+        if (z & ${s - 1})==0 { V_touch(x,y,z-1) }
+        if (x & ${s - 1})==${s - 1} { V_touch(x+1,y,z) }
+        if (y & ${s - 1})==${s - 1} { V_touch(x,y+1,z) }
+        if (z & ${s - 1})==${s - 1} { V_touch(x,y,z+1) }
     }
     V_cells[i]=id
     V_solid+=change
@@ -291,66 +302,112 @@ pub fn V_mesh(chunk:int)->int {
     return faces
 }
 `
-  return template.replace(/(?<![\p{L}\p{N}\p{M}_])V_/gu,name+'_')
+  return template.replace(/(?<![\p{L}\p{N}\p{M}_])V_/gu, name + '_')
 }
 
 export function lowerWorlds(defs) {
-  const consts=new Map(),worlds=new Map(),out=[]
-  for(const d of defs) {
-    if(d.kind==='const' && (!d.ty||d.ty==='int'))consts.set(d.id.text,evaluate(d.x,consts))
-    if(d.kind!=='world') {out.push(d);continue}
-    const name=d.id.text
-    if(worlds.has(name))fail(d.id,'Duplicate world '+name)
-    const dims=d.dims.map(a=>evaluate(a,consts)),side=evaluate(d.chunk,consts)
-    if(dims.length!==3||dims.some(v=>!Number.isInteger(v)||v<1||v>2048)||dims[0]*dims[1]*dims[2]>67108864)
-      fail(d.id,'World dimensions are [width,height,depth] in 1..2048 with at most 67,108,864 cells.')
-    if(![4,8,16,32].includes(side))fail(d.chunk.t,'Chunk edge length must be 4, 8, 16 or 32.')
-    const palette=d.palette.map(p=>p.text)
-    if(palette[0]!=='air'||palette.length<2||palette.length>256)fail(d.id,'List air first, then 1 to 255 materials.')
-    for(const [i,t] of d.palette.entries()) if(palette.indexOf(t.text)!==i||members.has(t.text)||methods.has(t.text)||['plane','touch','random'].includes(t.text))
-      fail(t,'Duplicate or reserved material name '+t.text)
-    const spec={name,width:dims[0],height:dims[1],depth:dims[2],side,palette}
-    worlds.set(name,spec)
-    out.push(...generated(worldSource(spec),'<world '+name+'>'))
-  }
-  const lit=(value,t)=>({kind:'num',value,t,type:'int'})
-  const call=(t,name,args)=>({kind:'call',t:{...t,text:name},name,args:args.map(x=>({x}))})
-  function visit(o){
-    if(!o||typeof o!=='object')return
-    if(Array.isArray(o)){for(const x of o)visit(x);return}
-    if(o.kind==='volume') {
-      const w=worlds.get(o.world.text)
-      if(!w)fail(o.world,'Expected a world name.')
-      const dims=o.ids.length===2?[w.width,w.depth]:[w.width,w.height,w.depth]
-      const order=o.ids.length===2?[0,1]:[0,2,1]
-      let inner=o.body
-      for(const i of order)inner=[{kind:'range',t:o.t,id:o.ids[i],start:lit(0,o.t),end:lit(dims[i],o.t),body:inner}]
-      Object.assign(o,inner[0])
+  const consts = constantScope(),
+    worlds = new Map(),
+    out = []
+  for (const d of defs) {
+    consts.record(d)
+    if (d.kind !== 'world') {
+      out.push(d)
+      continue
     }
-    if(o.kind==='set'&&o.a.kind==='index' && o.a.a.kind==='id' && worlds.has(o.a.a.name)) {
-      const lhs=o.a
-      if(!lhs.third||o.op!=='=')fail(o.t,'Use world[x,y,z] = material.')
-      o.kind='discard'
-      o.x=call(lhs.t,lhs.a.name+'_set',[lhs.index,lhs.second,lhs.third,o.x])
+    const name = d.id.text
+    if (worlds.has(name)) fail(d.id, 'Duplicate world ' + name)
+    const dims = d.dims.map(a => consts.readInt(a)),
+      side = consts.readInt(d.chunk)
+    if (
+      dims.length !== 3 ||
+      dims.some(v => !Number.isInteger(v) || v < 1 || v > 2048) ||
+      dims[0] * dims[1] * dims[2] > 67108864
+    )
+      fail(
+        d.id,
+        'World dimensions are [width,height,depth] in 1..2048 with at most 67,108,864 cells.',
+      )
+    if (![4, 8, 16, 32].includes(side)) fail(d.chunk.t, 'Chunk edge length must be 4, 8, 16 or 32.')
+    const palette = d.palette.map(p => p.text)
+    if (palette[0] !== 'air' || palette.length < 2 || palette.length > 256)
+      fail(d.id, 'List air first, then 1 to 255 materials.')
+    for (const [i, t] of d.palette.entries())
+      if (
+        palette.indexOf(t.text) !== i ||
+        members.has(t.text) ||
+        methods.has(t.text) ||
+        ['plane', 'touch', 'random'].includes(t.text)
+      )
+        fail(t, 'Duplicate or reserved material name ' + t.text)
+    const spec = { name, width: dims[0], height: dims[1], depth: dims[2], side, palette }
+    worlds.set(name, spec)
+    out.push(...generated(worldSource(spec), '<world ' + name + '>'))
+  }
+  const lit = (value, t) => ({ kind: 'num', value, t, type: 'int' })
+  const call = (t, name, args) => ({
+    kind: 'call',
+    t: { ...t, text: name },
+    name,
+    args: args.map(x => ({ x })),
+  })
+  function visit(o) {
+    if (!o || typeof o !== 'object') return
+    if (Array.isArray(o)) {
+      for (const x of o) visit(x)
+      return
+    }
+    if (o.kind === 'volume') {
+      const w = worlds.get(o.world.text)
+      if (!w) fail(o.world, 'Expected a world name.')
+      const dims = o.ids.length === 2 ? [w.width, w.depth] : [w.width, w.height, w.depth]
+      const order = o.ids.length === 2 ? [0, 1] : [0, 2, 1]
+      let inner = o.body
+      for (const i of order)
+        inner = [
+          {
+            kind: 'range',
+            t: o.t,
+            id: o.ids[i],
+            start: lit(0, o.t),
+            end: lit(dims[i], o.t),
+            body: inner,
+          },
+        ]
+      Object.assign(o, inner[0])
+    }
+    if (o.kind === 'set' && o.a.kind === 'index' && o.a.a.kind === 'id' && worlds.has(o.a.a.name)) {
+      const lhs = o.a
+      if (!lhs.third || o.op !== '=') fail(o.t, 'Use world[x,y,z] = material.')
+      o.kind = 'discard'
+      o.x = call(lhs.t, lhs.a.name + '_set', [lhs.index, lhs.second, lhs.third, o.x])
       delete o.a
     }
-    for(const name of Object.keys(o))if(name!=='t'&&name!=='file')visit(o[name])
-    if(o.kind==='index' && o.a.kind==='id' && worlds.has(o.a.name)) {
-      if(!o.third)fail(o.t,'Use all three world coordinates.')
-      Object.assign(o,call(o.t,o.a.name+'_get',[o.index,o.second,o.third]))
-      delete o.a;delete o.index;delete o.second;delete o.third
-    } else if(o.kind==='member' && o.a.kind==='id' && worlds.has(o.a.name)) {
-      const w=worlds.get(o.a.name)
-      if(!members.has(o.prop)&&!w.palette.includes(o.prop))fail(o.t,'Unknown world property '+o.prop)
-      o.kind='id';o.name=w.name+'_'+o.prop;o.t={...o.t,text:o.name};delete o.a
-    } else if(o.kind==='call' && o.name.includes('.')) {
-      const [owner,method]=o.name.split('.')
-      if(worlds.has(owner)){
-        if(!methods.has(method))fail(o.t,'Unknown world method '+method)
-        o.name=owner+'_'+method;o.t={...o.t,text:o.name}
+    for (const name of Object.keys(o)) if (name !== 't' && name !== 'file') visit(o[name])
+    if (o.kind === 'index' && o.a.kind === 'id' && worlds.has(o.a.name)) {
+      if (!o.third) fail(o.t, 'Use all three world coordinates.')
+      Object.assign(o, call(o.t, o.a.name + '_get', [o.index, o.second, o.third]))
+      delete o.a
+      delete o.index
+      delete o.second
+      delete o.third
+    } else if (o.kind === 'member' && o.a.kind === 'id' && worlds.has(o.a.name)) {
+      const w = worlds.get(o.a.name)
+      if (!members.has(o.prop) && !w.palette.includes(o.prop))
+        fail(o.t, 'Unknown world property ' + o.prop)
+      o.kind = 'id'
+      o.name = w.name + '_' + o.prop
+      o.t = { ...o.t, text: o.name }
+      delete o.a
+    } else if (o.kind === 'call' && o.name.includes('.')) {
+      const [owner, method] = o.name.split('.')
+      if (worlds.has(owner)) {
+        if (!methods.has(method)) fail(o.t, 'Unknown world method ' + method)
+        o.name = owner + '_' + method
+        o.t = { ...o.t, text: o.name }
       }
     }
   }
-  for(const d of out)visit(d)
-  return {defs:out,worlds:[...worlds.values()]}
+  for (const d of out) visit(d)
+  return { defs: out, worlds: [...worlds.values()] }
 }

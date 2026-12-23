@@ -3,7 +3,7 @@
 Ten in-process data structures and algorithms. Import the function you use. Each entry ships several precompiled WebAssembly sizes. Instantiation chooses the smallest one that fits. The library never fetches code or data.
 
 ```sh
-npm install @veyra-lang/tools
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-tools-0.1.3.tgz
 ```
 
 ```ts

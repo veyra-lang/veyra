@@ -1,0 +1,39 @@
+// Learn two rotor speeds. The prediction is in revolutions per minute.
+net Mill[1] { 1 linear }
+
+pub fn reset() {
+    Mill.seed(42)
+}
+
+fn teach(wind: real, rpm: real) {
+    Mill.input[0] = (wind - 8.0) / 4.0
+    Mill.target[0] = rpm / 24.0
+    Mill.train(rate: 0.08)
+}
+
+pub fn lesson(calm: real, brisk: real) {
+    teach(4.0, calm)
+    teach(12.0, brisk)
+}
+
+pub fn speed(wind: real) -> real {
+    Mill.input[0] = (wind - 8.0) / 4.0
+    Mill.predict()
+    return Mill.output[0] * 24.0
+}
+
+pub fn main(calm: real = 4.0, brisk: real = 20.0, wind: real = 8.0) -> real {
+    reset()
+    repeat 64 {
+        lesson(calm, brisk)
+    }
+    return speed(wind)
+}
+
+test "predict an unseen wind speed" {
+    assert abs(main() - 12.0) < 0.01
+}
+
+test "reverse the examples and test another wind speed" {
+    assert abs(main(20.0, 4.0, 6.0) - 16.0) < 0.01
+}

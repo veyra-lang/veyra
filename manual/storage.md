@@ -84,9 +84,9 @@ pub fn main() -> int {
 }
 ```
 
-`writeText` returns the offset just past the written bytes or −1 on failure. An out-of-range write leaves the destination unchanged. `textAt` returns a boolean. `byteAt` accepts a literal encoding to exactly one byte. String literals use double quotes and JSON escapes. Inline text operations are limited to 4,096 encoded bytes.
+`writeText` returns the offset just past the written bytes or −1 on failure. An out-of-range write leaves the destination unchanged. `textAt` returns a boolean. `byteAt` accepts a literal encoding to exactly one byte. String literals use double quotes and JSON escapes. `writeText` and `textAt` accept up to 4,096 encoded bytes per literal. `utf8len` computes the encoded length at compile time, including for longer strings.
 
-For variable strings, the host can use `TextEncoder.encodeInto` to populate a byte buffer and pass the byte count to Veyra. The compiler for the [TypeScript subset](typescript.md) uses this approach.
+For a variable-length label, declare a bounded [text collection](collections.md). For raw input, the host can use `TextEncoder.encodeInto` to populate a byte buffer and pass the byte count to Veyra. The compiler for the [TypeScript subset](typescript.md) uses this approach.
 
 ## What the footprint means
 

@@ -2,7 +2,19 @@
 
 Use `net` for a fully connected feed-forward network with one sample per update. The compiler emits typed buffers, forward evaluation, derivatives and an optimiser. Those functions can run in WebAssembly and native builds.
 
+## Teach the windmill
+
+Open the [windmill](https://veyra-lang.github.io/veyra/#teach). Set the first slider to 4 revolutions per minute at 4 metres per second and the second to 20 at 12 metres per second. Press **One step** to make two updates. The black dots are your examples. The line shows the network's prediction. The orange dot marks the wind speed you chose. The largest error compares the two predicted speeds against the two examples.
+
+Press **Train** to finish 64 passes. At 8 metres per second the network should now predict about 12 revolutions per minute. Change the bottom slider to query another speed. Changing a training example starts over. Try setting both speeds to 6. The line should flatten.
+
+The [program](https://github.com/veyra-lang/veyra/blob/main/examples/mill.vey) scales wind and rotor speed before training a single weight and bias. This is a linear fit to instructions you give the mill. It cannot infer the physics of a turbine from two points. The host limits animation to 0 through 24 revolutions per minute and smooths changes to the sails. The displayed value is the model's target speed.
+
+**Edit & run code** opens the same program in the [playground](https://veyra-lang.github.io/veyra/lab/#mill), with the three numbers you chose. **Copy AI task** puts a request for a test and a speed limit, including the program and expected value, on the clipboard. Nothing goes to an assistant until you paste it yourself. Read [the licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE) before using a third-party service.
+
 ## Learn an affine rule
+
+Save this first example as `dial.vey`. The export example below reuses the same network.
 
 ```veyra
 net Dial[1] { 1 linear }
@@ -67,7 +79,7 @@ The predicted probability of the second label rounds to zero in single precision
 
 ## Moving weights between programs
 
-Save the source above as `dial.vey`. Run this host in a Node ESM project.
+Use `dial.vey` from [Learn an affine rule](#learn-an-affine-rule). Save the following file as `export.mjs` beside it and run `node export.mjs`.
 
 ```js
 import {readFileSync} from 'node:fs'

@@ -1,84 +1,137 @@
 // Input edits are the roots of a breadth-first traversal. Count incoming
 // dirty edges, then visit only the affected cells in dependency order.
-const CAP=128
-field cell[CAP] { value:double, op:int, a:int, b:int, head:int, todo:int, dirty:bool }
-field edge[CAP*2] { dest:int, next:int }
-buffer queue:int[CAP]
-buffer changed:int[CAP]
-state size=0
-state links=0
-state writes=0
-state touched=0
-state cycle=-1
+const CAP = 128
 
-fn link(source:int,dest:int){
-    edge[links].dest=dest
-    edge[links].next=cell[source].head
-    cell[source].head=links
-    links+=1
+field cell[CAP] {
+    value: double,
+    op: int,
+    a: int,
+    b: int,
+    head: int,
+    todo: int,
+    dirty: bool
 }
-fn evaluate(i:int){
-    if cell[i].op==0 {return}
-    let x=cell[cell[i].a].value
-    let y=cell[cell[i].b].value
-    cell[i].value=match cell[i].op {1=>x+y,2=>x-y,3=>x*y,4=>x/y,5=>min(x,y),_=>max(x,y)}
+field edge[CAP * 2] { dest: int, next: int }
+
+buffer queue: int[CAP]
+buffer changed: int[CAP]
+
+state size = 0
+state links = 0
+state writes = 0
+state touched = 0
+state cycle = -1
+
+fn link(source: int, dest: int) {
+    edge[links].dest = dest
+    edge[links].next = cell[source].head
+    cell[source].head = links
+    links += 1
 }
-fn order(n:int){
-    var open=0
-    var read=0
-    for j in 0..n {
-        let i=changed[j]
-        if cell[i].todo==0 {queue[open]=i open+=1}
+
+fn evaluate(i: int) {
+    if cell[i].op == 0 {
+        return
     }
-    while read<open {
-        let k=queue[read]
-        changed[read]=k
-        read+=1
-        evaluate(k)
-        cell[k].dirty=false
-        var j=cell[k].head
-        while j>=0 {
-            let d=edge[j].dest
-            cell[d].todo-=1
-            if cell[d].todo==0 {queue[open]=d open+=1}
-            j=edge[j].next
+    let x = cell[cell[i].a].value
+    let y = cell[cell[i].b].value
+    cell[i].value = match cell[i].op {
+        1 => x + y,
+        2 => x - y,
+        3 => x * y,
+        4 => x / y,
+        5 => min(x, y),
+        _ => max(x, y)
+    }
+}
+
+fn order(n: int) {
+    var open = 0
+    var read = 0
+    for j in 0..n {
+        let i = changed[j]
+        if cell[i].todo == 0 {
+            queue[open] = i
+            open += 1
         }
     }
-    writes=read
-    if n!=read {
-        for j in 0..size {if cell[j].todo!=0 {cycle=j break}}
+    while read < open {
+        let k = queue[read]
+        changed[read] = k
+        read += 1
+        evaluate(k)
+        cell[k].dirty = false
+        var j = cell[k].head
+        while j >= 0 {
+            let d = edge[j].dest
+            cell[d].todo -= 1
+            if cell[d].todo == 0 {
+                queue[open] = d
+                open += 1
+            }
+            j = edge[j].next
+        }
+    }
+    writes = read
+    if n != read {
+        for j in 0..size {
+            if cell[j].todo != 0 {
+                cycle = j
+                break
+            }
+        }
     }
 }
-pub fn build(n:int)->bool{
-    if n<1 || n>CAP {return false}
-    size=n links=0 cycle=-1 touched=n
-    for i in 0..n {cell[i].head=-1 cell[i].todo=0 changed[i]=i}
+
+pub fn build(n: int) -> bool {
+    if n < 1 || n > CAP {
+        return false
+    }
+    size = n
+    links = 0
+    cycle = -1
+    touched = n
     for i in 0..n {
-        if cell[i].op!=0 {
-            link(cell[i].a,i) link(cell[i].b,i)
-            cell[i].todo=2
+        cell[i].head = -1
+        cell[i].todo = 0
+        changed[i] = i
+    }
+    for i in 0..n {
+        if cell[i].op != 0 {
+            link(cell[i].a, i)
+            link(cell[i].b, i)
+            cell[i].todo = 2
         }
     }
     order(n)
-    return cycle<0
+    return cycle < 0
 }
-pub fn update(n:int){
-    var top=0
+
+pub fn update(n: int) {
+    var top = 0
     for k in 0..n {
-        let i=queue[k]
-        if !cell[i].dirty {changed[top]=i top+=1 cell[i].dirty=true}
-    }
-    var cursor=0
-    while cursor<top {
-        var j=cell[changed[cursor]].head
-        while j>=0 {
-            let d=edge[j].dest
-            cell[d].todo+=1
-            if !cell[d].dirty {changed[top]=d top+=1 cell[d].dirty=true}
-            j=edge[j].next
+        let i = queue[k]
+        if !cell[i].dirty {
+            changed[top] = i
+            top += 1
+            cell[i].dirty = true
         }
-        cursor+=1
     }
-    touched=top
+    var cursor = 0
+    while cursor < top {
+        var j = cell[changed[cursor]].head
+        while j >= 0 {
+            let d = edge[j].dest
+            cell[d].todo += 1
+            if !cell[d].dirty {
+                changed[top] = d
+                top += 1
+                cell[d].dirty = true
+            }
+            j = edge[j].next
+        }
+        cursor += 1
+    }
+    touched = top
     order(top)
 }

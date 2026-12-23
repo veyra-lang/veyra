@@ -8,7 +8,7 @@ Start with the constraints of one product. A browser game, a data pipeline and a
 | --- | --- | --- |
 | Types and inference | Monomorphic functions, local inference, numeric conversions, bool and checked tensor shapes | No generic user-defined types, traits, unions or nullable references |
 | Names and scope | Unicode identifiers, nested lexical scopes, immutable and mutable locals | Source units share a namespace. No module-level privacy beyond non-exported functions |
-| Data layout | Fixed arrays, fields stored as columns, byte cells and bit sets | Dynamic collections, strings and object graphs live in the host |
+| Data layout | Fixed arrays, bounded lists, circular buffers, UTF-8 text, columns and bit sets | Unbounded containers and object graphs live in the host |
 | Ownership and lifetime | Per-instance state, views and explicit native lifetime | No borrow checker. A host can retain or mutate a view |
 | Numeric semantics | Wrapping 32-bit integers, f32 and f64, explicit casts, strict expression order | Transcendental functions and GPU rounding can differ |
 | Safety | Logical bounds checks, static checks for literal indices, memory ceilings and optional metering | Host imports, C pointers, compilation resources and recursion need separate controls |

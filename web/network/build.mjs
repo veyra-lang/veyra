@@ -1,14 +1,16 @@
-import {fileURLToPath} from 'node:url'
-import {page,code,repo} from '../site/base.mjs'
-import {bundle,text} from '../../tools/build.mjs'
-import {compile} from '../../src/index.mjs'
+import { fileURLToPath } from 'node:url'
+import { page, code, repo } from '../site/base.mjs'
+import { bundle, text } from '../../tools/build.mjs'
+import { compile } from '../../src/index.mjs'
 
-export async function buildNetwork(){
-  const source=text('examples/prediction.vey')
-  const bytes=compile(source).bytes
-  const js=await bundle('web/network/player.mjs',{__BINARY__:JSON.stringify(Buffer.from(bytes).toString('base64'))})
-  const body=`<section class="frame net">
-    <div class="topline"><a href="../d/link/index.html">← Transport lab</a><a href="../guide/network.html">Network guide ↗</a></div>
+export async function buildNetwork() {
+  const source = text('examples/prediction.vey')
+  const bytes = compile(source).bytes
+  const js = await bundle('web/network/player.mjs', {
+    __BINARY__: JSON.stringify(Buffer.from(bytes).toString('base64')),
+  })
+  const body = `<section class="frame net">
+    <div class="topline"><a href="../d/link/index.html">Transport lab</a><a href="../guide/network.html">Network guide</a></div>
     <h1>The missing reply</h1>
     <p class="intro">Drag to steer the kite. Add a gust that only the server knows about. Watch the client recover when a delayed reply lands.</p>
     <div class="controls">
@@ -35,10 +37,18 @@ export async function buildNetwork(){
       <article><h2>One checkpoint</h2><p>Each input takes 18 bytes. Each reply takes 26 bytes. The client reserves 1,774 bytes for 90 pending packets and one rollback checkpoint. That figure excludes both WebAssembly instances, the artificial delivery queue and the drawing code.</p>
       <p>Each instance runs the same compiled Veyra module. The client applies the server snapshot and replays inputs beyond its sequence number. Position error is the distance between the predictions and authority divided by the unit square’s diagonal. Timing here is simulated. Try <a href="../d/link/index.html">Wire Room</a> to measure actual transports.</p></article>
     </section>
-    ${code("import {prediction} from '@veyra-lang/net'\n\nconst client = prediction(vm, {\n    input: 'Keys', snapshot: 'Frame', capacity: 90, maxBytes: 2048\n})\nconst bytes = client.push({ax: 0.4, ay: 0})\nif (bytes) sendToServer(bytes)\n// On receipt of a validated server response\nconst result = client.receive(replyBytes)",'JavaScript · client')}
-    <details><summary>Read the flight rules and packet layout</summary>${code(source,'prediction.vey')}</details>
-    <p><a href="${repo}/blob/main/packages/net/prediction.mjs">Replay implementation ↗</a> · <a href="${repo}/blob/main/tests/prediction.test.mjs">Tests ↗</a></p>
+    ${code("import {prediction} from '@veyra-lang/net'\n\nconst client = prediction(vm, {\n    input: 'Keys', snapshot: 'Frame', capacity: 90, maxBytes: 2048\n})\nconst bytes = client.push({ax: 0.4, ay: 0})\nif (bytes) sendToServer(bytes)\n// On receipt of a validated server response\nconst result = client.receive(replyBytes)", 'JavaScript · client')}
+    <details><summary>Read the flight rules and packet layout</summary>${code(source, 'prediction.vey')}</details>
+    <p><a href="${repo}/blob/main/packages/net/prediction.mjs">Replay implementation</a> · <a href="${repo}/blob/main/tests/prediction.test.mjs">Tests</a></p>
   </section>`
-  page('network/index.html',{title:'The missing reply',description:'Steer a predicted client through delayed, out-of-order state confirmations. Replay pending input from a Veyra packet queue.',body,active:'Demos',js,styles:text('web/network/style.css')})
+  page('network/index.html', {
+    title: 'The missing reply',
+    description:
+      'Steer a predicted client through delayed, out-of-order state confirmations. Replay pending input from a Veyra packet queue.',
+    body,
+    active: 'Demos',
+    js,
+    styles: text('web/network/style.css'),
+  })
 }
-if(process.argv[1]===fileURLToPath(import.meta.url))await buildNetwork()
+if (process.argv[1] === fileURLToPath(import.meta.url)) await buildNetwork()

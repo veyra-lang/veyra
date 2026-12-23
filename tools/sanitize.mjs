@@ -1,37 +1,57 @@
 // Run the generated C11 implementation, including its exported library ABI,
 // under AddressSanitizer and UndefinedBehaviorSanitizer. No network or ports.
-import {readFileSync as read, writeFileSync as write, mkdirSync, mkdtempSync} from 'node:fs'
-import {execFileSync} from 'node:child_process'
-import {resolve} from 'node:path'
-import {compileC} from '../src/native.mjs'
-import {load} from '../src/index.mjs'
+import { readFileSync as read, writeFileSync as write, mkdirSync, mkdtempSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { compileC } from '../src/native.mjs'
+import { load } from '../src/index.mjs'
 import assert from 'node:assert/strict'
 
-const text=path=>read(path,'utf8')
-const cc=process.env.CC||'clang'
-const flags=['-std=c11','-O1','-g','-fno-omit-frame-pointer','-ffp-contract=off',
-  '-fsanitize=address,undefined,float-cast-overflow','-fno-sanitize-recover=all']
-mkdirSync('.tmp',{recursive:true})
-const folder=mkdtempSync(resolve('.tmp/native-sanitize-'))
-const report={cc:execFileSync(cc,['--version'],{encoding:'utf8'}).split('\n')[0],flags,cases:[]}
-function run(id,source){
-  const file=folder+'/'+id+'.c',program=folder+'/'+id
-  write(file,source)
-  execFileSync(cc,[...flags,file,'-lm','-o',program],{timeout:150000,stdio:['ignore','pipe','inherit']})
-  const result=execFileSync(program,[],{timeout:60000,encoding:'utf8',stdio:['ignore','pipe','inherit']}).trim()
-  console.log(id,result)
-  report.cases.push({id,result})
+const text = path => read(path, 'utf8')
+const cc = process.env.CC || 'clang'
+const flags = [
+  '-std=c11',
+  '-O1',
+  '-g',
+  '-fno-omit-frame-pointer',
+  '-ffp-contract=off',
+  '-fsanitize=address,undefined,float-cast-overflow',
+  '-fno-sanitize-recover=all',
+]
+mkdirSync('.tmp', { recursive: true })
+const folder = mkdtempSync(resolve('.tmp/native-sanitize-'))
+const report = {
+  cc: execFileSync(cc, ['--version'], { encoding: 'utf8' }).split('\n')[0],
+  flags,
+  cases: [],
+}
+function run(id, source) {
+  const file = folder + '/' + id + '.c',
+    program = folder + '/' + id
+  write(file, source)
+  execFileSync(cc, [...flags, file, '-lm', '-o', program], {
+    timeout: 150000,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const result = execFileSync(program, [], {
+    timeout: 60000,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }).trim()
+  console.log(id, result)
+  report.cases.push({ id, result })
   return result
 }
-const base='bench/atlas/generated/'
-const tasks=JSON.parse(text(base+'tasks.json')),fixtures=JSON.parse(text(base+'fixtures.json'))
-const artifact=compileC(text(base+'suite.vey'),{library:true})
-const numbers=arr=>'{'+arr.map(k=>String(k)).join(',')+'}'
-const inputs=fixtures.map(f=>[numbers(f.a),numbers(f.b),numbers(f.results)])
-const host=`
+const base = 'bench/atlas/generated/'
+const tasks = JSON.parse(text(base + 'tasks.json')),
+  fixtures = JSON.parse(text(base + 'fixtures.json'))
+const artifact = compileC(text(base + 'suite.vey'), { library: true })
+const numbers = arr => '{' + arr.map(k => String(k)).join(',') + '}'
+const inputs = fixtures.map(f => [numbers(f.a), numbers(f.b), numbers(f.results)])
+const host = `
 int main(void) {
   static const struct {uint8_t a[4096],b[4096];double want[120];} fixtures[4]={
-    ${inputs.map(row=>'{'+row.join(',')+'}').join(',\n')}
+    ${inputs.map(row => '{' + row.join(',') + '}').join(',\n')}
   };
   vy_state *s=vy_new();
   if(!s)return 1;
@@ -42,20 +62,24 @@ int main(void) {
       a[i]=fixtures[f].a[i]; b[i]=fixtures[f].b[i];
       x[i]=a[i]/256.;y[i]=b[i]/256.;
     }
-    ${tasks.map(({kind},i)=>`{
-      ${kind==='double'?'double':'int32_t'} answer;
+    ${tasks
+      .map(
+        ({ kind }, i) => `{
+      ${kind === 'double' ? 'double' : 'int32_t'} answer;
       const double want=fixtures[f].want[${i}];
       if(vy_call_task${i}(s,&answer)!=0||!isfinite((double)answer)||
-        fabs((double)answer-want)>${kind==='double'?'1e-8*fmax(1.,fabs(want))':'0.'}){
+        fabs((double)answer-want)>${kind === 'double' ? '1e-8*fmax(1.,fabs(want))' : '0.'}){
         fprintf(stderr,"Mismatch in task ${i} and fixture %d\\n",f);return 2;
       }
-    }`).join('\n')}
+    }`,
+      )
+      .join('\n')}
     vy_reset(s);
   }
   vy_free(s);puts("480 reference outputs");return 0;
 }`
-assert.equal(run('atlas',artifact.code+host),'480 reference outputs')
-const tiny=`buffer bytes:byte[17] mask chosen[17]
+assert.equal(run('atlas', artifact.code + host), '480 reference outputs')
+const tiny = `buffer bytes:byte[17] mask chosen[17]
   world Land[17,9,16] chunk 8 {air,rock}
   net Model[2] {4 tanh 2 softmax}
   packet Move[12] {seq:int,x:real,held:bool}
@@ -84,13 +108,13 @@ const tiny=`buffer bytes:byte[17] mask chosen[17]
   pub fn check(ok:bool){assert ok}
   pub fn exhaust(){while true{}}
 `
-const expected=load(tiny).call('main')
-const wide=compileC(tiny)
-assert.ok(wide.manifest.optimizations.some(item=>item.kind==='f32x4-columns'))
-assert.ok(artifact.manifest.optimizations.some(item=>item.kind==='f64x2-columns'))
-assert.equal(Number(run('columns',wide.code)),expected)
-const module=compileC(tiny,{library:true,budget:1000000})
-const wrapper=`
+const expected = load(tiny).call('main')
+const wide = compileC(tiny)
+assert.ok(wide.manifest.optimizations.some(item => item.kind === 'f32x4-columns'))
+assert.ok(artifact.manifest.optimizations.some(item => item.kind === 'f64x2-columns'))
+assert.equal(Number(run('columns', wide.code)), expected)
+const module = compileC(tiny, { library: true, budget: 1000000 })
+const wrapper = `
 int main(void){
   for(int round=0;round<12;round++){
     vy_state *s=vy_new();
@@ -106,10 +130,23 @@ int main(void){
   }
   puts("12 state lifetimes and trap recovery");return 0;
 }`
-assert.equal(run('boundary',module.code+wrapper),'12 state lifetimes and trap recovery')
-for(const id of ['island','classifier','attention','masks','route','wave','xor','compute']){
-  const source=text('examples/'+id+'.vey'),expected=load(source).call('main')
-  const result=Number(run(id,compileC(source).code))
-  assert.ok(Number.isFinite(result)&&Math.abs(result-expected)<=1e-6*Math.max(1,Math.abs(expected)))
+assert.equal(run('boundary', module.code + wrapper), '12 state lifetimes and trap recovery')
+for (const id of [
+  'island',
+  'classifier',
+  'attention',
+  'masks',
+  'route',
+  'wave',
+  'xor',
+  'compute',
+]) {
+  const source = text('examples/' + id + '.vey'),
+    expected = load(source).call('main')
+  const result = Number(run(id, compileC(source).code))
+  assert.ok(
+    Number.isFinite(result) &&
+      Math.abs(result - expected) <= 1e-6 * Math.max(1, Math.abs(expected)),
+  )
 }
-write('results/sanitizers.json',JSON.stringify(report,null,2)+'\n')
+write('results/sanitizers.json', JSON.stringify(report, null, 2) + '\n')

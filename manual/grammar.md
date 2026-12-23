@@ -7,7 +7,7 @@ The following compact grammar describes source forms accepted by the 0.1 front e
 ```text
 file         = { declaration | ";" } .
 declaration  = function | constant | state | array | field | mask
-             | tensor | network | packet | world | test .
+             | tensor | network | packet | world | collection | test .
 function     = [ "pub" ] [ "kernel" ] "fn" name "(" parameters ")"
                [ "->" result ] ( block | "=" expression ) .
 parameters   = [ parameter { "," parameter } [ "," ] ] .
@@ -18,6 +18,8 @@ constant     = "const" binding .
 state        = "state" binding .
 binding      = name [ ":" scalar ] "=" expression .
 array        = "buffer" name ":" (scalar | "byte") "[" expression "]" .
+collection   = ( "list" | "ring" ) name ":" scalar "[" expression "]"
+             | "text" name "[" expression "]" .
 mask         = "mask" name "[" expression "]" .
 field        = "field" name "[" expression "]" "{" members "}" .
 members      = member { "," member } [ "," ] .
@@ -52,6 +54,7 @@ statement    = ( "let" | "var" ) binding
              | "repeat" expression block
              | "for" name "in" expression ( ".." | "..=" ) expression block
              | "for" name "in" maskName block
+             | "for" [ name "," ] name "in" collectionName block
              | "for" name "," name [ "," name ] "in" worldName block
              | "each" name "in" fieldName block
              | place assignment expression
@@ -71,14 +74,15 @@ binary       = unary { operator unary } .
 unary        = ( "+" | "-" | "!" | "~" ) unary | postfix .
 postfix      = atom { "." name | "[" indices "]" | "(" arguments ")" } .
 atom         = name | number | "true" | "false" | string
-             | "(" expression ")" | match .
+             | "(" expression ")" | match
+             | "if" expression "{" expression "}" "else" "{" expression "}" .
 indices      = expression [ "," expression [ "," expression ] ] .
 arguments    = [ argument { "," argument } [ "," ] ] .
 argument     = [ name ":" ] expression .
-match        = "match" expression "{" arm { "," arm } [ "," ] "}" .
-arm          = ( constantExpression | "_" ) "=>" expression .
+match        = "match" expression "{" arm { "," arm } "," "_" "=>" expression [ "," ] "}" .
+arm          = constantExpression "=>" expression .
 ```
 
-Binary operators use [the precedence table](language.md#operator-order). The pipe requires a function name or call on its right. Strings are accepted as test names and by the four byte-text operations. They are not general scalar values.
+Binary operators use [the precedence table](language.md#operator-order). The pipe requires a function name or call on its right. String literals are accepted as test names, by the byte-text operations and by [bounded text methods](collections.md). They have no general scalar type.
 
-Names are case sensitive. Compiler-generated networks, packet codecs and world helpers use names derived from the declaration. Leave those names free. The compiler reserves identifiers beginning with `__v` and `_textOp` for generated operations.
+Names are case sensitive. Compiler-generated networks, packet codecs and world helpers use names derived from the declaration. Leave those names free. The compiler reserves identifiers beginning with `__v`, `_seq_` and `_textOp` for generated operations.
