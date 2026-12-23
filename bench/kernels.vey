@@ -1,0 +1,38 @@
+// Same layout parameters as in kernels.rs, kernels.cpp, kernels.go, kernels.ts and kernels.py.
+const FLAGS = 1_048_576
+const BODIES = 262_144
+const W = 512
+mask alive[FLAGS]
+mask near[FLAGS]
+mask beacon[FLAGS]
+mask hidden[FLAGS]
+mask visible[FLAGS]
+field body[BODIES] { x: real, y: real, vx: real, vy: real }
+buffer cost: int[W*W]
+buffer row: int[W]
+
+pub fn scan() {
+    visible = alive & (near | beacon) & !hidden
+}
+
+pub fn move(cx: real, cy: real, dt: real, spring: real) {
+    each p in body {
+        p.vx += (cx - p.x) * spring
+        p.vy += (cy - p.y) * spring
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+    }
+}
+
+// Cheapest route from top left, allowed moves are east and south.
+pub fn route() -> int {
+    row[0] = cost[0]
+    for x in 1..W { row[x] = row[x - 1] + cost[x] }
+    for y in 1..W {
+        row[0] += cost[y * W]
+        for x in 1..W {
+            row[x] = min(row[x], row[x-1]) + cost[y*W+x]
+        }
+    }
+    return row[W-1]
+}

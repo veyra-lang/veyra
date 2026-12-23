@@ -1,0 +1,41 @@
+// Count before materialising. Keys are dense IDs shared by both relations.
+// -1 is missing, never a match, even against another missing key.
+const CAP=128
+buffer left:int[CAP]
+buffer right:int[CAP]
+buffer head:int[CAP*2]
+buffer freq:int[CAP*2]
+buffer following:int[CAP]
+field pairs[CAP] { l:int, r:int }
+buffer seen:int[CAP*2]
+state rows=0.0f64
+state unmatched=0
+state orphan=0
+state many=0
+state emitted=0
+
+pub fn join(n:int,m:int,keys:int,limit:int) {
+    rows=0.0 unmatched=0 orphan=0 many=0 emitted=0
+    for j in 0..keys {head[j]=-1 freq[j]=0 seen[j]=0}
+    for t in 0..m {
+        let i=m-t-1
+        let k=right[i]
+        if k<0 {orphan+=1 continue}
+        following[i]=head[k] head[k]=i freq[k]+=1
+    }
+    for i in 0..n {
+        let k=left[i]
+        if k<0 || freq[k]==0 {unmatched+=1 continue}
+        rows+=double(freq[k])
+        seen[k]+=1
+        var j=head[k]
+        while j>=0 && emitted<limit {
+            pairs[emitted].l=i pairs[emitted].r=j
+            emitted+=1 j=following[j]
+        }
+    }
+    for k in 0..keys {
+        if seen[k]==0 {orphan+=freq[k]}
+        if seen[k]>1 && freq[k]>1 {many+=1}
+    }
+}

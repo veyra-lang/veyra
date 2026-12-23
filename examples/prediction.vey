@@ -1,0 +1,45 @@
+// Authoritative snapshots contain all four variables that affect the next tick.
+packet Keys[42] { seq: int, ax: real, ay: real }
+packet Frame[43] { seq: int, px: real, py: real, dx: real, dy: real }
+state x = 0.39
+state y = 0.48
+state vx = 0.0
+state vy = 0.0
+
+pub fn step(ax: real, ay: real) {
+    assert abs(ax) <= 1.0 && abs(ay) <= 1.0
+    vx = clamp(vx * 0.946 + ax * 0.00072, -0.02, 0.02)
+    vy = clamp(vy * 0.946 + ay * 0.00072, -0.02, 0.02)
+    x = clamp(x + vx, 0.045, 0.955)
+    y = clamp(y + vy, 0.075, 0.925)
+    if x == 0.045 || x == 0.955 { vx = -vx * 0.4 }
+    if y == 0.075 || y == 0.925 { vy = -vy * 0.4 }
+}
+
+pub fn anchor(px: real, py: real, dx: real, dy: real) {
+    assert px >= 0.045 && px <= 0.955
+    assert py >= 0.075 && py <= 0.925
+    assert abs(dx) <= 0.02 && abs(dy) <= 0.02
+    x = px
+    y = py
+    vx = dx
+    vy = dy
+}
+
+// Only the authority knows about a gust when it happens.
+pub fn gust() {
+    vx = x < 0.5 ? 0.019 : -0.019
+    vy = y < 0.5 ? 0.014 : -0.014
+}
+
+pub fn main() -> real {
+    repeat 30 { step(0.5, 0.0) }
+    return x
+}
+
+test "one packet survives the wire" {
+    let n = Keys.pack(97, 0.5, -0.25)
+    assert Keys.unpack(n)
+    step(Keys.ax, Keys.ay)
+    assert vx > 0.0 && vy < 0.0
+}

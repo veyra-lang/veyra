@@ -1,0 +1,32 @@
+// A bounded scatter scene. Load data once, then pan and zoom with no
+// intermediate JS objects per point. Drawing and semantic markup share IDs.
+const CAP=128
+field dotData[CAP] {x:double,y:double}
+field point[CAP] { x:real,y:real,row:int }
+state visible=0
+state nearest=-1
+state capacity=0
+pub fn layout(n:int,x0:double,x1:double,y0:double,y1:double,w:double,h:double){
+    visible=0 capacity=n
+    let ux=w/(x1-x0)
+    let uy=h/(y1-y0)
+    for i in 0..n {
+        let x=dotData[i].x
+        let y=dotData[i].y
+        if x>=x0 && x<=x1 && y>=y0 && y<=y1 {
+            point[visible].x=real((x-x0)*ux)
+            point[visible].y=real((y1-y)*uy)
+            point[visible].row=i
+            visible+=1
+        }
+    }
+}
+pub fn pick(x:real,y:real,radius:real)->int{
+    nearest=-1
+    var best=sqr(radius)
+    for i in 0..visible {
+        let dist=sqr(x-point[i].x)+sqr(y-point[i].y)
+        if dist<=best {best=dist nearest=point[i].row}
+    }
+    return nearest
+}

@@ -1,0 +1,29 @@
+// Four training cases. Expected predictions: close to 0, 1, 1, 0.
+net Gate[2] {
+    8 tanh
+    1 sigmoid
+}
+
+fn input(i: int) {
+    Gate.input[0] = real(i & 1)
+    Gate.input[1] = real((i >> 1) & 1)
+    Gate.target[0] = real((i ^ (i >> 1)) & 1)
+}
+
+pub fn main() -> real {
+    Gate.seed(42)
+    repeat 1600 {
+        for i in 0..4 {
+            input(i)
+            Gate.train(rate: 0.12, momentum: 0.6)
+        }
+    }
+    Gate.pack()
+    var worst = 0.0
+    for i in 0..4 {
+        input(i)
+        Gate.predict8()
+        worst = max(worst, abs(Gate.output[0] - Gate.target[0]))
+    }
+    return worst
+}

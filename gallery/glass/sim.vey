@@ -1,0 +1,148 @@
+// An edge holds a three-bit set of colours. A ray can cross each directed
+// edge at most once per primary colour, even when two splitters form a loop.
+field tile[49] { kind:int, way:int, target:int, received:int, goal:int }
+buffer light:int[196]
+buffer queue:int[588]
+buffer history:int[256]
+state head=0
+state tail=0
+state stage=0
+state moves=0
+state required=0
+state locked=0
+state cursor=0
+state help=0
+state perfect=0
+state complete=false
+state mastered=0
+state cleared=0
+
+fn offer(k:int,dir:int,c:int){
+    let edge=4*k+dir
+    let fresh=c & ~light[edge]
+    if fresh==0 {return}
+    light[edge]|=c
+    queue[tail]=edge*8+fresh
+    tail+=1
+}
+fn cast(){
+    head=0 tail=0 locked=0
+    for i in 0..196 {light[i]=0}
+    each p in tile {
+        p.received=0
+        if p.kind==3 {offer(p.index,p.way,p.target)}
+    }
+    while head<tail {
+        let q=queue[head]
+        head+=1
+        let c=q&7
+        let dir=(q>>3)&3
+        let old=q>>5
+        let x=old%7+(dir==0?1:dir==2?-1:0)
+        let y=old/7+(dir==1?1:dir==3?-1:0)
+        if x<0 || x>=7 || y<0 || y>=7 {continue}
+        let k=x+7*y
+        tile[k].received|=c
+        let kind=tile[k].kind
+        if kind==0 || kind==2 {offer(k,dir,c)}
+        if kind==1 || kind==2 {offer(k,dir^(tile[k].way==1?3:1),c)}
+    }
+    each p in tile {
+        if p.kind==4 && p.target==p.received {locked+=1}
+    }
+    complete=locked==required
+    if complete {cleared|=1<<stage}
+    if complete && moves<=perfect && help==0 {mastered|=1<<stage}
+}
+fn source(x:int,y:int,d:int,c:int){
+    let k=x+7*y
+    tile[k].kind=3 tile[k].way=d tile[k].target=c
+}
+fn window(x:int,y:int,c:int){
+    let k=x+7*y
+    required+=1 tile[k].kind=4 tile[k].target=c
+}
+fn glass(x:int,y:int,d:int,split:bool=false,wrong:int=1){
+    let k=x+7*y
+    tile[k].kind=split?2:1 tile[k].goal=d tile[k].way=d^wrong perfect+=wrong cursor=k
+}
+
+pub fn init(n:int=0){
+    stage=clamp(n,0,6)
+    moves=0 help=0 perfect=0 required=0
+    each p in tile {p.kind=0 p.way=0 p.target=0 p.received=0 p.goal=0}
+    if stage==0 {
+        source(0,4,0,1) window(5,6,1)
+        glass(5,2,0) glass(2,2,1) glass(2,4,1,false,0)
+    }
+    if stage==1 {
+        source(0,1,0,1) source(6,3,2,4)
+        window(6,5,1) window(6,1,4)
+        glass(4,3,0) glass(4,1,1) glass(1,5,0) glass(1,1,0)
+    }
+    if stage==2 {
+        source(0,3,0,1) source(6,5,2,4) window(4,3,5)
+        glass(4,5,0) glass(4,1,0) glass(1,1,1,false,0) glass(1,3,1)
+    }
+    if stage==3 {
+        source(0,3,0,2) source(6,2,2,4)
+        window(0,5,2) window(5,0,2) window(2,6,4)
+        glass(3,3,0,true) glass(3,5,1) glass(5,3,1) glass(2,2,1)
+    }
+    if stage==4 {
+        source(0,1,0,1) source(6,2,2,2) source(6,6,2,4) window(3,3,7)
+        glass(2,1,0) glass(2,3,0) glass(4,2,1) glass(4,3,1,false,0) glass(3,6,0)
+    }
+    if stage==5 {
+        source(0,4,0,1) source(0,2,0,4) source(6,0,2,2)
+        window(0,1,1) window(5,6,5) window(6,2,2)
+        glass(2,4,1,true) glass(2,1,0) glass(5,4,0) glass(4,2,0)
+        glass(4,6,0,false,0) glass(5,0,1) glass(5,2,0)
+    }
+    if stage==6 {
+        source(0,3,0,2) source(5,0,1,1) source(0,6,0,4)
+        window(5,5,3) window(6,1,2) window(6,3,6)
+        glass(2,3,0,true) glass(2,5,0) glass(4,3,1,true) glass(4,1,1)
+        glass(3,6,1) glass(3,4,1,false,0) glass(6,4,1)
+    }
+    cast()
+}
+pub fn turn(k:int)->bool{
+    guard k>=0 && k<49 && moves<256 else {return false}
+    if tile[k].kind<1 || tile[k].kind>2 {return false}
+    cursor=k history[moves]=k moves+=1 tile[k].way^=1
+    cast()
+    return true
+}
+pub fn undo(){
+    if moves>0 { moves-=1 cursor=history[moves] tile[cursor].way^=1 cast() }
+}
+pub fn hint()->int {
+    each p in tile {
+        if (p.kind==1||p.kind==2) && p.way!=p.goal {
+            cursor=p.index help+=1 return cursor
+        }
+    }
+    return -1
+}
+pub fn select(step:int){
+    repeat 49 {
+        cursor=(cursor+49+step)%49
+        if tile[cursor].kind==1 || tile[cursor].kind==2 {break}
+    }
+}
+test "every chamber starts dark and has a solution" {
+    for s in 0..7 {
+        init(s)
+        assert !complete
+        for i in 0..49 {
+            if (tile[i].kind==1||tile[i].kind==2) && tile[i].way!=tile[i].goal {
+                assert turn(i)
+            }
+        }
+        assert complete
+        assert moves==perfect
+        undo()
+        assert !complete
+    }
+}

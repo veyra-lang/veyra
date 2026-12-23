@@ -1,0 +1,89 @@
+// ПРЕДЕЛ НЕБА • Рой над океаном.
+// Размер роя задаёт среда при сборке модуля.
+const PERIOD = 1240.0
+field spark[MOTES] {
+    x: real, y: real, z: real, vx: real, vy: real,
+    homeX: real, homeY: real, homeZ: real, phase: real
+}
+mask strong[MOTES]
+mask rare[MOTES]
+mask trail[MOTES]
+mask dim[MOTES]
+mask bright[MOTES]
+buffer lights: int[MOTES]
+state lit = 0
+state seed = 8333
+
+fn random() -> real {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return real(seed >>> 8) * (1.0 / 16777216.0)
+}
+
+// Обновляем список ярких точек только при смене режима.
+pub fn selectLights(thrust: bool) {
+    if thrust { bright = strong & (rare | trail) & !dim }
+    else { bright = strong & rare & !dim }
+    var n = 0
+    for i in bright {
+        lights[n] = i
+        n += 1
+    }
+    lit = n
+}
+
+pub fn create() {
+    seed = 8333
+    each p in spark {
+        let i = p.index
+        let z = PERIOD * random()
+        let side = i % 2 == 0 ? -1.0 : 1.0
+        let spread = random() * random()
+        let phase = z * 0.012 + side * 0.9
+        let angle = random() * tau
+        let radius = spread * 30.0
+        var px = side * (93.0 + 53.0 * sin(phase)) + radius * cos(angle)
+        var py = 39.0 + 22.0 * cos(phase * 2.0) + radius * sin(angle)
+        if i % 6 == 0 {
+            px = random() * 380.0 - 190.0
+            py = random() * 99.0 + 1.0
+        }
+        p.x = px
+        p.y = py
+        p.z = z
+        p.vx = 0.0
+        p.vy = 0.0
+        p.homeX = px
+        p.homeY = py
+        p.homeZ = z
+        p.phase = random()
+        strong[i] = p.phase > 0.89
+        rare[i] = random() < 0.12
+        trail[i] = random() < 0.54
+        dim[i] = spread > 0.87
+    }
+    selectLights(false)
+}
+
+// Независимые частицы. Компилятор объединяет четыре итерации.
+// Воздушный поток, пружина к своей ленте и возмущение от корабля.
+pub fn drift(dt: real, t: real, shipX: real, shipY: real, travelled: real, power: real) {
+    let wind = 4.0 * sin(t * 0.65)
+    let lift = 2.2 * cos(t * 0.92)
+    let drag = 1.0 - dt * 1.6
+    let pulse = 12500.0 + power * 54000.0
+    each p in spark {
+        let a = p.x - shipX
+        let b = p.y - shipY
+        let z = fract((p.homeZ - travelled + 73.0) / PERIOD) * PERIOD - 73.0
+        let wake = pulse / (320.0 + sqr(a) + sqr(b) + sqr(z))
+        let dx = p.homeX - p.x + wind * p.phase
+        let dy = p.homeY - p.y + lift * p.phase
+        p.vx = (p.vx + (dx * 3.2 + a * wake - dy) * dt) * drag
+        p.vy = (p.vy + (dy * 3.2 + b * wake + dx) * dt) * drag
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z = z
+    }
+}

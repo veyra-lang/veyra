@@ -1,0 +1,54 @@
+// Hirschberg LCS, two rows of scratch. The host interns exact lines,
+// including endings, so equal IDs mean byte-for-byte equal text.
+const CAP=128
+buffer left:int[CAP]
+buffer right:int[CAP]
+buffer forward:int[CAP+1]
+buffer backward:int[CAP+1]
+field common[CAP] { ai:int, bi:int }
+state matches=0
+
+fn split(start:int,end:int,lo:int,hi:int){
+    if start==end || lo==hi {return}
+    if start+1==end {
+        for j in lo..hi {
+            if left[start]==right[j] {
+                common[matches].ai=start common[matches].bi=j matches+=1
+                break
+            }
+        }
+        return
+    }
+    let mid=(start+end)/2
+    for j in lo..=hi {forward[j]=0 backward[j]=0}
+    for i in start..mid {
+        var diag=0
+        for j in lo..hi {
+            let prev=forward[j+1]
+            forward[j+1]=left[i]==right[j]?diag+1:max(prev,forward[j])
+            diag=prev
+        }
+    }
+    var i=end
+    while i>mid {
+        i-=1
+        var diag=0
+        var j=hi
+        while j>lo {
+            j-=1
+            let prev=backward[j]
+            backward[j]=left[i]==right[j]?diag+1:max(prev,backward[j+1])
+            diag=prev
+        }
+    }
+    var cut=lo
+    for j in lo+1..=hi {
+        if forward[j]+backward[j]>forward[cut]+backward[cut] {cut=j}
+    }
+    split(start,mid,lo,cut)
+    split(mid,end,cut,hi)
+}
+pub fn compare(n:int,m:int){
+    matches=0
+    split(0,n,0,m)
+}

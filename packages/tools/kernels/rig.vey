@@ -1,0 +1,32 @@
+// 2D local translations and rotation in radians. Parents precede children.
+// The output has the six coefficients expected by a Canvas 2D transform.
+const CAP=64
+buffer parent:int[CAP]
+buffer a:real[CAP*3]
+buffer b:real[CAP*3]
+buffer matrix:real[CAP*6]
+pub fn blend(n:int,phase:real){
+    let t=sat(phase)
+    for i in 0..n {
+        let j=i*3
+        let m=i*6
+        let p=parent[i]*6
+        let x=mix(a[j],b[j],t)
+        let y=mix(a[j+1],b[j+1],t)
+        let delta=b[j+2]-a[j+2]
+        let r=a[j+2]+t*atan2(sin(delta),cos(delta))
+        let c=cos(r)
+        let s=sin(r)
+        if p<0 {
+            matrix[m]=c matrix[m+1]=s
+            matrix[m+4]=x matrix[m+5]=y
+        } else {
+            matrix[m]=matrix[p]*c-matrix[p+1]*s
+            matrix[m+1]=matrix[p+1]*c+matrix[p]*s
+            matrix[m+4]=matrix[p+4]+matrix[p]*x-matrix[p+1]*y
+            matrix[m+5]=matrix[p+5]+matrix[p+1]*x+matrix[p]*y
+        }
+        matrix[m+2]=-matrix[m+1]
+        matrix[m+3]=matrix[m]
+    }
+}

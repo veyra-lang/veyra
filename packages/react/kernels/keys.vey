@@ -1,0 +1,35 @@
+// Input: each new key's old position, or -1 for a new element.
+// The longest increasing subsequence identifies DOM nodes that can stay put.
+const CAP=128
+buffer old:int[CAP]
+buffer tail:int[CAP]
+buffer previous:int[CAP]
+buffer keep:byte[CAP]
+state stable=0
+state moves=0
+state inserts=0
+pub fn reconcile(n:int) {
+    stable=0 inserts=0
+    for i in 0..n {
+        keep[i]=0
+        let key=old[i]
+        if key<0 {inserts+=1 continue}
+        var left=0 var right=stable
+        while left<right {
+            let mid=(left+right)>>1
+            if old[tail[mid]]<key {left=mid+1} else {right=mid}
+        }
+        previous[i]=left>0?tail[left-1]:-1
+        tail[left]=i
+        if left==stable {stable+=1}
+    }
+    moves=n-inserts-stable
+    var i=stable>0?tail[stable-1]:-1
+    while i>=0 {keep[i]=1 i=previous[i]}
+}
+test "moving one keyed item to the front costs one move" {
+    old[0]=4 old[1]=0 old[2]=1 old[3]=2 old[4]=3
+    reconcile(5)
+    assert moves==1 && inserts==0
+    assert keep[0]==0 && keep[4]==1
+}

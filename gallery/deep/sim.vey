@@ -1,0 +1,99 @@
+// Camera angles are radians. The camera looks along -Z at rest.
+// Project in the simulation so the shutter and the viewfinder agree.
+field bell[9] { x:real,y:real,z:real, radius:real, u:real,v:real,size:real,pulse:real, seen:bool, species:int }
+field album[3] { best:int,subject:int }
+state time=0.0
+state lamp=true
+state dark=0.0
+state yaw=0.0
+state pitch=0.0
+state zoom=1.0
+state quality=0.0
+state selected=-1
+state saved=-1
+state blur=0.0
+state shots=0
+state found=0
+state cooldown=0.0
+state score=0
+
+pub fn init(){
+    time=0.0 lamp=true dark=0.0 yaw=0.0 pitch=0.0 zoom=1.0
+    shots=0 found=0 score=0 blur=0.0 quality=0.0 selected=-1 saved=-1 cooldown=0.0
+    each a in album {a.best=0 a.subject=-1}
+    each p in bell {
+        p.species=p.index%3
+        p.radius=p.index==0?1.12:p.index<3?1.0:.68
+    }
+}
+pub fn aim(dx:real,dy:real) {
+    yaw=clamp(yaw+dx/zoom,-1.23,1.23)
+    pitch=clamp(pitch+dy/zoom,-.63,.69)
+    blur=sat(blur+sqrt(dx*dx+dy*dy)*3.3)
+}
+pub fn switchLight(){lamp=!lamp}
+pub fn lens(mag:real){ zoom=clamp(mag,1.0,3.0) }
+pub fn step(dt:real,aspect:real,focal:real) {
+    time+=dt
+    blur=max(0.0,blur-dt*.8)
+    cooldown=max(0.0,cooldown-dt)
+    dark=sat(dark+dt*(lamp?-1.5:.39))
+    let cy=cos(yaw)
+    let sy=sin(yaw)
+    let cp=cos(pitch)
+    let sp=sin(pitch)
+    selected=-1 quality=0.0
+    each p in bell {
+        let i=real(p.index)
+        let d=p.index==0?6.55:p.index==1?7.4:p.index==2?5.9:10.0+4.8*sin(i*7.7)
+        let bearing=p.index==0?-.098:p.index==1?.48:p.index==2?-.49:-.96+(i-3.0)*.39
+        let lift=p.index==0?.64:p.index==1?1.96:p.index==2?.04:3.2*sin(3.9*i)
+        let a=bearing+.12*sin(time*.27+i*1.1)
+        p.pulse=sin(time*2.35+i*1.63)
+        p.x=sin(a)*d
+        p.z=-cos(a)*d+.3*sin(time*.47+i)
+        p.y=lift+.47*sin(time*.69+i*5.12)+.066*p.pulse
+        let center=p.x*sy-p.z*cy
+        let depth=max(.01,center*cp+p.y*sp)
+        let k=focal*zoom/depth
+        let x=(p.x*cy+p.z*sy)*k
+        let y=(p.y*cp-center*sp)*k
+        p.u=x/aspect
+        p.v=y
+        p.size=k*p.radius
+        p.seen=p.species==2?dark>.81:dark<.72
+        if p.seen && abs(p.u)<.86 && abs(y)<.82 {
+            let frame=sat(1.0-sqrt(x*x+y*y)*1.32)
+            let scale=sat(1.0-abs(p.size-.41)*2.1)
+            let focus=sat(1.0-blur)
+            let value=(frame*.50+scale*.33+(.5+.5*p.pulse)*.17)*focus
+            if value>quality && p.size>.13 {
+                quality=value selected=p.index
+            }
+        }
+    }
+}
+pub fn shoot()->int {
+    saved=-1
+    if cooldown>0.0 {return -3}
+    cooldown=.51 shots+=1
+    if selected<0 {return -1}
+    let rating=int(round(quality*100.0))
+    let k=bell[selected].species
+    if rating<55 {return -2}
+    if rating>album[k].best {
+        if album[k].best==0 {found+=1}
+        score+=rating-album[k].best
+        album[k].best=rating album[k].subject=selected saved=k
+    }
+    return rating
+}
+test "a long enough blackout reveals the lanterns" {
+    init()
+    step(.01,1.5,2.0)
+    assert selected==0
+    assert shoot()>=55
+    switchLight()
+    repeat 180 {step(1.0/60.0,1.5,2.0)}
+    assert bell[2].seen && !bell[0].seen
+}

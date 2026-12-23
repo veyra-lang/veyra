@@ -1,0 +1,38 @@
+// Packed transitive closure. Nodes are in the same component if
+// and only if each can reach the other.
+const CAP=64
+const WORDS=CAP/32
+buffer bits:int[CAP*WORDS]
+field node[CAP] { component:int,level:int,offset:int,cyclic:bool }
+state components=0
+state levels=0
+pub fn link(a:int,b:int){bits[a*WORDS+(b>>5)]|=1<<(b&31)}
+pub fn path(a:int,b:int)->bool=(bits[a*WORDS+(b>>5)]&(1<<(b&31)))!=0
+pub fn layout(n:int){
+    components=0 levels=0
+    for k in 0..n {
+        for i in 0..n {
+            if path(i,k){
+                for j in 0..WORDS {bits[i*WORDS+j]|=bits[k*WORDS+j]}
+            }
+        }
+    }
+    for i in 0..n {
+        var parent=-1
+        var depth=0
+        for j in 0..n {
+            if !path(j,i) {continue}
+            if path(i,j) {
+                if j<i && parent<0 {parent=node[j].component}
+            } else {depth+=1}
+        }
+        if parent<0 {parent=components components+=1}
+        node[i].component=parent
+        node[i].cyclic=path(i,i)
+        node[i].level=depth
+        var prior=0
+        for j in 0..i {if node[j].level==depth {prior+=1}}
+        node[i].offset=prior
+        levels=max(levels,depth+1)
+    }
+}

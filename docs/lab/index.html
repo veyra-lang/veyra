@@ -1,0 +1,1053 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-OhPueFnAwCSrzOKesko1YU4j3r1APO2/tCJj338EcLY=' 'sha256-nYldVOBEFqkbzBti249gnGVPT2NSvSM9teqLJ13VhlI='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playground · Veyra</title><meta name="description" content="Compile Veyra to WebAssembly, inspect storage or step through a program. No account or build tools needed."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/lab/"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Playground · Veyra"><meta property="og:description" content="Compile Veyra to WebAssembly, inspect storage or step through a program. No account or build tools needed."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.lab{padding:42px 0 70px}
+.lab h1{font-size:clamp(39px,4.2vw,64px)}
+.lab .section-top{align-items:center;margin-bottom:15px}
+.lab .section-top select{font-weight:800;max-width:100%}
+#summary{margin-bottom:28px;max-width:84ch;color:var(--sub)}
+.work{display:grid;grid-template-columns:1.75fr 1fr;gap:21px}
+.editorbox,.inspector{min-width:0;border-radius:8px;overflow:hidden}
+.editorbox{background:#171916;color:#efefe8}
+.toolrow{padding:15px 20px;display:flex;gap:15px;align-items:center;flex-wrap:wrap;font-size:14px}
+.toolrow .btn{min-height:37px}.toolrow button:disabled{opacity:.5}
+.toolrow button:not(.btn):hover{color:#ff9b76}
+.toolrow label{display:flex;align-items:center;gap:8px;font-size:13px;color:#cecec7}
+.toolrow input{border-color:#727469;background:#282c26;color:white;min-height:32px;font:500 13px var(--mono);max-width:160px;width:9em}
+.pad{display:grid;grid-template-columns:50px 1fr;position:relative;background:#1e211c;height:min(54vh,590px);min-height:390px}
+#lines,#syntax,#editor{line-height:1.7;font-family:var(--mono);font-size:14px;font-weight:500;tab-size:4;white-space:pre;letter-spacing:0;border:0;margin:0;padding:16px 14px;min-width:0;overflow:hidden}
+#lines{grid-column:1;grid-row:1;text-align:right;color:#9da295;pointer-events:none;background:#1a1d19}
+#editor,#syntax{grid-column:2;grid-row:1;min-height:0;outline-offset:-3px}
+#syntax{pointer-events:none}
+#editor{resize:none;z-index:1;background:transparent;overflow:auto;color:transparent;caret-color:#fffdf7;scrollbar-color:#717668 transparent}
+#editor::selection{background:#ae876f4a;color:transparent}
+#location{font:500 12px var(--mono);margin-left:auto}
+.inspector{padding:24px;border:1px solid var(--hair);display:flex;flex-direction:column;max-height:calc(max(54vh,390px) + 145px)}
+.inspector>div{display:flex;justify-content:space-between;align-items:center;margin-bottom:19px}
+#metrics{display:grid;grid-template-columns:1fr auto;gap:6px 20px;font-size:14px}
+#metrics dd{font:500 13px var(--mono);text-align:right}
+#status{background:#deebd8;color:#21432c;font:500 16px/1.6 var(--mono);padding:11px 16px;border-radius:4px;overflow-wrap:anywhere}
+#status.error{background:#ffe5cf;color:#8f2b15}
+#out{flex:1;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;font-size:13px}
+.lab-help{margin-top:24px;display:flex;gap:20px;justify-content:space-between;flex-wrap:wrap;color:var(--sub);font-size:14px}
+.lab-help p{max-width:77ch}
+@media(max-width:900px){.work{grid-template-columns:100%}.pad{height:46vh;min-height:300px}.inspector{min-height:236px}.lab{padding-top:26px}}
+@media(max-width:600px){.pad{grid-template-columns:29px 1fr}#lines,#syntax,#editor{padding:10px 6px;font-size:12px}.toolrow{font-size:13px;gap:11px;padding:12px}.toolrow input{width:7em;padding:0 6px}.inspector{padding:16px}#summary{font-size:14px;margin-bottom:16px}}
+@media(forced-colors:active){#editor{color:CanvasText;background:Canvas}#syntax{display:none}}
+</style></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" aria-current="page">Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav>
+</div></header>
+<main id="content"><section class="frame lab"><div class="section-top"><h1>Playground</h1>
+    <div class="row"><label for="example">Example</label><select id="example"><option value="0">First function</option><option value="1">Generate test inputs</option><option value="2">Debug an out-of-range index</option><option value="3">A voxel island</option><option value="4">The home page</option><option value="5">Learn XOR</option><option value="6">Causal attention</option><option value="7">Affine classifier</option><option value="8">Predict client input</option><option value="9">Binary packets</option><option value="10">Parallel kernels</option><option value="11">Position updates</option><option value="12">A million flags</option><option value="13">Fibonacci</option><option value="14">Grid path</option><option value="15">Double precision</option><option value="16">UTF-8 buffers</option><option value="17">Move particles</option><option value="18">Filter a set</option><option value="19">Score a hit</option><option value="20">TypeScript · Functions</option><option value="21">TypeScript · Arrays</option></select></div></div>
+    <p id="summary"></p>
+    <div class="work"><div class="editorbox">
+    <div class="toolrow"><button id="execute" class="btn accent">Run ▷</button>
+    <button id="check" data-vey>Check</button><button id="test" data-vey>Test</button><button id="format" data-vey>Format</button><button id="back" data-vey disabled>← Back</button><button id="step" data-vey>Step</button>
+    <button id="restore">Reset</button><button id="cancel" hidden>Stop</button><span id="location"></span></div>
+    <div class="pad"><pre id="lines" aria-hidden="true"></pre><pre id="syntax" aria-hidden="true"></pre>
+    <textarea id="editor" maxlength="65536" aria-label="Source code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
+    <div class="toolrow"><label data-vey>Function <input id="entry" type="text" value="main"></label>
+    <label data-vey>Arguments <input id="args" type="text" placeholder="Defaults"></label>
+    <button id="source">Source ↓</button><button id="binary" data-vey>Wasm ↓</button></div></div>
+    <section class="inspector"><div><h2 class="eyebrow" id="outtitle">Inspector</h2><a href="../guide/debugging.html" class="small">Debug guide ↗</a></div>
+    <output id="status">Ready</output><dl id="metrics"></dl><pre id="out" tabindex="0"></pre></section></div>
+    <div class="lab-help"><p>Use Ctrl or ⌘ + Enter to run. Each step replays a fresh debug instance up to the selected statement. The playground keeps source in this tab and stops jobs after five seconds. Downloaded modules have no execution budget.</p>
+    <a class="text-link" href="../guide/index.html">Language reference ↗</a></div></section></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.1 · Preview</small></div>
+<nav aria-label="Project links"><a href="../downloads/veyra-0.1.1-packages.zip" download>npm kit ↓</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
+<script src="../assets/site.js"></script><script>(()=>{var b=[{id:"hello",name:"First function",description:"Run the sum of squares. Change the default argument, add a test or step through the accumulator.",source:`// Sum the first n squares. The argument defaults to ten.
+pub fn main(n: int = 10) -> int {
+    var total = 0
+    for i in 1..=n {
+        total += sqr(i)
+    }
+    return total
+}
+
+test "default" { assert main() == 385 }
+`},{id:"properties",name:"Generate test inputs",description:"Press Test for 768 reproducible inputs, including signed limits. Change the clamp upper bound to 256 to see a failing case.",source:`// Check the boundaries and the relationship between two operations.
+pub fn clampByte(n: int) -> int = clamp(n, 0, 255)
+
+pub fn main(n: int = -35) -> int = clampByte(n)
+
+test "a byte is always in range" for value in samples(512, seed: 37) {
+    let v = clampByte(value)
+    assert v >= 0
+    assert v <= 255
+    assert clampByte(v) == v
+}
+
+test "monotone" for a, b in samples(256) {
+    if a <= b {
+        assert clampByte(a) <= clampByte(b)
+    }
+}
+`},{id:"debug",name:"Debug an out-of-range index",description:"Step through the loop. The ninth write is outside the buffer. Set the argument to 8, then run again.",source:`buffer distance: int[8]
+state total = 0
+
+pub fn walk(count: int = 5) -> int {
+    for i in 0..count {
+        let step = i + 1
+        distance[i] = step
+        total += step
+    }
+    return total
+}
+
+test "three steps" {
+    assert walk(3) == 6
+    assert distance[2] == 3
+}
+`,entry:"walk",args:"9"},{id:"island",name:"A voxel island",description:"Build a hill, stamp an ore deposit and count the quads after greedy meshing.",source:`world Isle[48,32,48] chunk 16 { air, rock, turf, ore, cedar }
+
+pub fn main() -> int {
+    for x,z in Isle {
+        let hill = 10.0 - real(sqr(x-24)+sqr(z-24)) * 0.02
+        let h = int(hill + 4.0 * Isle.noise(real(x)*0.13,real(z)*0.13,42))
+        if h>0 {
+            Isle.fill(x,0,z, x+1,h,z+1, Isle.rock)
+            Isle[x,h,z] = Isle.turf
+        }
+    }
+    Isle.ball(23,5,21,3,Isle.ore)
+    let y = Isle.top(24,24)+1
+    Isle.line(24,y,24,24,y+5,24,Isle.cedar)
+    var quads = 0
+    for part in Isle.dirty { quads += Isle.mesh(part) }
+    return quads
+}
+`},{id:"island-art",name:"The home page",description:"Change the seed and compare the block count. The renderer on the home page reads the land columns.",source:`// An isometric archipelago. The host chooses how to ink each column.
+// The rotor and wind streaks use a separate clock from terrain generation.
+const N=54
+field land[N*N] { top:int, root:int, grass:int, tree:int }
+field wind[196] { x:real, y:real, len:real, v:real }
+state seed=7
+state blocks=0
+state angle=0.0
+state speed=.53
+fn random()->real {
+    seed^=seed<<13 seed^=seed>>>17 seed^=seed<<5
+    return real(seed>>>8)/16777216.0
+}
+fn mound(x:real,z:real,x0:real,z0:real,width:real,depth:real)->real =
+    (1.0-sqr((x-x0)/width)-sqr((z-z0)/depth))*min(width,depth)
+pub fn grow(key:int=78){
+    seed=key blocks=0
+    each cell in land {
+        let x=real(cell.index%N)
+        let z=real(cell.index/N)
+        var r=mound(x,z,24,24,15,12)
+        r=max(r,mound(x,z,15,18,8,7))
+        r=max(r,mound(x,z,29,30,7.6,8.0))
+        r=max(r,mound(x,z,33,8,5.6,5.3))
+        r=max(r,mound(x,z,8,36,6.6,5.8))
+        r=max(r,mound(x,z,46,22,3.8,4.0))
+        let p=real(key)*.1
+        let scale=sin(x*.55+p)*.93+sin(z*.72)*1.12+cos(z*.34-x*.48+p)*1.31
+        let cliff=r+scale+(random()-.5)*2.5
+        let fieldHeight=sat(1.0-r*.085)
+        let y=10+int(round(scale*fieldHeight*1.1))+int(min(0.0,cliff-5.0)*1.4)
+        let top=abs(x-24.0)<5.0 && abs(z-23.0)<5.0?10:y
+        let hang=sqrt(sat(cliff*.067))*(8.0+10.0*random())
+        let low=min(top-1,int(5.5+scale*.79-hang-random()*3.4))
+        let path=abs(x-(24.0+sin(z*.41)*1.9))<1.46 && z>24.0
+        cell.top=cliff>0.0?top:-100
+        cell.root=low
+        cell.grass=path?3:random()<.071?2:random()<.43?1:0
+        cell.tree=cliff>2.7 && (abs(x-24.0)>6.0 || abs(z-22.0)>6.0) && !path && random()<.125?1+int(random()*7.0):0
+        blocks+=max(0,cell.top-cell.root)
+    }
+    each f in wind {
+        f.x=random()*900.0-60.0 f.y=random()*558.0
+        f.len=4.0+random()*32.0 f.v=55.0+random()*98.0
+    }
+}
+pub fn advance(dt:real,force:real){
+    speed=mix(speed,force,sat(dt*3.0))
+    angle+=speed*dt
+    if angle>360deg {angle-=360deg}
+    each p in wind {
+        p.x+=dt*speed*p.v
+        if p.x>846.0 {p.x-=930.0}
+    }
+}
+pub fn main()->int {grow() return blocks}
+`},{id:"xor",name:"Learn XOR",description:"Train a two-input network. main returns its largest absolute error across the four cases.",source:`// Four training cases. Expected predictions: close to 0, 1, 1, 0.
+net Gate[2] {
+    8 tanh
+    1 sigmoid
+}
+
+fn input(i: int) {
+    Gate.input[0] = real(i & 1)
+    Gate.input[1] = real((i >> 1) & 1)
+    Gate.target[0] = real((i ^ (i >> 1)) & 1)
+}
+
+pub fn main() -> real {
+    Gate.seed(42)
+    repeat 1600 {
+        for i in 0..4 {
+            input(i)
+            Gate.train(rate: 0.12, momentum: 0.6)
+        }
+    }
+    Gate.pack()
+    var worst = 0.0
+    for i in 0..4 {
+        input(i)
+        Gate.predict8()
+        worst = max(worst, abs(Gate.output[0] - Gate.target[0]))
+    }
+    return worst
+}
+`},{id:"attention",name:"Causal attention",description:"Three tokens and one head. Inspect the result of the third query.",source:`// One causal attention head with three tokens and four features per key.
+// No token can read a value to its right.
+tensor q[3,4]
+tensor k[3,4]
+tensor v[3,1]
+tensor out[3,1]
+
+pub fn main() -> real {
+    for i in 0..3 {
+        q[i,i] = 1.0
+        k[i,i] = 2.0
+        v[i,0] = real(i+1)
+    }
+    causal(q, k, v, out)
+    return out[2,0]
+}
+`},{id:"classifier",name:"Affine classifier",description:"Choose the winning class for three scores using affine, softmax and argmax.",source:`// Classify a direction by comparing it with three learned or hand-coded axes.
+tensor features[1,3]
+tensor axes[3,3]
+tensor bias[3]
+tensor scores[1,3]
+tensor probabilities[3]
+
+pub fn main() -> int {
+    features[0,0] = -1.0
+    features[0,1] = 2.5
+    features[0,2] = 0.0
+    for i in 0..3 { axes[i,i] = 1.0 }
+    affine(features, axes, bias, scores)
+    softmax(scores)
+    for i in 0..3 { probabilities[i] = scores[0,i] }
+    return argmax(probabilities)
+}
+`},{id:"prediction",name:"Predict client input",description:"Edit the flight equations and check the wire test. The complete interactive example is in the network guide.",source:`// Authoritative snapshots contain all four variables that affect the next tick.
+packet Keys[42] { seq: int, ax: real, ay: real }
+packet Frame[43] { seq: int, px: real, py: real, dx: real, dy: real }
+state x = 0.39
+state y = 0.48
+state vx = 0.0
+state vy = 0.0
+
+pub fn step(ax: real, ay: real) {
+    assert abs(ax) <= 1.0 && abs(ay) <= 1.0
+    vx = clamp(vx * 0.946 + ax * 0.00072, -0.02, 0.02)
+    vy = clamp(vy * 0.946 + ay * 0.00072, -0.02, 0.02)
+    x = clamp(x + vx, 0.045, 0.955)
+    y = clamp(y + vy, 0.075, 0.925)
+    if x == 0.045 || x == 0.955 { vx = -vx * 0.4 }
+    if y == 0.075 || y == 0.925 { vy = -vy * 0.4 }
+}
+
+pub fn anchor(px: real, py: real, dx: real, dy: real) {
+    assert px >= 0.045 && px <= 0.955
+    assert py >= 0.075 && py <= 0.925
+    assert abs(dx) <= 0.02 && abs(dy) <= 0.02
+    x = px
+    y = py
+    vx = dx
+    vy = dy
+}
+
+// Only the authority knows about a gust when it happens.
+pub fn gust() {
+    vx = x < 0.5 ? 0.019 : -0.019
+    vy = y < 0.5 ? 0.014 : -0.014
+}
+
+pub fn main() -> real {
+    repeat 30 { step(0.5, 0.0) }
+    return x
+}
+
+test "one packet survives the wire" {
+    let n = Keys.pack(97, 0.5, -0.25)
+    assert Keys.unpack(n)
+    step(Keys.ax, Keys.ay)
+    assert vx > 0.0 && vy < 0.0
+}
+`},{id:"packet",name:"Binary packets",description:"Encode a movement update, reject a truncated frame and read the payload back.",source:`packet Move[7] { seq: int, x: real, y: real, pressed: bool, tool: byte }
+
+pub fn main() -> real {
+    let n = Move.pack(82, 12.5, 6.25, true, 3)
+    if Move.unpack(n) { return Move.x + Move.y }
+    return -1.0
+}
+
+test "wrong length does not commit" {
+    let n = Move.pack(5, 1.0, 2.0, true, 1)
+    assert !Move.unpack(n-1)
+    assert Move.seq==0
+    assert Move.unpack(n)
+    assert Move.seq==5
+}
+`},{id:"compute",name:"Parallel kernels",description:"Run the CPU implementation of a GPU-compatible kernel. The playground meters iterations and disables the each SIMD path.",source:`// Compiles to both WebAssembly and WebGPU's shading language.
+field star[65_539] { x: real, y: real, vx: real, vy: real }
+
+pub kernel fn advance(dt: real = 16ms) {
+    each p in star {
+        p.vx += (0.25 - p.x) * dt
+        p.vy += (0.75 - p.y) * dt
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+    }
+}
+
+pub fn main() -> real {
+    repeat 100 { advance() }
+    return star[0].y
+}
+`},{id:"stars",name:"Position updates",description:"10,003 stars leave three rows after processing groups of four in a release build.",source:`// The vector loop runs four rows at a time. Three rows remain for the tail.
+field stars[10_003] { x: real, vx: real, life: real }
+
+pub fn step(dt: real = 16ms) {
+    each p in stars {
+        let drag = 1.0 - 0.1 * dt
+        p.vx *= drag
+        p.x += p.vx * dt
+        p.life = p.life - dt |> sat
+    }
+}
+
+pub fn main() -> real {
+    each p in stars {
+        p.x = real(p.index)
+        p.vx = 40.0
+        p.life = 1.0
+    }
+    repeat 60 { step() }
+    return stars[10_002].x
+}
+`},{id:"masks",name:"A million flags",description:"Combine packed sets and count matching positions.",source:`const N = 1_048_576
+mask alive[N]
+mask near[N]
+mask beacon[N]
+mask hidden[N]
+mask visible[N]
+
+pub fn scan() {
+    visible = alive & (near | beacon) & !hidden
+}
+
+pub fn main() -> int {
+    for i in 0..N {
+        alive[i] = i % 3 != 0
+        near[i] = i % 7 == 1
+        beacon[i] = i % 5 == 0
+        hidden[i] = i % 11 == 0
+    }
+    scan()
+    return count(visible)
+}
+`},{id:"fibonacci",name:"Fibonacci",description:"Inspect the simultaneous update of two values.",source:`// Both right-hand sides see the same old pair.
+pub fn main(n: int = 20) -> int {
+    guard n >= 0 && n <= 46 else { return -1 }
+    var a = 0
+    var b = 1
+    repeat n { a, b = b, a + b }
+    return a
+}
+`},{id:"route",name:"Grid path",description:"Compute a minimum-cost east and south path using one row of working storage.",source:`// Minimum cost to cross a 32 x 32 grid.
+// At each cell you can arrive from above or from the left.
+const W = 32
+buffer best: int[W]
+fn cost(x: int, y: int) -> int = 1 + (x * 7 + y * 13) % 17
+
+pub fn main() -> int {
+    best[0] = cost(0, 0)
+    for x in 1..W { best[x] = best[x-1] + cost(x, 0) }
+    for y in 1..W {
+        best[0] += cost(0, y)
+        for x in 1..W {
+            best[x] = min(best[x-1], best[x]) + cost(x, y)
+        }
+    }
+    return best[W-1]
+}
+`},{id:"wave",name:"Double precision",description:"Run a numerical example using f64 arithmetic.",source:`// Sample a sine wave and return the mean of its squared values.
+const SAMPLES = 4096
+const FREQ: double = 5.0
+const CIRCLE: double = 6.283185307179586
+fn wave(i: int) -> double = sin(CIRCLE * FREQ * double(i) / double(SAMPLES))
+
+pub fn main() -> double {
+    var energy: double = 0
+    for i in 0..SAMPLES { energy += wave(i) |> sqr }
+    return energy / double(SAMPLES)
+}
+`},{id:"text",name:"UTF-8 buffers",description:"Write text to an explicit byte buffer. Compare Unicode character counts with UTF-8 byte lengths.",source:`buffer message:byte[128]
+pub fn main()->int {
+    let n=writeText(message,0,"Veyra")
+    let end=writeText(message,n," · Вейра")
+    return end
+}
+
+test "UTF-8 length is in bytes" {
+    assert main()==utf8len("Veyra · Вейра")
+    assert textAt(message,0,"Veyra")
+    assert message[1]==byteAt("e")
+}
+test "a fresh instance begins empty" {
+    assert !textAt(message,0,"Veyra")
+    assert writeText(message,126,"abc")==-1
+    assert message[126]==0
+}
+`},{id:"motion",name:"Move particles",description:"Give 65,536 particles the same velocity. Advance one frame and read the last position.",source:`field stars[65_536] { x: real, vx: real }
+
+pub fn main() -> real {
+    each p in stars {
+        p.vx = 8.0
+        p.x += p.vx * 0.25
+    }
+    return stars[65_535].x
+}`},{id:"flags",name:"Filter a set",description:"Count positions that are even and not multiples of three, from 0 through 1023.",source:`mask even[1024]
+mask blocked[1024]
+mask allowed[1024]
+
+pub fn main() -> int {
+    for i in 0..1024 {
+        even[i] = i % 2 == 0
+        blocked[i] = i % 3 == 0
+    }
+    allowed = even & !blocked
+    return count(allowed)
+}`},{id:"score",name:"Score a hit",description:"Subtract 7 points of armour from 14 damage. Double the remainder for a critical hit.",source:`fn hit(damage: int, armour: int = 0,
+       critical: bool = false) -> int {
+    let netHit = damage - armour |> max(0)
+    return critical ? 2 * netHit : netHit
+}
+
+pub fn main() -> int =
+    hit(14, critical: true, armour: 7)`},{id:"ts-simple",language:"ts",name:"TypeScript · Functions",source:`export type Mass = number
+export function energy(speed: number, mass: Mass): number {
+    return mass * speed * speed / 2
+}
+export const joules: number = energy(4, 3)
+`,description:"The precompiled Veyra frontend checks this TypeScript subset and erases types. The browser displays the result without running JavaScript."},{id:"ts-scan",language:"ts",name:"TypeScript · Arrays",source:`export function prefix(xs: number[]): number {
+    let sum = 0
+    for (let i: number = 0; i < xs.length; ++i) {
+        sum += xs[i]
+        xs[i] = sum
+    }
+    return sum
+}
+export const total = prefix([1, 3, 5, 7])
+`,description:"The precompiled Veyra frontend checks this TypeScript subset and erases types. The browser displays the result without running JavaScript."}];var G=Math.PI*2;function w(e,a,o="application/octet-stream"){let i=e instanceof Blob?e:new Blob([e],{type:o}),n=URL.createObjectURL(i),s=document.createElement("a");s.href=n,s.download=a,document.body.appendChild(s),s.click(),s.remove(),setTimeout(()=>URL.revokeObjectURL(n),2e3)}var C=e=>String(e).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");function q(e){let a=/\/\/[^\n]*|^#[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|\b(?:pub|fn|let|var|state|const|buffer|field|mask|net|tensor|each|in|if|else|guard|unless|match|for|repeat|while|return|break|continue|true|false|packet|test|assert|world|kernel|class|type|from|import|function|export|struct|mut|func|range|def|auto|await|async|new|void|of|as)\b|\b(?:int|real|double|bool|f32|f64|i32|void|number|string|boolean|byte|float32|float|Float32Array|Uint8Array)\b|\b(?:0x[\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:ms|s|deg)?)\b|[\p{L}_][\p{L}\d_]*(?=\s*\()/gmu,o="",i=0;for(let n of e.matchAll(a)){let s=n[0],f=/^[#/]/.test(s)?"comment":/^['"`\d]/.test(s)?"value":/^(int|real|double|bool|f32|f64|i32|void|number|string|boolean|byte|float32|float|Float32Array|Uint8Array)$/.test(s)?"type":/^\s*\(/.test(e.slice(n.index+s.length,n.index+s.length+10))?"call":"keyword";o+=C(e.slice(i,n.index))+'<span class="lit-'+f+'">'+C(s)+"</span>",i=n.index+s.length}return o+C(e.slice(i))}var t=e=>document.getElementById(e),A=b,r=t("editor"),S=t("example"),z=t("status"),p,x,F,y=0,m=0,d="vey",T=0,g=0,h=e=>e.toLocaleString("en-US",{maximumFractionDigits:6});function M(){t("syntax").innerHTML=q(r.value)+`
+`,t("lines").textContent=r.value.split(`
+`).map((e,a)=>a+1).join(`
+`),k()}function k(){let e=getComputedStyle(r),a=parseFloat(e.lineHeight),o=parseFloat(e.paddingTop)+(g-1)*a-r.scrollTop;t("syntax").style.background=g?"linear-gradient(to bottom,transparent "+o+"px,#ffbb5322 "+o+"px,#ffbb5322 "+(o+a)+"px,transparent "+(o+a)+"px)":"",t("syntax").scrollTop=r.scrollTop,t("syntax").scrollLeft=r.scrollLeft,t("lines").scrollTop=r.scrollTop}function I(e,a){if(!e)return;g=e;let o=r.value.split(`
+`),i=o.slice(0,e-1).reduce((s,f)=>s+f.length+1,0);r.setSelectionRange(i,i+(o[e-1]?.length||0));let n=parseFloat(getComputedStyle(r).lineHeight);r.scrollTop=Math.max(0,(e-1)*n-r.clientHeight*.36),t("location").textContent="Ln "+e+", Col "+(a||1),k()}function c(){clearTimeout(F),p&&(p.terminate(),p=null),x&&(URL.revokeObjectURL(x),x=null),t("cancel").hidden=!0,t("execute").disabled=!1}function v(){m=0,g=0,k(),t("step").textContent="Step",t("back").disabled=!0,t("location").textContent=""}function l(e,a=!1){z.textContent=e,z.classList.toggle("error",a)}function P(e){c();let a=t("out"),o=t("metrics");if(a.textContent="",o.replaceChildren(),e.error&&(l("Stopped",!0),a.textContent=e.error,!e.steps&&!e.checks)){I(e.line,e.column);return}if(e.type==="format"){let n=e.source!==r.value;n&&(r.setRangeText(e.source,0,r.value.length,"start"),r.scrollTop=r.scrollLeft=0,v(),M()),l(n?"Formatted":"Already formatted");return}if(e.type==="save"){w(e.bytes,"main.wasm","application/wasm"),l("Module downloaded");return}if(e.type==="ts"){l(e.tokens+" tokens · "+e.erased+" bytes erased"),a.textContent=e.code;return}e.type==="step"&&e.paused?(m=e.steps,t("step").textContent="Step "+(m+1),t("back").disabled=m<=1,l("Paused before statement "+e.steps)):e.error||(e.type==="test"?l(e.checks.length+" tests passed"):e.type==="check"?l("Types and module checked"):l(t("entry").value+"() → "+(e.result===void 0?"void":String(e.result)))),e.line&&I(e.line,e.column);let i=[];if(e.locals&&i.push("Locals",...Object.entries(e.locals).map(([n,s])=>"  "+n+" = "+s),""),e.trace?.length&&i.push("Trace",...e.trace.map(n=>`  ${n.step}  ${n.fn}:${n.line}  ${n.excerpt.trim()}`),""),e.checks?.length&&i.push(...e.checks.map(n=>(n.ok?"✓ ":"✗ ")+n.name),""),e.coverage?.total&&i.push(`${e.coverage.covered} / ${e.coverage.total} statements reached`,...e.coverage.missed.map(n=>"  missed "+n.fn+" at "+n.line+":"+n.column),""),e.globals&&Object.keys(e.globals).length&&i.push("State",...Object.entries(e.globals).map(([n,s])=>"  "+n+" = "+h(s)),""),e.arrays?.length&&i.push("Buffers · first six values",...e.arrays.map(n=>`  ${n.name}[${n.size}]   ${n.values.map(h).join(" ")}`),""),e.ops?.length&&i.push("Compiler decisions",...e.ops.map(n=>`  ${n.fn}   ${n.kind}${n.size?" × "+n.size:""}`),""),e.functions&&i.push("Exports",e.functions.join(", ")),e.footprint){let n=[["Compile",e.compile.toFixed(2)+" ms"],["Execution",e.elapsed.toFixed(3)+" ms"],["Wasm module",h(e.bytes)+" B"],["Array payload",h(e.footprint.payload)+" B"],["Linear memory",h(e.footprint.pages*64)+" KiB"]];for(let[s,f]of n){let E=document.createElement("dt"),R=document.createElement("dd");E.textContent=s,R.textContent=f,o.append(E,R)}}a.textContent+=`
+`+i.join(`
+`)}function u(e="run",a){if(c(),e!=="step"&&v(),r.value.length>65536)return l("Limit the source to 65,536 characters.",!0);let o=t("args").value.trim().split(/[ ,]+/).filter(Boolean),i=++T;l("Compiling…"),t("execute").disabled=!0,t("cancel").hidden=!1;try{x=URL.createObjectURL(new Blob([`(()=>{var ft=Uint8Array.fromBase64||(()=>{for(var e=new Uint8Array(128),r=0;r<64;r++)e[r<26?r+65:r<52?r+71:r<62?r-4:r*4-205]=r;return i=>{for(var n=i.length,c=new Uint8Array((n-(i[n-1]=="=")-(i[n-2]=="="))*3/4|0),l=0,o=0;l<n;){var t=e[i.charCodeAt(l++)],A=e[i.charCodeAt(l++)],p=e[i.charCodeAt(l++)],s=e[i.charCodeAt(l++)];c[o++]=t<<2|A>>4,c[o++]=A<<4|p>>2,c[o++]=p<<6|s}return c}})();var Me=class extends SyntaxError{constructor(r,i,n="V1001",c){super(i),this.name="VeyraError",this.code=n,this.hint=c;let{file:l,line:o,col:t,text:A=""}=r;this.file=l.name,this.line=o,this.column=t,this.length=Math.max(1,A.length),this.excerpt=l.lines[o-1]??""}toString(){let r=this.excerpt.slice(0,this.column-1).replace(/[^\\t]/g," ");return\`\${this.file}:\${this.line}:\${this.column}  \${this.code}  \${this.message}\${this.hint?" "+this.hint:""}
+\${this.excerpt}
+\${r}\${"^".repeat(Math.min(50,this.length))}\`}};function j(e,r,i,n){throw new Me(e,r,i,n)}var rn=[["space",/\\s+|(?:\\/\\/|#)[^\\n]*/uy],["num",/(?:0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*|(?:\\d(?:_?\\d)*)?(?:\\.\\d(?:_?\\d)*)|\\d(?:_?\\d)*)(?:[eE][+-]?\\d(?:_?\\d)*)?(?:ms|deg|f64|f32|s)?/uy],["text",/"(?:\\\\[^\\n]|[^"\\\\\\n])*"/uy],["id",/[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*/uy],["op",/>>>=|>>>|<<=|>>=|\\.\\.=|=>|->|\\.\\.|\\|>|\\|\\||&&|==|!=|>=|<=|<<|>>|\\+=|-=|\\*=|\\/=|%=|\\^=|&=|\\|=|[.,:;=+\\-*/%^~!<>&|{}()[\\]?]/uy]];function Se(e,r="<source>",i=!1){e=e.replace(/\\r\\n?/g,\`
+\`);let n={name:r,lines:e.split(\`
+\`)},c=0,l=1,o=1,t=[];function A(p){c+=p.length;let s=p.match(/\\n/g)?.length||0;l+=s,o=s?p.length-p.lastIndexOf(\`
+\`):o+p.length}e:for(;c<e.length;){let p={file:n,line:l,col:o,pos:c};if(e.startsWith("/*",c)){let s=1,m=c+2;for(;s&&m<e.length;)e.startsWith("/*",m)?(s++,m+=2):e.startsWith("*/",m)?(s--,m+=2):m++;s&&j(p,"Unclosed comment. Add */."),i&&t.push({...p,kind:"comment",text:e.slice(c,m)}),A(e.slice(c,m));continue}for(let[s,m]of rn){m.lastIndex=c;let f=m.exec(e);if(!f)continue;let a=f[0];s==="num"&&/[_\\p{L}\\d]/u.test(e[c+a.length]||"")&&j({...p,text:a},"Invalid number or unit suffix."),s!=="space"?t.push({...p,kind:s,text:a}):i&&(a.startsWith("//")||a.startsWith("#"))&&t.push({...p,kind:"comment",text:a}),A(a);continue e}j(p,\`Unexpected character \${e[c]}.\`)}return t.push({kind:"end",text:"<end>",file:n,line:l,col:o,pos:c}),t}var qe=new Map([["|>",1],["||",2],["&&",3],["|",4],["^",5],["&",6],["==",7],["!=",7],["<",8],["<=",8],[">",8],[">=",8],["<<",9],[">>",9],[">>>",9],["+",10],["-",10],["*",11],["/",11],["%",11]]),sn=new Set("= += -= *= /= %= |= &= ^= <<= >>= >>>=".split(" ")),an=new Set("if else unless match true false fn pub const state buffer mask field let var repeat each for in while break continue return guard net tensor kernel world test assert packet".split(" ")),on=new Map([["i32","int"],["f32","real"],["f64","double"],["int","int"],["real","real"],["double","double"],["bool","bool"],["void","void"]]),W=(e,r,i={})=>({kind:e,t:r,...i}),ut=e=>W("id",e,{name:e.text});function dt(e){let r=e.text.replaceAll("_",""),i=/^0[xXbB]/.test(r),n=!i&&r.match(/(ms|deg|f32|f64|s)$/)?.[0],c=Number(n?r.slice(0,-n.length):r);Number.isFinite(c)||j(e,"Number out of range.");let l=n==="deg"?c*Math.PI/180:n==="ms"?c/1e3:c;return W("num",e,{value:l,type:n==="f64"?"double":n==="f32"?"real":!i&&(n||/[eE.]/.test(r))?"decimal":"integer"})}function ue(e,r,i){let n=Se(e,r),c=0,l=(g=0)=>n[c+g]||n.at(-1),o=g=>l().text===g;function t(g){let _=l();return g&&!o(g)&&j(_,\`Expected \${g}, found \${_.text}.\`),c++,_}let A=g=>o(g)&&t();function p(){let g=l();return(g.kind!=="id"||an.has(g.text))&&j(g,"Expected a name. Keywords cannot be used as identifiers."),t()}function s(g=!1){let _=t(),u=on.get(_.text);return(!u||u==="void"&&!g)&&j(_,"Expected int, real, double or bool."),u}function m(g,_){let u=[];for(;!o(g)&&(u.push(_()),!!A(",")););return t(g),u}function f(){let g=l();if(A("(")){let _=a();return t(")"),_}if(g.kind==="num")return dt(t());if(g.kind==="text"){t();try{return W("text",g,{value:JSON.parse(g.text)})}catch{j(g,"Invalid string escape.")}}if(A("true")||A("false"))return W("num",g,{type:"bool",value:+(g.text==="true")});if(A("-")||A("!")||A("~")||A("+"))return i?.prefix.add(g.pos),W("unary",g,{op:g.text,x:a(12)});if(A("if")){let _=a();t("{");let u=a();t("}"),t("else"),t("{");let k=a();return t("}"),W("choose",g,{test:_,yes:u,no:k})}if(A("match")){let _=a();t("{");let u=m("}",()=>{let k=A("_")?null:a();return t("=>"),{pat:k,value:a()}});return(u.length<2||u.at(-1).pat||u.slice(0,-1).some(k=>!k.pat))&&j(g,"End the match with a default arm like _ => 0."),W("match",g,{key:_,arms:u})}if(g.kind==="id")return ut(p());j(g,\`Expected an expression, found \${g.text}.\`)}function a(g=0){let _=f();for(;;){let u=l();if(A("[")){let k=a(),x=A(",")?a():null,v=x&&A(",")?a():null;t("]"),_=W("index",u,{a:_,index:k,second:x,third:v})}else if(A(".")){let k=p();_=W("member",k,{a:_,prop:k.text})}else if(A("(")){if(_.kind==="member"&&_.a.kind==="id"){let x=_.a.name+"."+_.prop;_=ut({..._.t,text:x})}_.kind!=="id"&&j(u,"Only named functions can be called.");let k=m(")",()=>{let x=null;return l().kind==="id"&&l(1).text===":"&&(x=p(),t(":")),{label:x,x:a()}});_=W("call",_.t,{name:_.name,args:k})}else if(qe.has(u.text)&&qe.get(u.text)>=g){t();let k=a(qe.get(u.text)+1);u.text==="|>"?k.kind==="id"?_=W("call",k.t,{name:k.name,args:[{x:_}]}):k.kind==="call"?(k.args.unshift({x:_}),_=k):j(u,"Use a function after |> as in x |> clamp(0, 1)."):_=W("binary",u,{op:u.text,a:_,b:k})}else break}if(!g&&A("?")){let u=a();i?.ternary.add(l().pos),t(":"),_=W("choose",_.t,{test:_,yes:u,no:a()})}return _}function d(g){let _=p(),u=A(":")?s():null;return t("="),W(g.text,g,{id:_,ty:u,x:a()})}function b(){i?.blocks.add(l().pos),t("{");let g=[];for(;!A("}");)l().kind==="end"&&j(l(),"Unclosed block. Add }."),!A(";")&&(i?.statements.add(l().pos),g.push(h()),A(";"));return g}function h(){let g=l();if(A("let")||A("var"))return d(g);if(A("assert"))return W("assert",g,{test:a()});if(A("return")){let u=l().line!==g.line||o("}")||o(";");return W("return",g,{x:u?null:a()})}if(A("break")||A("continue"))return W(g.text,g);if(A("if")||A("unless")||A("guard")){let u=a();g.text==="guard"&&t("else");let k=b(),x=g.text!=="guard"&&A("else")?o("if")?[h()]:b():[];return W("branch",g,{test:u,yes:k,no:x,negate:g.text!=="if",guard:g.text==="guard"})}if(A("while"))return W("while",g,{test:a(),body:b()});if(A("repeat"))return W("range",g,{id:null,start:W("num",g,{value:0,type:"int"}),end:a(),body:b()});if(A("each")){let u=p();t("in");let k=p();return W("each",g,{id:u,field:k,body:b()})}if(A("for")){let u=p();if(A(",")){let v=[u,p()];return A(",")&&v.push(p()),t("in"),W("volume",g,{ids:v,world:p(),body:b()})}t("in");let k=a();if(o("{")&&k.kind==="member"&&k.a.kind==="id"&&k.prop==="dirty")return W("bits",g,{id:u,mask:{...k.t,text:k.a.name+"_dirty"},body:b()});if(o("{")&&k.kind==="id")return W("bits",g,{id:u,mask:k.t,body:b()});let x=!!A("..=");return x||t(".."),W("range",g,{id:u,start:k,end:a(),inclusive:x,body:b()})}let _=a();if(sn.has(l().text))return W("set",g,{a:_,op:t().text,x:a()});if(A(",")){let u=a();t("=");let k=a();return t(","),W("pair",g,{a:_,b:u,x:k,y:a()})}return _.kind!=="call"&&j(g,"Expected an assignment or a function call."),W("discard",g,{x:_})}function G(){let g=!!A("pub"),_=!!A("kernel"),u=g||_,k=t();if(u&&k.text!=="fn"&&j(k,"Expected fn or kernel fn after pub. State is exported automatically."),k.text==="test"){l().kind!=="text"&&j(l(),"Expected a test name in double quotes.");let N=f().value,T;if(A("for")){let Z=function(C,B,L){let q=l();q.kind!=="num"&&j(q,"Use a positive integer literal for the sample "+L+".");let Q=dt(t());return(Q.type!=="integer"||!Number.isInteger(Q.value)||Q.value<C||Q.value>B)&&j(q,"The sample "+L+" must be an integer in "+C+".."+B+"."),Q.value},S=[p()];for(;A(",");)S.push(p());S.length>16&&j(S.at(-1),"Use up to 16 sample variables."),t("in"),t("samples"),t("(");let P=Z(1,65536,"count"),D=1;A(",")&&(t("seed"),t(":"),D=Z(0,2147483647,"seed")),t(")"),T={inputs:S,count:P,seed:D}}return W("fn",k,{id:{...k,text:"$test"+k.pos},pub:!0,params:[],ty:"void",body:b(),test:N,samples:T})}if(k.text==="const"||k.text==="state")return d(k);if(k.text==="packet"){let N=p();t("[");let T=a();t("]"),t("{");let S=m("}",()=>{let Z=p();return t(":"),{id:Z,ty:A("byte")?"byte":s()}});return W("packet",k,{id:N,wire:T,fields:S})}if(k.text==="world"){let N=p();t("[");let T=m("]",()=>a()),S=A("chunk")?a():W("num",k,{value:16,type:"integer"});t("{");let Z=m("}",p);return W("world",k,{id:N,dims:T,chunk:S,palette:Z})}if(k.text==="tensor"||k.text==="net"){let N=p();t("[");let T=m("]",()=>a());if(k.text==="tensor")return W("tensor",k,{id:N,dims:T});t("{");let S=[];for(;!A("}");){let Z=a(),P=p();S.push({width:Z,act:P}),A(","),A(";")}return W("net",k,{id:N,dims:T,layers:S})}if(["buffer","field","mask"].includes(k.text)){let N=p(),T=null,S=[],Z=!1;k.text==="buffer"&&(t(":"),Z=!!A("byte"),T=Z?"int":s()),t("[");let P=a();return t("]"),k.text==="field"&&(t("{"),S=m("}",()=>{let D=p();return t(":"),{id:D,ty:s()}}),S.length||j(N,"Declare at least one field.")),W(k.text,k,{id:N,ty:T,size:P,fields:S,byte:Z})}k.text!=="fn"&&j(k,"Expected a top-level declaration such as fn, state, buffer or field.");let x=p();t("(");let v=m(")",()=>{let N=p();t(":");let T=s(),S=A("=")?a():null;return{id:N,ty:T,init:S}}),O=A("->")?s(!0):"void",V=A("=")?[W("return",k,{x:a()})]:b();return W("fn",k,{id:x,pub:u,kernel:_,params:v,ty:O,body:V})}let w=[];for(;l().kind!=="end";)A(";")||(i?.top.add(l().pos),w.push(G()));return w}function ie(e,r){let i=ue(e,r);for(let n of i)n.generated=!0;return i}var pt="@group(0) @binding(0) var<storage, read_write> data: array<f32>;",ke=(e,r)=>"data["+e.offset/4+"u + "+r+"]";function cn(e,r,i){let n=new Set,c=new Set,l=[],o=new Map,t=new Map,A=g=>g.sym.kind==="state"?(o.has(g.sym)||(o.set(g.sym,l.length),l.push({global:g.sym.name})),p(o.get(g.sym))):g.sym.index>=r.params.length?"v"+g.sym.index:(t.has(g.sym)||(t.set(g.sym,l.length),l.push({arg:g.sym.name})),p(t.get(g.sym))),p=g=>"params["+(g>>2)+"u]["+(g&3)+"u]",s=[],m=0;function f(g){let _="aux"+m++;return s.push("let "+_+" = "+g+";"),_}function a(g){if(g.ty!=="real"&&j(g.t,"The kernel prelude requires real-valued arithmetic."),g.kind==="num"){if(Number.isFinite(g.value)||j(g.t,"A GPU kernel needs finite literals."),Object.is(g.value,-0))return"(-0.0f)";let _=String(g.value);return(g.value<0?"(":"")+_+(/[e.]/.test(_)?"f":".0f")+(g.value<0?")":"")}if(g.kind==="read")return A(g);if(g.kind==="load")return g.index.sym!==i.idx&&j(g.t,"No cross-row reads are permitted in GPU kernels."),n.add(g.arr.name),ke(g.arr,"id.x");if(g.kind==="call"&&e.imports.includes(g.sym)&&g.sym.name!=="log10")return g.sym.name+"("+g.args.map(a).join(", ")+")";if(g.kind==="unary")return"(-"+a(g.x)+")";if(g.kind==="binary")return"("+a(g.a)+" "+g.op+" "+a(g.b)+")";if(g.kind==="builtin"){let _=g.args.map(a);if(g.name==="sqr"){let u=f(_[0]);return"("+u+" * "+u+")"}if(g.name==="sat")return"saturate("+_[0]+")";if(g.name==="smooth")return"smoothstep(0.0f, 1.0f, "+_[0]+")";if(g.name==="clamp")return"min(max("+_[0]+", "+_[1]+"), "+_[2]+")";if(g.name==="mix"){let u=f(_[0]);return"("+u+" + ("+_[1]+" - "+u+") * "+_[2]+")"}return g.name+"("+_.join(", ")+")"}j(g.t,"Unsupported operation in kernel.")}let d=[];for(let g of[...r.checked.slice(0,-1),...i.body]){let _=a(g.x);d.push(...s.splice(0)),g.kind==="init"?d.push("let v"+g.sym.index+" = "+_+";"):(c.add(g.a.arr.name),d.push(ke(g.a.arr,"id.x")+" = "+_+";"))}let b=i.end.value;l.length>4096&&j(r.id,"Too many uniform inputs.");let h=Math.ceil(b/128),G=Math.min(65535,h),w=\`\${pt}
+\${l.length?"@group(0) @binding(1) var<uniform> params: array<vec4<f32>, "+Math.ceil(l.length/4)+">;":""}
+@compute @workgroup_size(128)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let index = gid.x + gid.y * \${G*128}u;
+  if (index >= \${b}u) { return; }
+  \${d.join(\`
+  \`).replaceAll("id.x","index")}
+}\`;return{name:r.name,kind:"each",groups:[G,Math.ceil(h/G),1],reads:[...n],writes:[...c],params:l,wgsl:w}}function ln(e,r,i){let[,n,c]=/^(matmul|affine)\\(([^)]+)\\)$/.exec(i),l=c.split(","),o=n==="affine",[t,A,p,s]=l.map(G=>e.arrays.find(w=>w.name===G)),m=o?s:p,[f,a]=t.shape,d=m.shape[1];Math.max(f,d)>65535*8&&j(r.id,"Matrix exceeds WebGPU dispatch limits.");let b=o?" + "+ke(p,"col"):"",h=\`\${pt}
+var<workgroup> tileA: array<f32, 64>;
+var<workgroup> tileB: array<f32, 64>;
+@compute @workgroup_size(8,8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let row=gid.y;
+  let col=gid.x;
+  let i=lid.y*8u + lid.x;
+  var acc=0.0f;
+  for(var k=0u; k<\${a}u; k+=8u) {
+    tileA[i]=0.0f;
+    tileB[i]=0.0f;
+    if(row<\${f}u && k+lid.x<\${a}u) {
+      tileA[i]=\${ke(t,"row * "+a+"u + k + lid.x")};
+    }
+    if(col<\${d}u && k+lid.y<\${a}u) {
+      tileB[i]=\${ke(A,o?"col * "+a+"u + k + lid.y":"(k + lid.y) * "+d+"u + col")};
+    }
+    workgroupBarrier();
+    for(var t=0u; t<8u; t+=1u) {
+      acc += tileA[lid.y*8u+t] * tileB[t*8u+lid.x];
+    }
+    workgroupBarrier();
+  }
+  if(row<\${f}u && col<\${d}u) {
+    \${ke(m,"row * "+d+"u + col")} = acc\${b};
+  }
+}\`;return{name:r.name,kind:n,reads:[...new Set(l.slice(0,-1))],writes:[m.name],groups:[Math.ceil(d/8),Math.ceil(f/8),1],params:[],wgsl:h}}function mt(e,r){return e.funcs.filter(i=>i.kernel).map(i=>{(i.ty!=="void"||!i.checked.length||i.checked.slice(0,-1).some(c=>c.kind!=="init"||c.sym.mutable)||i.params.some(c=>c.ty!=="real"))&&j(i.id,"A kernel has only real inputs and one each, affine or matmul operation.");let n=i.checked.at(-1);if(n.kind==="range"&&n.pointwise)return cn(e,i,n);if(n.kind==="discard"&&n.x.kind==="call"&&!i.params.length&&i.checked.length===1){let c=n.x.sym.name.match(/^__vop(\\d+)$/);if(c&&/^(matmul|affine)\\(/.test(r[+c[1]]))return ln(e,i,r[+c[1]])}j(i.id,"GPU lowering requires a pointwise real each loop, matmul or affine. Use fn alone for sequential code.")})}function An(e){switch(e){case"tanh":return"tanh(value)";case"sigmoid":return"0.5 + 0.5 * tanh(value * 0.5)";case"relu":return"max(value, 0.0)";default:return"value"}}function ht(e,r){switch(e){case"tanh":return"(1.0 - sqr("+r+"))";case"sigmoid":return"("+r+" * (1.0 - "+r+"))";case"relu":return"("+r+" > 0.0 ? 1.0 : 0.0)";default:return"1.0"}}function yt(e,r){let{name:i,input:n,layers:c}=e,l=0,o=0,t=n,A=c.map(({width:_,act:u},k)=>{let x={w:t,h:_,act:u,index:k,a:i+(k===0?"_input":"_h"+k),out:i+(k+1===c.length?"_output":"_h"+(k+1)),delta:i+"_d"+k,wo:l,bo:o};return l+=t*_,o+=_,t=_,x});l+o>4194304&&j(r,"The network exceeds the 4,194,304 parameter limit."),Object.assign(e,{weights:l,biases:o,parameters:l+o});let p=c.at(-1).width,s=_=>A.map(_).join(\`
+\`),m=A.at(-1),f=m.act==="softmax",a=\`
+    \${f?"buffer "+i+"_logits: real["+p+"]":""}
+    buffer \${i}_input: real[\${n}]
+    buffer \${i}_output: real[\${p}]
+    buffer \${i}_target: real[\${p}]
+    buffer \${i}_weights: real[\${l}]
+    buffer \${i}_bias: real[\${o}]
+    buffer \${i}_grad: real[\${l}]
+    buffer \${i}_gradBias: real[\${o}]
+    buffer \${i}_velocity: real[\${l+o}]
+    buffer \${i}_packed: int[\${Math.ceil(l/4)}]
+    buffer \${i}_scales: real[\${o}]
+    buffer \${i}_frozenBias: real[\${o}]
+    \${s(_=>\`buffer \${_.delta}: real[\${_.h}]
+      \${_.index?"buffer "+_.a+": real["+_.w+"]":""}\`)}
+  \`,d=\`
+    pub fn \${i}_seed(seed:int) {
+      var bits = seed == 0 ? 10849 : seed
+      \${s(_=>\`for i in \${_.wo}..\${_.wo+_.w*_.h} {
+        bits ^= bits << 13
+        bits ^= bits >>> 17
+        bits ^= bits << 5
+        \${i}_weights[i]=(real(bits >>> 8)*(1.0/8388608.0) - 1.0) * \${Math.sqrt(6/(_.w+_.h))}
+      }\`)}
+      for i in 0..\${o} { \${i}_bias[i]=0.0 }
+      for i in 0..\${l+o} { \${i}_velocity[i]=0.0 }
+    }
+  \`;function b(_){return\`pub fn \${i}_predict\${_?"8":""}() {
+      \${s(u=>\`
+        for j in 0..\${u.h} {
+          let start=\${u.wo}+j*\${u.w}
+          let bi=\${u.bo}+j
+          \${_?\`var accum=0.0
+              for k in 0..\${u.w} {
+                let idx=start+k
+                let word=\${i}_packed[idx >>> 2]
+                let sample=(word << (24 - ((idx & 3) << 3))) >> 24
+                accum += real(sample)*\${u.a}[k]
+              }
+              let value=accum * \${i}_scales[bi] + \${i}_frozenBias[bi]\`:\`let value=dot(\${i}_weights,start,\${u.a},0,\${u.w})+\${i}_bias[bi]\`}
+          \${u.act==="softmax"?i+"_logits[j]=value":""}
+          \${u.out}[j]=\${An(u.act)}
+        }
+        \${u.act==="softmax"?"softmax("+u.out+")":""}
+      \`)}
+    }\`}let h=f?\`
+      var mass=0.0f64
+      for j in 0..\${p} {
+        let t=\${i}_target[j]
+        assert t>=0.0 && t<=1.0
+        mass+=double(t)
+      }
+      assert abs(mass-1.0)<=1.0e-5\`:"",G=f?\`
+    pub fn \${i}_loss() -> real {
+      \${h}
+      var peak=\${i}_logits[0]
+      for j in 1..\${p} {peak=max(peak,\${i}_logits[j])}
+      var total=0.0f64
+      var weighted=0.0f64
+      for j in 0..\${p} {
+        let shifted=double(\${i}_logits[j])-double(peak)
+        total+=exp(shifted)
+        weighted+=double(\${i}_target[j])*shifted
+      }
+      return real(mass*log(total)-weighted)
+    }
+  \`:\`
+    pub fn \${i}_loss() -> real {
+      var loss=0.0f64
+      for j in 0..\${p} {
+        loss+=sqr(double(\${i}_output[j])-double(\${i}_target[j]))
+      }
+      return real(loss / \${p}.0)
+    }
+  \`,w=\`
+    pub fn \${i}_backward() {
+      \${h}
+      for j in 0..\${p} {
+        let y=\${m.out}[j]
+        let e=\${f?"real(double(y)*mass)":"y"}-\${i}_target[j]
+        \${m.delta}[j]=\${f?"e":\`e * (2.0 / \${p}.0) * \${ht(m.act,"y")}\`}
+      }
+      \${A.slice(0,-1).reverse().map(_=>{let u=A[_.index+1];return\`for i in 0..\${_.h} {
+          var total=0.0
+          for j in 0..\${u.h} {
+            total+=\${u.delta}[j]*\${i}_weights[\${u.wo}+j*\${u.w}+i]
+          }
+          \${_.delta}[i]=total*\${ht(_.act,_.out+"[i]")}
+        }\`}).join(\`
+\`)}
+      \${s(_=>\`for j in 0..\${_.h} {
+        let delta=\${_.delta}[j]
+        \${i}_gradBias[\${_.bo}+j]=delta
+        for k in 0..\${_.w} { \${i}_grad[\${_.wo}+j*\${_.w}+k]=delta*\${_.a}[k] }
+      }\`)}
+    }
+    pub fn \${i}_step(rate:real, momentum:real = 0.0) {
+      for i in 0..\${l} {
+        let dv=momentum*\${i}_velocity[i] - rate*\${i}_grad[i]
+        \${i}_velocity[i]=dv
+        \${i}_weights[i]+=dv
+      }
+      for j in 0..\${o} {
+        let dv=momentum*\${i}_velocity[\${l}+j] - rate*\${i}_gradBias[j]
+        \${i}_velocity[\${l}+j]=dv
+        \${i}_bias[j]+=dv
+      }
+    }
+    pub fn \${i}_train(rate:real, momentum:real = 0.0) -> real {
+      \${i}_predict()
+      let loss=\${i}_loss()
+      \${i}_backward()
+      \${i}_step(rate,momentum)
+      return loss
+    }
+  \`,g=\`pub fn \${i}_pack() {
+    for k in 0..\${Math.ceil(l/4)} { \${i}_packed[k]=0 }
+    \${s(_=>\`for j in 0..\${_.h} {
+      let start=\${_.wo}+j*\${_.w}
+      var peak=0.0
+      for k in 0..\${_.w} { peak=max(peak,abs(\${i}_weights[start+k])) }
+      let scale=peak==0.0 ? 1.0 : max(1.0e-37,peak / 127.0)
+      \${i}_scales[\${_.bo}+j]=scale
+      \${i}_frozenBias[\${_.bo}+j]=\${i}_bias[\${_.bo}+j]
+      for k in 0..\${_.w} {
+        let idx=start+k
+        let q=int(round(\${i}_weights[idx]/scale)) |> clamp(-127,127)
+        \${i}_packed[idx >>> 2] |= (q & 255) << ((idx & 3) << 3)
+      }
+    }\`)}
+  }\`;return[a,d,b(!1),G,w,g,b(!0)].join(\`
+\`)}var bt=new Set(["matmul","affine","softmax","argmax","normalize","attention","causal","cosine"]),we=(e,r)=>e.join()===r.join();function se(e,r){if(e.kind==="num"&&e.type==="integer")return e.value;if(e.kind==="id")return r.get(e.name);if(e.kind!=="binary")return;let i=se(e.a,r),n=se(e.b,r);if(!Number.isInteger(i)||!Number.isInteger(n))return;let c={"+":()=>i+n,"-":()=>i-n,"*":()=>i*n,"/":()=>Math.trunc(i/n),"<<":()=>i<<n}[e.op]?.();return Number.isSafeInteger(c)&&c>=-2147483648&&c<=2147483647?c:void 0}function fn(e,r,i,n,c){let[l,o,t,A]=r,[p,s,m,f]=i,a=b=>j(n,e+" needs "+b+". Received "+i.map(h=>"["+h.join(", ")+"]").join(", ")+"."),d=()=>{r.slice(0,-1).includes(r.at(-1))&&j(n,"The output of "+e+" must not alias an input.")};switch(e){case"matmul":return(r.length!==3||p.length!==2||s.length!==2||!we(m,[p[0],s[1]])||p[1]!==s[0])&&a("A[m,k], B[k,n], out[m,n]"),d(),\`fn \${c}(){
+        for __vi in 0..\${p[0]} {
+          for __vj in 0..\${s[1]} {
+            var __vsum = 0.0
+            for __vk in 0..\${p[1]} { __vsum += \${l}[__vi,__vk] * \${o}[__vk,__vj] }
+            \${t}[__vi,__vj] = __vsum
+          }
+        }
+      }\`;case"affine":return(r.length!==4||p.length!==2||s.length!==2||p[1]!==s[1]||!we(m,[s[0]])||!we(f,[p[0],s[0]]))&&a("X[batch,in], W[out,in], bias[out], out[batch,out]"),d(),\`fn \${c}(){
+        for __vi in 0..\${p[0]} {
+          for __vj in 0..\${s[0]} {
+            \${A}[__vi,__vj] = dot(\${l},__vi*\${p[1]},\${o},__vj*\${p[1]},\${p[1]}) + \${t}[__vj]
+          }
+        }
+      }\`;case"argmax":return(r.length!==1||p.length!==1)&&a("one vector"),\`fn \${c}()->int {
+        var __vmax = 0
+        for __vi in 1..\${p[0]} { if \${l}[__vi] > \${l}[__vmax] { __vmax = __vi } }
+        return __vmax
+      }\`;case"normalize":return(r.length!==1||p.length!==1)&&a("one vector"),\`fn \${c}(){
+        var __vsum=0.0f64
+        for __vi in 0..\${p[0]} { __vsum+=sqr(double(\${l}[__vi])) }
+        let __vlen = sqrt(__vsum)
+        if __vlen>0.0 { for __vi in 0..\${p[0]} { \${l}[__vi]=real(double(\${l}[__vi])/__vlen) } }
+      }\`;case"cosine":return(r.length!==2||p.length!==1||!we(p,s))&&a("two equal length vectors"),\`fn \${c}()->real {
+        var __vaa=0.0f64 var __vbb=0.0f64 var __vab=0.0f64
+        for __vi in 0..\${p[0]} {
+          let __vu=double(\${l}[__vi]) let __vv=double(\${o}[__vi])
+          __vaa+=sqr(__vu) __vbb+=sqr(__vv) __vab+=__vu*__vv
+        }
+        let __vden = sqrt(__vaa) * sqrt(__vbb)
+        return __vden > 0.0 ? real(clamp(__vab / __vden,-1.0,1.0)) : 0.0
+      }\`;case"softmax":{r.length!==1&&a("a vector or matrix");let b=p.length===1?l+"[__vj]":l+"[__vi,__vj]";return\`fn \${c}(){
+        for __vi in 0..\${p.length===1?1:p[0]} {
+          var __vmax = \${b.replace("__vj","0")}
+          for __vj in 1..\${p.at(-1)} { __vmax = max(__vmax,\${b}) }
+          var __vsum=0.0
+          for __vj in 0..\${p.at(-1)} {
+            let __vp=exp(\${b}-__vmax)
+            \${b}=__vp
+            __vsum+=__vp
+          }
+          for __vj in 0..\${p.at(-1)} { \${b}/=__vsum }
+        }
+      }\`}case"attention":case"causal":{(r.length!==4||p.length!==2||s.length!==2||m.length!==2||p[1]!==s[1]||m[0]!==s[0]||!we(f,[p[0],m[1]]))&&a("Q[m,d], K[n,d], V[n,v], out[m,v]"),e==="causal"&&p[0]!==s[0]&&a("equal query and key counts"),d();let b=e==="causal"?"__vi+1":String(s[0]);return\`fn \${c}(){
+        let __vscale=1.0 / sqrt(real(\${p[1]}))
+        for __vi in 0..\${p[0]} {
+          var __vmax=-3.4028234e38
+          var __vsum=0.0
+          for __vk in 0..\${m[1]} { \${A}[__vi,__vk]=0.0 }
+          for __vj in 0..\${b} {
+            let __vs=dot(\${l},__vi*\${p[1]},\${o},__vj*\${p[1]},\${p[1]})*__vscale
+            let __vm=max(__vmax,__vs)
+            let __vold=exp(__vmax-__vm)
+            let __vnew=exp(__vs-__vm)
+            __vsum=__vold*__vsum+__vnew
+            for __vk in 0..\${m[1]} {
+              \${A}[__vi,__vk]=\${A}[__vi,__vk]*__vold + \${t}[__vj,__vk]*__vnew
+            }
+            __vmax=__vm
+          }
+          for __vk in 0..\${m[1]} { \${A}[__vi,__vk]/=__vsum }
+        }
+      }\`}}}function kt(e){let r=new Map,i=new Map,n=[],c=new Set,l=[],o=new Map;function t(s){let m=se(s,i);return(!Number.isSafeInteger(m)||m<=0||m>16777216)&&j(s.t,"Expected a positive constant tensor extent up to 16,777,216."),m}function A(s){let m=s.dims.map(t);return(!m.length||m.length>2||m[0]*(m[1]??1)>16777216)&&j(s.id,"Expected a vector or matrix with at most 16,777,216 elements."),m}for(let s of e){let m=s.id.text;if((m.startsWith("__v")||bt.has(m))&&j(s.id,"This name is reserved for tensor kernels."),s.kind==="const"&&(!s.ty||s.ty==="int")&&i.set(m,se(s.x,i)),s.kind==="tensor"){let f=A(s);r.set(m,f),l.push({...s,kind:"buffer",ty:"real",shape:f,size:{kind:"num",t:s.id,type:"integer",value:f[0]*(f[1]??1)}})}else if(s.kind==="net"){c.has(m)&&j(s.id,"Duplicate network "+m+"."),c.add(m);let f=A(s);(f.length!==1||s.layers.length<1||s.layers.length>16)&&j(s.id,"A network takes one input width and 1 to 16 layers.");let a=s.layers.map((h,G)=>{let w=h.act.text,g=t(h.width);return["linear","relu","tanh","sigmoid","softmax"].includes(w)||j(h.act,"Expected linear, relu, tanh, sigmoid or softmax."),w==="softmax"&&G!==s.layers.length-1&&j(h.act,"Softmax is an output activation."),{width:g,act:w}}),d={name:m,input:f[0],layers:a},b=yt(d,s.id);n.push(d),l.push(...ie(b,"<net "+m+">"));for(let[h,G]of[["input",d.input],["target",a.at(-1).width],["output",a.at(-1).width]])r.set(m+"_"+h,[G])}else l.push(s)}function p(s){if(!(!s||typeof s!="object")){if(Array.isArray(s)){for(let m of s)p(m);return}for(let m of Object.keys(s))m!=="t"&&m!=="file"&&p(s[m]);if(s.kind==="member"&&s.a.kind==="id"&&c.has(s.a.name)){let m=s.a.name+"_",f=m+s.prop;["input","output","target","weights","bias","grad","gradBias","velocity","packed","scales","frozenBias"].includes(s.prop)||j(s.t,"Unknown network buffer "+s.prop+"."),s.kind="id",s.name=f,s.t={...s.t,text:f}}else if(s.kind==="call"){let[m,f]=s.name.split(".");if(f&&c.has(m)&&(["seed","predict","loss","backward","step","train","pack","predict8"].includes(f)||j(s.t,"Unknown network method "+f+"."),s.name=m+"_"+f,s.t={...s.t,text:s.name}),bt.has(s.name)){let a=s.args.map(({x:b,label:h})=>((h||b.kind!=="id"||!r.has(b.name))&&j(b.t,"Expected a tensor name."),b.name)),d=s.name+"("+a.join(",")+")";if(!o.has(d)){let b="__vop"+o.size;o.set(d,{id:b,source:fn(s.name,a,a.map(h=>r.get(h)),s.t,b)})}s.name=o.get(d).id,s.t={...s.t,text:s.name},s.args=[]}}}}for(let s of l){if(s.kind==="fn"&&!s.generated){let m=a=>{a&&(c.has(a.text)||r.has(a.text))&&j(a,"Local name shadows a tensor or network.")};for(let a of s.params)m(a.id);let f=a=>{for(let d of a)m(d.id),d.body&&f(d.body),d.yes&&f(d.yes),d.no&&f(d.no)};f(s.body)}p(s)}for(let{id:s,source:m}of o.values())l.push(...ie(m,"<tensor "+s+">"));return{defs:l,networks:n,kernels:[...o.keys()]}}function un(e){let{name:r,nbytes:i,id:n,fields:c}=e,l=r+"_bytes",o=[86,89,1,n,i&255,i>>8],t=[],A=[],p=[],s=[],m=[],f=[];for(let[a,d]of o.entries())s.push(l+"["+a+"]="+d),m.push("if "+l+"["+a+"]!="+d+" {return false}");for(let[a,d]of c.entries()){let b=r+"_"+d.name,h="arg"+a,G="local"+a,w=d.ty==="byte"?"int":d.ty;A.push(h+":"+w),t.push("state "+b+": "+w+" = "+(w==="bool"?"false":"0")),d.ty==="byte"&&p.push("if "+h+"<0 || "+h+">255 {return 0}"),d.ty==="real"&&p.push("if !("+h+"=="+h+" && abs("+h+")<=3.402823466e38) {return 0}");let g=w==="real"?"floatBits("+h+")":w==="bool"?"int("+h+")":h,_=[];for(let k=0;k<d.size;k++){let x=l+"["+(d.offset+k)+"]";s.push(x+"="+g+" >>> "+8*k),_.push("("+x+" << "+k*8+")")}let u=_.join(" | ");w==="bool"&&m.push("if "+l+"["+d.offset+"]>1 {return false}"),m.push("let "+G+" = "+(w==="real"?"fromBits("+u+")":w==="bool"?"bool("+u+")":u)),w==="real"&&m.push("if !("+G+"=="+G+" && abs("+G+")<=3.402823466e38) {return false}"),f.push(b+"="+G)}return\`buffer \${l}:byte[\${i}]
+    const \${r}_size=\${i}
+    \${t.join(\`
+\`)}
+    pub fn \${r}_pack(\${A.join(",")}) -> int {
+      \${p.join(\`
+\`)}
+      \${s.join(\`
+\`)}
+      return \${i}
+    }
+    pub fn \${r}_unpack(n:int)->bool {
+      if n!=\${i} {return false}
+      \${m.join(\`
+\`)}
+      \${f.join(\`
+\`)}
+      return true
+    }\`}function gt(e){let r=[],i=new Map,n=new Map,c=new Set;for(let o of e){if(o.kind==="const"&&(!o.ty||o.ty==="int")&&n.set(o.id.text,se(o.x,n)),o.kind!=="packet"){r.push(o);continue}let t=o.id.text,A=se(o.wire,n);(!Number.isInteger(A)||A<1||A>255||c.has(A))&&j(o.id,"Use a unique packet identifier from 1 to 255."),(i.has(t)||!o.fields.length||o.fields.length>128)&&j(o.id,"Expected a new packet name and 1 to 128 fields."),c.add(A);let p=6,s=new Set(["bytes","pack","unpack","size","__proto__","constructor","prototype"]),m=o.fields.map(a=>{let d=a.ty,b=a.id.text;s.has(b)&&j(a.id,"Duplicate or reserved field name."),d==="double"&&j(a.id,"Wire fields support int, real, byte and bool."),s.add(b);let h=d==="byte"||d==="bool"?1:4,G=p;return p+=h,{name:b,ty:d,offset:G,size:h}}),f={name:t,id:A,nbytes:p,fields:m};i.set(t,f),r.push(...ie(un(f),"<packet "+t+">"))}function l(o){if(!(!o||typeof o!="object")){if(Array.isArray(o)){o.forEach(l);return}if(o.kind==="member"&&o.a.kind==="id"&&i.has(o.a.name)){let t=i.get(o.a.name);!["size","bytes"].includes(o.prop)&&!t.fields.some(A=>A.name===o.prop)&&j(o.t,"Unknown packet field."),o.kind="id",o.name=t.name+"_"+o.prop,o.t={...o.t,text:o.name},delete o.a}if(o.kind==="call"&&o.name.includes(".")){let[t,A]=o.name.split(".");i.has(t)&&(["pack","unpack"].includes(A)||j(o.t,"Expected pack or unpack."),o.name=t+"_"+A,o.t={...o.t,text:o.name})}for(let t of Object.keys(o))t!=="t"&&t!=="file"&&l(o[t])}}return i.size&&r.forEach(l),{defs:r,packets:[...i.values()]}}function xt(){let[e]=ie(\`fn sampleValue(at:int, seed:int, slot:int)->int {
+    if at<8 {
+      return match (at+slot)&7 {
+        0=>0, 1=>1, 2=>-1, 3=>2147483647, 4=>-2147483648,
+        5=>31, 6=>32, _=>255
+      }
+    }
+    var x=(seed ^ (slot*69069)) + at*1664525 + 1013904223
+    x ^= x << 13
+    x ^= x >>> 17
+    x ^= x << 5
+    return x
+  }\`,"<samples>");return e.id.text="$sampleValue",e}function _t(e){function r(s,m=!1){for(let f of s)(f.kind==="return"||f.kind==="break"&&!m)&&j(f.t,"Do not end a sampled test early. Use continue to skip this input."),f.body&&r(f.body,!0),f.yes&&(r(f.yes,m),r(f.no,m))}r(e.body);let{count:i,seed:n,inputs:c}=e.samples,l=e.t,o={...l,text:"$sample"},t=s=>({kind:"num",t:l,type:"integer",value:s}),A={kind:"id",t:o,name:o.text},p=c.map((s,m)=>({kind:"let",id:s,t:s,ty:"int",x:{kind:"call",t:{...s,text:"$sampleValue"},name:"$sampleValue",args:[A,t(n),t(m)].map(f=>({x:f}))}}));return e.body=[{kind:"range",t:l,id:o,start:t(0),end:t(i),inclusive:!1,body:[...p,...e.body]}],{count:i,seed:n,inputs:c.map(s=>s.text)}}var dn=new TextEncoder,vt=new Set(["utf8len","byteAt","textAt","writeText"]);function wt(e,r){let i=new Set(e.filter(t=>t.kind==="buffer"&&t.byte).map(t=>t.id.text)),n=new Map,c=[],l=e.filter(t=>t.test===void 0||r.tests);function o(t){if(!(!t||typeof t!="object")){if(Array.isArray(t)){for(let A of t)o(A);return}if(t.kind==="call"&&vt.has(t.name)){let{name:A,t:p,args:s}=t,m=s.at(-1)?.x;(m?.kind!=="text"||s.some(b=>b.label))&&j(p,"The last argument must be a string literal.");let f=[...dn.encode(m.value)];if(A==="utf8len"||A==="byteAt")return(s.length!==1||A==="byteAt"&&f.length!==1)&&j(p,"byteAt requires one single-byte character. utf8len accepts one string."),Object.assign(t,{kind:"num",t:p,type:"int",value:A==="byteAt"?f[0]:f.length});let a=s[0]?.x;(s.length!==3||a.kind!=="id"||!i.has(a.name))&&j(p,"Use a byte buffer, an integer offset and a string literal."),f.length>4096&&j(p,"Inline strings have a 4096-byte limit.");let d=JSON.stringify([A,a.name,m.value]);if(!n.has(d)){let b="_textOp"+n.size,h=A==="writeText",G=a.name+".len - "+f.length,w=f.map((_,u)=>h?\`\${a.name}[_cursor+\${u}]=\${_}\`:\`if \${a.name}[_cursor+\${u}]!=\${_} {return false}\`),g=\`fn \${b}(_cursor:int) -> \${h?"int":"bool"} {
+          if _cursor<0 || _cursor>\${G} {return \${h?"-1":"false"}}
+          \${w.join(\`
+\`)}
+          return \${h?"_cursor+"+f.length:"true"}
+        }\`;n.set(d,{id:b,src:g})}t.name=n.get(d).id,t.t={...t.t,text:t.name},t.args=[s[1]]}for(let A of Object.keys(t))A!=="t"&&A!=="file"&&o(t[A])}}for(let t of l){if((t.id.text.startsWith("_textOp")||vt.has(t.id.text))&&j(t.id,"Reserved byte-text operation name."),t.test!==void 0){t.id.text="$test"+c.length;let A=t.samples?_t(t):void 0;c.push({title:t.test,name:t.id.text,line:t.t.line,file:t.t.file.name,...A?{samples:A}:{}})}o(t)}c.some(t=>t.samples)&&l.push(xt());for(let{src:t,id:A}of n.values())l.push(...ie(t,"<"+A+">"));return{defs:l,tests:c}}var $t=new Set("width height depth side chunks chunkX chunkY chunkZ dirty solid hitX hitY hitZ nx ny nz distance faces filled cells".split(" ")),jt=new Set("inside index get set chunkId markAll rebuild fill replace ball line count top overlaps neighbors pick mesh noise".split(" "));function pn(e){let{name:r,width:i,height:n,depth:c,side:l,palette:o}=e,t=Math.ceil(i/l),A=Math.ceil(n/l),p=Math.ceil(c/l),s=t*A*p,m=Math.log2(l);Object.assign(e,{chunks:s,chunkX:t,chunkY:A,chunkZ:p});let f=o.map((d,b)=>"const V_"+d+" = "+b).join(\`
+\`);return\`
+const V_width=\${i}
+const V_height=\${n}
+const V_depth=\${c}
+const V_side=\${l}
+const V_chunks=\${s}
+const V_chunkX=\${t}
+const V_chunkY=\${A}
+const V_chunkZ=\${p}
+\${f}
+
+buffer V_cells:byte[\${i*n*c}]
+mask V_dirty[\${s}]
+buffer V_filled:int[\${s}]
+buffer V_plane:int[\${l*l}]
+buffer V_faces:int[\${12*l*l*l}]
+state V_solid=0
+state V_hitX=0
+state V_hitY=0
+state V_hitZ=0
+state V_nx=0
+state V_ny=0
+state V_nz=0
+state V_distance=0.0
+
+pub fn V_inside(x:int,y:int,z:int)->bool =
+    x>=0 && y>=0 && z>=0 && x<V_width && y<V_height && z<V_depth
+
+pub fn V_index(x:int,y:int,z:int)->int = x+V_width*(z+V_depth*y)
+
+pub fn V_get(x:int,y:int,z:int)->int {
+    guard V_inside(x,y,z) else { return 0 }
+    return V_cells[V_index(x,y,z)]
+}
+
+pub fn V_chunkId(x:int,y:int,z:int)->int {
+    guard V_inside(x,y,z) else {return -1}
+    return (x >> \${m}) + V_chunkX*((z >> \${m}) + V_chunkZ*(y >> \${m}))
+}
+
+fn V_touch(x:int,y:int,z:int) {
+    let c=V_chunkId(x,y,z)
+    if c>=0 { V_dirty[c]=true }
+}
+
+pub fn V_set(x:int,y:int,z:int,id:int)->bool {
+    guard V_inside(x,y,z) && id>=0 && id<\${o.length} else {return false}
+    let i=V_index(x,y,z)
+    let old=V_cells[i]
+    if old==id {return false}
+    let c=V_chunkId(x,y,z)
+    let change=int(id!=0)-int(old!=0)
+    // Complete all metered calls before committing the edit.
+    V_dirty[c]=true
+    if change!=0 {
+        if (x & \${l-1})==0 { V_touch(x-1,y,z) }
+        if (y & \${l-1})==0 { V_touch(x,y-1,z) }
+        if (z & \${l-1})==0 { V_touch(x,y,z-1) }
+        if (x & \${l-1})==\${l-1} { V_touch(x+1,y,z) }
+        if (y & \${l-1})==\${l-1} { V_touch(x,y+1,z) }
+        if (z & \${l-1})==\${l-1} { V_touch(x,y,z+1) }
+    }
+    V_cells[i]=id
+    V_solid+=change
+    V_filled[c]+=change
+    return true
+}
+
+pub fn V_markAll() { for i in 0..V_chunks {V_dirty[i]=true} }
+
+pub fn V_rebuild() {
+    V_solid=0
+    for i in 0..V_chunks {V_filled[i]=0}
+    for y in 0..V_height {
+        for z in 0..V_depth {
+            for x in 0..V_width {
+                if V_cells[V_index(x,y,z)]!=0 {
+                    V_filled[V_chunkId(x,y,z)]+=1
+                    V_solid+=1
+                }
+            }
+        }
+    }
+    V_markAll()
+}
+
+pub fn V_replace(x0:int,y0:int,z0:int,x1:int,y1:int,z1:int,old:int,id:int)->int {
+    var edits=0
+    for y in max(y0,0)..min(V_height,y1) {
+        for z in max(z0,0)..min(V_depth,z1) {
+            for x in max(x0,0)..min(V_width,x1) {
+                if old<0 || V_get(x,y,z)==old { edits+=int(V_set(x,y,z,id)) }
+            }
+        }
+    }
+    return edits
+}
+
+pub fn V_fill(x0:int,y0:int,z0:int,x1:int,y1:int,z1:int,id:int)->int =
+    V_replace(x0,y0,z0,x1,y1,z1,-1,id)
+
+pub fn V_ball(x:int,y:int,z:int,r:int,id:int)->int {
+    guard r>=0 && r<=4096 else {return 0}
+    var n=0
+    for j in max(0,y-r)..min(y+r+1,V_height) {
+        for k in max(0,z-r)..min(z+r+1,V_depth) {
+            for i in max(0,x-r)..min(x+r+1,V_width) {
+                if sqr(i-x)+sqr(j-y)+sqr(k-z)<=sqr(r){ n+=int(V_set(i,j,k,id)) }
+            }
+        }
+    }
+    return n
+}
+
+pub fn V_line(x0:int,y0:int,z0:int,x1:int,y1:int,z1:int,id:int)->int {
+    guard V_inside(x0,y0,z0) && V_inside(x1,y1,z1) else {return 0}
+    let n=max(abs(x1-x0),max(abs(y1-y0),abs(z1-z0)))
+    if n==0 {return int(V_set(x0,y0,z0,id))}
+    var changed=0
+    for i in 0..=n {
+        let t=real(i)/real(n)
+        changed+=int(V_set(int(round(mix(real(x0),real(x1),t))),
+            int(round(mix(real(y0),real(y1),t))),int(round(mix(real(z0),real(z1),t))),id))
+    }
+    return changed
+}
+
+pub fn V_count(id:int)->int {
+    var n=0
+    for i in 0..V_cells.len {n+=int(V_cells[i]==id)}
+    return n
+}
+
+pub fn V_top(x:int,z:int)->int {
+    var y=V_height-1
+    while y>=0 {
+        if V_get(x,y,z)!=0 {return y}
+        y-=1
+    }
+    return -1
+}
+
+pub fn V_neighbors(x:int,y:int,z:int)->int {
+    return int(V_get(x+1,y,z)!=0)+int(V_get(x-1,y,z)!=0)
+         + int(V_get(x,y+1,z)!=0)+int(V_get(x,y-1,z)!=0)
+         + int(V_get(x,y,z+1)!=0)+int(V_get(x,y,z-1)!=0)
+}
+
+pub fn V_overlaps(x0:real,y0:real,z0:real,x1:real,y1:real,z1:real)->bool {
+    guard x1>x0 && y1>y0 && z1>z0 else {return false}
+    for y in max(0,int(floor(y0)))..min(V_height,int(ceil(y1))) {
+        for z in max(0,int(floor(z0)))..min(V_depth,int(ceil(z1))) {
+            for x in max(0,int(floor(x0)))..min(V_width,int(ceil(x1))) {
+                if V_cells[V_index(x,y,z)]!=0 {return true}
+            }
+        }
+    }
+    return false
+}
+
+fn V_random(x:int,z:int,key:int)->real {
+    var v=x*1597334677+z*381201583+key*1103515245
+    v=(v ^ (v >>> 16))*224682251
+    v=(v ^ (v >>> 13))*326648991
+    return real((v ^ (v >>> 16)) >>> 8)*(1.0/16777216.0)
+}
+
+pub fn V_noise(x:real,z:real,seed:int)->real {
+    let i=int(floor(x))
+    let j=int(floor(z))
+    let a=smooth(fract(x))
+    let b=smooth(fract(z))
+    return mix(mix(V_random(i,j,seed),V_random(i+1,j,seed),a),
+       mix(V_random(i,j+1,seed),V_random(i+1,j+1,seed),a),b)
+}
+
+pub fn V_pick(ox:real,oy:real,oz:real,dx:real,dy:real,dz:real,reach:real)->int {
+    V_nx=0 V_ny=0 V_nz=0 V_distance=0.0
+    V_hitX=-1 V_hitY=-1 V_hitZ=-1
+    let len=sqrt(sqr(dx)+sqr(dy)+sqr(dz))
+    guard len>1.0e-12 && reach>=0.0 else {return 0}
+    var x=int(floor(ox))
+    var y=int(floor(oy))
+    var z=int(floor(oz))
+    let sx=dx<0.0?-1:1
+    let sy=dy<0.0?-1:1
+    let sz=dz<0.0?-1:1
+    let tx=dx==0.0?1.0e30:len/abs(dx)
+    let ty=dy==0.0?1.0e30:len/abs(dy)
+    let tz=dz==0.0?1.0e30:len/abs(dz)
+    var mx=dx==0.0?1.0e30:(dx<0.0?fract(ox):1.0-fract(ox))*tx
+    var my=dy==0.0?1.0e30:(dy<0.0?fract(oy):1.0-fract(oy))*ty
+    var mz=dz==0.0?1.0e30:(dz<0.0?fract(oz):1.0-fract(oz))*tz
+    var t=0.0
+    repeat 8192 {
+        if t>reach {break}
+        let id=V_get(x,y,z)
+        if id!=0 {
+            V_hitX=x V_hitY=y V_hitZ=z V_distance=t
+            return id
+        }
+        V_nx=0 V_ny=0 V_nz=0
+        if mx<=my && mx<=mz {
+            x+=sx t=mx mx+=tx V_nx=-sx
+        } else if my<=mz {
+            y+=sy t=my my+=ty V_ny=-sy
+        } else {
+            z+=sz t=mz mz+=tz V_nz=-sz
+        }
+    }
+    V_nx=0 V_ny=0 V_nz=0
+    return 0
+}
+
+// A face record uses two i32 words. Word zero stores the local corner
+// (six bits per coordinate), direction and material. Word one stores u,v extents.
+pub fn V_mesh(chunk:int)->int {
+    guard chunk>=0 && chunk<V_chunks else { return -1 }
+    if V_filled[chunk]==0 {V_dirty[chunk]=false return 0}
+    let bx=(chunk%V_chunkX)*V_side
+    let bz=((chunk/V_chunkX)%V_chunkZ)*V_side
+    let by=(chunk/(V_chunkX*V_chunkZ))*V_side
+    var faces=0
+    for dir in 0..6 {
+        let axis=dir >> 1
+        let outer=1-(dir & 1)
+        let sign=outer*2-1
+        let dx=axis==0?sign:0
+        let dy=axis==1?sign:0
+        let dz=axis==2?sign:0
+        for depth in 0..V_side {
+            var any=false
+            for v in 0..V_side {
+                for u in 0..V_side {
+                    let x=bx+(axis==0?depth:u)
+                    let y=by+(axis==1?depth:v)
+                    let z=bz+(axis==0?u:axis==1?v:depth)
+                    let id=V_get(x,y,z)
+                    let visible=id!=0 && V_get(x+dx,y+dy,z+dz)==0
+                    V_plane[v*V_side+u]=visible?id:0
+                    any=any||visible
+                }
+            }
+            if !any {continue}
+            for v in 0..V_side {
+                var u=0
+                while u<V_side {
+                    let i=v*V_side+u
+                    let id=V_plane[i]
+                    if id==0 {u+=1 continue}
+                    var du=1
+                    while u+du<V_side && V_plane[i+du]==id {du+=1}
+                    var dv=1
+                    while v+dv<V_side {
+                        var ok=true
+                        for q in 0..du {
+                            if V_plane[i+dv*V_side+q]!=id {ok=false break}
+                        }
+                        if !ok {break}
+                        dv+=1
+                    }
+                    for j in 0..dv {
+                        for k in 0..du {V_plane[i+j*V_side+k]=0}
+                    }
+                    let x=axis==0?depth+outer:u
+                    let y=axis==1?depth+outer:v
+                    let z=axis==0?u:axis==1?v:depth+outer
+                    V_faces[faces*2]=x | (y<<6) | (z<<12) | (dir<<18) | (id<<21)
+                    V_faces[faces*2+1]=du | (dv<<8)
+                    faces+=1
+                    u+=du
+                }
+            }
+        }
+    }
+    V_dirty[chunk]=false
+    return faces
+}
+\`.replace(/(?<![\\p{L}\\p{N}\\p{M}_])V_/gu,r+"_")}function Ot(e){let r=new Map,i=new Map,n=[];for(let t of e){if(t.kind==="const"&&(!t.ty||t.ty==="int")&&r.set(t.id.text,se(t.x,r)),t.kind!=="world"){n.push(t);continue}let A=t.id.text;i.has(A)&&j(t.id,"Duplicate world "+A);let p=t.dims.map(a=>se(a,r)),s=se(t.chunk,r);(p.length!==3||p.some(a=>!Number.isInteger(a)||a<1||a>2048)||p[0]*p[1]*p[2]>67108864)&&j(t.id,"World dimensions are [width,height,depth] in 1..2048 with at most 67,108,864 cells."),[4,8,16,32].includes(s)||j(t.chunk.t,"Chunk edge length must be 4, 8, 16 or 32.");let m=t.palette.map(a=>a.text);(m[0]!=="air"||m.length<2||m.length>256)&&j(t.id,"List air first, then 1 to 255 materials.");for(let[a,d]of t.palette.entries())(m.indexOf(d.text)!==a||$t.has(d.text)||jt.has(d.text)||["plane","touch","random"].includes(d.text))&&j(d,"Duplicate or reserved material name "+d.text);let f={name:A,width:p[0],height:p[1],depth:p[2],side:s,palette:m};i.set(A,f),n.push(...ie(pn(f),"<world "+A+">"))}let c=(t,A)=>({kind:"num",value:t,t:A,type:"int"}),l=(t,A,p)=>({kind:"call",t:{...t,text:A},name:A,args:p.map(s=>({x:s}))});function o(t){if(!(!t||typeof t!="object")){if(Array.isArray(t)){for(let A of t)o(A);return}if(t.kind==="volume"){let A=i.get(t.world.text);A||j(t.world,"Expected a world name.");let p=t.ids.length===2?[A.width,A.depth]:[A.width,A.height,A.depth],s=t.ids.length===2?[0,1]:[0,2,1],m=t.body;for(let f of s)m=[{kind:"range",t:t.t,id:t.ids[f],start:c(0,t.t),end:c(p[f],t.t),body:m}];Object.assign(t,m[0])}if(t.kind==="set"&&t.a.kind==="index"&&t.a.a.kind==="id"&&i.has(t.a.a.name)){let A=t.a;(!A.third||t.op!=="=")&&j(t.t,"Use world[x,y,z] = material."),t.kind="discard",t.x=l(A.t,A.a.name+"_set",[A.index,A.second,A.third,t.x]),delete t.a}for(let A of Object.keys(t))A!=="t"&&A!=="file"&&o(t[A]);if(t.kind==="index"&&t.a.kind==="id"&&i.has(t.a.name))t.third||j(t.t,"Use all three world coordinates."),Object.assign(t,l(t.t,t.a.name+"_get",[t.index,t.second,t.third])),delete t.a,delete t.index,delete t.second,delete t.third;else if(t.kind==="member"&&t.a.kind==="id"&&i.has(t.a.name)){let A=i.get(t.a.name);!$t.has(t.prop)&&!A.palette.includes(t.prop)&&j(t.t,"Unknown world property "+t.prop),t.kind="id",t.name=A.name+"_"+t.prop,t.t={...t.t,text:t.name},delete t.a}else if(t.kind==="call"&&t.name.includes(".")){let[A,p]=t.name.split(".");i.has(A)&&(jt.has(p)||j(t.t,"Unknown world method "+p),t.name=A+"_"+p,t.t={...t.t,text:t.name})}}}for(let t of n)o(t);return{defs:n,worlds:[...i.values()]}}var Ne=new Map(Object.entries({sin:1,cos:1,tan:1,tanh:1,asin:1,acos:1,atan:1,atan2:2,pow:2,exp:1,log:1,log2:1,log10:1})),tt=new Map(Object.entries({sqrt:1,floor:1,ceil:1,trunc:1,round:1,fract:1,mix:3,sat:1,smooth:1})),ge=new Map(Object.entries({abs:1,min:2,max:2,clamp:3,sqr:1})),Te=new Set(["popcnt","clz","ctz"]),nt=new Set(["real","double","bool","int"]),rt=new Set([...Ne.keys(),...tt.keys(),...ge.keys(),...Te,...nt,"count","memory","dot","floatBits","fromBits"]),it=new Set(["<",">","<=",">=","==","!="]),st=new Set(["&","|","^","<<",">>",">>>","%"]),xe=(e,r,i)=>({kind:"num",t:e,ty:r,value:i}),et=(e,r)=>({kind:"read",t:e,ty:r.ty,sym:r}),$e=(e,r)=>xe(e,"int",r),Ue=(e,r)=>e==="real"?Math.fround(r):e==="int"?r|0:e==="bool"?+(typeof r=="boolean"?r:r!==0):r,Gt=e=>e==="real"||e==="double",je=(e,r)=>e&&e!=="decimal"?e:r&&r!=="decimal"?r:e||r;function mn(e,r){if(e.length>48)return;let i=3,n,c=0;for(let l of[...r].reverse().concat([rt]))for(let o of l.keys()){if(++c>1024)return n;if(Math.abs(e.length-o.length)>=i)continue;let t=Array.from({length:o.length+1},(p,s)=>s);for(let p=0;p<e.length;p++){let s=[p+1];for(let m=0;m<o.length;m++)s.push(Math.min(t[m+1]+1,s[m]+1,t[m]+(e[p]!==o[m])));t=s}let A=t.at(-1);A<i&&A<=Math.ceil(e.length/3)&&(n=o,i=A)}return n}function hn(e,r,i){j(e,\`Expected \${r}, got \${i}.\`+(i!=="void"?\` Convert explicitly with \${r}(…).\`:""),"V2101")}function He(e,r){return r&&e.ty!==r&&hn(e.t,r,e.ty),e}var Vt={"+":(e,r)=>e+r,"-":(e,r)=>e-r,"*":(e,r)=>e*r,"/":(e,r)=>e/r,"%":(e,r)=>e%r,"&":(e,r)=>e&r,"|":(e,r)=>e|r,"^":(e,r)=>e^r,"<<":(e,r)=>e<<r,">>":(e,r)=>e>>r,">>>":(e,r)=>e>>>r,"<":(e,r)=>e<r,">":(e,r)=>e>r,"<=":(e,r)=>e<=r,">=":(e,r)=>e>=r,"==":(e,r)=>e===r,"!=":(e,r)=>e!==r,"&&":(e,r)=>e&&r,"||":(e,r)=>e||r};function zt(e,r,i,n){let c=i.ty;He(n,c),r==="&&"||r==="||"?He(i,"bool"):st.has(r)?He(i,"int"):c==="bool"&&r!=="=="&&r!=="!="&&j(e,\`Operator \${r} is not defined for bool.\`);let l=it.has(r)?"bool":c;if(i.kind==="num"&&n.kind==="num"){let o=i.value,t=n.value;if(!(c==="int"&&((r==="/"||r==="%")&&!t||r==="/"&&o===-2147483648&&t===-1))){let A=c==="int"&&r==="*"?Math.imul(o,t):Vt[r](o,t);return xe(e,l,Ue(l,A))}}return{kind:"binary",op:r,t:e,a:i,b:n,ty:l}}function Oe(e){return e.kind!=="num"&&j(e.t,"Expected a compile-time constant."),e}function Ie(e,r,i){let n=e.t;if(e.kind==="id"){let c=i(n);return(c.kind!=="mask"||c.size!==r.size)&&j(n,\`Expected a mask of length \${r.size}.\`),{kind:"mask",sym:c}}if(e.kind==="unary"&&["~","!"].includes(e.op))return{kind:"not",a:Ie(e.x,r,i)};if(e.kind==="binary"&&["&","|","^"].includes(e.op))return{kind:e.op,a:Ie(e.a,r,i),b:Ie(e.b,r,i)};j(n,"Use &, |, ^ or ! for masks. Index a mask to get one bit.")}function Je(e,r=!1){return e.some(i=>i.kind==="return"||r&&["break","continue"].includes(i.kind)||i.kind==="branch"&&Je(i.yes,r)&&Je(i.no,r))}function Be(e){if(e.ty!=="int")return null;if(e.kind==="num")return[e.value,e.value];if(e.kind==="read"&&e.sym.range!=null)return[e.sym.min??0,e.sym.range-1];if(e.kind!=="binary"||!["+","-","*"].includes(e.op))return null;let r=Be(e.a),i=Be(e.b);if(!r||!i)return null;let n=r.flatMap(o=>i.map(t=>Vt[e.op](o,t))),c=Math.min(...n),l=Math.max(...n);return c>=-2147483648&&l<=2147483647?[c,l]:null}function de(e,r,i){if(e.ty!=="real")return!1;switch(e.kind){case"num":return!0;case"read":return!i.has(e.sym)||i.get(e.sym);case"load":return e.proved&&e.index.kind==="read"&&e.index.sym===r;case"unary":return e.op==="-"&&de(e.x,r,i);case"binary":return["+","-","*","/"].includes(e.op)&&de(e.a,r,i)&&de(e.b,r,i);case"builtin":return["sqrt","abs","min","max","sqr","clamp","sat","mix","smooth","floor","ceil","trunc","round","fract"].includes(e.name)&&e.args.every(n=>de(n,r,i));default:return!1}}function yn(e,r){let i=new Map,n=0;for(let c of e)if(c.kind==="init"&&de(c.x,r,i))i.set(c.sym,!0);else if(c.kind==="set"&&c.a.kind==="load"&&de(c.a,r,i)&&de(c.x,r,i))n++;else return!1;return n>0}function Ft(e,r){let i=new Map,n=[i],c={states:[],funcs:[],imports:[],arrays:[],fields:[],bytes:0,options:r,optimizations:[]},l=null,o=0,t=u=>{for(let x=n.length-1;x>=0;x--)if(n[x].has(u.text))return n[x].get(u.text);let k=mn(u.text,n);j(u,\`Unknown name \${u.text}.\`,"V2102",k?\`Did you mean \${k}?\`:void 0)};function A(u,k){let x=n.at(-1);return(x.has(u.text)||n.length===1&&rt.has(u.text))&&j(u,\`The name \${u.text} is already in use.\`),x.set(u.text,k),k}function p(u,k,x=!1,v=null){let O={name:u?.text,kind:"local",ty:k,mutable:x,range:v,index:l.locals.length};return l.locals.push(O),u&&A(u,O),O}function s(u){let k=t(u);return k.kind!=="mask"&&j(u,"Expected a mask."),k}function m(u){let k=u.t;if(u.kind==="index"&&u.a.kind==="id"){u.third&&j(u.t,"Three indices require a voxel world.");let x=t(u.a.t);if(x.kind==="mask"||x.kind==="buffer")return{arr:x,index:u.index,second:u.second};j(k,"Only buffers, masks, tensors and fields take an index.")}if(u.kind==="member"&&u.a.kind==="id"){let x=t(u.a.t);if(u.prop==="len"&&x.size!=null)return{len:x.size};if(x.shape?.length===2&&["rows","cols"].includes(u.prop))return{len:x.shape[u.prop==="rows"?0:1]};if(x.kind==="row"){if(u.prop==="index")return{idx:x.idx};let v=x.field.cols.get(u.prop);return v||j(k,\`\${x.field.name} has no field \${u.prop}.\`),{arr:v,idx:x.idx}}}if(u.kind==="member"&&u.a.kind==="index"&&u.a.a.kind==="id"){let x=t(u.a.a.t);u.a.second&&j(u.a.t,"A field takes a single index."),x.kind!=="field"&&j(k,"Expected a field.");let v=x.cols.get(u.prop);return v||j(k,\`\${x.name} has no field \${u.prop}.\`),{arr:v,index:u.a.index}}j(k,"Expected data[i], cars[i].x, car.x or data.len.")}function f(u){switch(u.kind){case"num":return u.type==="integer"?null:u.type;case"id":return t(u.t).ty;case"index":case"member":return m(u).arr?.ty||"int";case"unary":return u.op==="!"?"bool":u.op==="~"?"int":f(u.x);case"binary":return it.has(u.op)||["&&","||"].includes(u.op)?"bool":st.has(u.op)?"int":je(f(u.a),f(u.b));case"match":return u.arms.reduce((k,x)=>je(k,f(x.value)),null);case"choose":return je(f(u.yes),f(u.no));case"call":{let k=u.name;if(nt.has(k))return k;if(k==="dot"||k==="fromBits")return"real";if(k==="floatBits"||Te.has(k)||k==="count")return"int";if(Ne.has(k)||tt.has(k)||ge.has(k)){let x=u.args.reduce((v,O)=>je(v,f(O.x)),null);return!x&&!ge.has(k)?"decimal":x}return t(u.t).ty}}}let a=(u,k,x="int")=>u==="decimal"?k==="double"?"double":"real":u||(k&&k!=="bool"?k:x);function d(u,k){let{name:x,t:v,args:O}=u;if(x==="dot"){let D=function(Q){let ee=O[Q].x;ee.kind!=="id"&&j(ee.t,"Expected a tensor or real buffer.");let re=t(ee.t);return(re.kind!=="buffer"||re.ty!=="real")&&j(ee.t,"Expected a tensor or real buffer."),re},q=function(Q,ee){let re=P?h(O[Q].x,"int"):$e(v,0);return re.kind==="num"&&(re.value<0||re.value>ee.size-L)&&j(re.t,"dot slice exceeds the buffer."),re},P=O.length===5;(!P&&O.length!==2||O.some(Q=>Q.label))&&j(v,"Expected dot(a, b) or dot(a, start, b, start, length).");let C=D(0),B=D(P?2:1);!P&&(C.size!==B.size||String(C.shape??[C.size])!==String(B.shape??[B.size]))&&j(v,"dot operands must have the same shape.");let L=P?Oe(h(O[4].x,"int")).value:C.size;return(L<1||L>C.size||L>B.size)&&j(v,"Invalid dot slice length."),c.optimizations.push({fn:l?.name,line:v.line,kind:r.simd&&L>=4?"dot4":"dot",size:L}),{kind:"dot",t:v,ty:"real",a:C,b:B,len:L,left:q(1,C),right:q(3,B)}}if(rt.has(x)&&x!=="memory"){let P=Ne.get(x)||tt.get(x)||ge.get(x)||1;if((O.length!==P||O.some(B=>B.label))&&j(v,\`\${x} expects \${P} positional arguments.\`),x==="floatBits"||x==="fromBits"){let B=x==="floatBits"?"int":"real";return{kind:"builtin",t:v,name:x,ty:B,args:[h(O[0].x,B==="int"?"real":"int")]}}if(x==="count")return O[0].x.kind!=="id"&&j(v,"Expected the name of a mask."),{kind:"count",t:v,ty:"int",mask:s(O[0].x.t)};if(nt.has(x)){let B=h(O[0].x);if(B.ty===x)return B;if(B.kind==="num"){let L=x==="int"?Math.min(2147483647,Math.max(-2147483648,B.value)):B.value;return xe(v,x,Ue(x,L))}return{kind:"convert",t:v,ty:x,x:B}}let D=Te.has(x)?"int":a(f(u),k);(D==="bool"||!Te.has(x)&&!ge.has(x)&&!Gt(D))&&j(v,\`\${x} expects a \${ge.has(x)?"numeric":"floating-point"} value.\`);let C=O.map(B=>h(B.x,D));if(Ne.has(x)){let B=c.imports.find(L=>L.ty===D&&L.name===x);return B||(B={name:x,ty:D,index:c.imports.length,params:C.map(()=>({ty:D}))},c.imports.push(B)),{kind:"call",t:v,ty:D,sym:B,args:C}}return{kind:"builtin",t:v,name:x,ty:D,args:C}}let V=t(v);V.kind!=="fn"&&j(v,\`\${x} is not a function.\`);let N=Array(V.params.length).fill(null),T=[],S=!1;for(let P=0;P<O.length;P++){let{x:D,label:C}=O[P];!C&&S&&j(D.t,"All arguments after a named argument must be named."),S||=!!C;let B=C?V.params.findIndex(L=>L.id.text===C.text):P;V.params[B]||j(C||D.t,C?\`\${x} has no parameter named \${C.text}.\`:"Too many arguments."),N[B]&&j(C||D.t,"Argument supplied twice."),T.push(B),N[B]=h(D,V.params[B].ty)}for(let[P,D]of V.params.entries())N[P]||(D.defaultValue||j(v,\`Missing \${D.id.text} in call to \${x}.\`),N[P]=D.defaultValue);let Z=T.some((P,D)=>D>0&&P<T[D-1]);return{kind:"call",t:v,ty:V.ty,sym:V,args:N,order:Z?T:null}}function b(u,k){let x=u.t;switch(u.kind){case"num":{let v=a(f(u),k);v==="int"&&(u.value>2147483647&&(!/^0[xXbB]/.test(x.text)||u.value>4294967295)||u.value<-2147483648)&&j(x,"Number does not fit in int.");let O=Ue(v,u.value);return Number.isFinite(O)||j(x,\`Number is too large for \${v}.\`),xe(x,v,O)}case"id":{let v=t(x);if(v.kind==="const")return xe(x,v.ty,v.value);if(["local","state"].includes(v.kind))return et(x,v);j(x,\`\${x.text} denotes a \${v.kind}. Use an index, a field or a call.\`);break}case"index":case"member":{let{len:v,arr:O,idx:V,index:N,second:T}=m(u);if(v!=null)return $e(x,v);if(!O)return et(x,V);if(T&&O.shape?.length!==2&&j(T.t,"Two indices require a matrix."),O.shape?.length===2){T||j(x,"Specify both row and column of "+O.name+".");let C={kind:"matrix",parts:[N,T].map((B,L)=>{let q=h(B,"int"),Q=O.shape[L],ee=Be(q);return q.kind==="num"&&(q.value<0||q.value>=Q)&&j(q.t,"Tensor index out of bounds on axis "+L+"."),{index:q,arr:{size:Q,name:O.name+" axis "+L},proved:!!ee&&ee[0]>=0&&ee[1]<Q}}),t:x,ty:"int"};return{kind:"load",t:x,ty:O.ty,arr:O,index:C,proved:!0}}let S=V?et(x,V):h(N,"int");S.kind==="num"&&(S.value<0||S.value>=O.size)&&j(S.t,\`Index \${S.value} is out of bounds for \${O.name}. Expected 0 through \${O.size-1}.\`);let Z=Be(S),P=!!Z&&Z[0]>=0&&Z[1]<O.size;return{kind:"load",t:x,ty:O.ty,arr:O,index:S,proved:P}}case"unary":{let{op:v}=u;if(v==="-"&&u.x.kind==="num"&&u.x.type==="integer"&&u.x.value===2147483648&&!Gt(k))return $e(x,-2147483648);let O=h(u.x,v==="!"?"bool":v==="~"?"int":k);return O.ty==="bool"&&v!=="!"&&j(x,"Expected a number."),v==="+"?O:O.kind==="num"?xe(x,O.ty,Ue(O.ty,v==="-"?-O.value:v==="!"?!O.value:~O.value)):{kind:"unary",t:x,ty:O.ty,op:v,x:O}}case"binary":{let{op:v}=u,O=je(f(u.a),f(u.b)),V=v==="&&"||v==="||"?"bool":st.has(v)?"int":a(O,it.has(v)?null:k);return zt(x,v,h(u.a,V),h(u.b,V))}case"call":return d(u,k);case"choose":{let v=h(u.test,"bool"),O=a(f(u),k),V=h(u.yes,O),N=h(u.no,O);return v.kind==="num"?v.value?V:N:{kind:"choose",t:x,ty:O,test:v,yes:V,no:N}}case"match":{let v=h(u.key),O=a(f(u),k),V=new Set,N=u.arms.map(T=>{let S=T.pat?Oe(h(T.pat,v.ty)):null;return S&&V.has(S.value)&&j(S.t,"Duplicate match case."),S&&V.add(S.value),{pat:S,value:h(T.value,O)}});return{kind:"match",t:x,ty:O,key:v,arms:N}}}u.kind==="text"&&j(x,"Use a string literal with utf8len, byteAt, textAt or writeText."),j(x,"Unknown expression.")}function h(u,k=null,x=!1){let v=b(u,k);return v.ty==="void"&&!x&&j(u.t,"This function returns no value."),He(v,k)}function G(u){let k=h(u);if(k.kind==="load"||k.kind==="read"&&k.sym.mutable)return k;j(u.t,"Cannot change an immutable value. Use var or state for mutable data.")}function w(u,k,x=!1){n.push(new Map),k&&k(),x&&o++;let v=u.map(O=>{if(!r.debug)return g(O);let V=new Map;for(let N of n.slice(1))for(let[T,S]of N)S.kind==="local"?V.set(T,S):S.kind==="row"&&V.set(T+".index",S.idx);return{...g(O),t:O.t,visible:[...V]}});return x&&o--,n.pop(),v}function g(u){let{kind:k,t:x}=u;switch(k){case"assert":return{kind:k,t:x,test:h(u.test,"bool")};case"let":case"var":{let v=h(u.x,u.ty);return{kind:"init",sym:p(u.id,v.ty,k==="var"),x:v}}case"set":{if(u.a.kind==="id"&&t(u.a.t).kind==="mask"){let N=s(u.a.t);["=","&=","|=","^="].includes(u.op)||j(x,"Invalid mask operator.");let T=Ie(u.x,N,t),S=u.op==="="?T:{kind:u.op[0],a:{kind:"mask",sym:N},b:T};return c.optimizations.push({fn:l.name,line:x.line,kind:r.simd&&!r.fuel?"mask128":"mask32",size:N.size}),{kind:"maskset",dest:N,value:S}}let v=G(u.a),O=h(u.x,v.ty);if(u.op==="=")return{kind:k,a:v,x:O};let V=v.kind==="load"?{...v,cached:v}:v;return{kind:k,a:v,x:zt(x,u.op.slice(0,-1),V,O),compound:!0}}case"pair":{let v=G(u.a),O=G(u.b);return(v.kind!=="read"||O.kind!=="read"||v.sym===O.sym)&&j(x,"Parallel assignment requires two distinct variables."),{kind:k,a:v,b:O,x:h(u.x,v.ty),y:h(u.y,O.ty)}}case"return":return l.ty==="void"&&u.x&&j(x,"Specify a return type after ->."),l.ty!=="void"&&!u.x&&j(x,\`Put a \${l.ty} value on the same line as return.\`),{kind:k,x:u.x?h(u.x,l.ty):null};case"discard":return{kind:k,x:h(u.x,null,!0)};case"branch":{let v=h(u.test,"bool"),O=w(u.yes),V=w(u.no);return u.guard&&!Je(O,!0)&&j(x,"A guard must end with return, continue or break."),{kind:k,test:v,yes:O,no:V,negate:u.negate}}case"while":return{kind:k,test:h(u.test,"bool"),body:w(u.body,null,!0)};case"break":case"continue":return o||j(x,\`\${k} requires a loop.\`),{kind:k};case"range":{let v=h(u.start,"int"),O=h(u.end,"int"),V=v.kind==="num"&&v.value>=0&&O.kind==="num"?O.value+(u.inclusive?1:0):null,N,T=w(u.body,()=>{N=p(u.id,"int",!1,V),V!=null&&(N.min=v.value)},!0);return{kind:k,start:v,end:O,inclusive:u.inclusive,idx:N,body:T}}case"bits":{let v=s(u.mask),O,V=w(u.body,()=>{O=p(u.id,"int",!1,v.size)},!0);return{kind:k,mask:v,idx:O,body:V}}case"each":{let v=t(u.field);v.kind!=="field"&&j(u.field,"Use a field declaration for the rows of an each loop.");let O=p(null,"int",!1,v.size),V=w(u.body,()=>A(u.id,{kind:"row",idx:O,field:v}),!0),N=yn(V,O),T=r.simd&&!r.fuel&&v.size>=4&&N;return c.optimizations.push({fn:l.name,line:x.line,kind:T?"f32x4":"scalar",size:v.size}),{kind:"range",idx:O,start:$e(x,0),end:$e(x,v.size),body:V,vector:T,pointwise:N}}default:j(x,"Unknown statement.")}}function _(u,k,x,v,O,V=!1){let N=Math.ceil(c.bytes/16)*16,T=v?Math.ceil(x/128)*16:x*(V?1:k==="double"?8:4);N+T>r.maxBytes&&j(O,\`Storage exceeds the \${r.maxBytes} byte limit.\`),c.bytes=N+T;let S={name:u,ty:k,kind:v?"mask":"buffer",size:x,offset:N,bytes:T,...V?{storage:"byte"}:{}};return c.arrays.push(S),S}for(let[u,k]of[["pi",Math.PI],["tau",Math.PI*2]])i.set(u,{kind:"const",ty:"real",value:Math.fround(k)});for(let u of e){let{id:k,kind:x,ty:v}=u,O=k.text;if(x==="fn"){let V=!1,N=u.params.map(S=>(!S.init&&V&&j(S.id,"Parameters with defaults must come last."),V||=!!S.init,{...S,defaultValue:S.init?Oe(h(S.init,S.ty)):null})),T=A(k,{...u,name:O,params:N,locals:[]});c.funcs.push(T)}else if(x==="state"||x==="const"){let V=Oe(h(u.x,v)),N=A(k,{name:O,kind:x,ty:V.ty,value:V.value,mutable:x==="state",index:c.states.length});x==="state"&&c.states.push(N)}else{let V=Oe(h(u.size,"int")).value;if(V<=0&&j(k,"The length must be positive."),x==="field"){let N=new Map;for(let T of u.fields)(N.has(T.id.text)||T.id.text==="index")&&j(T.id,"This field name is already in use."),N.set(T.id.text,_(O+"."+T.id.text,T.ty,V,!1,k));c.fields.push(A(k,{kind:x,name:O,size:V,cols:N}))}else{let N=A(k,_(O,x==="mask"?"bool":v,V,x==="mask",k,u.byte));u.shape&&(N.shape=u.shape)}}}for(let u of c.funcs)l=u,u.checked=w(u.body,()=>{for(let k of u.params)p(k.id,k.ty)}),u.ty!=="void"&&!Je(u.checked)&&j(u.id,\`\${u.name} must return \${u.ty} on every path.\`);return c.funcs.forEach((u,k)=>u.index=c.imports.length+k),c}function We(e,r){for(let i of e)if(i.kind==="set"&&i.a.sym===r||i.kind==="pair"&&(i.a.sym===r||i.b.sym===r)||i.body&&We(i.body,r)||i.yes&&(We(i.yes,r)||We(i.no,r)))return!0;return!1}function Et(e,r,i){let n=e.test.kind==="binary"&&e.test.op==="&&"?e.test.a:e.test;if(n.kind!=="binary"||n.a.kind!=="read"||n.a.ty!=="int"||n.a.sym.kind!=="local")return;let c=n.a.sym,l=r.get(c);if(!l)return;let o=n.b,t=o.kind==="num"?[o.value,o.value]:o.kind==="read"&&o.sym.kind==="local"&&!i.has(o.sym)?r.get(o.sym):null;if(!t)return;let A=n.op==="<"||n.op==="<=",p=n.op===">"||n.op===">=";if(!A&&!p)return;let s=e.body.at(-1);if(s?.kind!=="set"||s.a.sym!==c||s.x.kind!=="binary"||s.x.op!==(A?"+":"-")||s.x.a.sym!==c||s.x.b.kind!=="num"||s.x.b.value!==1||We(e.body.slice(0,-1),c))return;let m=A?l[0]:t[0]+(n.op===">"?1:0),f=p?l[1]:t[1]-(n.op==="<"?1:0);if(m>f||A&&f>=2147483647||p&&m<=-2147483648)return;let a=p?c:o.sym,d=A?c:o.sym;return{sym:c,span:[m,f],greater:a,lesser:d,part:n}}function Lt(e,r,i){let{part:n,sym:c,span:l}=r,o=n.op[0]==="<",t=n.b.kind==="num"?[n.b.value,n.b.value]:i.get(n.b.sym);if(!t||t[0]<0||t[1]>2147483640||l[0]<0||l[1]-l[0]<3)return;let A=h=>h.kind==="read"&&h.sym===c,p=h=>h.kind==="load"&&h.ty==="int"&&h.proved&&h.arr.storage!=="byte",s={sym:c,forward:o,test:n,margin:(o?-1:1)*(n.op.length===2?3:4)},m=h=>h.kind==="num"||h.kind==="read"&&h.sym!==c;if(n!==e.test){let h=e.test.b;if(!o||e.body.length!==1||h.kind!=="binary"||h.op!=="!="||!p(h.a)||!A(h.a.index))return;let G=h.b;return!m(G)&&!(p(G)&&m(G.index))?void 0:{...s,search:!0,arr:h.a.arr,needle:G}}if(e.body.length!==2)return;let[f]=e.body;if(f.kind!=="set"||!p(f.a)||!A(f.a.index))return;let a=f.a.arr;function d(h){if(!h.pure||h.ty!=="int")return;if(m(h))return{scalar:h};if(p(h)){let _=h.index;if(A(_))return{vector:h};if(m(_)&&h.arr!==a)return{scalar:h};if(_.kind!=="binary"||!A(_.a)||!m(_.b)||_.op!=="+"&&_.op!=="-")return;if(h.arr===a){let u=_.b.kind==="num"?[_.b.value,_.b.value]:i.get(_.b.sym);if(!u||u[0]<0||_.op!==(o?"+":"-"))return}return{vector:h}}let G,w,g;if(h.kind==="binary"&&["+","-","*","&","|","^"].includes(h.op)?(G=h.op,w=d(h.a),g=d(h.b)):h.kind==="builtin"&&["min","max"].includes(h.name)&&(G=h.name,w=d(h.args[0]),g=d(h.args[1])),w&&g)return{op:G,l:w,r:g}}let b=d(f.x);if(b)return{...s,value:b,arr:a}}var Ge=(e,r)=>({kind:"num",ty:"int",value:r,t:e}),Mt=(e,r)=>({kind:"read",sym:e,t:r,ty:e.ty}),De=(e,r)=>({kind:"set",a:e,x:r}),Re=e=>e.reduce((r,i)=>r+1+(i.yes?Re(i.yes)+Re(i.no):0)+(i.body?Re(i.body):0),0),Pe=e=>e.every(r=>r.kind==="set"||r.kind==="branch"&&Pe(r.yes)&&Pe(r.no)||r.kind==="range"&&!r.pointwise&&Pe(r.body));function at(e,r,i,n=new Map){if(!e||typeof e!="object"||e.kind==="buffer"||e.kind==="mask")return e;if(e.kind==="read"&&e.sym===r)return Ge(e.t,i);if(n.has(e))return n.get(e);if(Array.isArray(e))return e.map(l=>at(l,r,i,n));let c={};n.set(e,c);for(let l of Object.keys(e))c[l]=["t","sym","arr","idx","mask","dest"].includes(l)?e[l]:at(e[l],r,i,n);if(c.kind==="binary"&&c.ty==="int"&&c.a.kind==="num"&&c.b.kind==="num"){let l=c.a.value,o=c.b.value;if(c.op==="+")return Ge(c.t,l+o|0);if(c.op==="-")return Ge(c.t,l-o|0);if(c.op==="*")return Ge(c.t,Math.imul(l,o))}return c}function ze(e,r,i=new Set){if(!(!e||typeof e!="object"||i.has(e))){if(i.add(e),Array.isArray(e)){for(let n of e)ze(n,r,i);return}r(e);for(let n of Object.keys(e))["t","sym","arr","idx","mask","dest","cached"].includes(n)||ze(e[n],r,i)}}function St(e,r){if(e.fuel||r.kernel)return;let i=180;function n(f){let a=[];for(let d of f){if(d.kind==="range"&&!d.pointwise&&d.start.kind==="num"&&d.end.kind==="num"&&Pe(d.body)){let b=d.end.value-d.start.value+(d.inclusive?1:0),h=b*Re(d.body),G=d.body.length<=2&&d.body.every(w=>w.kind==="set"&&w.a.kind==="read"&&w.a.sym.kind==="local"&&(w.a.ty==="double"||w.a.ty==="real")&&w.x.kind==="binary"&&w.x.a.sym===w.a.sym&&w.x.pure);if(b>0&&b<=(G?32:8)&&h<=i){i-=h;for(let w=0;w<b;w++)a.push(...n(at(d.body,d.idx,d.start.value+w)));continue}}d.body&&(d.body=n(d.body)),d.yes&&(d.yes=n(d.yes),d.no=n(d.no)),a.push(d)}return a}if(r.checked=n(r.checked),i!==180&&e.optimizations.push({kind:"unroll",fn:r.name,size:180-i}),r.checked.at(-1)?.kind!=="return")return;let c=new Map,l=new Set,o=0,t=0;if(ze(r.checked,f=>{if(f.kind==="return"&&t++,(f.kind==="call"||f.kind==="dot"||f.kind==="bits"||f.kind==="maskset"||f.kind==="while"||f.kind==="binary"&&f.ty==="int"&&["/","%"].includes(f.op))&&o++,f.kind==="load"&&f.arr.ty==="int"&&f.arr.storage!=="byte"){if(f.index.kind!=="num"){l.add(f.arr);return}c.has(f.arr)||c.set(f.arr,new Map);let a=c.get(f.arr);a.set(f.index.value,f),a.size>16&&l.add(f.arr)}}),o||t!==1||!c.size||r.canTrap)return;let A=[],p=[],s=new Map;for(let[f,a]of c)if(!l.has(f))for(let[d,b]of a){let h={kind:"local",index:r.locals.length,mutable:!0,ty:"int"};r.locals.push(h),s.set(f.name+" "+d,h);let G={kind:"load",ty:"int",arr:f,proved:!0,pure:!0,index:Ge(b.t,d),t:b.t};A.push({kind:"init",sym:h,x:G}),p.push(De(G,Mt(h,b.t)))}if(!A.length)return;ze(r.checked,f=>{if(f.kind!=="load"||f.index.kind!=="num")return;let a=s.get(f.arr.name+" "+f.index.value);a&&(f.kind="read",f.sym=a,delete f.cached,delete f.index,delete f.arr)});let m=r.checked.pop();r.checked=[...A,...r.checked,...p,m],e.optimizations.push({kind:"scalar-slots",fn:r.name,size:A.length})}function Nt(e){let r=new Map,i=new Map;ze(e.checked,l=>{l.kind==="read"&&r.set(l.sym,(r.get(l.sym)||0)+1),l.kind==="set"&&l.a.kind==="read"&&r.set(l.a.sym,(r.get(l.a.sym)||0)-1)});let n=[];function c(l){for(let o of l){if(o.body&&c(o.body),o.kind!=="branch"||(c(o.yes),c(o.no),o.negate||o.no.length||o.yes.length!==3||o.test.kind!=="binary"||![">","<"].includes(o.test.op)))continue;let{a:t,b:A,t:p}=o.test,[s,m,f]=o.yes;if(t.kind!=="read"||A.kind!=="read"||t.ty!=="int"||t.sym===A.sym||!o.yes.every(d=>d.kind==="set"&&d.a.kind==="read"&&d.x.kind==="read"&&d.a.sym.kind==="local"))continue;let a=s.a.sym;t.sym===a||A.sym===a||s.x.sym!==t.sym||m.a.sym!==t.sym||m.x.sym!==A.sym||f.a.sym!==A.sym||f.x.sym!==a||(i.set(a,(i.get(a)||0)+1),n.push({body:l,s:o,temp:a,t:p,a:t,b:A}))}}c(e.checked);for(let{body:l,s:o,temp:t,t:A,a:p,b:s}of n){if(i.get(t)!==r.get(t))continue;let m=l.indexOf(o),f=Mt(t,A),a=d=>({kind:"builtin",name:d?"min":"max",ty:"int",args:[p,s],t:A});l.splice(m,1,De(f,a(o.test.op===">")),De(s,a(o.test.op==="<")),De(p,f))}}var bn=new Set(["+","-","*","&","|","^","<<",">>",">>>","==","!=","<",">","<=",">="]),kn=new Set(["min","max","abs","sqr","popcnt"]),gn=new Set(["<<",">>",">>>"]);function xn(e){if(e.kind!=="branch"||!e.test.pure||e.yes.length!==1||e.no.length>1)return e;let r=e.yes[0],i=e.no[0];if(r.kind!=="set"||r.a.kind!=="read"||r.a.sym.kind!=="local"||r.a.ty!=="int"||!r.x.pure||i&&(i.kind!=="set"||i.a.kind!=="read"||i.a.sym!==r.a.sym||!i.x.pure))return e;let n=i?.x??{...r.a,pure:!0},c=e.negate?n:r.x,l=e.negate?r.x:n;return{kind:"set",a:r.a,x:{kind:"choose",test:e.test,yes:c,no:l,ty:"int",t:e.test.t,pure:!0}}}function Tt(e){let{start:r,end:i,idx:n}=e,c=e.body.map(xn);if(e.pointwise||r.kind!=="num"||i.kind!=="num"||e.inclusive||i.value-r.value<12||c.length>64||r.value<0)return null;let l=new Set,o=new Map,t=new Set,A=[];for(let a of c)if(a.kind==="init"&&a.sym.ty==="int")l.add(a.sym);else if(a.kind==="set"&&a.a.kind==="read"&&a.a.ty==="int"&&a.a.sym.kind==="local")l.add(a.a.sym);else return null;let p=0,s=300;function m(a){if(--s<0)return null;if(a.kind==="num")return{coefficient:0,expr:a};if(a.kind==="read")return a.sym===n?{coefficient:1,expr:a}:l.has(a.sym)?o.get(a.sym)?.affine??null:{coefficient:0,expr:a};if(a.kind!=="binary"||!["+","-","*"].includes(a.op))return null;let d=m(a.a),b=m(a.b);return!d||!b||a.op==="*"&&(d.coefficient!==0||b.coefficient!==0)?null:{expr:{...a,a:d.expr,b:b.expr},coefficient:d.coefficient+(a.op==="-"?-1:1)*b.coefficient}}function f(a){if(--s<0||!a.pure||a.ty!=="int"&&a.ty!=="bool")return null;switch(a.kind){case"num":return a;case"read":{if(a.sym===n)return{kind:"induction"};if(!l.has(a.sym))return a;let d=o.get(a.sym);return d?{kind:"slot",slot:d.slot}:null}case"load":{if(!a.proved||a.arr.ty!=="int")return null;let d=m(a.index);return d?d.coefficient===0?{...a,index:d.expr,kind:"broadcast"}:d.coefficient!==1?null:(p++,{...a,index:d.expr}):null}case"unary":case"convert":{if(a.kind==="convert"&&a.x.ty!=="bool")return null;let d=f(a.x);return d?{...a,x:d}:null}case"binary":{if(a.op==="/"&&a.b.kind==="num"&&a.b.value>0&&Number.isInteger(Math.log2(a.b.value))){let h=f(a.a);return!h||a.b.value===1?h:{kind:"quotient",value:h,shift:Math.log2(a.b.value)}}if(!bn.has(a.op)||gn.has(a.op)&&a.b.kind!=="num")return null;let d=f(a.a),b=f(a.b);return d&&b?{...a,a:d,b}:null}case"builtin":{if(!kn.has(a.name))return null;let d=a.args.map(f);return d.every(Boolean)?{...a,args:d}:null}case"choose":{let d=f(a.test),b=f(a.yes),h=f(a.no);return d&&b&&h?{...a,test:d,yes:b,no:h}:null}default:return null}}for(let a of c){let d=a.sym??a.a.sym,b=a.x;if(t.has(d))return null;let h=!o.has(d),G=null,w=b;h&&b.kind==="binary"&&["+","^","|","&"].includes(b.op)&&b.a.kind==="read"&&b.a.sym===d?(G=b.op,w=b.b):h&&b.kind==="builtin"&&["min","max"].includes(b.name)&&b.args[0].kind==="read"&&b.args[0].sym===d&&(G=b.name,w=b.args[1]);let g=f(w);if(!g)return null;let _=A.length;G?t.add(d):o.set(d,{slot:_,affine:m(w)}),A.push({op:G,dest:d,value:g,slot:_})}return!t.size||!p?null:{plan:A,final:[...o].map(([a,d])=>({dest:a,slot:d.slot}))}}function Ut(e){function r(w){return w?.kind!=="range"||w.pointwise||w.inclusive||w.start.kind!=="num"||w.start.value!==0||w.end.kind!=="num"||w.end.value<1?0:w.end.value}let i=r(e);if(i<2||e.body.length!==3)return;let[n,c,l]=e.body,o=r(c);if(!o||c.body.length!==1||l.kind!=="set"||l.a.kind!=="load")return;let t=n.kind==="init"?n.sym:n.kind==="set"&&n.a.kind==="read"?n.a.sym:null;if(!t||t.kind!=="local"||!["real","double"].includes(t.ty)||n.x.kind!=="num"||l.x.kind!=="read"||l.x.sym!==t)return;let A=c.body[0];if(A.kind!=="set"||A.a.kind!=="read"||A.a.sym!==t||A.x.kind!=="binary"||A.x.op!=="+"||A.x.a.kind!=="read"||A.x.a.sym!==t)return;let p=A.x.b;if(p.kind!=="binary"||p.op!=="*")return;let s=p.a,m=p.b,f=l.a;for(let w of[s,m,f])if(w.kind!=="load"||w.ty!==t.ty||!w.proved||!w.index.pure)return;if(s.arr===f.arr||m.arr===f.arr)return;function a(w){if(w.kind==="num")return 0;if(w.kind==="read")return w.sym===t?NaN:w.sym===e.idx?1:0;if(w.kind==="matrix")return a(w.parts[0].index)*w.parts[1].arr.size+a(w.parts[1].index);if(w.kind!=="binary")return NaN;let g=a(w.a),_=a(w.b);return w.op==="*"?!g&&!_&&Number.isFinite(g+_)?0:NaN:w.op==="+"?g+_:w.op==="-"?g-_:NaN}if(a(s.index)!==0||a(m.index)!==1||a(f.index)!==1)return;let d=t.ty==="real"?4:2;if(i<d)return;let b=i>=4*d?4:i>=2*d?2:1,h=b*d,G=i-i%h;return{a:s,b:m,c:f,acc:t,lanes:d,blocks:b,width:h,k:o,end:G,initial:n.x,expose:n.kind==="set",depth:c.idx}}var pe=[-2147483648,2147483647],Ve=(e,r)=>Number.isInteger(e)&&Number.isInteger(r)&&e<=r&&e>=pe[0]&&r<=pe[1]?[e,r]:pe,ot=(e,r)=>[Math.min(e[0],r[0]),Math.max(e[1],r[1])],Ht=(e,r)=>({kind:"num",ty:"int",value:e,t:r});function Ce(e,r=new Set){for(let i of e)(i.kind==="set"||i.kind==="pair")&&(i.a.kind==="read"&&r.add(i.a.sym),i.kind==="pair"&&r.add(i.b.sym)),i.body&&Ce(i.body,r),i.yes&&(Ce(i.yes,r),Ce(i.no,r));return r}function _n(e){if(e.kind!=="while"||e.test.kind!=="binary"||e.test.op!=="!="||e.test.b.kind!=="num"||e.test.b.value!==0||e.test.a.kind!=="read"||e.test.a.ty!=="int"||e.body.length!==2)return;let r=e.test.a.sym,i=e.body.find(l=>l.kind==="set"&&l.a.sym===r),n=e.body.find(l=>l!==i);if(!i||n.kind!=="set"||n.a.kind!=="read"||n.a.sym===r||n.x.kind!=="binary"||n.x.op!=="+"||n.x.a.kind!=="read"||n.x.a.sym!==n.a.sym||n.x.b.kind!=="num"||n.x.b.value!==1||n.a.ty!=="int")return;let c=i.x;if(!(c.kind!=="binary"||c.op!=="&"||c.a.kind!=="read"||c.a.sym!==r||c.b.kind!=="binary"||c.b.op!=="-"||c.b.a.kind!=="read"||c.b.a.sym!==r||c.b.b.kind!=="num"||c.b.b.value!==1))return[{...n,x:{...n.x,b:{kind:"builtin",name:"popcnt",ty:"int",args:[e.test.a],t:e.test.t}}},{...i,x:Ht(0,e.test.t)}]}function It(e){for(let i of e.funcs){let A=function(s,m){let f=d=>A(d,m),a=pe;switch(s.pure=!0,s.kind){case"num":s.ty==="int"&&(a=[s.value,s.value]);break;case"read":a=m.get(s.sym)||pe;break;case"load":{let d=f(s.index);!s.proved&&d[0]>=0&&d[1]<s.arr.size&&(s.proved=!0,c++),s.proved||(l=!0),s.pure=s.index.pure&&s.proved,s.arr.storage==="byte"&&(a=[0,255]);break}case"matrix":{for(let d of s.parts){let b=f(d.index);b[0]>=0&&b[1]<d.arr.size&&(d.proved=!0),d.proved||(l=!0),s.pure&&=d.proved&&d.index.pure}break}case"unary":{let d=f(s.x);s.pure=s.x.pure,s.op==="-"&&(a=Ve(-d[1],-d[0]));break}case"convert":f(s.x),s.pure=s.x.pure,s.x.ty==="bool"&&s.ty==="int"&&(a=[0,1]);break;case"binary":{let d=f(s.a),b=f(s.b);if(s.pure=s.a.pure&&s.b.pure,s.op==="&&"&&s.pure&&(s.op="&"),s.op==="||"&&s.pure&&(s.op="|"),s.ty==="int")switch(s.op){case"+":a=Ve(d[0]+b[0],d[1]+b[1]);break;case"-":{a=Ve(d[0]-b[1],d[1]-b[0]),s.a.kind==="read"&&s.b.kind==="read"&&d[1]-b[0]<=2147483647&&t.some(h=>h.greater===s.a.sym&&h.lesser===s.b.sym)&&(a=[0,d[1]-b[0]]);break}case"*":{let h=[d[0]*b[0],d[0]*b[1],d[1]*b[0],d[1]*b[1]];a=Ve(Math.min(...h),Math.max(...h));break}case"&":b[0]>=0&&(a=[0,b[1]]);break;case">>":b[0]===b[1]&&(a=[d[0]>>b[0],d[1]>>b[0]]);break;case">>>":b[0]===b[1]&&(b[0]&31)!==0&&(a=[0,-1>>>b[0]]);break;case"/":case"%":{(b[0]<=0&&b[1]>=0||s.op==="/"&&b[0]<=-1&&b[1]>=-1&&d[0]===pe[0])&&(l=!0,s.pure=!1),d[0]>=0&&b[0]>0&&(a=s.op==="%"?[0,b[1]-1]:[Math.floor(d[0]/b[1]),Math.floor(d[1]/b[0])],b[0]===b[1]&&(b[0]&b[0]-1)===0&&s.b.kind==="num"&&(s.b=Ht(s.op==="%"?b[0]-1:Math.log2(b[0]),s.b.t),s.b.pure=!0,s.op=s.op==="%"?"&":">>>"));break}}break}case"call":{s.args.forEach(f),s.pure=!1,e.imports.includes(s.sym)||o.add(s.sym);break}case"builtin":{let d=s.args.map(f),[b,h,G]=d;s.pure=s.args.every(w=>w.pure),s.ty==="int"&&(["min","max"].includes(s.name)&&(a=[Math[s.name](b[0],h[0]),Math[s.name](b[1],h[1])]),s.name==="clamp"&&h[1]<=G[0]&&(a=[h[0],G[1]]),["popcnt","clz","ctz"].includes(s.name)&&(a=[0,32]));break}case"count":a=[0,s.mask.size],s.pure=!e.fuel;break;case"choose":{f(s.test),a=ot(f(s.yes),f(s.no)),s.pure=s.test.pure&&s.yes.pure&&s.no.pure;break}case"match":f(s.key),a=s.arms.map(d=>f(d.value)).reduce(ot),s.pure=s.key.pure&&s.arms.every(d=>d.value.pure);break;case"dot":{let d=f(s.left),b=f(s.right);s.pure=s.left.pure&&s.right.pure&&d[0]>=0&&d[1]<=s.a.size-s.len&&b[0]>=0&&b[1]<=s.b.size-s.len,s.pure||(l=!0);break}default:throw Error("Missing effect analysis for "+s.kind)}return s.ty==="bool"?[0,1]:s.ty==="int"?a:pe},p=function(s,m){if(!e.fuel)for(let f=0;f<s.length;f++){let a=s[f],d=_n(a);if(d)e.optimizations.push({fn:i.name,kind:"popcnt",line:a.test.t.line}),s.splice(f,1,...d);else if(a.kind==="branch"&&!a.negate&&a.yes.length===1&&!a.no.length){let b=a.yes[0];b.kind==="set"&&b.a.kind==="read"&&b.a.sym.kind==="local"&&b.a.ty==="int"&&b.x.kind==="binary"&&b.x.op==="+"&&b.x.a.kind==="read"&&b.x.a.sym===b.a.sym&&b.x.b.kind==="num"&&b.x.b.value===1&&(s[f]={...b,x:{...b.x,b:{kind:"convert",t:a.test.t,ty:"int",x:a.test}}})}}for(let f of s){let a=(d,b)=>{d?.kind==="local"&&d.ty==="int"&&m.set(d,b)};switch(f.kind){case"init":a(f.sym,A(f.x,m));break;case"set":{f.a.kind==="load"&&A(f.a,m);let d=A(f.x,m);f.a.kind==="read"&&a(f.a.sym,d);break}case"pair":{let d=A(f.x,m),b=A(f.y,m);a(f.a.sym,d),a(f.b.sym,b);break}case"branch":{A(f.test,m);let d=new Map(m),b=new Map(m);p(f.yes,d),p(f.no,b);for(let[h,G]of d)b.has(h)&&m.set(h,ot(G,b.get(h)));for(let h of m.keys())(!d.has(h)||!b.has(h))&&m.delete(h);break}case"while":case"range":case"bits":{let d=Ce(f.body),b;if(f.kind==="range"){let w=A(f.start,m),g=A(f.end,m);b=Ve(w[0],g[1]-(f.inclusive?0:1))}else f.kind==="bits"&&(b=[0,f.mask.size-1]);let h=f.kind==="while"?Et(f,m,d):null;for(let w of d)m.delete(w);let G=new Map(m);if(h?(t.push(h),G.set(h.sym,h.span),n&&e.optimizations.push({kind:"while-bounds",fn:i.name,line:h.part.t.line}),h.part!==f.test?(A(h.part,m),A(f.test.b,G),f.test.pure=!1):A(f.test,m)):f.test&&A(f.test,G),f.idx&&G.set(f.idx,b),p(f.body,G),h&&(t.pop(),n&&e.options.simd&&!e.fuel&&(f.sweep=Lt(f,h,m),f.sweep&&e.optimizations.push({kind:f.sweep.search?"i32x4-search":"i32x4-map",fn:i.name,line:h.part.t.line}))),f.kind==="range"&&e.options.simd&&!e.fuel&&!n&&!i.kernel){let w=Ut(f);w&&(f.tile=w,i.tiled=!0,e.optimizations.push({kind:w.lanes===4?"f32x4-columns":"f64x2-columns",fn:i.name,size:w.width}))}f.kind==="range"&&e.options.simd&&!e.fuel&&n&&(f.reduction=Tt(f),f.reduction&&e.optimizations.push({kind:"i32x4-reduction",fn:i.name,size:f.end.value-f.start.value}));break}case"assert":A(f.test,m),l=!0;break;case"return":case"discard":f.x&&A(f.x,m);break;case"maskset":case"break":case"continue":break;default:throw Error("Missing effect analysis for statement "+f.kind)}}},n=!1,c=0,l=!!e.fuel,o=new Set,t=[];p(i.checked,new Map),!e.fuel&&!i.kernel&&(i.canTrap=l,i.tiled||St(e,i),Nt(i),l=!1,n=!0,p(i.checked,new Map)),c&&e.optimizations.push({kind:"proved-bounds",fn:i.name,size:c}),i.canTrap=l,i.deps=o}let r=!0;for(;r;){r=!1;for(let i of e.funcs)!i.canTrap&&[...i.deps].some(n=>n.canTrap)&&(i.canTrap=!0,r=!0)}}var Bt=new TextEncoder,ye={int:127,bool:127,real:125,double:124,v128:123,void:64};function H(e){let r=[];do{let i=e&127;e>>>=7,r.push(i|(e?128:0))}while(e);return r}function vn(e){let r=[];for(e|=0;;){let i=e&127;if(e>>=7,!e&&!(i&64)||e===-1&&i&64)return[...r,i];r.push(i|128)}}function _e(e,r){if(e==="int"||e==="bool")return[65,...vn(r)];let i=e==="real",n=new ArrayBuffer(i?4:8),c=new DataView(n);return i?c.setFloat32(0,r,!0):c.setFloat64(0,r,!0),[i?67:68,...new Uint8Array(n)]}var Ee=e=>[...H(e.length),...e],he=e=>Ee(Bt.encode(e)),Fe=e=>[...H(e.length),...e.flat()],me=(e,r)=>r.length?[e,...Ee(Fe(r))]:[],Jt=(e,r)=>[0,...Ee([...he(e),...r])];function Wt(e,r){let i=[],n=new Map;function c(d,b){let h=[96,...Fe(d.map(w=>ye[w.ty])),...Fe(b==="void"?[]:[ye[b]])],G=h.join(",");return n.has(G)||(n.set(G,i.length),i.push(h)),H(n.get(G))}let l=e.imports.map(d=>[...he(d.namespace||"math"),...he(d.name),0,...c(d.params,d.ty)]),o=e.funcs.map(d=>c(d.params,d.ty)),t=Math.ceil(e.bytes/65536),A=t?[[1,...H(t),...H(t)]]:[],p=e.states.map(d=>[ye[d.ty],1,..._e(d.ty,d.value),11]),s=[];t&&s.push([...he("memory"),2,0]),e.states.forEach(d=>s.push([...he(d.name),3,...H(d.index)])),e.funcs.forEach(d=>{d.pub&&s.push([...he(d.name),0,...H(d.index)])});let m=e.funcs.map(d=>{let b=[];for(let G of d.locals.slice(d.params.length)){let w=ye[G.ty];b.at(-1)?.ty===w?b.at(-1).n++:b.push({ty:w,n:1})}let h=Fe(b.map(G=>[...H(G.n),G.ty]));return Ee([...h,...d.bodyBytes,11])}),f=[...e.imports,...e.funcs].map(d=>[...H(d.index),...he(d.name)]),a=e.options.metadata?[...Jt("name",[1,...Ee(Fe(f))]),...Jt("veyra",Bt.encode(JSON.stringify(r)))]:[];return Uint8Array.from([0,97,115,109,1,0,0,0,...me(1,i),...me(2,l),...me(3,o),...me(5,A),...me(6,p),...me(7,s),...me(10,m),...a])}var Dt=["==","!=","<",">","<=",">="],Xe={"+":106,"-":107,"*":108,"/":109,"%":111,"&":113,"|":114,"^":115,"<<":116,">>":117,">>>":118,"==":70,"!=":71,"<":72,">":74,"<=":76,">=":78,popcnt:105,clz:103,ctz:104},Rt={abs:139,neg:140,ceil:141,floor:142,trunc:143,round:144,sqrt:145,"+":146,"-":147,"*":148,"/":149,min:150,max:151},Pt={ceil:103,floor:104,trunc:105,round:106,abs:224,neg:225,sqrt:227,"+":228,"-":229,"*":230,"/":231,min:232,max:233},ct=e=>e==="double"?3:2,wn={int:40,bool:40,real:42,double:43},$n={int:54,bool:54,real:56,double:57};function Ct(e,r){let i=[],n=(...y)=>i.push(...y),c=(y,...$)=>n(253,...H(y),...$),l=y=>n(..._e("int",y)),o=y=>n(y.kind==="state"?35:32,...H(y.index)),t=y=>n(y.kind==="state"?36:33,...H(y.index)),A=y=>n(34,...H(y.index)),p=y=>{let $={kind:"local",index:r.locals.length,ty:y};return r.locals.push($),$},s=(y,$)=>{o(y),l($),n(106),t(y)},m=!1,f=new Map,a=new Map,d=new Set,b=0;function h(y){return a.has(y)||a.set(y,p("v128")),a.get(y)}let G=y=>p(m?"v128":y);function w(y,$){if(m&&y==="real"){let F=_e(y,$).slice(1);c(12,...F,...F,...F,...F)}else n(..._e(y,$))}function g(y,$){if(m&&y==="real"){if(!($ in Pt))throw Error("SIMD "+$);return c(Pt[$])}if(y==="bool"||y==="int"){if(!($ in Xe))throw Error("i32 "+$);return n(Xe[$])}let F=Dt.indexOf($);if(F>=0)return n((y==="real"?91:97)+F);if(!($ in Rt))throw Error("float "+$);n(Rt[$]+(y==="real"?0:14))}let _,u=e.debug;function k(y){if(typeof y=="number"){n(..._e("double",y));return}o(y),(y.ty==="int"||y.ty==="bool")&&n(183),y.ty==="real"&&n(187)}function x(y,$,F=0,E=0,U={},R){if(u){for(let[,I]of _?.visible||[])k(I),n(16,...H(u.value));l(R??u.site(r,_,y,$,U)),k(F),k(E),n(16,...H(u.trap))}n(0)}function v(y){let $=y.test;if(u&&$.kind==="binary"&&Dt.includes($.op)){let F=p($.a.ty),E=p($.b.ty);L($.a),A(F),L($.b),A(E),g($.a.ty,$.op),n(69,4,64),x(y.t,"V3003",F,E,{op:$.op,ty:$.a.ty}),n(11)}else L($),n(69,4,64),x(y.t,"V3003"),n(11)}function O(){e.fuel&&(o(e.fuel),l(0),n(76,4,64),x(null,"V3004"),n(11),o(e.fuel),l(1),n(107),t(e.fuel))}function V(y){if(L(y.index),!y.proved){let $=p("int");A($),l(y.arr.size),n(79,4,64),x(y.index.t,"V3001",$,y.arr.size,{buffer:y.arr.name??"slice"}),n(11),o($)}}function N(y,$=!1){if(y.cached&&y.cached.addr)return o(y.cached.addr);V(y),y.arr.storage!=="byte"&&(l(ct(y.ty)),n(116)),$&&!m&&(y.addr=p("int"),A(y.addr))}function T(y){if(y.cached&&y.cached.bit)return y.cached.bit;let $=p("int");return V(y),t($),$}function S(y){o(y),l(5),n(118),l(2),n(116)}function Z(y){if(y.arr.kind==="mask"){let $=T(y);S($),n(40,2,...H(y.arr.offset)),o($),n(118),l(1),n(113);return}if(m&&a.has(y.arr))return o(a.get(y.arr));N(y),m?(c(0,4,...H(y.arr.offset+b)),A(h(y.arr))):(y.arr.storage==="byte"?n(45,0,...H(y.arr.offset)):n(wn[y.ty],ct(y.ty),...H(y.arr.offset)),y.ty==="bool"&&n(69,69))}function P(y){let{a:$,x:F}=y;if($.kind==="read"){L(F),t($.sym);return}let E=H($.arr.offset);if($.arr.kind==="mask"){let U=$.bit=T($),R=p("int");L(F),t(R),S(U),S(U),n(40,2,...E),l(1),o(U),n(116),l(-1),n(115,113),o(R),n(69,69),o(U),n(116,114,54,2,...E);return}if(m){L(F),t(h($.arr)),d.add($.arr);return}N($,y.compound),L(F),$.arr.storage==="byte"?n(58,0,...E):n($n[$.ty],ct($.ty),...E)}function D(y){L(y.x);let $=y.x.ty,F=y.ty;F==="bool"?(w($,0),g($,"!=")):F==="int"?$!=="bool"&&n(252,$==="real"?0:2):n(F==="real"?$==="double"?182:178:$==="real"?187:183)}function C({name:y,ty:$,args:F}){let[E,U,R]=F,I=M=>g($,M),J=M=>w($,M),z=M=>{if($!=="int")return I(M);let X=p("int"),K=p("int");t(K),A(X),o(K),o(X),o(K),I(M==="min"?"<":">"),n(27)};switch(L(E),y){case"floatBits":n(188);break;case"fromBits":n(190);break;case"min":case"max":L(U),z(y);break;case"clamp":L(U),z("max"),L(R),z("min");break;case"sat":J(0),I("max"),J(1),I("min");break;case"sqr":{let M=G($);A(M),o(M),I("*");break}case"mix":{let M=G($);A(M),L(U),o(M),I("-"),L(R),I("*"),I("+");break}case"smooth":{let M=G($);J(0),I("max"),J(1),I("min"),A(M),o(M),I("*"),J(3),J(2),o(M),I("*"),I("-"),I("*");break}case"fract":{let M=G($);A(M),o(M),I("floor"),I("-");break}case"abs":if($==="int"){let M=p("int");A(M),o(M),l(31),n(117,115),o(M),l(31),n(117,107)}else I(y);break;default:I(y)}}function B(y){let{a:$,b:F,left:E,right:U,len:R}=y,I=R>=4,J=I&&e.options.simd;function z(Y,ne){let Ae=p("int");return V({arr:{size:Y.size-R+1,name:Y.name+" slice"},index:ne,proved:ne.kind==="num"}),l(2),n(116),t(Ae),Ae}let M=z($,E),X=z(F,U),K=R-R%4,oe=p("int"),ae=J?[p("v128")]:Array.from({length:4},()=>p("real")),te=p("real");l(0),t(oe);function le(Y,ne){for(let[Ae,fe]of[[M,$],[X,F]])o(Ae),o(oe),n(106),ne?c(0,2,...H(fe.offset+Y)):n(42,2,...H(fe.offset+Y));ne?c(230):n(148)}if(I){for(let Y of ae)w("real",0),J&&c(19),t(Y);n(3,64),O(),ae.forEach((Y,ne)=>{o(Y),le(ne*4,J),J?c(228):n(146),t(Y)}),o(oe),l(16),n(106),A(oe),l(K*4),n(73,13,0,11);for(let Y=0;Y<4;Y++)J?(o(ae[0]),c(31,Y)):o(ae[Y]),Y%2===1&&n(146);n(146)}else w("real",0);t(te);for(let Y=0;Y<R-K;Y++)o(te),le(Y*4,!1),n(146),t(te);o(te)}function L(y){switch(y.kind){case"num":w(y.ty,y.value);break;case"dot":B(y);break;case"matrix":V(y.parts[0]),l(y.parts[1].arr.size),n(108),V(y.parts[1]),n(106);break;case"read":m&&f.has(y.sym)?o(f.get(y.sym)):(o(y.sym),m&&y.ty==="real"&&c(19));break;case"load":Z(y);break;case"unary":y.op==="-"&&y.ty==="int"?(l(0),L(y.x),n(107)):(L(y.x),y.op==="!"?n(69):y.op==="~"?(l(-1),n(115)):g(y.ty,"neg"));break;case"binary":if(L(y.a),y.op==="&&"||y.op==="||")n(4,127),y.op==="&&"?L(y.b):l(1),n(5),y.op==="||"?L(y.b):l(0),n(11);else if(u&&y.ty==="int"&&(y.op==="/"||y.op==="%")){let $=p("int"),F=p("int");A($),L(y.b),A(F),o(F),n(69),y.op==="/"&&(o($),l(-2147483648),n(70),o(F),l(-1),n(70,113,114)),n(4,64),x(y.t,"V3002",$,F,{op:y.op}),n(11),g("int",y.op)}else L(y.b),g(y.a.ty,y.op);break;case"call":{if(y.order){let $=new Map;for(let F of y.order){let E=p(y.args[F].ty);L(y.args[F]),t(E),$.set(F,E)}y.args.forEach((F,E)=>$.has(E)?o($.get(E)):L(F))}else y.args.forEach(L);n(16,...H(y.sym.index));break}case"builtin":C(y);break;case"convert":D(y);break;case"choose":L(y.test),n(4,ye[y.ty]),L(y.yes),n(5),L(y.no),n(11);break;case"match":{let $=p(y.key.ty);L(y.key),t($);for(let F of y.arms)F.pat?(o($),L(F.pat),g(y.key.ty,"=="),n(4,ye[y.ty]),L(F.value),n(5)):L(F.value);for(let F=1;F<y.arms.length;F++)n(11);break}case"count":{let $=p("int");l(0),t($),q(y.mask,F=>{o($),o(F),n(105,106),t($)}),o($);break}default:throw Error(y.kind)}}function q(y,$){let F=p("int"),E=p("int"),U=(y.size-1>>>5)*4;l(0),t(F),n(2,64,3,64),O(),o(F),n(40,2,...H(y.offset)),y.size%32&&(l(-1>>>32-y.size%32),l(-1),o(F),l(U),n(70,27,113)),t(E),$(E,F),s(F,4),o(F),l(U),n(77,13,0,11,11)}function Q(y){q(y.mask,($,F)=>{n(2,64,3,64),o($),n(69,13,1),o(F),l(3),n(116),o($),n(104,106),t(y.idx),o($),o($),l(1),n(107,113),t($),O(),ce(y.body,{cont:0,stop:3}),n(12,0,11,11)})}function ee({dest:y,value:$}){let F=e.options.simd&&!e.options.fuel,E=F?16:4,U=p("int"),R=F?y.bytes:Math.ceil(y.size/32)*4,I=!e.options.fuel&&R%(E*4)===0?4:1;function J(z,M){if(z.kind==="mask"){o(U);let X=H(z.sym.offset+M);F?c(0,4,...X):n(40,2,...X)}else z.kind==="not"?(J(z.a,M),F?c(77):(l(-1),n(115))):F&&z.kind==="&"&&z.b.kind==="not"?(J(z.a,M),J(z.b.a,M),c(79)):(J(z.a,M),J(z.b,M),F?c({"&":78,"|":80,"^":81}[z.kind]):n(Xe[z.kind]))}l(0),t(U),n(3,64),O();for(let z=0;z<I;z++){let M=E*z;o(U),J($,M);let X=H(y.offset+M);F?c(11,4,...X):n(54,2,...X)}if(o(U),l(E*I),n(106),A(U),l(R),n(73,13,0,11),y.size%32){let z=H(y.offset+(y.size-1>>>5)*4);l(0),l(0),n(40,2,...z),l(-1>>>32-y.size%32),n(113,54,2,...z)}for(let z=Math.ceil(y.size/32)*4;z<R;z+=4)l(0),l(0),n(54,2,...H(y.offset+z))}function re(y){let{plan:$,final:F}=y.reduction,{idx:E}=y,U=$.map(()=>p("v128")),R=y.end.value-(y.end.value-y.start.value)%4,I={"+":174,"-":177,"*":181,"&":78,"|":80,"^":81,"<<":171,">>":172,">>>":173,"==":55,"!=":56,"<":57,">":59,"<=":61,">=":63,min:182,max:184,abs:160};function J(z){switch(z.kind){case"slot":o(U[z.slot]);return;case"num":l(z.ty==="bool"?-z.value:z.value),c(17);return;case"read":o(z.sym),z.ty==="bool"&&(l(-1),n(108)),c(17);return;case"broadcast":Z(z),c(17);return;case"induction":o(E),c(17),c(12,0,0,0,0,1,0,0,0,2,0,0,0,3,0,0,0),c(174);return;case"load":L(z.index),z.arr.storage==="byte"?(c(92,0,...H(z.arr.offset)),c(137),c(169)):(l(2),n(116),c(0,2,...H(z.arr.offset)));return;case"unary":J(z.x),c(z.op==="-"?161:77);return;case"convert":J(z.x),c(161);return;case"quotient":{let M=p("v128");J(z.value),A(M),o(M),l(31),c(172),l(32-z.shift),c(173),c(174),l(z.shift),c(172);return}case"binary":J(z.a),z.op==="<<"||z.op===">>"||z.op===">>>"?l(z.b.value):J(z.b),c(I[z.op]);return;case"builtin":if(J(z.args[0]),z.name==="sqr"){let M=p("v128");A(M),o(M),c(181)}else z.name==="popcnt"?(c(98),c(125),c(127)):(z.args[1]&&J(z.args[1]),c(I[z.name]));return;case"choose":J(z.yes),J(z.no),J(z.test),c(82);return;default:throw Error("Missing reduction instruction "+z.kind)}}for(let{op:z,dest:M,slot:X}of $)z&&(z==="+"||z==="^"||z==="|"?l(0):o(M),c(17),t(U[X]));n(3,64);for(let{op:z,slot:M,value:X}of $)z&&o(U[M]),J(X),z&&c(I[z]),t(U[M]);o(E),l(4),n(106),A(E),l(R),n(72,13,0,11);for(let{op:z,dest:M,slot:X}of $)if(z){if(z==="min"||z==="max"){let K=U[X];for(let oe of[[1,0,3,2],[2,3,0,1]])o(K),o(K),o(K),c(13,...oe.flatMap(ae=>[0,1,2,3].map(te=>ae*4+te))),c(I[z]),t(K);o(K),c(27,0)}else{o(M);for(let K=0;K<4;K++)o(U[X]),c(27,K),n(Xe[z])}t(M)}for(let{dest:z,slot:M}of F)o(U[M]),c(27,3),t(z);return R===y.end.value}function en(y){let{idx:$}=y,{a:F,b:E,c:U,acc:R,lanes:I,blocks:J,width:z,k:M,end:X,initial:K,expose:oe,depth:ae}=y.tile,te=I===4,le=te?2:3,Y=te?19:20,ne=Array.from({length:J},()=>p("v128")),Ae=p("v128"),fe=p("int");n(3,64);for(let ve of ne)L(K),c(Y),t(ve);l(0),t(ae),n(3,64),Z(F),c(Y),t(Ae),L(E.index),l(le),n(116),t(fe);for(let[ve,Le]of ne.entries())o(Le),o(Ae),o(fe),c(0,le,...H(E.arr.offset+16*ve)),c(te?230:242),c(te?228:240),t(Le);o(ae),l(1),n(106),A(ae),l(M),n(72,13,0,11),L(U.index),l(le),n(116),t(fe);for(let[ve,Le]of ne.entries())o(fe),o(Le),c(11,le,...H(U.arr.offset+16*ve));return oe&&(o(ne.at(-1)),c(te?31:33,I-1),t(R)),o($),l(z),n(106),A($),l(X),n(72,13,0,11),X===y.end.value}function tn(y){let{idx:$,start:F,end:E,inclusive:U}=y;if(L(F),t($),y.tile&&en(y)||y.reduction&&re(y))return;let R;E.kind!=="num"&&(R=p("int"),L(E),t(R));let I=()=>R?o(R):l(E.value);if(y.vector){let J=E.value-E.value%4,z=J%8===0&&y.body.length<=12&&!e.fuel?2:1;m=!0,n(3,64),O();for(let M=0;M<z;M++){b=M*16,f=new Map,a=new Map,d=new Set,ce(y.body);for(let X of d)o($),l(2),n(116),o(h(X)),c(11,4,...H(X.offset+b))}if(o($),l(4*z),n(106),A($),l(J),n(73,13,0,11),m=!1,b=0,J===E.value)return}n(2,64,3,64),o($),I(),n(U?74:78,13,1),O(),n(2,64),ce(y.body,{cont:0,stop:2}),n(11),U&&(o($),I(),n(70,13,1)),s($,1),n(12,0,11,11)}function nn({sym:y,forward:$,test:F,margin:E,search:U,arr:R,needle:I,value:J}){function z(M){M.scalar?(L(M.scalar),c(17)):M.vector?(L(M.vector.index),l(2),n(116),c(0,2,...H(M.vector.arr.offset))):(z(M.l),z(M.r),c({"+":174,"-":177,"*":181,"&":78,"|":80,"^":81,min:182,max:184}[M.op]))}n(2,64,3,64),o(y),L(F.b),l(E),n(106,$?74:72,13,1),$||s(y,-3),o(y),l(2),n(116),U?(c(0,2,...H(R.offset)),L(I),c(17),c(55),c(83),n(13,1)):(z(J),c(11,2,...H(R.offset))),s(y,$?4:-1),n(12,0,11,11)}function ce(y,$){let F=_;for(let E of y){if(_=E,u){let U=u.site(r,E,E.t,"V0000");l(U),n(16,...H(u.step),4,64),x(E.t,null,0,0,{},U),n(11)}switch(E.kind){case"init":if(L(E.x),m){let U=p("v128");f.set(E.sym,U),t(U)}else t(E.sym);break;case"assert":v(E);break;case"set":P(E);break;case"maskset":ee(E);break;case"pair":L(E.x),L(E.y),t(E.b.sym),t(E.a.sym);break;case"discard":L(E.x),E.x.ty!=="void"&&n(26);break;case"return":E.x&&L(E.x),n(15);break;case"branch":{let U=$&&{cont:$.cont+1,stop:$.stop+1};L(E.test),E.negate&&n(69),n(4,64),ce(E.yes,U),E.no.length&&(n(5),ce(E.no,U)),n(11);break}case"while":E.sweep&&nn(E.sweep),n(2,64,3,64),L(E.test),n(69,13,1),O(),ce(E.body,{cont:0,stop:1}),n(12,0,11,11);break;case"bits":Q(E);break;case"range":tn(E);break;case"break":n(12,...H($.stop));break;case"continue":n(12,...H($.cont));break;default:throw Error("Statement "+E.kind)}}_=F}O();for(let y of r.locals.slice(0,r.params.length))y.ty==="bool"&&(o(y),n(69,69),t(y));ce(r.checked),r.ty!=="void"&&n(0),r.bodyBytes=i}function Xt(e,r){let i=e.imports.length;function n(A,p,...s){let m=e.imports.length;return e.imports.push({namespace:"debug",name:A,ty:p,params:s.map(f=>({ty:f})),index:m}),m}let c=[],l=[],o=[],t=new Map;e.debug={step:n("step","int","int"),value:n("value","void","double"),trap:n("trap","void","int","double","double"),site(A,p,s,m,f={}){s=s??p?.t??A.id;let{file:a,line:d,col:b,column:h}=s;t.has(a)||(t.set(a,o.length),o.push(a.name),l.push(Object.create(null)));let G=t.get(a);l[G][d]=(a.lines[d-1]??"").slice(0,320);let w=(p?.visible||[]).map(([g,_])=>[g,_.ty]);return c.push({fn:A.name,code:m,...A.generated?{generated:!0}:{},source:G,line:d,column:b??h,visible:w,...f})-1}};for(let A of e.funcs)A.index+=e.imports.length-i;r.debug={sites:c,files:o,lines:l},r.imports.push("debug.step","debug.value","debug.trap")}var jn=e=>Number.isFinite(e)?e:String(e),lt=(e,r)=>r==="bool"?!!e:jn(e),Ye=class extends WebAssembly.RuntimeError{constructor(r,i,n){super(n),this.name="VeyraFault",Object.assign(this,r,i)}toString(){return\`\${this.file}:\${this.line}:\${this.column}  \${this.code}  \${this.message}
+\${this.excerpt}
+\${" ".repeat(Math.max(0,Math.min(320,this.column-1)))}^\`}};function Yt({sites:e,files:r,lines:i}){let n=0,c=0,l=1/0,o=0,t,A,p=[],s=[],m;function f(h){let G=e[h];return{code:G.code,file:r[G.source],line:G.line,column:G.column,fn:G.fn,excerpt:i[G.source][G.line]}}function a({trace:h=0,step:G,line:w,file:g,skip:_=0,coverage:u=!1}={}){if(m=u?new Float64Array(e.length):void 0,!Number.isInteger(h)||h<0||h>1e4)throw RangeError("Keep between 0 and 10000 trace events.");for(let k of[G,w])if(k!=null&&(!Number.isSafeInteger(k)||k<1))throw RangeError("Lines and steps start at one.");n=0,c=h,l=G??1/0,o=_,t=w,A=g,p.length=0,s.length=0}function d(){if(!m)return[];let h=[];for(let G=0;G<e.length;G++){let w=e[G];if(w.code!=="V0000"||w.fn.startsWith("$")||w.generated)continue;let{file:g,line:_,column:u,fn:k}=f(G);h.push({id:G,file:g,line:_,column:u,fn:k,hits:m[G]})}return h}function b(){let h=s.length;return Array.from({length:h},(G,w)=>({step:n-h+w+1,...f(s[(n-h+w)%h])}))}return{watch:a,history:b,coverage:d,get steps(){return n},hooks:{step(h){let G=e[h];return m&&m[h]++,c&&(s[n%c]=h),n++,+(n===l||n>o&&t===G.line&&(!A||A===r[G.source]))},value(h){p.push(h)},trap(h,G,w){let g=e[h],_=f(h),u=Object.fromEntries(g.visible.map(([v,O],V)=>[v,lt(p[V],O)]));p.length=0;let k={step:n,locals:u},x;switch(g.code){case"V3001":k.index=G,k.length=w,k.buffer=g.buffer,x=\`Index \${G} is out of bounds for \${g.buffer} (length \${w}).\`;break;case"V3002":k.left=G,k.right=w,k.operator=g.op,x=w===0?"Integer division or remainder by zero.":"Signed integer division overflow.";break;case"V3003":x="Assertion failed.",g.op&&(k.actual=lt(G,g.ty),k.expected=lt(w,g.ty),k.operator=g.op,x=\`Assertion failed. Expected \${k.actual} \${g.op} \${k.expected}.\`);break;case"V3004":x="Execution budget exhausted.";break;default:x="Paused before statement."}throw new Ye(_,k,x)}}}}var jr=new TextEncoder;var On=new Set("if unless guard while repeat return match assert in else".split(" ")),Gn=new Set([".","..","..=","(","["]),zn=new Set([",",";",")","]",".","..","..=","["]),Vn="    ";function Fn(e){return e.line+(e.kind==="comment"?e.text.split(\`
+\`).length-1:0)}function En(e,r,i){let n=Se(r,i,!0);if(n.length!==e.length)throw Error("Formatting would change the token count");let c,l;for(let[o,t]of e.entries()){let A=n[o];if(A.kind!==t.kind||A.text!==t.text)throw Error("Formatting would change a token");if(!(t.kind==="comment"||t.kind==="end")){if(c?.text==="return"&&t.text!=="}"&&t.text!==";"&&t.line===c.line!=(A.line===l.line))throw Error("Formatting would change a return statement");c=t,l=A}}ue(r,i)}function At(e,{file:r="<source>"}={}){if(typeof e!="string")throw TypeError("Expected source text");let i={blocks:new Set,statements:new Set,prefix:new Set,ternary:new Set,top:new Set};ue(e,r,i);let n=Se(e,r,!0),c=[],l=[],o=null,t="";function A(){t&&c.push(t),t=""}for(let s of n){if(s.kind==="end")break;let m=s.text,f=o?.text,a=o?s.line-Fn(o):0,d=["}",")","]"].includes(m)?l.pop():null,b=d?.block&&f==="{";if((a>0||i.top.has(s.pos)||i.statements.has(s.pos)||d?.block&&!b||f==="{"&&i.blocks.has(o.pos)&&!b&&s.kind!=="comment")&&A(),a>1&&c.length&&c.push(""),t){let G=m==="("&&o.kind==="id"&&!On.has(f);(!(zn.has(m)||Gn.has(f)||m===":"&&!i.ternary.has(s.pos)||G||i.prefix.has(o.pos)||b)||o.kind==="comment"||s.kind==="comment")&&(t+=" ")}else{let G=a>0&&o&&["=","+","-","*","/","&&","||","|>","?","=>"].includes(f),w=l.length+(G?1:0);if(w>100)throw Error("Formatting supports up to 100 nested levels");t=Vn.repeat(w)}t+=m,(m==="{"||m==="("||m==="[")&&l.push({block:i.blocks.has(s.pos)}),o=s}A();let p=c.length?c.join(\`
+\`)+\`
+\`:"";return En(n,p,r),p}var Ln="0.1.1",Mn={int:Int32Array,bool:Int32Array,real:Float32Array,double:Float64Array},Sn=Uint8Array.of(0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,9,1,7,0,65,0,253,15,26,11);function Ze(){return WebAssembly.validate(Sn)}function Nn(e,r={}){let i={simd:!0,metadata:!0,fuel:!1,maxBytes:268435456,...r};if(!Number.isSafeInteger(i.maxBytes)||i.maxBytes<0||i.maxBytes>2147418112)throw RangeError("maxBytes must be an integer from 0 to 2,147,418,112.");if(i.fuel!=null&&typeof i.fuel!="boolean"&&(!Number.isInteger(i.fuel)||i.fuel<0||i.fuel>2147483647))throw RangeError("Invalid execution budget.");if(i.debug){if(i.metadata===!1)throw Error("Debug builds require source locations. Remove --strip.");i.simd=!1,i.optimize=!1}if(typeof e!="string"&&(!Array.isArray(e)||e.some(f=>!f||typeof f.name!="string"||typeof f.source!="string")))throw TypeError("Expected source text or an array of named source files.");let n=Array.isArray(e)?e.flatMap(({name:f,source:a})=>ue(a,f)):ue(e,i.file),c=wt(n,i),l=gt(c.defs),o=Ot(l.defs),t=kt(o.defs),A=Ft(t.defs,i);if(i.fuel&&(A.fuel={kind:"state",name:"$fuel",index:A.states.length,ty:"int",value:typeof i.fuel=="number"?i.fuel:1e5},A.states.push(A.fuel)),i.optimize!==!1)It(A);else for(let f of A.funcs)f.canTrap=!0;let p=A.arrays.reduce((f,a)=>f+(a.kind==="mask"?Math.ceil(a.size/8):a.bytes),0),m={footprint:{payload:p,alignment:A.bytes-p,pages:Math.ceil(A.bytes/65536),unused:Math.ceil(A.bytes/65536)*65536-A.bytes,globals:A.states.reduce((f,a)=>f+(a.ty==="double"?8:4),0)},packets:l.packets,tests:c.tests,version:Ln,worlds:o.worlds,compute:mt(A,t.kernels),networks:t.networks,kernels:t.kernels,memory:Math.ceil(A.bytes/65536)*65536,arrays:A.arrays,globals:A.states.map(({name:f,ty:a})=>({name:f,ty:a})),functions:A.funcs.filter(f=>f.pub).map(f=>({name:f.name,result:f.ty,params:f.params.map(a=>({name:a.id.text,type:a.ty,...a.defaultValue?{default:a.defaultValue.value}:{}}))})),imports:A.imports.map(f=>f.name),optimizations:A.optimizations};return{mod:A,manifest:m}}function Ke(e,r={}){let{mod:i,manifest:n}=Nn(e,r),{options:c}=i;c.debug&&Xt(i,n);for(let o of i.funcs)Ct(i,o);let l=Wt(i,n);if(!WebAssembly.validate(l))throw c.simd&&!Ze()?Error("This engine lacks WebAssembly SIMD support. Use simd: false."):(new WebAssembly.Module(l),Error("WebAssembly validation failed."));return{bytes:l,manifest:n}}function Tn(e){let r=WebAssembly.Module.customSections(e,"veyra")[0];return r?JSON.parse(new TextDecoder().decode(r)):null}function be(e,r={math:Math}){let i=e instanceof WebAssembly.Module?e:new WebAssembly.Module(e.bytes??e),n=e.manifest||Tn(i),c=n?.debug?Yt(n.debug):null,l=new WebAssembly.Instance(i,c?{...r,debug:c.hooks}:r),o=l.exports,t=Object.create(null);for(let p of n?.arrays??[]){let s=p.kind==="mask",m=s?Uint32Array:p.storage==="byte"?Uint8Array:Mn[p.ty];t[p.name]=new m(o.memory.buffer,p.offset,s?Math.ceil(p.size/32):p.size)}function A(p,...s){if(typeof o[p]!="function")throw Error(\`No exported function named \${p}.\`);let m=n?.functions.find(a=>a.name===p);if(m){if(s.length>m.params.length)throw Error("Too many arguments.");for(let[a,d]of m.params.entries())if(s[a]===void 0){if(d.default===void 0)throw Error(\`Missing argument \${d.name}.\`);s[a]=d.default}}let f=o[p](...s);return m?.result==="bool"?!!f:f}return{module:i,instance:l,manifest:n,exports:o,arrays:t,call:A,...c?{inspector:c}:null}}function Zt(e,r,i){let n=e?.functions.find(c=>c.name===r)?.params;return i.map((c,l)=>{let o=n?.[l]?.type;if(o==="int"||o==="bool"){if(c==="true"||c==="false")return+(c==="true");if(!/^[+-]?\\d+$/.test(c)||Number(c)<-2147483648||Number(c)>2147483647)throw Error("Expected a signed 32-bit integer, got "+c)}else if(!o&&(c==="true"||c==="false"))return+(c==="true");let t=Number(c);if(!/^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$/.test(c)||!Number.isFinite(t)||o==="real"&&!Number.isFinite(Math.fround(t)))throw Error("Expected a finite decimal value, got "+c);return t})}var Un=new TextEncoder,Qe=new TextDecoder,Hn=["number","string","boolean","void","null","undefined"];function Kt(e){let r=Hn.filter((i,n)=>e&1<<n).join(" | ");return e&64?r+"[]":r}var In={2300:"Duplicate type alias.",1002:"Unterminated string literal.",1010:"Unterminated block comment.",1108:"Return outside a function.",1124:"Expected exponent digits.",2339:"Unknown property.",2349:"Value is not callable.",2362:"Expected a numeric operand.",2365:"Operator cannot be applied to these types.",2366:"This function can finish without returning a value.",2451:"Duplicate block-scoped name.",2538:"Invalid array index type.",2554:"Incorrect argument count.",2588:"Cannot assign to a constant.",90001:"This construct needs the project TypeScript compiler."};function Qt(e){let r=be(e),i=r.arrays,n=r.exports;function c(t,A){let p=Un.encodeInto(t,i.source);if(p.read<t.length)return{code:90001,reason:"Module exceeds the 256 KiB fast-path limit.",offset:0};n.$fuel.value=12e6;try{A(p.written)}catch(m){if(!(m instanceof WebAssembly.RuntimeError))throw m;return{code:90001,reason:"Frontend budget reached.",offset:0}}let s=n.error.value;if(s){let m=Qe.decode(i.source.subarray(0,n.location.value)).length,f=s===2322?\`Type '\${Kt(n.actual.value)}' is not assignable to '\${Kt(n.wanted.value)}'.\`:In[s];return{code:s,reason:f,offset:m}}return{code:0,length:p.written}}function l(t,A="input.ts"){let p=c(t,n.check);if(p.code){let s=t.slice(0,p.offset),m={file:A,...p,line:s.split(\`
+\`).length,column:s.length-s.lastIndexOf(\`
+\`)};return{ok:!1,engine:"veyra",unsupported:p.code===90001,diagnostic:m}}return{ok:!0,engine:"veyra",code:Qe.decode(i.output.subarray(0,p.length)),tokens:n.total.value,erased:n.erased.value}}function o(t){let A=c(t,n.scan);if(A.code)return{ok:!1,...A};let p=[],s=n.total.value,m=0,f=0;for(let a=0;a<s;a++){let d=i["token.start"][a],b=i["token.end"][a];f+=Qe.decode(i.source.subarray(m,d)).length;let h=Qe.decode(i.source.subarray(d,b));p.push({text:h,start:f,end:f+h.length,kind:i["token.kind"][a]}),f+=h.length,m=b}return{ok:!0,tokens:p,marks:Array.from(i.marks.subarray(0,n.marked.value))}}return{check:l,scan:o,memory:n.memory.buffer.byteLength}}var qt=ft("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aW52b2tlGwdwcmltYXJ5HARleHByHQtkZWNsYXJhdGlvbh4FYmxvY2sfDGZ1bmN0aW9uRGVjbCAIbXV0YXRpb24hDWxvb3BTdGF0ZW1lbnQiCXN0YXRlbWVudCMFY2hlY2skCF90ZXh0T3AwJQhfdGV4dE9wMSYIX3RleHRPcDInCF90ZXh0T3AzKAhfdGV4dE9wNCkIX3RleHRPcDUqCF90ZXh0T3A2KwhfdGV4dE9wNywIX3RleHRPcDgtCF90ZXh0T3A5LglfdGV4dE9wMTAvCV90ZXh0T3AxMTAJX3RleHRPcDEyMQlfdGV4dE9wMTMyCV90ZXh0T3AxNDMJX3RleHRPcDE1NAlfdGV4dE9wMTY1CV90ZXh0T3AxNzYJX3RleHRPcDE4NwlfdGV4dE9wMTk4CV90ZXh0T3AyMDkJX3RleHRPcDIxOglfdGV4dE9wMjI7CV90ZXh0T3AyMzwJX3RleHRPcDI0PQlfdGV4dE9wMjU+CV90ZXh0T3AyNj8JX3RleHRPcDI3QAlfdGV4dE9wMjhBCV90ZXh0T3AyOUIJX3RleHRPcDMwQwlfdGV4dE9wMzFECV90ZXh0T3AzMkUJX3RleHRPcDMzRglfdGV4dE9wMzRHCV90ZXh0T3AzNUgJX3RleHRPcDM2SQlfdGV4dE9wMzdKCV90ZXh0T3AzOEsJX3RleHRPcDM5TAlfdGV4dE9wNDBNCV90ZXh0T3A0MU4JX3RleHRPcDQyTwlfdGV4dE9wNDNQCV90ZXh0T3A0NFEJX3RleHRPcDQ1UglfdGV4dE9wNDZTCV90ZXh0T3A0N1QJX3RleHRPcDQ4VQlfdGV4dE9wNDlWCV90ZXh0T3A1MFcJX3RleHRPcDUxWAlfdGV4dE9wNTJZCV90ZXh0T3A1M1oJX3RleHRPcDU0WwlfdGV4dE9wNTUAzhEFdmV5cmF7ImZvb3RwcmludCI6eyJwYXlsb2FkIjoxMzE5OTM2LCJhbGlnbm1lbnQiOjAsInBhZ2VzIjoyMSwidW51c2VkIjo1NjMyMCwiZ2xvYmFscyI6NzJ9LCJwYWNrZXRzIjpbXSwidGVzdHMiOltdLCJ2ZXJzaW9uIjoiMC4xLjEiLCJ3b3JsZHMiOltdLCJjb21wdXRlIjpbXSwibmV0d29ya3MiOltdLCJrZXJuZWxzIjpbXSwibWVtb3J5IjoxMzc2MjU2LCJhcnJheXMiOlt7Im5hbWUiOiJzb3VyY2UiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjoyNjIxNDQsIm9mZnNldCI6MCwiYnl0ZXMiOjI2MjE0NCwic3RvcmFnZSI6ImJ5dGUifSx7Im5hbWUiOiJvdXRwdXQiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjoyNjIxNDQsIm9mZnNldCI6MjYyMTQ0LCJieXRlcyI6MjYyMTQ0LCJzdG9yYWdlIjoiYnl0ZSJ9LHsibmFtZSI6InRva2VuLnN0YXJ0IiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6NDkxNTIsIm9mZnNldCI6NTI0Mjg4LCJieXRlcyI6MTk2NjA4fSx7Im5hbWUiOiJ0b2tlbi5lbmQiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo0OTE1Miwib2Zmc2V0Ijo3MjA4OTYsImJ5dGVzIjoxOTY2MDh9LHsibmFtZSI6InRva2VuLmtpbmQiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo0OTE1Miwib2Zmc2V0Ijo5MTc1MDQsImJ5dGVzIjoxOTY2MDh9LHsibmFtZSI6ImJpbmRpbmcubmFtZSIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjgxOTIsIm9mZnNldCI6MTExNDExMiwiYnl0ZXMiOjMyNzY4fSx7Im5hbWUiOiJiaW5kaW5nLnR5IiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6ODE5Miwib2Zmc2V0IjoxMTQ2ODgwLCJieXRlcyI6MzI3Njh9LHsibmFtZSI6ImJpbmRpbmcuYXJpdHkiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo4MTkyLCJvZmZzZXQiOjExNzk2NDgsImJ5dGVzIjozMjc2OH0seyJuYW1lIjoiYmluZGluZy5wYXJhbSIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjgxOTIsIm9mZnNldCI6MTIxMjQxNiwiYnl0ZXMiOjMyNzY4fSx7Im5hbWUiOiJiaW5kaW5nLmxvY2tlZCIsInR5IjoiYm9vbCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjo4MTkyLCJvZmZzZXQiOjEyNDUxODQsImJ5dGVzIjozMjc2OH0seyJuYW1lIjoicGFyYW1zIiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6ODE5Miwib2Zmc2V0IjoxMjc3OTUyLCJieXRlcyI6MzI3Njh9LHsibmFtZSI6ImFsaWFzLm5hbWUiLCJ0eSI6ImludCIsImtpbmQiOiJidWZmZXIiLCJzaXplIjoxMDI0LCJvZmZzZXQiOjEzMTA3MjAsImJ5dGVzIjo0MDk2fSx7Im5hbWUiOiJhbGlhcy50eSIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjEwMjQsIm9mZnNldCI6MTMxNDgxNiwiYnl0ZXMiOjQwOTZ9LHsibmFtZSI6Im1hcmtzIiwidHkiOiJpbnQiLCJraW5kIjoiYnVmZmVyIiwic2l6ZSI6MjU2LCJvZmZzZXQiOjEzMTg5MTIsImJ5dGVzIjoxMDI0fV0sImdsb2JhbHMiOlt7Im5hbWUiOiJsZW5ndGgiLCJ0eSI6ImludCJ9LHsibmFtZSI6InRvdGFsIiwidHkiOiJpbnQifSx7Im5hbWUiOiJjdXJzb3IiLCJ0eSI6ImludCJ9LHsibmFtZSI6ImVycm9yIiwidHkiOiJpbnQifSx7Im5hbWUiOiJsb2NhdGlvbiIsInR5IjoiaW50In0seyJuYW1lIjoid2FudGVkIiwidHkiOiJpbnQifSx7Im5hbWUiOiJhY3R1YWwiLCJ0eSI6ImludCJ9LHsibmFtZSI6InN5bWJvbHMiLCJ0eSI6ImludCJ9LHsibmFtZSI6InNjb3BlIiwidHkiOiJpbnQifSx7Im5hbWUiOiJhbGlhc2VzIiwidHkiOiJpbnQifSx7Im5hbWUiOiJhcmd1bWVudHMiLCJ0eSI6ImludCJ9LHsibmFtZSI6Imluc2lkZSIsInR5IjoiYm9vbCJ9LHsibmFtZSI6InJlc3VsdFR5cGUiLCJ0eSI6ImludCJ9LHsibmFtZSI6ImluZmVycmVkIiwidHkiOiJpbnQifSx7Im5hbWUiOiJkZXB0aCIsInR5IjoiaW50In0seyJuYW1lIjoiZXJhc2VkIiwidHkiOiJpbnQifSx7Im5hbWUiOiJtYXJrZWQiLCJ0eSI6ImludCJ9LHsibmFtZSI6IiRmdWVsIiwidHkiOiJpbnQifV0sImZ1bmN0aW9ucyI6W3sibmFtZSI6InNjYW4iLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOlt7Im5hbWUiOiJuIiwidHlwZSI6ImludCJ9XX0seyJuYW1lIjoiY2hlY2siLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOlt7Im5hbWUiOiJuIiwidHlwZSI6ImludCJ9XX1dLCJpbXBvcnRzIjpbXSwib3B0aW1pemF0aW9ucyI6W119");onmessage=({data:e})=>{let{job:r,source:i,values:n,entry:c,step:l,language:o}=e;try{if(typeof i!="string"||i.length>65536)throw RangeError("Limit the source to 65,536 characters.");if(o==="ts"){let v=Qt(qt).check(i,"module.ts");if(v.ok)return postMessage({type:"ts",code:v.code,tokens:v.tokens,erased:v.erased});let{line:O,column:V,reason:N,code:T}=v.diagnostic;return postMessage({error:\`module.ts:\${O}:\${V}   TSV\${T}
+\${N}\`,line:O,column:V})}if(r==="format"){let v=At(i);if(v.length>65536)throw RangeError("Formatted source exceeds the editor limit. Download the file and use veyra fmt.");return postMessage({type:"format",source:v})}let t=performance.now(),A=r==="step"||r==="test",p=Ke(i,{file:"main.vey",simd:Ze(),debug:A,tests:r==="test"||r==="check",maxBytes:16*1024*1024,fuel:r==="save"?!1:28e6}),s=performance.now(),{manifest:m}=p;if(r==="save")return postMessage({type:"save",bytes:p.bytes},[p.bytes.buffer]);let f=be(p),a=null,d=[],b=null,h=null,G=[],w=0,g,_=performance.now();if(r==="test"){if(!m.tests.length)throw Error('No tests in this file. Add test "sum" { assert main() == 385 }.');if(m.tests.length>100)throw Error("The playground supports up to 100 tests per file.");let v=new Map;for(let V of m.tests){let N=be(f.module);N.inspector.watch({coverage:!0});let T=V.title+(V.samples?" · "+V.samples.count+" samples, seed "+V.samples.seed:"");try{N.call(V.name),G.push({name:T,ok:!0})}catch(S){G.push({name:T,ok:!1,error:String(S)}),h=S;break}finally{for(let S of N.inspector.coverage())(!v.has(S.id)||S.hits)&&v.set(S.id,S)}}let O=[...v.values()].filter(V=>!V.hits);g={covered:v.size-O.length,total:v.size,missed:O.slice(0,15)}}else if(r!=="check"){let v=Zt(m,c,n);f.inspector&&f.inspector.watch({trace:9,step:l});try{a=f.call(c,...v)}catch(O){if(h=O,!A&&O instanceof WebAssembly.RuntimeError)try{be(Ke(i,{file:"main.vey",debug:!0,maxBytes:16777216,fuel:28e6})).call(c,...v)}catch(V){V.line&&(h=V)}}f.inspector&&(d=f.inspector.history(),w=f.inspector.steps)}let u=performance.now()-_,k=Object.fromEntries(m.globals.slice(0,80).filter(v=>v.name!=="$fuel").map(v=>[v.name,f.exports[v.name].value])),x=h?.code==="V0000";h?.locals&&(b=h.locals),postMessage({type:r,paused:x,result:a,checks:G,coverage:g,trace:d,steps:w,locals:b,globals:k,line:h?.line,column:h?.column,error:h&&!x?String(h):null,elapsed:u,compile:s-t,bytes:p.bytes.length,footprint:m.footprint,ops:m.optimizations.slice(0,48),functions:m.functions.map(v=>v.name).slice(0,100),arrays:m.arrays.slice(0,18).map(v=>({name:v.name,values:Array.from(f.arrays[v.name].subarray(0,6)),size:v.size}))})}catch(t){postMessage({error:String(t),line:t.line,column:t.column})}};})();
+`],{type:"text/javascript"})),p=new Worker(x),p.onmessage=n=>{i===T&&P(n.data)},p.onerror=()=>{c(),l("The compiler worker failed. Try a smaller program.",!0)},F=setTimeout(()=>{c(),l("The worker exceeded the five-second limit.",!0)},5e3),p.postMessage({job:e,step:a,language:d,source:r.value,entry:t("entry").value.trim()||"main",values:o})}catch(n){c(),l(String(n),!0)}}function L(e){c(),v(),y=Math.max(0,e),S.value=String(y);let a=A[y];d=a.language||"vey",r.value=a.source,r.scrollTop=r.scrollLeft=0,t("entry").value=a.entry||"main",t("args").value=a.args||"",t("summary").textContent=a.description,t("execute").textContent=d==="ts"?"Check and erase":"Run ▷",t("outtitle").textContent=d==="ts"?"JavaScript output":"Inspector",document.querySelectorAll("[data-vey]").forEach(o=>o.hidden=d!=="vey"),t("metrics").replaceChildren(),t("out").textContent="",M(),l("Ready")}function U(){L(A.findIndex(e=>e.id===location.hash.slice(1)))}S.onchange=()=>{let e=+S.value;history.replaceState(null,"","#"+A[e].id),L(e)};r.onscroll=k;r.oninput=()=>{c(),v(),M(),l("Edited"),t("metrics").replaceChildren(),t("out").textContent=""};r.onkeydown=e=>{(e.metaKey||e.ctrlKey)&&e.key==="Enter"&&(e.preventDefault(),u())};t("execute").onclick=()=>u();t("check").onclick=()=>u("check");t("format").onclick=()=>u("format");t("step").onclick=()=>u("step",m+1);t("back").onclick=()=>u("step",Math.max(1,m-1));t("test").onclick=()=>u("test");t("restore").onclick=()=>L(y);t("binary").onclick=()=>u("save");t("source").onclick=()=>w(r.value,"main."+d,"text/plain");t("cancel").onclick=()=>{T++,c(),l("Cancelled")};addEventListener("hashchange",U);addEventListener("pagehide",c);U();})();
+</script><script>(function smallMark(encoded){
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm,p
+  const xy=i=>p[i]+' '+p[i+1]
+  function shape(i,t){
+    wasm.pose(0,i,t)
+    return 'M'+xy(0)+' Q'+xy(2)+' '+xy(4)+' L'+xy(6)+' Z'
+  }
+  for(const node of document.querySelectorAll('svg[data-sails]')){
+    const trigger=node.closest('a,button')||node.parentNode
+    let busy=false
+    const play=()=>{
+      if(busy||reduced.matches||!globalThis.WebAssembly)return
+      if(!wasm){
+        const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+        wasm=new WebAssembly.Instance(new WebAssembly.Module(bytes),{math:Math}).exports
+        p=new Float32Array(wasm.memory.buffer,0,8)
+      }
+      busy=true
+      const start=performance.now(),original=node.cloneNode(true)
+      node.setAttribute('viewBox','-109.2 -134.95 213.9 213.9')
+      node.innerHTML='<path fill="#ff5429"/><path/>'
+      function step(now){
+        const t=Math.max(0,(now-start)/610)
+        if(reduced.matches||t>=1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox',original.getAttribute('viewBox'));busy=false;return
+        }
+        node.children[0].setAttribute('d',[0,1,2].map(i=>shape(i,t-.07)).join(''))
+        node.children[1].setAttribute('d',[0,1,2].map(i=>shape(i,t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter',play)
+    trigger.addEventListener('focusin',play)
+    if(node.hasAttribute('data-intro'))play()
+  }
+})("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")</script></body></html>

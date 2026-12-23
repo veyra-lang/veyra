@@ -1,0 +1,2353 @@
+// Integer and double columns. Each function returns its own scalar result.
+buffer a: int[4096]
+buffer b: int[4096]
+buffer r: int[4096]
+buffer t: int[4096]
+buffer x: double[4096]
+buffer y: double[4096]
+buffer z: double[4096]
+buffer w: double[4096]
+
+// Sum of observations
+pub fn task0() -> int {
+    var v_s: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_s += a[v_i]
+    }
+    return v_s
+}
+
+// Minimum and maximum span
+pub fn task1() -> int {
+    var v_lo: int = 0
+    var v_hi: int = 0
+    v_lo = 255
+    v_hi = 0
+    for v_i in 0..4096 {
+        v_lo = min(v_lo, a[v_i])
+        v_hi = max(v_hi, a[v_i])
+    }
+    return (v_hi - v_lo)
+}
+
+// Squared error
+pub fn task2() -> int {
+    var v_s: int = 0
+    var v_d: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_d = (a[v_i] - b[v_i])
+        v_s += (v_d * v_d)
+    }
+    return v_s
+}
+
+// Mean absolute deviation
+pub fn task3() -> int {
+    var v_s: int = 0
+    var v_avg: int = 0
+    var v_m: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_s += a[v_i]
+    }
+    v_avg = (v_s / 4096)
+    v_m = 0
+    for v_i in 0..4096 {
+        v_m += abs((a[v_i] - v_avg))
+    }
+    return v_m
+}
+
+// Most frequent byte
+pub fn task4() -> int {
+    var v_k: int = 0
+    for v_i in 0..256 {
+        r[v_i] = 0
+    }
+    for v_i in 0..4096 {
+        r[a[v_i]] += 1
+    }
+    v_k = 0
+    for v_i in 1..256 {
+        if (r[v_i] > r[v_k]) {
+            v_k = v_i
+        }
+    }
+    return v_k
+}
+
+// Online variance
+pub fn task5() -> double {
+    var v_mean: double = 0.0
+    var v_s: double = 0.0
+    var v_d: double = 0.0
+    v_mean = 0.0f64
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_d = (x[v_i] - v_mean)
+        v_mean += (v_d / double((v_i + 1)))
+        v_s += (v_d * (x[v_i] - v_mean))
+    }
+    return (v_s / 4095.0f64)
+}
+
+// Covariance
+pub fn task6() -> double {
+    var v_mx: double = 0.0
+    var v_my: double = 0.0
+    var v_s: double = 0.0
+    v_mx = 0.0f64
+    v_my = 0.0f64
+    for v_i in 0..4096 {
+        v_mx += x[v_i]
+        v_my += y[v_i]
+    }
+    v_mx /= 4096.0f64
+    v_my /= 4096.0f64
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_s += ((x[v_i] - v_mx) * (y[v_i] - v_my))
+    }
+    return (v_s / 4095.0f64)
+}
+
+// Weighted mean
+pub fn task7() -> double {
+    var v_v: double = 0.0
+    var v_mass: double = 0.0
+    v_v = 0.0f64
+    v_mass = 0.0f64
+    for v_i in 0..4096 {
+        v_mass += y[v_i]
+        v_v += (x[v_i] * y[v_i])
+    }
+    return (v_v / max(v_mass, 1e-06f64))
+}
+
+// Root mean square
+pub fn task8() -> double {
+    var v_power: double = 0.0
+    v_power = 0.0f64
+    for v_i in 0..4096 {
+        v_power += (x[v_i] * x[v_i])
+    }
+    return sqrt((v_power / 4096.0f64))
+}
+
+// Pair collision count
+pub fn task9() -> int {
+    var v_s: int = 0
+    for v_i in 0..256 {
+        r[v_i] = 0
+    }
+    v_s = 0
+    for v_i in 0..4096 {
+        v_s += r[a[v_i]]
+        r[a[v_i]] += 1
+    }
+    return v_s
+}
+
+// Population count by clearing low bits
+pub fn task10() -> int {
+    var v_count: int = 0
+    var v_v: int = 0
+    v_count = 0
+    for v_i in 0..4096 {
+        v_v = a[v_i]
+        while (v_v != 0) {
+            v_v = (v_v & (v_v - 1))
+            v_count += 1
+        }
+    }
+    return v_count
+}
+
+// Parity folding
+pub fn task11() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_v = a[v_i]
+        v_v ^= (v_v >> 4)
+        v_v ^= (v_v >> 2)
+        v_v ^= (v_v >> 1)
+        v_s += (v_v & 1)
+    }
+    return v_s
+}
+
+// Decode Gray coordinates
+pub fn task12() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_k = a[v_i]
+        v_k ^= (v_k >> 1)
+        v_k ^= (v_k >> 2)
+        v_k ^= (v_k >> 4)
+        v_s += v_k
+    }
+    return v_s
+}
+
+// Morton interleaving
+pub fn task13() -> int {
+    var v_s: int = 0
+    var v_u: int = 0
+    var v_v: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_u = a[v_i]
+        v_v = b[v_i]
+        v_u = ((v_u | (v_u << 4)) & 3855)
+        v_v = ((v_v | (v_v << 4)) & 3855)
+        v_u = ((v_u | (v_u << 2)) & 13107)
+        v_v = ((v_v | (v_v << 2)) & 13107)
+        v_u = ((v_u | (v_u << 1)) & 21845)
+        v_v = ((v_v | (v_v << 1)) & 21845)
+        v_s += (v_u | (v_v << 1))
+    }
+    return v_s
+}
+
+// Longest contiguous low-plane run
+pub fn task14() -> int {
+    var v_best: int = 0
+    var v_span: int = 0
+    v_best = 0
+    v_span = 0
+    for v_i in 0..4096 {
+        if ((a[v_i] & 1) != 0) {
+            v_span += 1
+            v_best = max(v_span, v_best)
+        } else {
+            v_span = 0
+        }
+    }
+    return v_best
+}
+
+// Pack eight threshold flags
+pub fn task15() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    v_s = 0
+    for v_j in 0..512 {
+        v_k = 0
+        for v_i in 0..8 {
+            v_k |= ((a[((v_j * 8) + v_i)] >> 7) << v_i)
+        }
+        v_s += v_k
+    }
+    return v_s
+}
+
+// Reverse bits within octets
+pub fn task16() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_v = a[v_i]
+        v_v = (((v_v & 85) << 1) | ((v_v >> 1) & 85))
+        v_v = (((v_v & 51) << 2) | ((v_v >> 2) & 51))
+        v_s += (((v_v & 15) << 4) | (v_v >> 4))
+    }
+    return v_s
+}
+
+// Hamming distance by nibble table
+pub fn task17() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    r[0] = 0
+    for v_k in 1..16 {
+        r[v_k] = (r[(v_k >> 1)] + (v_k & 1))
+    }
+    v_s = 0
+    for v_i in 0..4096 {
+        v_v = (a[v_i] ^ b[v_i])
+        v_s += (r[(v_v & 15)] + r[(v_v >> 4)])
+    }
+    return v_s
+}
+
+// Unique values in paged bitsets
+pub fn task18() -> int {
+    var v_n: int = 0
+    var v_w: int = 0
+    var v_flag: int = 0
+    for v_k in 0..16 {
+        r[v_k] = 0
+    }
+    v_n = 0
+    for v_i in 0..4096 {
+        v_w = (a[v_i] >> 4)
+        v_flag = (1 << (a[v_i] & 15))
+        if ((r[v_w] & v_flag) == 0) {
+            v_n += 1
+            r[v_w] |= v_flag
+        }
+    }
+    return v_n
+}
+
+// Byte transition edges
+pub fn task19() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    var v_k: int = 0
+    v_s = 0
+    for v_j in 1..4096 {
+        v_v = ((a[v_j] << 1) | (a[(v_j - 1)] >> 7))
+        v_k = ((v_v ^ a[v_j]) & 255)
+        v_k = (v_k - ((v_k >> 1) & 85))
+        v_k = ((v_k & 51) + ((v_k >> 2) & 51))
+        v_s += ((v_k + (v_k >> 4)) & 15)
+    }
+    return v_s
+}
+
+// Sort blocks by insertion
+pub fn task20() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    var v_k: int = 0
+    v_s = 0
+    for v_j in 0..64 {
+        for v_i in 0..64 {
+            v_v = a[((v_j * 64) + v_i)]
+            v_k = v_i
+            while ((v_k > 0) && (r[(v_k - 1)] > v_v)) {
+                r[v_k] = r[(v_k - 1)]
+                v_k -= 1
+            }
+            r[v_k] = v_v
+        }
+        for v_i in 0..64 {
+            v_s += (r[v_i] * (v_i + 1))
+        }
+    }
+    return v_s
+}
+
+// Counting sort with rank checksum
+pub fn task21() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    for v_i in 0..256 {
+        r[v_i] = 0
+    }
+    for v_i in 0..4096 {
+        r[a[v_i]] += 1
+    }
+    v_s = 0
+    v_k = 1
+    for v_i in 0..256 {
+        for v_j in 0..r[v_i] {
+            v_s += (v_i * v_k)
+            v_k += 1
+        }
+    }
+    return v_s
+}
+
+// Shell sort
+pub fn task22() -> int {
+    var v_gap: int = 0
+    var v_value: int = 0
+    var v_k: int = 0
+    var v_s: int = 0
+    for v_i in 0..1024 {
+        r[v_i] = a[v_i]
+    }
+    v_gap = 512
+    while (v_gap > 0) {
+        for v_i in v_gap..1024 {
+            v_value = r[v_i]
+            v_k = v_i
+            while ((v_k >= v_gap) && (r[(v_k - v_gap)] > v_value)) {
+                r[v_k] = r[(v_k - v_gap)]
+                v_k -= v_gap
+            }
+            r[v_k] = v_value
+        }
+        v_gap = (v_gap / 2)
+    }
+    v_s = 0
+    for v_i in 0..1024 {
+        v_s += (r[v_i] * v_i)
+    }
+    return v_s
+}
+
+// Binary lower bound
+pub fn task23() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    var v_l: int = 0
+    var v_h: int = 0
+    var v_q: int = 0
+    r[0] = 0
+    for v_i in 1..4096 {
+        r[v_i] = (r[(v_i - 1)] + (a[v_i] & 3))
+    }
+    v_s = 0
+    for v_j in 0..512 {
+        v_v = (b[v_j] * 24)
+        v_l = 0
+        v_h = 4096
+        while (v_l < v_h) {
+            v_q = ((v_l + v_h) / 2)
+            if (r[v_q] < v_v) {
+                v_l = (v_q + 1)
+            } else {
+                v_h = v_q
+            }
+        }
+        v_s += v_l
+    }
+    return v_s
+}
+
+// Two-way merge
+pub fn task24() -> int {
+    var v_p: int = 0
+    var v_q: int = 0
+    var v_s: int = 0
+    r[0] = 0
+    t[0] = 0
+    for v_i in 1..2048 {
+        r[v_i] = (r[(v_i - 1)] + (a[v_i] & 3))
+        t[v_i] = (t[(v_i - 1)] + (b[v_i] & 3))
+    }
+    v_p = 0
+    v_q = 0
+    v_s = 0
+    for v_k in 0..4096 {
+        if ((v_q >= 2048) || ((v_p < 2048) && (r[v_p] <= t[v_q]))) {
+            v_s += (r[v_p] * (v_k & 63))
+            v_p += 1
+        } else {
+            v_s += (t[v_q] * (v_k & 63))
+            v_q += 1
+        }
+    }
+    return v_s
+}
+
+// Stable two-bin partition
+pub fn task25() -> int {
+    var v_k: int = 0
+    var v_s: int = 0
+    v_k = 0
+    for v_i in 0..4096 {
+        if (a[v_i] < 128) {
+            r[v_k] = a[v_i]
+            v_k += 1
+        }
+    }
+    for v_i in 0..4096 {
+        if (a[v_i] >= 128) {
+            r[v_k] = a[v_i]
+            v_k += 1
+        }
+    }
+    v_s = 0
+    for v_i in 0..4096 {
+        v_s += (r[v_i] * (v_i & 31))
+    }
+    return v_s
+}
+
+// Streaming top eight
+pub fn task26() -> int {
+    var v_v: int = 0
+    var v_k: int = 0
+    var v_s: int = 0
+    for v_i in 0..8 {
+        r[v_i] = (-1)
+    }
+    for v_i in 0..4096 {
+        v_v = ((a[v_i] * 256) + b[v_i])
+        if (v_v > r[7]) {
+            v_k = 7
+            while ((v_k > 0) && (v_v > r[(v_k - 1)])) {
+                r[v_k] = r[(v_k - 1)]
+                v_k -= 1
+            }
+            r[v_k] = v_v
+        }
+    }
+    v_s = 0
+    for v_rank in 0..8 {
+        v_s += r[v_rank]
+    }
+    return v_s
+}
+
+// Nearest neighbour on a number line
+pub fn task27() -> int {
+    var v_s: int = 0
+    var v_d: int = 0
+    v_s = 0
+    for v_j in 0..128 {
+        v_d = 256
+        for v_i in 0..512 {
+            v_d = min(v_d, abs((a[v_i] - b[v_j])))
+        }
+        v_s += v_d
+    }
+    return v_s
+}
+
+// First match for each search key
+pub fn task28() -> int {
+    var v_s: int = 0
+    var v_i: int = 0
+    v_s = 0
+    for v_j in 0..128 {
+        v_i = 0
+        while ((v_i < 512) && (a[v_i] != b[v_j])) {
+            v_i += 1
+        }
+        v_s += v_i
+    }
+    return v_s
+}
+
+// Tournament selection
+pub fn task29() -> int {
+    var v_n: int = 0
+    var v_p: int = 0
+    var v_q: int = 0
+    for v_i in 0..4096 {
+        r[v_i] = v_i
+    }
+    v_n = 4096
+    while (v_n > 1) {
+        v_n = (v_n / 2)
+        for v_i in 0..v_n {
+            v_p = r[(v_i * 2)]
+            v_q = r[((v_i * 2) + 1)]
+            if (((a[v_p] * 3) + b[v_p]) >= ((a[v_q] * 3) + b[v_q])) {
+                r[v_i] = v_p
+            } else {
+                r[v_i] = v_q
+            }
+        }
+    }
+    return r[0]
+}
+
+// Run-length encoder size
+pub fn task30() -> int {
+    var v_prev: int = 0
+    var v_span: int = 0
+    var v_size: int = 0
+    var v_v: int = 0
+    v_prev = (-1)
+    v_span = 0
+    v_size = 0
+    for v_i in 0..4096 {
+        v_v = (a[v_i] >> 6)
+        if ((v_prev != v_v) || (v_span == 255)) {
+            v_size += 2
+            v_span = 0
+        }
+        v_span += 1
+        v_prev = v_v
+    }
+    return v_size
+}
+
+// Expand short runs
+pub fn task31() -> int {
+    var v_p: int = 0
+    var v_s: int = 0
+    v_p = 0
+    for v_i in 0..512 {
+        for v_j in 0..(1 + (b[v_i] & 7)) {
+            r[v_p] = a[v_i]
+            v_p += 1
+        }
+    }
+    v_s = 0
+    for v_k in 0..v_p {
+        v_s += (r[v_k] * (v_k & 15))
+    }
+    return v_s
+}
+
+// Delta decode byte stream
+pub fn task32() -> int {
+    var v_v: int = 0
+    var v_s: int = 0
+    v_v = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_v = ((v_v + a[v_i]) & 255)
+        v_s += v_v
+    }
+    return v_s
+}
+
+// UTF-8 leading-byte classes
+pub fn task33() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_v = a[v_i]
+        if (v_v < 128) {
+            v_s += 1
+        } else {
+            if ((v_v >= 194) && (v_v <= 223)) {
+                v_s += 2
+            } else {
+                if ((v_v >= 224) && (v_v <= 239)) {
+                    v_s += 3
+                } else {
+                    if ((v_v >= 240) && (v_v <= 244)) {
+                        v_s += 4
+                    }
+                }
+            }
+        }
+    }
+    return v_s
+}
+
+// Bracket depth and missing closes
+pub fn task34() -> int {
+    var v_depth: int = 0
+    var v_peak: int = 0
+    var v_k: int = 0
+    v_depth = 0
+    v_peak = 0
+    for v_i in 0..4096 {
+        v_k = (a[v_i] & 15)
+        if (v_k < 3) {
+            v_depth += 1
+        } else {
+            if (v_k < 6) {
+                v_depth = max(0, (v_depth - 1))
+            }
+        }
+        v_peak = max(v_peak, v_depth)
+    }
+    return ((v_peak * 4097) + v_depth)
+}
+
+// Longest text line
+pub fn task35() -> int {
+    var v_k: int = 0
+    var v_best: int = 0
+    v_k = 0
+    v_best = 0
+    for v_i in 0..4096 {
+        if ((a[v_i] & 31) == 10) {
+            v_best = max(v_k, v_best)
+            v_k = 0
+        } else {
+            v_k += 1
+        }
+    }
+    return max(v_k, v_best)
+}
+
+// ASCII case folding
+pub fn task36() -> int {
+    var v_s: int = 0
+    var v_ch: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_ch = a[v_i]
+        if ((v_ch >= 97) && (v_ch <= 122)) {
+            v_ch -= 32
+        }
+        v_s += v_ch
+    }
+    return v_s
+}
+
+// Normalize line endings
+pub fn task37() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    var v_v: int = 0
+    v_s = 0
+    v_k = 0
+    while (v_k < 4096) {
+        v_v = (a[v_k] & 31)
+        if (v_v == 13) {
+            v_v = 10
+            if (((v_k + 1) < 4096) && ((a[(v_k + 1)] & 31) == 10)) {
+                v_k += 1
+            }
+        }
+        v_s += v_v
+        v_k += 1
+    }
+    return v_s
+}
+
+// Count separators outside quotes
+pub fn task38() -> int {
+    var v_inside: int = 0
+    var v_s: int = 0
+    var v_ch: int = 0
+    v_inside = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_ch = (a[v_i] & 63)
+        if (v_ch == 34) {
+            v_inside = (1 - v_inside)
+        }
+        if ((v_ch == 44) && (v_inside == 0)) {
+            v_s += 1
+        }
+    }
+    return v_s
+}
+
+// Count ASCII word starts
+pub fn task39() -> int {
+    var v_word: int = 0
+    var v_n: int = 0
+    var v_v: int = 0
+    v_word = 0
+    v_n = 0
+    for v_i in 0..4096 {
+        v_v = (a[v_i] & 127)
+        if (((v_v >= 65) && (v_v <= 90)) || ((v_v >= 97) && (v_v <= 122))) {
+            if (v_word == 0) {
+                v_n += 1
+            }
+            v_word = 1
+        } else {
+            v_word = 0
+        }
+    }
+    return v_n
+}
+
+// Cheapest monotone grid path
+pub fn task40() -> int {
+    r[0] = a[0]
+    for v_i in 1..64 {
+        r[v_i] = (r[(v_i - 1)] + a[v_i])
+    }
+    for v_j in 1..64 {
+        r[0] += a[(v_j * 64)]
+        for v_k in 1..64 {
+            r[v_k] = (min(r[v_k], r[(v_k - 1)]) + a[((v_j * 64) + v_k)])
+        }
+    }
+    return r[63]
+}
+
+// Levenshtein distance
+pub fn task41() -> int {
+    var v_old: int = 0
+    var v_swap: int = 0
+    var v_diff: int = 0
+    for v_j in 0..129 {
+        r[v_j] = v_j
+    }
+    for v_i in 1..129 {
+        v_old = r[0]
+        r[0] = v_i
+        for v_j in 1..129 {
+            v_swap = r[v_j]
+            v_diff = 0
+            if (a[(v_i - 1)] != b[(v_j - 1)]) {
+                v_diff = 1
+            }
+            r[v_j] = min((r[(v_j - 1)] + 1), min((v_swap + 1), (v_old + v_diff)))
+            v_old = v_swap
+        }
+    }
+    return r[128]
+}
+
+// Longest common subsequence
+pub fn task42() -> int {
+    var v_old: int = 0
+    var v_v: int = 0
+    for v_i in 0..129 {
+        r[v_i] = 0
+    }
+    for v_i in 0..128 {
+        v_old = 0
+        for v_j in 1..129 {
+            v_v = r[v_j]
+            if ((a[v_i] % 16) == (b[(v_j - 1)] % 16)) {
+                r[v_j] = (v_old + 1)
+            } else {
+                r[v_j] = max(r[v_j], r[(v_j - 1)])
+            }
+            v_old = v_v
+        }
+    }
+    return r[128]
+}
+
+// Zero-one knapsack
+pub fn task43() -> int {
+    var v_weight: int = 0
+    var v_k: int = 0
+    for v_i in 0..257 {
+        r[v_i] = 0
+    }
+    for v_j in 0..96 {
+        v_weight = (1 + (a[v_j] & 31))
+        v_k = 256
+        while (v_k >= v_weight) {
+            r[v_k] = max(r[v_k], (r[(v_k - v_weight)] + b[v_j]))
+            v_k -= 1
+        }
+    }
+    return r[256]
+}
+
+// Increasing subsequence length
+pub fn task44() -> int {
+    var v_k: int = 0
+    v_k = 0
+    for v_i in 0..256 {
+        r[v_i] = 1
+        for v_j in 0..v_i {
+            if (a[v_i] > a[v_j]) {
+                r[v_i] = max(r[v_i], (r[v_j] + 1))
+            }
+        }
+        v_k = max(v_k, r[v_i])
+    }
+    return v_k
+}
+
+// Breadth-first search depths
+pub fn task45() -> int {
+    var v_start: int = 0
+    var v_end: int = 0
+    var v_s: int = 0
+    var v_v: int = 0
+    for v_i in 0..64 {
+        r[v_i] = (-1)
+    }
+    r[0] = 0
+    t[0] = 0
+    v_start = 0
+    v_end = 1
+    v_s = 0
+    while (v_start < v_end) {
+        v_v = t[v_start]
+        v_start += 1
+        for v_k in 0..64 {
+            if ((a[((v_v * 64) + v_k)] < 19) && (r[v_k] < 0)) {
+                r[v_k] = (r[v_v] + 1)
+                t[v_end] = v_k
+                v_end += 1
+                v_s += r[v_k]
+            }
+        }
+    }
+    return v_s
+}
+
+// All-pairs shortest paths
+pub fn task46() -> int {
+    var v_p: int = 0
+    var v_s: int = 0
+    for v_i in 0..1024 {
+        r[v_i] = (a[v_i] + 1)
+    }
+    for v_i in 0..32 {
+        r[(v_i * 33)] = 0
+    }
+    for v_k in 0..32 {
+        for v_i in 0..32 {
+            for v_j in 0..32 {
+                v_p = ((v_i * 32) + v_j)
+                r[v_p] = min(r[v_p], (r[((v_i * 32) + v_k)] + r[((v_k * 32) + v_j)]))
+            }
+        }
+    }
+    v_s = 0
+    for v_i in 0..1024 {
+        v_s += r[v_i]
+    }
+    return v_s
+}
+
+// Dijkstra on a dense graph
+pub fn task47() -> int {
+    var v_s: int = 0
+    var v_best: int = 0
+    var v_v: int = 0
+    for v_i in 0..64 {
+        r[v_i] = 100000
+        t[v_i] = 0
+    }
+    r[0] = 0
+    v_s = 0
+    for v_j in 0..64 {
+        v_best = 100001
+        v_v = 0
+        for v_k in 0..64 {
+            if ((t[v_k] == 0) && (r[v_k] < v_best)) {
+                v_v = v_k
+                v_best = r[v_k]
+            }
+        }
+        v_s += v_best
+        t[v_v] = 1
+        for v_k in 0..64 {
+            r[v_k] = min(r[v_k], ((v_best + a[((v_v * 64) + v_k)]) + 1))
+        }
+    }
+    return v_s
+}
+
+// Minimum spanning tree cost
+pub fn task48() -> int {
+    var v_s: int = 0
+    var v_v: int = 0
+    var v_best: int = 0
+    for v_i in 0..64 {
+        r[v_i] = 500
+        t[v_i] = 0
+    }
+    r[0] = 0
+    v_s = 0
+    for v_j in 0..64 {
+        v_v = 0
+        v_best = 501
+        for v_i in 0..64 {
+            if ((t[v_i] == 0) && (r[v_i] < v_best)) {
+                v_best = r[v_i]
+                v_v = v_i
+            }
+        }
+        v_s += v_best
+        t[v_v] = 1
+        for v_i in 0..64 {
+            r[v_i] = min(r[v_i], a[((min(v_i, v_v) * 64) + max(v_i, v_v))])
+        }
+    }
+    return v_s
+}
+
+// Matrix-chain multiplication cost
+pub fn task49() -> int {
+    var v_j: int = 0
+    var v_value: int = 0
+    var v_c: int = 0
+    for v_i in 0..32 {
+        r[((32 * v_i) + v_i)] = 0
+    }
+    for v_size in 1..32 {
+        for v_i in 0..(32 - v_size) {
+            v_j = (v_i + v_size)
+            v_value = 1000000000
+            for v_k in v_i..v_j {
+                v_c = (((a[v_i] + 1) * (a[(v_k + 1)] + 1)) * (a[(v_j + 1)] + 1))
+                v_value = min(v_value, ((r[((32 * v_i) + v_k)] + r[((32 * (v_k + 1)) + v_j)]) + v_c))
+            }
+            r[((32 * v_i) + v_j)] = v_value
+        }
+    }
+    return r[31]
+}
+
+// 3 × 3 Gaussian blur
+pub fn task50() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    var v_mid: int = 0
+    var v_up: int = 0
+    var v_down: int = 0
+    v_s = 0
+    for v_j in 1..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            v_mid = ((a[(v_k - 1)] + (2 * a[v_k])) + a[(v_k + 1)])
+            v_up = ((a[(v_k - 65)] + (2 * a[(v_k - 64)])) + a[(v_k - 63)])
+            v_down = ((a[(v_k + 63)] + (2 * a[(v_k + 64)])) + a[(v_k + 65)])
+            v_s += ((((2 * v_mid) + v_up) + v_down) / 16)
+        }
+    }
+    return v_s
+}
+
+// Sobel edge magnitude
+pub fn task51() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    var v_dx: int = 0
+    var v_dy: int = 0
+    v_s = 0
+    for v_j in 1..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            v_dx = (((((a[(v_k - 63)] + (2 * a[(v_k + 1)])) + a[(v_k + 65)]) - a[(v_k - 65)]) - (2 * a[(v_k - 1)])) - a[(v_k + 63)])
+            v_dy = (((((a[(v_k + 63)] + (2 * a[(v_k + 64)])) + a[(v_k + 65)]) - a[(v_k - 65)]) - (2 * a[(v_k - 64)])) - a[(v_k - 63)])
+            v_s += (abs(v_dx) + abs(v_dy))
+        }
+    }
+    return v_s
+}
+
+// Cross-shaped median filter
+pub fn task52() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    var v_temp: int = 0
+    v_s = 0
+    for v_j in 1..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            r[0] = a[v_k]
+            r[1] = a[(v_k - 1)]
+            r[2] = a[(v_k + 1)]
+            r[3] = a[(v_k - 64)]
+            r[4] = a[(v_k + 64)]
+            for v_p in 0..3 {
+                for v_q in (v_p + 1)..5 {
+                    if (r[v_p] > r[v_q]) {
+                        v_temp = r[v_p]
+                        r[v_p] = r[v_q]
+                        r[v_q] = v_temp
+                    }
+                }
+            }
+            v_s += r[2]
+        }
+    }
+    return v_s
+}
+
+// Morphological gradient
+pub fn task53() -> int {
+    var v_s: int = 0
+    var v_i: int = 0
+    var v_lo: int = 0
+    var v_hi: int = 0
+    var v_p: int = 0
+    v_s = 0
+    for v_row in 1..63 {
+        for v_col in 1..63 {
+            v_i = ((v_row * 64) + v_col)
+            v_lo = 255
+            v_hi = 0
+            for v_j in 0..3 {
+                v_p = ((v_i + (v_j * 64)) - 65)
+                for v_k in 0..3 {
+                    v_lo = min(v_lo, a[(v_p + v_k)])
+                    v_hi = max(v_hi, a[(v_p + v_k)])
+                }
+            }
+            v_s += (v_hi - v_lo)
+        }
+    }
+    return v_s
+}
+
+// Alpha compositing
+pub fn task54() -> int {
+    var v_s: int = 0
+    var v_alpha: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_alpha = (v_i & 255)
+        v_s += ((((a[v_i] * v_alpha) + (b[v_i] * (255 - v_alpha))) + 127) / 255)
+    }
+    return v_s
+}
+
+// Error diffusion dithering
+pub fn task55() -> int {
+    var v_count: int = 0
+    var v_k: int = 0
+    var v_v: int = 0
+    var v_diff: int = 0
+    for v_i in 0..4096 {
+        r[v_i] = a[v_i]
+    }
+    v_count = 0
+    for v_j in 0..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            v_v = 0
+            if (r[v_k] > 127) {
+                v_v = 255
+                v_count += 1
+            }
+            v_diff = (r[v_k] - v_v)
+            r[(v_k + 1)] += ((v_diff * 7) >> 4)
+            r[(v_k + 63)] += ((v_diff * 3) >> 4)
+            r[(v_k + 64)] += ((v_diff * 5) >> 4)
+            r[(v_k + 65)] += (v_diff >> 4)
+        }
+    }
+    return v_count
+}
+
+// RGB to luminance
+pub fn task56() -> int {
+    var v_s: int = 0
+    var v_j: int = 0
+    v_s = 0
+    for v_i in 0..1365 {
+        v_j = (3 * v_i)
+        v_s += ((((77 * a[v_j]) + (150 * a[(v_j + 1)])) + (29 * a[(v_j + 2)])) >> 8)
+    }
+    return v_s
+}
+
+// Integral image and box sums
+pub fn task57() -> int {
+    var v_v: int = 0
+    var v_k: int = 0
+    var v_s: int = 0
+    for v_j in 0..64 {
+        v_v = 0
+        for v_i in 0..64 {
+            v_k = ((v_j * 64) + v_i)
+            v_v += a[v_k]
+            r[v_k] = v_v
+            if (v_j > 0) {
+                r[v_k] += r[(v_k - 64)]
+            }
+        }
+    }
+    v_s = 0
+    for v_j in 7..64 {
+        for v_i in 7..64 {
+            v_k = ((v_j * 64) + v_i)
+            v_s += (((r[v_k] - r[(v_k - 7)]) - r[(v_k - 448)]) + r[(v_k - 455)])
+        }
+    }
+    return v_s
+}
+
+// Histogram equalization
+pub fn task58() -> int {
+    var v_total: int = 0
+    var v_s: int = 0
+    for v_i in 0..256 {
+        r[v_i] = 0
+    }
+    for v_i in 0..4096 {
+        r[a[v_i]] += 1
+    }
+    v_total = 0
+    for v_i in 0..256 {
+        v_total += r[v_i]
+        t[v_i] = ((v_total * 255) >> 12)
+    }
+    v_s = 0
+    for v_i in 0..4096 {
+        v_s += t[a[v_i]]
+    }
+    return v_s
+}
+
+// Subpixel translation
+pub fn task59() -> double {
+    var v_s: double = 0.0
+    var v_p: int = 0
+    var v_a0: double = 0.0
+    var v_a1: double = 0.0
+    v_s = 0.0f64
+    for v_j in 0..63 {
+        for v_i in 0..63 {
+            v_p = ((64 * v_j) + v_i)
+            v_a0 = (x[v_p] + ((x[(v_p + 1)] - x[v_p]) * 0.35f64))
+            v_a1 = (x[(v_p + 64)] + ((x[(v_p + 65)] - x[(v_p + 64)]) * 0.35f64))
+            v_s += (v_a0 + ((v_a1 - v_a0) * 0.67f64))
+        }
+    }
+    return v_s
+}
+
+// Symplectic spring step
+pub fn task60() -> double {
+    var v_s: double = 0.0
+    var v_v: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_v = (y[v_i] - (x[v_i] * 0.1f64))
+        z[v_i] = (x[v_i] + (v_v * 0.016f64))
+        v_s += z[v_i]
+    }
+    return v_s
+}
+
+// Verlet chain with damping
+pub fn task61() -> double {
+    var v_total: double = 0.0
+    var v_acceleration: double = 0.0
+    v_total = 0.0f64
+    for v_i in 1..4095 {
+        v_acceleration = ((x[(v_i - 1)] + x[(v_i + 1)]) - (2.0f64 * x[v_i]))
+        z[v_i] = ((x[v_i] + ((x[v_i] - y[v_i]) * 0.935f64)) + (v_acceleration * 0.012f64))
+        v_total += z[v_i]
+    }
+    return v_total
+}
+
+// Softened pairwise gravity
+pub fn task62() -> double {
+    var v_s: double = 0.0
+    var v_force: double = 0.0
+    var v_dx: double = 0.0
+    var v_dy: double = 0.0
+    var v_d: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..96 {
+        v_force = 0.0f64
+        for v_j in 0..96 {
+            v_dx = (x[v_j] - x[v_i])
+            v_dy = (y[v_j] - y[v_i])
+            v_d = (((v_dx * v_dx) + (v_dy * v_dy)) + 0.001f64)
+            v_force += (v_dx / (v_d * sqrt(v_d)))
+        }
+        v_s += (v_force * v_force)
+    }
+    return v_s
+}
+
+// Pendulum with a cubic restoring term
+pub fn task63() -> double {
+    var v_total: double = 0.0
+    var v_p: double = 0.0
+    var v_v: double = 0.0
+    v_total = 0.0f64
+    for v_i in 0..128 {
+        v_p = x[v_i]
+        v_v = y[v_i]
+        for v_j in 0..80 {
+            v_v -= (0.02f64 * (v_p - (((v_p * v_p) * v_p) / 6.0f64)))
+            v_p += (0.02f64 * v_v)
+        }
+        v_total += v_p
+    }
+    return v_total
+}
+
+// One-dimensional collision impulses
+pub fn task64() -> double {
+    var v_s: double = 0.0
+    var v_gap: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..4095 {
+        v_gap = (x[v_i] - x[(v_i + 1)])
+        if ((v_gap < 0.025f64) && (v_gap > (-0.025f64)) && (y[v_i] > y[(v_i + 1)])) {
+            v_s += (((y[v_i] - y[(v_i + 1)]) * 1.9f64) / ((x[v_i] + x[(v_i + 1)]) + 0.01f64))
+        }
+    }
+    return v_s
+}
+
+// Finite difference wave equation
+pub fn task65() -> double {
+    var v_s: double = 0.0
+    var v_k: int = 0
+    var v_lap: double = 0.0
+    v_s = 0.0f64
+    for v_j in 1..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            v_lap = ((((x[(v_k - 1)] + x[(v_k + 1)]) + x[(v_k - 64)]) + x[(v_k + 64)]) - (4.0f64 * x[v_k]))
+            z[v_k] = (((2.0f64 * x[v_k]) - y[v_k]) + (0.15f64 * v_lap))
+            v_s += (z[v_k] * z[v_k])
+        }
+    }
+    return v_s
+}
+
+// Heat relaxation in place
+pub fn task66() -> double {
+    var v_k: int = 0
+    var v_s: double = 0.0
+    for v_i in 0..4096 {
+        z[v_i] = x[v_i]
+    }
+    for v_passNo in 0..4 {
+        for v_i in 1..63 {
+            for v_j in 1..63 {
+                v_k = ((v_i * 64) + v_j)
+                z[v_k] = (0.25f64 * (((z[(v_k - 1)] + z[(v_k + 1)]) + z[(v_k - 64)]) + z[(v_k + 64)]))
+            }
+        }
+    }
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_s += z[v_i]
+    }
+    return v_s
+}
+
+// Rigid body moment of inertia
+pub fn task67() -> double {
+    var v_mass: double = 0.0
+    var v_mean: double = 0.0
+    var v_centre: double = 0.0
+    var v_s: double = 0.0
+    var v_dist: double = 0.0
+    v_mass = 0.0f64
+    v_mean = 0.0f64
+    for v_i in 0..4096 {
+        v_mass += x[v_i]
+        v_mean += (x[v_i] * y[v_i])
+    }
+    v_centre = (v_mean / max(1e-06f64, v_mass))
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_dist = (y[v_i] - v_centre)
+        v_s += ((v_dist * v_dist) * x[v_i])
+    }
+    return v_s
+}
+
+// Runge-Kutta logistic trajectories
+pub fn task68() -> double {
+    var v_total: double = 0.0
+    var v_p: double = 0.0
+    var v_h: double = 0.0
+    var v_a0: double = 0.0
+    var v_a1: double = 0.0
+    var v_a2: double = 0.0
+    var v_a3: double = 0.0
+    v_total = 0.0f64
+    for v_i in 0..256 {
+        v_p = x[v_i]
+        v_h = 0.03f64
+        for v_j in 0..32 {
+            v_a0 = (v_p * (1.0f64 - v_p))
+            v_a1 = ((v_p + ((0.5f64 * v_h) * v_a0)) * ((1.0f64 - v_p) - ((0.5f64 * v_h) * v_a0)))
+            v_a2 = ((v_p + ((0.5f64 * v_h) * v_a1)) * ((1.0f64 - v_p) - ((0.5f64 * v_h) * v_a1)))
+            v_a3 = ((v_p + (v_h * v_a2)) * ((1.0f64 - v_p) - (v_h * v_a2)))
+            v_p += ((v_h / 6.0f64) * (((v_a0 + (2.0f64 * v_a1)) + (2.0f64 * v_a2)) + v_a3))
+        }
+        v_total += v_p
+    }
+    return v_total
+}
+
+// Quadratic drag with ground bounce
+pub fn task69() -> double {
+    var v_total: double = 0.0
+    var v_p: double = 0.0
+    var v_v: double = 0.0
+    v_total = 0.0f64
+    for v_i in 0..256 {
+        v_p = x[v_i]
+        v_v = y[v_i]
+        for v_j in 0..96 {
+            v_v -= ((9.81f64 + ((0.15f64 * v_v) * abs(v_v))) * 0.016f64)
+            v_p += (v_v * 0.016f64)
+            if (v_p < 0.0f64) {
+                v_p = (-v_p)
+                v_v = ((-v_v) * 0.75f64)
+            }
+        }
+        v_total += v_p
+    }
+    return v_total
+}
+
+// Box overlap count
+pub fn task70() -> int {
+    var v_s: int = 0
+    v_s = 0
+    for v_i in 0..2048 {
+        if ((abs((a[v_i] - a[(v_i + 2048)])) < 31) && (abs((b[v_i] - b[(v_i + 2048)])) < 47)) {
+            v_s += 1
+        }
+    }
+    return v_s
+}
+
+// Points inside a disk
+pub fn task71() -> int {
+    var v_s: int = 0
+    var v_u: int = 0
+    var v_v: int = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_u = (a[v_i] - 122)
+        v_v = (b[v_i] - 139)
+        if (((v_u * v_u) + (v_v * v_v)) <= (72 * 72)) {
+            v_s += 1
+        }
+    }
+    return v_s
+}
+
+// Signed distance to a capsule
+pub fn task72() -> double {
+    var v_s: double = 0.0
+    var v_dx: double = 0.0
+    var v_dy: double = 0.0
+    var v_d: double = 0.0
+    var v_ux: double = 0.0
+    var v_uy: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_dx = (x[v_i] - 0.18f64)
+        v_dy = (y[v_i] - 0.32f64)
+        v_d = max(0.0f64, min(1.0f64, (((0.53f64 * v_dx) + (0.4f64 * v_dy)) / 0.4409f64)))
+        v_ux = (v_dx - (v_d * 0.53f64))
+        v_uy = (v_dy - (v_d * 0.4f64))
+        v_s += (sqrt(((v_ux * v_ux) + (v_uy * v_uy))) - 0.07f64)
+    }
+    return v_s
+}
+
+// Signed area of a polygon
+pub fn task73() -> double {
+    var v_s: double = 0.0
+    var v_j: int = 0
+    v_s = 0.0f64
+    v_j = 4095
+    for v_i in 0..4096 {
+        v_s += ((x[v_j] * y[v_i]) - (y[v_j] * x[v_i]))
+        v_j = v_i
+    }
+    return (v_s * 0.5f64)
+}
+
+// Polyline arc length
+pub fn task74() -> double {
+    var v_s: double = 0.0
+    var v_u: double = 0.0
+    var v_v: double = 0.0
+    v_s = 0.0f64
+    for v_i in 1..4096 {
+        v_u = (x[v_i] - x[(v_i - 1)])
+        v_v = (y[v_i] - y[(v_i - 1)])
+        v_s += sqrt(((v_u * v_u) + (v_v * v_v)))
+    }
+    return v_s
+}
+
+// Exposed faces in a voxel chunk
+pub fn task75() -> int {
+    var v_s: int = 0
+    v_s = 0
+    for v_k in 0..4096 {
+        if (a[v_k] >= 128) {
+            if (((v_k % 16) == 0) || (a[(v_k - 1)] < 128)) {
+                v_s += 1
+            }
+            if (((v_k % 16) == 15) || (a[(v_k + 1)] < 128)) {
+                v_s += 1
+            }
+            if (((v_k % 256) < 16) || (a[(v_k - 16)] < 128)) {
+                v_s += 1
+            }
+            if (((v_k % 256) >= 240) || (a[(v_k + 16)] < 128)) {
+                v_s += 1
+            }
+            if ((v_k < 256) || (a[(v_k - 256)] < 128)) {
+                v_s += 1
+            }
+            if ((v_k >= 3840) || (a[(v_k + 256)] < 128)) {
+                v_s += 1
+            }
+        }
+    }
+    return v_s
+}
+
+// 3D six-neighbour stencil
+pub fn task76() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    v_s = 0
+    for v_h in 1..15 {
+        for v_j in 1..15 {
+            for v_i in 1..15 {
+                v_k = (((256 * v_h) + (16 * v_j)) + v_i)
+                v_s += abs((((((((6 * a[v_k]) - a[(v_k - 1)]) - a[(v_k + 1)]) - a[(v_k - 16)]) - a[(v_k + 16)]) - a[(v_k - 256)]) - a[(v_k + 256)]))
+            }
+        }
+    }
+    return v_s
+}
+
+// Height map from vertical occupancy
+pub fn task77() -> int {
+    var v_s: int = 0
+    var v_h: int = 0
+    v_s = 0
+    for v_j in 0..256 {
+        v_h = 15
+        while ((v_h >= 0) && (a[(v_j + (256 * v_h))] < 236)) {
+            v_h -= 1
+        }
+        v_s += (v_h + 1)
+    }
+    return v_s
+}
+
+// Depth buffer occlusion test
+pub fn task78() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    for v_j in 0..256 {
+        r[v_j] = 256
+    }
+    v_s = 0
+    for v_i in 0..4096 {
+        v_k = a[v_i]
+        if (b[v_i] < r[v_k]) {
+            r[v_k] = b[v_i]
+            v_s += 1
+        }
+    }
+    return v_s
+}
+
+// Point-in-polygon ray crossing
+pub fn task79() -> int {
+    var v_s: int = 0
+    var v_odd: int = 0
+    var v_j: int = 0
+    var v_cross: double = 0.0
+    v_s = 0
+    for v_k in 0..128 {
+        v_odd = 0
+        v_j = 63
+        for v_i in 0..64 {
+            if ((y[v_i] > y[(v_k + 64)]) != (y[v_j] > y[(v_k + 64)])) {
+                v_cross = ((((x[v_j] - x[v_i]) * (y[(v_k + 64)] - y[v_i])) / (y[v_j] - y[v_i])) + x[v_i])
+                if (x[(v_k + 64)] < v_cross) {
+                    v_odd = (1 - v_odd)
+                }
+            }
+            v_j = v_i
+        }
+        v_s += v_odd
+    }
+    return v_s
+}
+
+// Dense matrix-vector product
+pub fn task80() -> double {
+    var v_s: double = 0.0
+    var v_v: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..64 {
+        v_v = 0.0f64
+        for v_j in 0..64 {
+            v_v += (x[((v_i * 64) + v_j)] * y[v_j])
+        }
+        v_s += v_v
+    }
+    return v_s
+}
+
+// 32 by 32 matrix product
+pub fn task81() -> double {
+    var v_s: double = 0.0
+    var v_v: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..32 {
+        for v_j in 0..32 {
+            v_v = 0.0f64
+            for v_k in 0..32 {
+                v_v += (x[((v_i * 32) + v_k)] * y[((v_k * 32) + v_j)])
+            }
+            z[((v_i * 32) + v_j)] = v_v
+        }
+    }
+    for v_i in 0..1024 {
+        v_s += (z[v_i] * z[v_i])
+    }
+    return v_s
+}
+
+// L2 normalization
+pub fn task82() -> double {
+    var v_power: double = 0.0
+    var v_length: double = 0.0
+    var v_total: double = 0.0
+    v_power = 0.0f64
+    for v_i in 0..4096 {
+        v_power += (x[v_i] * x[v_i])
+    }
+    v_length = sqrt((v_power + 1e-05f64))
+    v_total = 0.0f64
+    for v_i in 0..4096 {
+        z[v_i] = (x[v_i] / v_length)
+        v_total += z[v_i]
+    }
+    return v_total
+}
+
+// Layer normalization with gain
+pub fn task83() -> double {
+    var v_s: double = 0.0
+    var v_avg: double = 0.0
+    var v_var0: double = 0.0
+    var v_dif: double = 0.0
+    var v_scale: double = 0.0
+    v_s = 0.0f64
+    for v_j in 0..64 {
+        v_avg = 0.0f64
+        v_var0 = 0.0f64
+        for v_i in 0..64 {
+            v_avg += x[((v_j * 64) + v_i)]
+        }
+        v_avg /= 64.0f64
+        for v_i in 0..64 {
+            v_dif = (x[((v_j * 64) + v_i)] - v_avg)
+            v_var0 += (v_dif * v_dif)
+        }
+        v_scale = (1.0f64 / sqrt((1e-05f64 + (v_var0 / 64.0f64))))
+        for v_i in 0..64 {
+            v_s += (((x[((v_j * 64) + v_i)] - v_avg) * y[v_i]) * v_scale)
+        }
+    }
+    return v_s
+}
+
+// Hard sigmoid activation
+pub fn task84() -> double {
+    var v_total: double = 0.0
+    v_total = 0.0f64
+    for v_i in 0..4096 {
+        v_total += max(0.0f64, min(1.0f64, ((1.8f64 * x[v_i]) - 0.4f64)))
+    }
+    return v_total
+}
+
+// Symmetric per-row quantization
+pub fn task85() -> int {
+    var v_total: int = 0
+    var v_peak: double = 0.0
+    var v_scale: double = 0.0
+    v_total = 0
+    for v_i in 0..64 {
+        v_peak = 1e-05f64
+        for v_k in 0..64 {
+            v_peak = max(v_peak, abs((x[((v_i * 64) + v_k)] - 0.5f64)))
+        }
+        v_scale = (127.0f64 / v_peak)
+        for v_k in 0..64 {
+            v_total += int(((x[((v_i * 64) + v_k)] - 0.5f64) * v_scale))
+        }
+    }
+    return v_total
+}
+
+// Least squares gradient step
+pub fn task86() -> double {
+    var v_slope: double = 0.0
+    var v_bias: double = 0.0
+    var v_dm: double = 0.0
+    var v_db: double = 0.0
+    var v_err: double = 0.0
+    v_slope = 0.0f64
+    v_bias = 0.0f64
+    for v_j in 0..12 {
+        v_dm = 0.0f64
+        v_db = 0.0f64
+        for v_i in 0..1024 {
+            v_err = (((v_slope * x[v_i]) + v_bias) - y[v_i])
+            v_dm += (v_err * x[v_i])
+            v_db += v_err
+        }
+        v_slope -= (v_dm * 0.00025f64)
+        v_bias -= (v_db * 0.00025f64)
+    }
+    return (v_slope + v_bias)
+}
+
+// K-means assignment
+pub fn task87() -> double {
+    var v_s: double = 0.0
+    var v_best: double = 0.0
+    var v_dx: double = 0.0
+    var v_dy: double = 0.0
+    v_s = 0.0f64
+    for v_j in 8..1024 {
+        v_best = 4.0f64
+        for v_i in 0..8 {
+            v_dx = (x[v_j] - x[v_i])
+            v_dy = (y[v_j] - y[v_i])
+            v_best = min(v_best, ((v_dx * v_dx) + (v_dy * v_dy)))
+        }
+        v_s += v_best
+    }
+    return v_s
+}
+
+// Pairwise cosine similarities
+pub fn task88() -> double {
+    var v_total: double = 0.0
+    var v_ab: double = 0.0
+    var v_aa: double = 0.0
+    var v_bb: double = 0.0
+    var v_u: double = 0.0
+    var v_v: double = 0.0
+    v_total = 0.0f64
+    for v_j in 0..64 {
+        v_ab = 0.0f64
+        v_aa = 0.0f64
+        v_bb = 0.0f64
+        for v_i in 0..64 {
+            v_u = x[((v_j * 64) + v_i)]
+            v_v = y[((v_j * 64) + v_i)]
+            v_ab += (v_u * v_v)
+            v_aa += (v_u * v_u)
+            v_bb += (v_v * v_v)
+        }
+        v_total += (v_ab / sqrt(((v_aa * v_bb) + 1e-05f64)))
+    }
+    return v_total
+}
+
+// Positive linear attention head
+pub fn task89() -> double {
+    var v_s: double = 0.0
+    var v_num: double = 0.0
+    var v_den: double = 0.0
+    for v_k in 0..16 {
+        z[v_k] = 0.0f64
+        w[v_k] = 0.0f64
+    }
+    for v_j in 0..128 {
+        for v_i in 0..16 {
+            z[v_i] += (x[((v_j * 16) + v_i)] * y[v_j])
+            w[v_i] += x[((v_j * 16) + v_i)]
+        }
+    }
+    v_s = 0.0f64
+    for v_j in 0..128 {
+        v_num = 0.0f64
+        v_den = 0.0f64
+        for v_i in 0..16 {
+            v_num += (y[((v_j * 16) + v_i)] * z[v_i])
+            v_den += (y[((v_j * 16) + v_i)] * w[v_i])
+        }
+        v_s += (v_num / (v_den + 1e-05f64))
+    }
+    return v_s
+}
+
+// Moving average with rolling sum
+pub fn task90() -> int {
+    var v_total: int = 0
+    var v_s: int = 0
+    v_total = 0
+    v_s = 0
+    for v_i in 0..4096 {
+        v_s += a[v_i]
+        if (v_i >= 32) {
+            v_s -= a[(v_i - 32)]
+        }
+        v_total += (v_s >> 5)
+    }
+    return v_total
+}
+
+// Eight-tap FIR filter
+pub fn task91() -> double {
+    var v_s: double = 0.0
+    var v_v: double = 0.0
+    v_s = 0.0f64
+    for v_i in 7..4096 {
+        v_v = 0.0f64
+        for v_j in 0..8 {
+            v_v += (x[(v_i - v_j)] * y[v_j])
+        }
+        v_s += (v_v * v_v)
+    }
+    return v_s
+}
+
+// First-order high pass
+pub fn task92() -> double {
+    var v_last: double = 0.0
+    var v_s: double = 0.0
+    v_last = 0.0f64
+    v_s = 0.0f64
+    for v_i in 1..4096 {
+        v_last = (0.98f64 * ((v_last + x[v_i]) - x[(v_i - 1)]))
+        v_s += abs(v_last)
+    }
+    return v_s
+}
+
+// Autocorrelation lag bank
+pub fn task93() -> double {
+    var v_s: double = 0.0
+    var v_q: double = 0.0
+    v_s = 0.0f64
+    for v_lag in 1..33 {
+        v_q = 0.0f64
+        for v_i in v_lag..1024 {
+            v_q += (x[v_i] * x[(v_i - v_lag)])
+        }
+        v_s += (v_q * v_q)
+    }
+    return v_s
+}
+
+// Matched-filter peak
+pub fn task94() -> double {
+    var v_best: double = 0.0
+    var v_v: double = 0.0
+    v_best = 0.0f64
+    for v_i in 0..512 {
+        v_v = 0.0f64
+        for v_j in 0..64 {
+            v_v += (x[(v_i + v_j)] * y[v_j])
+        }
+        v_best = max(v_best, v_v)
+    }
+    return v_best
+}
+
+// Haar multiscale detail energy
+pub fn task95() -> double {
+    var v_n: int = 0
+    var v_s: double = 0.0
+    var v_diff: double = 0.0
+    for v_i in 0..4096 {
+        z[v_i] = x[v_i]
+    }
+    v_n = 4096
+    v_s = 0.0f64
+    while (v_n > 1) {
+        v_n = (v_n / 2)
+        for v_j in 0..v_n {
+            v_diff = (z[(2 * v_j)] - z[((2 * v_j) + 1)])
+            v_s += (v_diff * v_diff)
+            z[v_j] = ((z[(2 * v_j)] + z[((2 * v_j) + 1)]) * 0.5f64)
+        }
+    }
+    return v_s
+}
+
+// Local peak detection
+pub fn task96() -> int {
+    var v_n: int = 0
+    v_n = 0
+    for v_i in 1..4095 {
+        if ((a[v_i] > a[(v_i - 1)]) && (a[v_i] > a[(v_i + 1)]) && (a[v_i] > 160)) {
+            v_n += 1
+        }
+    }
+    return v_n
+}
+
+// Envelope follower
+pub fn task97() -> double {
+    var v_env: double = 0.0
+    var v_s: double = 0.0
+    var v_inp: double = 0.0
+    v_env = 0.0f64
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_inp = abs((x[v_i] - 0.5f64))
+        if (v_inp > v_env) {
+            v_env += (0.4f64 * (v_inp - v_env))
+        } else {
+            v_env += (0.02f64 * (v_inp - v_env))
+        }
+        v_s += v_env
+    }
+    return v_s
+}
+
+// Soft clipper
+pub fn task98() -> double {
+    var v_s: double = 0.0
+    var v_u: double = 0.0
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_u = ((x[v_i] * 4.0f64) - 2.0f64)
+        v_s += (v_u / (1.0f64 + abs(v_u)))
+    }
+    return v_s
+}
+
+// Second-order recursive filter
+pub fn task99() -> double {
+    var v_d1: double = 0.0
+    var v_d2: double = 0.0
+    var v_s: double = 0.0
+    var v_v: double = 0.0
+    v_d1 = 0.0f64
+    v_d2 = 0.0f64
+    v_s = 0.0f64
+    for v_i in 0..4096 {
+        v_v = ((0.25f64 * x[v_i]) + v_d1)
+        v_d1 = (((0.125f64 * x[v_i]) - (0.31f64 * v_v)) + v_d2)
+        v_d2 = ((0.0625f64 * x[v_i]) - (0.19f64 * v_v))
+        v_s += (v_v * v_v)
+    }
+    return v_s
+}
+
+// Sieve of Eratosthenes
+pub fn task100() -> int {
+    var v_n: int = 0
+    var v_count: int = 0
+    var v_j: int = 0
+    v_n = (3800 + a[0])
+    for v_i in 0..v_n {
+        r[v_i] = 1
+    }
+    v_count = 0
+    for v_i in 2..v_n {
+        if (r[v_i] != 0) {
+            v_count += 1
+            v_j = (v_i * v_i)
+            while (v_j < v_n) {
+                r[v_j] = 0
+                v_j += v_i
+            }
+        }
+    }
+    return v_count
+}
+
+// Direct-mapped cache misses
+pub fn task101() -> int {
+    var v_misses: int = 0
+    var v_slot: int = 0
+    for v_k in 0..32 {
+        r[v_k] = (-1)
+    }
+    v_misses = 0
+    for v_i in 0..4096 {
+        v_slot = (a[v_i] & 31)
+        if (r[v_slot] != a[v_i]) {
+            r[v_slot] = a[v_i]
+            v_misses += 1
+        }
+    }
+    return v_misses
+}
+
+// Round-robin scheduler
+pub fn task102() -> int {
+    var v_s: int = 0
+    var v_clock: int = 0
+    var v_q: int = 0
+    v_s = 0
+    v_clock = 0
+    for v_i in 0..128 {
+        r[v_i] = (a[v_i] + 1)
+    }
+    for v_j in 0..32 {
+        for v_i in 0..128 {
+            if (r[v_i] > 0) {
+                v_q = min(8, r[v_i])
+                v_clock += v_q
+                r[v_i] -= v_q
+                if (r[v_i] == 0) {
+                    v_s += v_clock
+                }
+            }
+        }
+    }
+    return v_s
+}
+
+// Fenwick tree prefix queries
+pub fn task103() -> int {
+    var v_k: int = 0
+    var v_s: int = 0
+    for v_i in 0..1025 {
+        r[v_i] = 0
+    }
+    for v_i in 0..1024 {
+        v_k = (v_i + 1)
+        while (v_k <= 1024) {
+            r[v_k] += a[v_i]
+            v_k += (v_k & (-v_k))
+        }
+    }
+    v_s = 0
+    for v_i in 0..1024 {
+        v_k = ((4 * b[v_i]) + 1)
+        while (v_k > 0) {
+            v_s += r[v_k]
+            v_k -= (v_k & (-v_k))
+        }
+    }
+    return v_s
+}
+
+// Disjoint-set union with path halving
+pub fn task104() -> int {
+    var v_components: int = 0
+    var v_p: int = 0
+    var v_q: int = 0
+    for v_i in 0..256 {
+        r[v_i] = v_i
+    }
+    v_components = 256
+    for v_k in 0..512 {
+        v_p = a[v_k]
+        v_q = b[v_k]
+        while (v_p != r[v_p]) {
+            r[v_p] = r[r[v_p]]
+            v_p = r[v_p]
+        }
+        while (v_q != r[v_q]) {
+            r[v_q] = r[r[v_q]]
+            v_q = r[v_q]
+        }
+        if (v_p != v_q) {
+            r[v_p] = v_q
+            v_components -= 1
+        }
+    }
+    return v_components
+}
+
+// Aligned arena packing
+pub fn task105() -> int {
+    var v_offset: int = 0
+    var v_size: int = 0
+    v_offset = 0
+    for v_j in 0..4096 {
+        v_size = (1 << (b[v_j] & 7))
+        v_offset = (((v_offset + v_size) - 1) & (-v_size))
+        v_offset += (a[v_j] + 1)
+    }
+    return v_offset
+}
+
+// Linear probing table
+pub fn task106() -> int {
+    var v_probes: int = 0
+    var v_key: int = 0
+    var v_p: int = 0
+    for v_i in 0..2048 {
+        r[v_i] = (-1)
+    }
+    v_probes = 0
+    for v_j in 0..1536 {
+        v_key = ((256 * a[v_j]) + b[v_j])
+        v_p = (v_key & 2047)
+        while ((r[v_p] >= 0) && (r[v_p] != v_key)) {
+            v_p = ((v_p + 1) & 2047)
+            v_probes += 1
+        }
+        r[v_p] = v_key
+    }
+    return v_probes
+}
+
+// Binary heap insertion
+pub fn task107() -> int {
+    var v_steps: int = 0
+    var v_k: int = 0
+    var v_p: int = 0
+    v_steps = 0
+    for v_i in 0..4096 {
+        v_k = v_i
+        while (v_k > 0) {
+            v_p = ((v_k - 1) / 2)
+            if (r[v_p] <= a[v_i]) {
+                break
+            }
+            r[v_k] = r[v_p]
+            v_k = v_p
+            v_steps += 1
+        }
+        r[v_k] = a[v_i]
+    }
+    return v_steps
+}
+
+// Busy interval coverage
+pub fn task108() -> int {
+    var v_active: int = 0
+    var v_peak: int = 0
+    for v_i in 0..512 {
+        r[v_i] = 0
+    }
+    for v_i in 0..2048 {
+        r[a[v_i]] += 1
+        r[((a[v_i] + b[v_i]) + 1)] -= 1
+    }
+    v_active = 0
+    v_peak = 0
+    for v_i in 0..512 {
+        v_active += r[v_i]
+        v_peak = max(v_peak, v_active)
+    }
+    return v_peak
+}
+
+// Token bucket admissions
+pub fn task109() -> int {
+    var v_tokens: int = 0
+    var v_accepted: int = 0
+    v_tokens = 1024
+    v_accepted = 0
+    for v_i in 0..4096 {
+        v_tokens = min(1024, (v_tokens + (b[v_i] >> 1)))
+        if (v_tokens >= a[v_i]) {
+            v_tokens -= a[v_i]
+            v_accepted += 1
+        }
+    }
+    return v_accepted
+}
+
+// Binary cellular automaton step
+pub fn task110() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    var v_n: int = 0
+    var v_alive: int = 0
+    v_s = 0
+    for v_j in 1..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            v_n = 0
+            for v_y0 in 0..3 {
+                for v_x0 in 0..3 {
+                    v_n += (a[(((v_k - 65) + (64 * v_y0)) + v_x0)] & 1)
+                }
+            }
+            v_alive = (a[v_k] & 1)
+            v_n -= v_alive
+            if ((v_n == 3) || ((v_n == 2) && (v_alive == 1))) {
+                v_s += 1
+            }
+        }
+    }
+    return v_s
+}
+
+// Conway-style sandpile redistribution
+pub fn task111() -> int {
+    var v_s: int = 0
+    var v_k: int = 0
+    for v_i in 0..4096 {
+        r[v_i] = (a[v_i] & 7)
+    }
+    v_s = 0
+    for v_j in 1..63 {
+        for v_i in 1..63 {
+            v_k = ((v_j * 64) + v_i)
+            if (r[v_k] > 3) {
+                r[v_k] -= 4
+                r[(v_k - 64)] += 1
+                r[(v_k + 64)] += 1
+                r[(v_k - 1)] += 1
+                r[(v_k + 1)] += 1
+                v_s += 1
+            }
+        }
+    }
+    return v_s
+}
+
+// Inventory reorder policy
+pub fn task112() -> int {
+    var v_stock: int = 0
+    var v_cost: int = 0
+    var v_demand: int = 0
+    var v_lost: int = 0
+    v_stock = 340
+    v_cost = 0
+    for v_i in 0..4096 {
+        if (v_stock < 56) {
+            v_stock += 200
+            v_cost += 20
+        }
+        v_demand = (a[v_i] & 63)
+        v_lost = max(0, (v_demand - v_stock))
+        v_stock = max(0, (v_stock - v_demand))
+        v_cost += ((v_lost * 5) + (v_stock / 16))
+    }
+    return v_cost
+}
+
+// Reservoir spill and discharge
+pub fn task113() -> double {
+    var v_level: double = 0.0
+    var v_spill: double = 0.0
+    v_level = 0.25f64
+    v_spill = 0.0f64
+    for v_i in 0..4096 {
+        v_level += (0.12f64 * x[v_i])
+        v_spill += max(0.0f64, (v_level - 1.0f64))
+        v_level = max(0.0f64, (min(v_level, 1.0f64) - (y[v_i] * 0.1f64)))
+    }
+    return (v_spill + v_level)
+}
+
+// Traffic cellular rule
+pub fn task114() -> int {
+    var v_moves: int = 0
+    var v_k: int = 0
+    for v_i in 0..1024 {
+        r[v_i] = (a[v_i] & 1)
+    }
+    v_moves = 0
+    for v_j in 0..12 {
+        for v_i in 0..1024 {
+            t[v_i] = 0
+        }
+        for v_i in 0..1024 {
+            if (r[v_i] == 1) {
+                v_k = ((v_i + 1) & 1023)
+                if (r[v_k] == 0) {
+                    t[v_k] = 1
+                    v_moves += 1
+                } else {
+                    t[v_i] = 1
+                }
+            }
+        }
+        for v_i in 0..1024 {
+            r[v_i] = t[v_i]
+        }
+    }
+    return v_moves
+}
+
+// PID tracking controller
+pub fn task115() -> double {
+    var v_value: double = 0.0
+    var v_prior: double = 0.0
+    var v_integral: double = 0.0
+    var v_total: double = 0.0
+    var v_diff: double = 0.0
+    v_value = 0.0f64
+    v_prior = 0.0f64
+    v_integral = 0.0f64
+    v_total = 0.0f64
+    for v_i in 0..4096 {
+        v_diff = (x[v_i] - v_value)
+        v_integral = max((-1.0f64), min((v_integral + v_diff), 1.0f64))
+        v_value += (((0.17f64 * v_diff) + (0.006f64 * v_integral)) + (0.03f64 * (v_diff - v_prior)))
+        v_prior = v_diff
+        v_total += (v_diff * v_diff)
+    }
+    return v_total
+}
+
+// Bresenham line rasterization
+pub fn task116() -> int {
+    var v_s: int = 0
+    var v_x0: int = 0
+    var v_y0: int = 0
+    var v_dx: int = 0
+    var v_dy: int = 0
+    var v_err: int = 0
+    var v_twice: int = 0
+    v_s = 0
+    for v_i in 0..256 {
+        v_x0 = 0
+        v_y0 = 0
+        v_dx = a[v_i]
+        v_dy = (-b[v_i])
+        v_err = (v_dx + v_dy)
+        while ((v_x0 < v_dx) || (v_y0 < (-v_dy))) {
+            v_twice = (2 * v_err)
+            if (v_twice >= v_dy) {
+                v_err += v_dy
+                v_x0 += 1
+            }
+            if (v_twice <= v_dx) {
+                v_err += v_dx
+                v_y0 += 1
+            }
+            v_s += (v_x0 ^ v_y0)
+        }
+    }
+    return v_s
+}
+
+// Greedy delivery tour
+pub fn task117() -> int {
+    var v_s: int = 0
+    var v_curr: int = 0
+    var v_nearest: int = 0
+    var v_chosen: int = 0
+    var v_dist: int = 0
+    for v_i in 0..96 {
+        r[v_i] = 0
+    }
+    v_s = 0
+    v_curr = 0
+    r[0] = 1
+    for v_j in 1..96 {
+        v_nearest = 1000
+        v_chosen = 0
+        for v_k in 0..96 {
+            if (r[v_k] == 0) {
+                v_dist = (abs((a[v_curr] - a[v_k])) + abs((b[v_curr] - b[v_k])))
+                if (v_dist < v_nearest) {
+                    v_nearest = v_dist
+                    v_chosen = v_k
+                }
+            }
+        }
+        r[v_chosen] = 1
+        v_curr = v_chosen
+        v_s += v_nearest
+    }
+    return v_s
+}
+
+// Particle lifetime recycling
+pub fn task118() -> int {
+    var v_n: int = 0
+    v_n = 0
+    for v_i in 0..2048 {
+        r[v_i] = a[v_i]
+    }
+    for v_j in 0..16 {
+        for v_i in 0..2048 {
+            r[v_i] -= 9
+            if (r[v_i] < 0) {
+                r[v_i] += (b[v_i] + 16)
+                v_n += 1
+            }
+        }
+    }
+    return v_n
+}
+
+// Capacity-constrained bin packing
+pub fn task119() -> int {
+    var v_used: int = 0
+    var v_size: int = 0
+    var v_j: int = 0
+    v_used = 0
+    for v_i in 0..384 {
+        v_size = (1 + (a[v_i] & 127))
+        v_j = 0
+        while ((v_j < v_used) && ((r[v_j] + v_size) > 256)) {
+            v_j += 1
+        }
+        if (v_j == v_used) {
+            r[v_j] = 0
+            v_used += 1
+        }
+        r[v_j] += v_size
+    }
+    return v_used
+}

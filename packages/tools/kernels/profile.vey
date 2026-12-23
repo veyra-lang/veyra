@@ -1,0 +1,39 @@
+// Each sample is attributed to one leaf. A bottom-up pass charges
+// the whole interval to its ancestors without traversing each stack.
+const CAP=256
+field node[CAP] { parent:int,children:int,self:double,total:double }
+field sample[4096] { frame:int, micros:double }
+buffer queue:int[CAP]
+state micros=0.0f64
+pub fn ingest(n:int){
+    for i in 0..n {
+        let k=sample[i].frame
+        node[k].self+=sample[i].micros
+        micros+=sample[i].micros
+    }
+}
+pub fn rollup(n:int)->bool{
+    var tail=0 var head=0
+    for i in 0..n {
+        node[i].total=node[i].self
+        node[i].children=0
+    }
+    for i in 0..n {
+        let p=node[i].parent
+        if p>=0 {node[p].children+=1}
+    }
+    for i in 0..n {
+        if node[i].children==0 {queue[tail]=i tail+=1}
+    }
+    while head<tail {
+        let k=queue[head]
+        head+=1
+        let p=node[k].parent
+        if p>=0 {
+            node[p].total+=node[k].total
+            node[p].children-=1
+            if node[p].children==0 {queue[tail]=p tail+=1}
+        }
+    }
+    return head==n
+}

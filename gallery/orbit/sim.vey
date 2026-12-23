@@ -1,0 +1,72 @@
+// Restricted gravity in simulation units. The cores follow prescribed paths.
+// Tracer stars respond to both cores but do not pull on each other.
+const N = 131_072
+const GM = 12_500.0
+const SOFT2 = 49.0
+field star[N] { x: real, y: real, z: real, vx: real, vy: real, vz: real, tone: real }
+state seed = 1933
+state time = 0.0
+state cx = 0.0
+state cy = 0.0
+state reach = 95.0
+state gravity = 1.0
+
+fn rand() -> real {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return real(seed >>> 8) * (1.0 / 16777216.0)
+}
+
+pub fn centres(dt: real) {
+    time += dt
+    cx = reach * cos(0.103 * time + 0.41)
+    cy = 53.0 * sin(0.103 * time + 0.41)
+}
+
+pub fn reset(radius: real) {
+    time = 0.0
+    reach = radius
+    seed = 1933
+    centres(0.0)
+    each s in star {
+        let side = s.index < N/2 ? 1.0 : -1.0
+        let outer = s.index % 7 == 0
+        let r = 2.0 + (outer ? 98.0 : 77.0) * pow(rand(), 1.63)
+        let a = real(s.index % 3) * tau / 3.0 + 2.24 * log(1.0 + r * .19) + (rand()+rand()-1.0) * .78
+        let angle = outer ? rand()*tau : a
+        let x = cos(angle)*r
+        let y = sin(angle)*r
+        let tilt = side * 0.51
+        let q = r*r + SOFT2
+        let omega = sqrt(GM / (q * sqrt(q)))
+        s.x = side*cx + x
+        s.y = side*cy + y * cos(tilt)
+        s.z = y * sin(tilt) + (rand()+rand()+rand()-1.5) * (outer ? 15.0 : 5.0)
+        s.vx = -y*omega - side*reach*.103*sin(.41)
+        s.vy = x*omega * cos(tilt) + side*53.0*.103*cos(.41)
+        s.vz = x*omega * sin(tilt)
+        s.tone = side * (0.28 + .72 * rand())
+    }
+}
+
+// Symplectic Euler. dt is small and fixed in the convergence test.
+pub kernel fn step(dt: real) {
+    each p in star {
+        let x1 = cx - p.x
+        let x2 = -cx - p.x
+        let y1 = cy - p.y
+        let y2 = -cy - p.y
+        let sq = SOFT2 + sqr(p.z)
+        let r1 = sqr(x1) + sqr(y1) + sq
+        let r2 = sqr(x2) + sqr(y2) + sq
+        let a = GM * gravity / (r1 * sqrt(r1))
+        let b = GM * gravity / (r2 * sqrt(r2))
+        p.vx += (x1*a + x2*b) * dt
+        p.vy += (y1*a + y2*b) * dt
+        p.vz -= p.z * (a+b) * dt
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z += p.vz * dt
+    }
+}

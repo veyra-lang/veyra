@@ -1,0 +1,147 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nYldVOBEFqkbzBti249gnGVPT2NSvSM9teqLJ13VhlI='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wire room case study · Veyra</title><meta name="description" content="Try a WebRTC echo or an in-tab channel. Measure TCP, UDP, HTTP and WebSocket on your machine."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/case/link.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Wire room case study · Veyra"><meta property="og:description" content="Try a WebRTC echo or an in-tab channel. Measure TCP, UDP, HTTP and WebSocket on your machine."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.case{padding:42px 0 75px}.trail{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:12px;margin-bottom:37px}.case .top{display:grid;grid-template-columns:42% 56%;gap:2%;align-items:center;margin-bottom:52px}.case .top img{width:100%;height:auto;border-radius:4px}.case .top h1{font-size:clamp(48px,5vw,81px)}.case .intro{max-width:38ch}.case .top .row{margin-top:22px;gap:23px}
+.case .numbers{display:grid;grid-template-columns:repeat(4,1fr);margin:38px 0;border-block:1px solid var(--hair);padding:24px 0;gap:23px}
+.numbers b{font:500 clamp(20px,2.2vw,34px)/1.2 var(--mono);display:block}.numbers small{font-size:14px;color:var(--sub)}
+.case .body{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8%}
+.case h2{font-size:clamp(27px,2.2vw,35px);margin:30px 0 14px}
+.case .body p{margin:0 0 17px;line-height:1.75;max-width:66ch}
+.case aside h2{font-size:26px}.bar{height:13px;margin:6px 0 20px;background:#d6d7cd}
+.bar i{display:block;background:var(--col);height:100%}
+.case .spread{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.case .source{margin-top:36px;border-top:1px solid var(--hair)}
+.case summary{font-weight:800;padding:11px 0}.case pre{max-height:58vh}
+.case .next{margin-top:50px;border-top:1px solid var(--hair);padding-top:27px}
+@media(max-width:850px){.case .top{grid-template-columns:1fr;gap:35px;margin-bottom:15px}.case .top .intro{max-width:55ch}.case .numbers{grid-template-columns:1fr 1fr}.case .body{grid-template-columns:1fr;gap:16px}.case{padding-top:24px}.trail{margin-bottom:26px}.case .top .row{gap:16px}.case .next{flex-wrap:wrap;gap:18px}}
+</style></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" aria-current="page">Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav>
+</div></header>
+<main id="content"><article class="frame case">
+      <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Networking / 12</span></div>
+      <section class="top"><div><h1>Wire room</h1><p class="intro">Try a WebRTC echo or an in-tab channel. Measure TCP, UDP, HTTP and WebSocket on your machine.</p><div class="row"><a class="btn" href="../d/link/index.html">Open Wire room ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
+      <a href="../d/link/index.html" aria-label="Launch Wire room"><img width="1120" height="630" alt="Wire room in a browser" src="../assets/link.jpg"></a></section>
+      <div class="numbers"><div><b>60</b><small>Veyra code lines</small></div><div><b>4,018 B</b><small>Wasm with metadata</small></div><div><b>7.0 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="body">
+        <section><h2>Pulse · fixed wire format</h2><p>The six-byte VY1 header and ten bytes of fields are shared by the browser and the local command. State updates only after full validation. Late echoes count toward latency even when they can no longer update the display.</p><h2>What to try</h2><p>Try WebRTC, then raise simulated delay. A greyed-out connection can be replaced by an explicitly local MessageChannel. Test HTTP separately and import a loopback report for TCP, UDP, WebSocket and HTTP.</p>
+          <p><a href="../network/index.html">Try client prediction and rollback →</a></p><h2>When to choose it</h2><p>JSON is convenient for evolving records. A fixed schema gives known frame boundaries, one reusable TCP scratch buffer and a predictable send threshold. A layout change needs a different packet ID.</p><h2>Limits</h2><p>The timing below is the codec and accounting loop only. Host-only ICE can fail. The in-tab fallback never measures a network. Neither mode estimates internet round-trip time.</p>
+        </section>
+        <aside><h2>One measured operation</h2><p>Pack, decode and account for 512 pulse echoes in memory. The result was <strong>512 accepted frames</strong>.</p>
+          <div class="spread"><span>Default</span><b>72.547 µs</b></div><div class="bar"><i style="--col:#247254;width:98.5670148475033%"></i></div><div class="spread"><span>Scalar, optimiser off</span><b>73.602 µs</b></div><div class="bar"><i style="--col:#808579;width:100%"></i></div>
+          <p class="sub small">Median of 15 rounds with 32 calls per timed batch on Apple M3 Pro, Node v25.9.0. Both versions use WebAssembly. Outputs, globals and linear memory matched. Graphics, compilation and file I/O are excluded.</p>
+          <p class="sub small">1 linear memory pages include 0 bytes of alignment and 58,352 unused bytes. The browser, renderer and runtime have other costs. Line counts exclude blank lines and standalone comments.</p>
+          <div class="row"><a class="text-link" href="evidence.json" download>Raw samples ↓</a><a class="text-link" href="https://github.com/veyra-lang/veyra/blob/main/tools/lib/demo-work.mjs">Workloads ↗</a></div>
+        </aside>
+      </div>
+      <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/link/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/link/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Both the on-wire HTTP probe and the RTC/MessageChannel echoes use Pulse.</span>
+<span class="lit-keyword">packet</span> Pulse[<span class="lit-value">37</span>] { seq:<span class="lit-type">int</span>, value:<span class="lit-type">real</span>, pressed:<span class="lit-type">bool</span>, lane:<span class="lit-type">byte</span> }
+<span class="lit-keyword">field</span> sample[<span class="lit-value">256</span>] { sent:<span class="lit-type">real</span>, at:<span class="lit-type">double</span>, arrived:<span class="lit-type">real</span>, smoothed:<span class="lit-type">real</span>, elapsed:<span class="lit-type">real</span>, ok:<span class="lit-type">bool</span> }
+<span class="lit-keyword">state</span> sent=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> arrived=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> late=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> declined=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> newest=-<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> base=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> deviation=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> forecast=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> current=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> average=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> maxTime=<span class="lit-value">0.0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(){
+    sent=<span class="lit-value">0</span> arrived=<span class="lit-value">0</span> newest=-<span class="lit-value">1</span> late=<span class="lit-value">0</span> declined=<span class="lit-value">0</span> base=<span class="lit-value">0.0</span> deviation=<span class="lit-value">0.0</span> forecast=<span class="lit-value">0.0</span> current=<span class="lit-value">0.0</span>
+    average=<span class="lit-value">0.0</span> maxTime=<span class="lit-value">0.0</span>
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> sample { p.sent=<span class="lit-value">0.0</span> p.at=<span class="lit-value">0.0</span> p.arrived=<span class="lit-value">0.0</span> p.smoothed=<span class="lit-value">0.0</span> p.elapsed=<span class="lit-value">0.0</span> p.ok=<span class="lit-keyword">false</span> }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">signal</span>(t:<span class="lit-type">real</span>,drag:<span class="lit-type">real</span>,manual:<span class="lit-type">bool</span>)-&gt;<span class="lit-type">real</span> =
+    manual?drag:(.<span class="lit-value">52</span>*<span class="lit-call">sin</span>(t*<span class="lit-value">4.15</span>)+.<span class="lit-value">25</span>*<span class="lit-call">sin</span>(t*<span class="lit-value">8.01</span>)+.<span class="lit-value">18</span>*<span class="lit-call">cos</span>(t*<span class="lit-value">1.25</span>))
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">commit</span>(value:<span class="lit-type">real</span>,ms:<span class="lit-type">double</span>,accepted:<span class="lit-type">bool</span>){
+    <span class="lit-keyword">if</span> !accepted {declined+=<span class="lit-value">1</span> <span class="lit-keyword">return</span>}
+    sample[sent&amp;<span class="lit-value">255</span>].sent=value
+    sample[sent&amp;<span class="lit-value">255</span>].ok=<span class="lit-keyword">false</span>
+    sample[sent&amp;<span class="lit-value">255</span>].at=ms
+    sent+=<span class="lit-value">1</span>
+}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">receive</span>(seq:<span class="lit-type">int</span>,value:<span class="lit-type">real</span>,ms:<span class="lit-type">real</span>)-&gt;<span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> seq&gt;=<span class="lit-value">0</span> &amp;&amp; seq&lt;sent &amp;&amp; seq&gt;=sent-<span class="lit-value">256</span> &amp;&amp; ms&gt;=<span class="lit-value">0.0</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    <span class="lit-comment">// Count each recorded echo in the latency series, even if its value is</span>
+    <span class="lit-comment">// obsolete. Only fresh values advance the displayed signal.</span>
+    <span class="lit-keyword">let</span> n=arrived+late+<span class="lit-value">1</span>
+    average+=(ms-average)/<span class="lit-type">real</span>(n)
+    maxTime=<span class="lit-call">max</span>(maxTime,ms)
+    <span class="lit-keyword">if</span> n==<span class="lit-value">1</span> {base=ms current=value}
+    deviation=<span class="lit-call">mix</span>(deviation,<span class="lit-call">abs</span>(ms-base),.<span class="lit-value">25</span>)
+    base=<span class="lit-call">mix</span>(base,ms,.<span class="lit-value">125</span>)
+    forecast=base+<span class="lit-value">4.0</span>*deviation
+    <span class="lit-keyword">if</span> seq&lt;=newest {late+=<span class="lit-value">1</span> <span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    newest=seq
+    <span class="lit-keyword">let</span> j=seq&amp;<span class="lit-value">255</span>
+    sample[j].arrived=value
+    sample[j].elapsed=ms
+    sample[j].ok=<span class="lit-keyword">true</span>
+    arrived+=<span class="lit-value">1</span>
+    current=<span class="lit-call">mix</span>(current,value,.<span class="lit-value">61</span>)
+    sample[j].smoothed=current
+    <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
+}
+<span class="lit-keyword">test</span> <span class="lit-value">&quot;two echoes out of order and one transport refusal&quot;</span> {
+    <span class="lit-call">commit</span>(.<span class="lit-value">5</span>,<span class="lit-value">100</span>,<span class="lit-keyword">true</span>)
+    <span class="lit-call">commit</span>(.<span class="lit-value">4</span>,<span class="lit-value">110</span>,<span class="lit-keyword">true</span>)
+    <span class="lit-call">commit</span>(.<span class="lit-value">2</span>,<span class="lit-value">120</span>,<span class="lit-keyword">false</span>)
+    <span class="lit-keyword">assert</span> sent==<span class="lit-value">2</span>
+    <span class="lit-keyword">assert</span> declined==<span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> <span class="lit-call">receive</span>(<span class="lit-value">1</span>,.<span class="lit-value">4</span>,<span class="lit-value">10</span>)
+    <span class="lit-keyword">assert</span> !<span class="lit-call">receive</span>(<span class="lit-value">0</span>,.<span class="lit-value">5</span>,<span class="lit-value">90</span>)
+    <span class="lit-keyword">assert</span> late==<span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> arrived==<span class="lit-value">1</span>
+    <span class="lit-keyword">assert</span> average==<span class="lit-value">50.0</span>
+    <span class="lit-keyword">assert</span> sample[<span class="lit-value">1</span>].at+<span class="lit-type">double</span>(sample[<span class="lit-value">1</span>].elapsed)==<span class="lit-value">120.0</span>
+}</code></pre></div></details></section>
+      <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="wind.html">Next · Wind Works →</a></div>
+    </article></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.1 · Preview</small></div>
+<nav aria-label="Project links"><a href="../downloads/veyra-0.1.1-packages.zip" download>npm kit ↓</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded){
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm,p
+  const xy=i=>p[i]+' '+p[i+1]
+  function shape(i,t){
+    wasm.pose(0,i,t)
+    return 'M'+xy(0)+' Q'+xy(2)+' '+xy(4)+' L'+xy(6)+' Z'
+  }
+  for(const node of document.querySelectorAll('svg[data-sails]')){
+    const trigger=node.closest('a,button')||node.parentNode
+    let busy=false
+    const play=()=>{
+      if(busy||reduced.matches||!globalThis.WebAssembly)return
+      if(!wasm){
+        const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+        wasm=new WebAssembly.Instance(new WebAssembly.Module(bytes),{math:Math}).exports
+        p=new Float32Array(wasm.memory.buffer,0,8)
+      }
+      busy=true
+      const start=performance.now(),original=node.cloneNode(true)
+      node.setAttribute('viewBox','-109.2 -134.95 213.9 213.9')
+      node.innerHTML='<path fill="#ff5429"/><path/>'
+      function step(now){
+        const t=Math.max(0,(now-start)/610)
+        if(reduced.matches||t>=1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox',original.getAttribute('viewBox'));busy=false;return
+        }
+        node.children[0].setAttribute('d',[0,1,2].map(i=>shape(i,t-.07)).join(''))
+        node.children[1].setAttribute('d',[0,1,2].map(i=>shape(i,t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter',play)
+    trigger.addEventListener('focusin',play)
+    if(node.hasAttribute('data-intro'))play()
+  }
+})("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")</script></body></html>

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1427">
+  <meta name="description" content="Fly through 24 gates over an alien ocean. Change the flight model in Veyra and compile it to WebAssembly without leaving the race.">
+  <title>Предел неба · Veyra</title>
+  <link rel="icon" href="__FAVICON__">
+  <style>/*STYLE*/</style>
+</head>
+<body data-mode="menu">
+  <main id="stage">
+    <canvas id="flight" aria-label="Veyra WebGL"></canvas>
+    <div id="wash"></div><div id="impact"></div>
+    <header id="bar">
+      <div class="brand on-menu">
+        <!--MARK-->
+        <span>VEYRA</span><em>WebAssembly</em>
+      </div>
+      <div class="on-play hud-title">
+        <small id="sector"></small><strong id="zone"></strong>
+      </div>
+      <div class="controls">
+        <button id="code" class="glass small"><i data-icon="code"></i><span data-en="Veyra lab">Код Veyra</span></button>
+        <button id="ai" class="glass small on-menu"><i data-icon="brain"></i><span data-en="Neural pilot">Нейропилот</span></button>
+        <button id="benchmark" class="glass small on-menu"><i data-icon="bench"></i><span data-en="Benchmarks">Сравнение</span></button>
+        <div class="sep on-menu"></div>
+        <button class="round glass on-menu" id="language" aria-label="English">EN</button>
+        <button class="round glass" id="fullscreen" aria-label="На весь экран"><i data-icon="full"></i></button>
+        <button class="round glass on-play" id="pause" aria-label="Пауза"><i data-icon="pause"></i></button>
+      </div>
+    </header>
+    <section class="intro on-menu">
+      <div class="kicker"><b></b><span data-en="3 sectors">3 сектора</span><u></u><span data-en="6.9 km">6,9 км</span></div>
+      <h1><span data-en="Skyline">Предел</span><br><span data-en="Rush">неба</span><span class="slashes"><b></b><b></b><b></b></span></h1>
+      <p data-en="Fly through 24 gates. Hit the centre for extra points and boost energy.">Пролети через 24 кольца. За попадание в центр получишь больше очков и энергии.</p>
+      <div class="launch">
+        <button id="play" class="cut primary"><i data-icon="play"></i><span data-en="Fly">Лететь</span></button>
+        <button id="demo" class="cut secondary"><i data-icon="pilot"></i><span data-en="Autopilot">Автопилот</span></button>
+      </div>
+      <div id="record" hidden></div>
+    </section>
+    <footer class="on-menu">
+      <div class="keyboard">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><label data-en="Steer">Управление</label></span>
+        <span><kbd data-en="SPACE">ПРОБЕЛ</kbd><label data-en="Boost">Ускорение</label></span>
+        <span><kbd>R</kbd><label data-en="Rewind">Отмотка</label></span>
+        <span><kbd>ESC</kbd><label data-en="Pause">Пауза</label></span>
+      </div>
+      <div class="touch-help" data-en="Drag to steer • Hold ⚡ to boost">Веди пальцем по экрану · Удерживай ⚡ для ускорения</div>
+      <button id="settings" class="tune"><span class="led"></span><span id="particleLabel"></span><i data-icon="gear"></i></button>
+    </footer>
+    <div id="hud" class="on-play">
+      <section id="progress"><div id="progressTitle"><span id="gateN"></span><span id="elapsed"></span></div><div id="track"></div></section>
+      <div id="event"><b></b><span></span></div>
+      <div id="target"><div></div><b></b></div>
+      <div id="readout"><div><strong id="speed">0</strong><small data-en="km/h">км/ч</small></div>
+        <div class="meter"><i data-icon="flash"></i><div id="battery"><b></b></div></div>
+      </div>
+      <div id="rightHud"><div><span id="mult"></span><strong id="score">0</strong></div>
+        <div id="shield"><i data-icon="shield"></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <button class="glass small" id="auto"><i data-icon="pilot"></i><span data-en="Autopilot">Автопилот</span><kbd>P</kbd></button>
+      <button id="touchRewind" class="glass round" aria-label="Отмотка"><i data-icon="retry"></i></button>
+      <button id="touchBoost" aria-label="Ускорение"><i data-icon="flash"></i></button>
+      <div id="stick" hidden><div></div></div>
+      <div id="metrics" hidden></div>
+    </div>
+    <div id="photoUi" hidden>
+      <div id="dragHint" data-en="Drag to orbit · Scroll to zoom">Вращай камеру мышью · Приближай колёсиком</div>
+      <button id="shot" class="primary cut"><i data-icon="camera"></i><span data-en="Save frame">Сохранить кадр</span></button>
+      <button class="glass round" id="leavePhoto" aria-label="Закрыть"><i data-icon="close"></i></button>
+    </div>
+    <div id="dialogLayer" hidden>
+      <section class="dialog" id="pauseMenu" role="dialog" aria-labelledby="modalHeading" aria-modal="true" hidden>
+        <small id="modalSub"></small><h2 id="modalHeading"></h2>
+        <div id="summary"></div>
+        <div class="actionStack">
+          <button class="primary cut" id="resume"><i data-icon="play"></i><span data-en="Resume">Продолжить</span></button>
+          <button class="secondary cut" id="retry"><i data-icon="retry"></i><span data-en="Restart">Заново</span></button>
+          <button class="secondary cut" id="replay"><i data-icon="play"></i><span data-en="Watch replay">Повтор полёта</span></button>
+          <button class="secondary cut" id="photo"><i data-icon="camera"></i><span data-en="Photo mode">Фоторежим</span></button>
+          <button class="secondary cut" id="openTune"><i data-icon="gear"></i><span data-en="Settings">Настройки</span></button>
+          <button class="flat" id="menu"><i data-icon="home"></i><span data-en="Main menu">В меню</span></button>
+        </div>
+      </section>
+      <section class="dialog" id="options" role="dialog" aria-labelledby="optHeading" aria-modal="true" hidden>
+        <button class="round glass close" id="closeSettings" aria-label="Закрыть"><i data-icon="close"></i></button>
+        <h2 id="optHeading" data-en="Settings">Настройки</h2>
+        <p data-en="Every particle is simulated in WebAssembly. A larger swarm uses more memory and graphics bandwidth.">Движение каждой частицы считает WebAssembly. Чем больше рой, тем сильнее нагрузка на память и графику.</p>
+        <label for="density" data-en="Particle count">Частиц в рое</label>
+        <select id="density"><option value="16384">16 384</option><option value="65536">65 536</option><option value="262144">262 144</option><option value="1048576">1 048 576</option></select>
+        <label for="quality" data-en="Graphics quality">Графика</label>
+        <select id="quality"><option value="auto" data-en="Automatic">Автоматически</option><option value="high" data-en="High">Высокая</option><option value="medium" data-en="Medium">Средняя</option><option value="low" data-en="Low · No reflections">Низкая · Без отражений</option></select>
+        <label class="check"><input type="checkbox" id="telemetry"><span data-en="Show live performance during flight">Показывать замеры в полёте</span></label>
+        <button class="primary cut" id="applySettings"><span data-en="Apply">Применить</span><i data-icon="check"></i></button>
+      </section>
+      <section id="lab" role="dialog" aria-labelledby="labTitle" aria-modal="true" hidden>
+        <div class="labTop"><div><i data-icon="code"></i><h2 id="labTitle">Veyra</h2><small>0.1.1</small></div>
+          <button class="round glass" id="closeLab" aria-label="Закрыть"><i data-icon="close"></i></button></div>
+        <nav class="tabs">
+          <button data-tab="profile" data-en="Flight model">Полёт</button>
+          <button data-tab="ai" data-en="Neural pilot">Нейропилот</button>
+          <button data-tab="examples" data-en="Playground">Примеры</button>
+          <button data-tab="bench" data-en="Benchmarks">Сравнение</button>
+        </nav>
+        <div id="editorView">
+          <div class="editorTop"><select id="snippet" aria-label="Программа"></select>
+            <button id="restore" class="mini"><i data-icon="retry"></i><span data-en="Reset">Сбросить</span></button>
+            <button id="undo" class="mini"><i data-icon="back"></i><span data-en="Undo">Откатить</span></button>
+            <button id="download" class="mini"><i data-icon="download"></i><span>.wasm</span></button>
+          </div>
+          <div class="editor"><pre id="highlight" aria-hidden="true"></pre><textarea id="source" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Veyra"></textarea></div>
+          <div class="editorBase"><output id="result" aria-live="polite"></output><button class="primary cut" id="run"><i data-icon="play"></i><span></span></button></div>
+        </div>
+        <div id="aiView" hidden>
+          <div class="aiScroll">
+            <h3 data-en="Train a pilot in this tab">Обучи пилота в этой вкладке</h3>
+            <p data-en="A controller flies 12 courses. A small network learns from its inputs and then flies 8 other courses on its own. No magnetic assist. No server.">Обычный контроллер летит по 12 трассам. Нейросеть учится на его действиях и сама проходит 8 других трасс. Без помощи при наведении. Всё обучение идёт на устройстве.</p>
+            <div class="diagrams">
+              <figure><figcaption data-en="Network · 97 parameters">Сеть · 97 параметров</figcaption><div id="graph"></div>
+                <small data-en="4 inputs · 16 hidden units · 1 axis">4 входа · 16 нейронов · 1 ось</small></figure>
+              <figure><figcaption data-en="Training error per batch">Ошибка по сериям обучения</figcaption><div id="curve"></div><small id="loss"></small></figure>
+            </div>
+            <div id="grades"></div>
+            <div id="aiTune">
+              <select id="format" aria-label="Model"><option value="int8" data-en="8-bit weights · 244 B">8 бит · 244 байта</option><option value="f32" data-en="32-bit weights · 416 B">32 бита · 416 байт</option></select>
+              <select id="course" aria-label="Course"></select>
+              <button id="modelSave" class="mini"><i data-icon="download"></i><span>.vyn</span></button>
+              <button id="modelLoad" class="mini"><i data-icon="back"></i><span data-en="Import">Открыть</span></button>
+              <input id="modelFile" type="file" accept=".vyn" hidden>
+            </div>
+          </div>
+          <div class="editorBase"><output id="training" aria-live="polite"></output><button class="secondary cut" id="teach"><i data-icon="brain"></i><span data-en="Train">Обучить</span></button>
+            <button class="primary cut" id="deploy" disabled><i data-icon="play"></i><span data-en="Fly with AI">В полёт</span></button></div>
+        </div>
+        <div id="benchView" hidden>
+          <h3 data-en="How fast is this device?">Насколько быстро работает это устройство?</h3>
+          <p id="method" data-en="Three tasks. Same inputs and byte-for-byte result checks. Rust and C++ use optimised WebAssembly with SIMD. Lower times are better.">Три задачи с одинаковыми данными и побайтовой проверкой результата. Rust и C++ собраны в WebAssembly с оптимизацией и векторными инструкциями. Меньше времени — лучше.</p>
+          <div id="benchResults"></div>
+          <div class="editorBase"><output id="benchStatus" aria-live="polite"></output><button class="primary cut" id="measure"><i data-icon="bench"></i><span data-en="Run benchmark">Измерить</span></button></div>
+        </div>
+      </section>
+    </div>
+    <div id="toast" role="alert" hidden></div>
+    <div id="loading"><div class="brand">VEYRA</div><span id="waitText">WebAssembly</span><div class="loader"></div></div>
+  </main>
+  <script>/*CODE*/</script>
+</body>
+</html>

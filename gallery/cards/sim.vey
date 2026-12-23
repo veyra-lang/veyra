@@ -1,0 +1,133 @@
+// Four cards per round. Each edict affects both sides.
+buffer hand:int[4]
+mask dealt[4]
+mask cheap[4]
+mask useful[4]
+mask legal[4]
+state hp=26
+state cap=26
+state foe=23
+state maxFoe=23
+state block=0
+state armour=0
+state roundNo=1
+state act=0
+state points=3
+state edict=0
+state intent=0
+state power=0
+state outcome=0
+state seed=1124
+state extra=0
+state last=0
+state skipped=false
+state strikes=0
+state turns=0
+
+fn next()->int {
+    seed ^= seed << 13 seed ^= seed >>> 17 seed ^= seed << 5
+    return seed >>> 1
+}
+pub fn cost(id:int)->int = match id {3=>2,4=>2,5=>0,_=>1}
+pub fn actions()->int {
+    for i in 0..4 {
+        let c=hand[i]
+        cheap[i]=cost(c)<=points
+        useful[i]=!(c==1 && edict==2 || c==2 && (edict==1 || hp>=cap) || c==4 && skipped)
+    }
+    legal=dealt & cheap & useful
+    return count(legal)
+}
+
+fn plan(){
+    let i=(roundNo-1)%5
+    intent=match act {
+        0=>match i {1=>1,3=>2,_=>0},
+        1=>match i {0=>1,3=>1,_=>0},
+        _=>match i {2=>2,4=>1,_=>0}
+    }
+    power=match intent {0=>6+act*2+i%3,1=>5+act*2,_=>5+act}
+}
+fn deal() {
+    points=3 skipped=false block=0
+    for i in 0..4 {dealt[i]=true}
+    hand[0]=roundNo%3==0?3:0
+    hand[1]=roundNo%3==0?0:1
+    hand[2]=roundNo%2==0?4:3
+    if hand[2]==hand[0] {hand[2]=2}
+    hand[3]=roundNo%2==1?5:2
+    if hand[3]==hand[2] {hand[3]=4}
+    for i in 0..4 {
+        let j=next()%(i+1)
+        let v=hand[j] hand[j]=hand[i] hand[i]=v
+    }
+    plan()
+    actions()
+}
+fn begin() {
+    roundNo=1
+    edict=0
+    armour=0
+    maxFoe=23+act*10
+    foe=maxFoe
+    last=0
+    outcome=0
+    deal()
+}
+pub fn reset(){
+    seed=1124 cap=26 hp=cap act=0 extra=0 strikes=0 turns=0
+    begin()
+}
+pub fn boon(kind:int) {
+    guard outcome==1 && act<2 else {return}
+    if kind==0 {cap+=5 hp=cap}
+    else {extra+=2 hp=min(cap,hp+8)}
+    act+=1
+    begin()
+}
+pub fn preview(id:int)->int {
+    let plus=edict==3?3:0
+    // The crown caps damage until the player accepts a binding law.
+    if act==2 && edict==0 && (id==0 || id==3 || id==4) {return 3}
+    return match id {0=>5+extra+plus,1=>7,2=>min(6,cap-hp),3=>8+extra+plus,4=>3+extra+plus,_=>0}
+}
+pub fn incoming()->int {
+    if skipped {return 0}
+    if intent==0 {return max(0,power+(edict==3?3:0)-block)}
+    if intent==1 && edict==2 || intent==2 && edict==1 {return 0}
+    return power
+}
+pub fn play(i:int)->bool {
+    guard i>=0 && i<4 && outcome==0 && legal[i] else {return false}
+    let id=hand[i]
+    points-=cost(id)
+    dealt[i]=false
+    let amount=preview(id)
+    last=id+1
+    if id==5 {
+        edict=edict%3+1
+        if edict==2 {block=0 armour=0}
+    } else if id==1 {block+=amount}
+    else if id==2 {hp=min(cap,hp+amount)}
+    else {
+        let guardUsed=id==3?0:min(armour,amount)
+        armour-=guardUsed
+        foe=max(0,foe-amount+guardUsed)
+        if id==4 {skipped=true}
+        strikes+=1
+    }
+    if foe==0 {outcome=act==2?2:1}
+    actions()
+    return true
+}
+pub fn finish(){
+    guard outcome==0 else {return}
+    let v=incoming()
+    if intent==0 {hp=max(0,hp-v)}
+    if intent==1 {armour=min(19,armour+v)}
+    if intent==2 {foe=min(maxFoe,foe+v)}
+    if hp==0 {outcome=-1}
+    roundNo+=1 turns+=1
+    last=0
+    deal()
+}

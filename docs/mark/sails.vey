@@ -1,0 +1,139 @@
+// Ten short signatures for one mark. Coordinates are in a 720 × 400 frame.
+// Each sail has one quadratic outer edge and two straight cuts.
+const UNIT = 4.65
+const HUB = 21.0
+const CY = -28.0
+buffer xy: real[8]
+state depth=0.0
+state side=0.0
+
+fn ramp(t:real,a:real,b:real)->real=smooth((t-a)/(b-a))
+fn settle(t:real)->real{
+    let q=sat(t)
+    return 1.0-sqr(1.0-q)*(1.0-2.95*q)
+}
+fn local(j:int,x:real,y:real,angle:real,scale:real,tx:real,ty:real){
+    xy[j*2]=tx+(cos(angle)*x-sin(angle)*y)*scale
+    xy[j*2+1]=ty+(sin(angle)*x+cos(angle)*y)*scale
+}
+
+pub fn pose(id:int,blade:int,phase:real){
+    let t=sat(phase)
+    let i=real(blade)
+    let a=i*120deg
+    let beat=ramp(t,.04+i*.036,.80+i*.072)
+    var angle=a
+    var size=UNIT
+    var cx=HUB
+    var cy=CY
+    depth=0.0 side=1.0
+    if id==2 {
+        // A camera iris separates from a solid disc.
+        let p=ramp(t,.08,.91)
+        angle-=137deg*(1.0-p)
+        size*=1.0+.45*sin(180deg*p)
+        cx*=p
+    }
+    if id==3 {
+        // Impact, then elastic recovery.
+        let q=settle((t-.302-i*.023)/.60)
+        angle-=(1.0-q)*74deg
+        size*=q
+        cx*=q
+    }
+    if id==6 {
+        let q=ramp(t,.19+i*.032,.83+i*.04)
+        angle-=32deg*(1.0-q)
+        size*=1.0+2.6*sqr(1.0-q)
+        cx+=cos(a-90deg)*432.0*sqr(1.0-q)
+        cy+=sin(a-90deg)*432.0*sqr(1.0-q)
+    }
+    if id==7 {
+        let p=settle((t-.12-i*.066)/.72)
+        angle-=24deg*(1.0-p)
+        size*=p
+        cy+=(1.0-p)*181.0
+    }
+    if id==8 {
+        let p=ramp(t,.36,.91)
+        let spin=410deg*sqr(1.0-t)
+        angle+=spin
+        let r=(1.0-p)*180.0
+        cx=HUB*p+r*cos(a+spin)
+        cy+=r*.48*sin(a+spin)
+        size*=p
+        depth=sin(a+spin)
+    }
+    if id==9 {
+        let p=settle((t-.26)/.64)
+        angle-=(1.0-p)*103deg
+        size*=p
+    }
+    for j in 0..4 {
+        var x=match j {0=>-5.0,1=>-4.0,2=>14.0,_=>7.0}
+        var y=match j {0=>-5.0,1=>-20.0,2=>-21.0,_=>-5.0}
+        if id==0 {
+            // Different times along the contour stretch each sail into a streak.
+            let lane=match j {0=>0.0,1=>.10,2=>.24,_=>.16}
+            let q=settle((t-.065*i-lane)/.61)
+            let h=ramp(t,.10+.053*i,.61+.055*i)
+            let u=cos(a)*x-sin(a)*y
+            let v=sin(a)*x+cos(a)*y
+            let old=-560.0+lane*920.0
+            let row=-58.0+i*54.0+(j==0||j==3?8.0:-8.0)
+            xy[j*2]=mix(old,HUB+UNIT*u,q)
+            xy[j*2+1]=CY+mix(row,UNIT*v,h)-15.0*sin(180deg*h)
+            continue
+        }
+        if id==1 {
+            // A fold about the flat bottom edge. Perspective follows the tip.
+            let h=ramp(t,.02+.12*i,.66+.12*i)+.055*sin(180deg*ramp(t,.52+.1*i,.798+.1*i))
+            let tilt=(1.0-h)*(blade==1?-155deg:155deg)
+            let z=(y+5.0)*sin(tilt)
+            let perspective=88.0/(88.0-z)
+            x*=perspective
+            y=(y+5.0)*cos(tilt)*perspective-5.0*h
+            side=cos(tilt)
+            depth=z
+            local(j,x,y,a-(1.0-h)*31deg,UNIT*(.42+.58*h),HUB*h,CY)
+            continue
+        }
+        if id==2 {
+            let p=ramp(t,.12,.87)
+            let ox=match j {0=>0.0,1=>-9.0,2=>19.1,_=>0.0}
+            let oy=match j {0=>0.0,1=>-35.0,2=>-11.0,_=>0.0}
+            x=mix(ox,x,p)
+            y=mix(oy,y,p)
+        }
+        local(j,x,y,angle,size,cx,cy)
+    }
+}
+
+// Voxel assembly. Each return component is evaluated in a fixed cell order.
+pub fn tile(id:int,t:real,x:real,y:real) {
+    let n=real((id*719+137)%89)/89.0
+    let p=ramp(t,n*.39,.41+n*.32)
+    let d=1.0-p
+    xy[0]=x+d*(x*1.36+(n-.5)*202.0)
+    xy[1]=y-d*(77.0+n*203.0)+d*.4*y
+    xy[2]=p
+    xy[3]=sin(p*180deg)*7.0
+}
+
+// A projected orbit with a different inclination for each tip.
+pub fn orbit(blade:int,t:real) {
+    let p=sat(t)
+    let spin=410deg*sqr(1.0-p)
+    let theta=real(blade)*120deg+spin
+    let r=(1.0-ramp(p,.36,.91))*180.0
+    xy[0]=HUB*ramp(p,.36,.91)+r*cos(theta)
+    xy[1]=CY+.48*r*sin(theta)
+    xy[2]=sin(theta)
+}
+test "every signature returns to the same die" {
+    for id in 0..10 {
+        pose(id,0,1.0)
+        assert abs(xy[0]-(HUB-5.0*UNIT))<.001
+        assert abs(xy[5]-(CY-21.0*UNIT))<.001
+    }
+}

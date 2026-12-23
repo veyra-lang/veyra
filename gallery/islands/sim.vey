@@ -1,0 +1,618 @@
+// SKYLOAM
+// A compact world. All physical coordinates are measured in block widths.
+// Positive Y points up. The horizontal axes are X and Z.
+world Land[160,80,160] chunk 16 {
+    air, meadow, clay, basalt, timber, pine, autumn, copper, prism, deck,
+    brick, cable, turbine, beacon, lantern, roof, plaster, sand, bloom, pad,
+    foliage, seedling, blueTile, chalk, ember, root
+}
+
+const THINGS = 26
+const MACHINES = 8192
+const STEP = 1.0 / 120.0
+const FLOOR = 34
+buffer bag:int[THINGS]
+buffer energized:byte[160*80*160]
+buffer queue:int[MACHINES]
+field machine[MACHINES] { x:int, y:int, z:int, cell:int, kind:int }
+field garden[128] { x:int, y:int, z:int, seconds:real }
+field hub[5] { x:int, z:int, radius:int, biome:int }
+state machines=0
+state awake=0
+state connected=0
+state generators=0
+state buried=0
+state grown=0
+state activeBeds=0
+state edits=0
+state worldSeed=1
+state salt=14703
+state creative=false
+state canFly=false
+state pickLevel=1
+state glider=false
+state sail=false
+state daylight=0.135
+state elapsed=0.0
+state wind=1.0
+state fallCount=0
+state travel=0.0
+state built=0
+state harvested=0
+state recipes=0
+state revision=0
+
+state px=80.5
+state py=35.01
+state pz=81.5
+state vx=0.0
+state vy=0.0
+state vz=0.0
+state yaw=0.0
+state pitch=-0.26
+state onGround=false
+state coyote=0.0
+state jumpQueue=0.0
+state held=false
+state stride=0.0
+state mining=0.0
+state focus=-1
+state brush=0
+state lastDrop=0
+state notice=0
+state highlight=0
+
+fn random()->real {
+    salt ^= salt << 13
+    salt ^= salt >>> 17
+    salt ^= salt << 5
+    return real(salt >>> 8)*(1.0/16777216.0)
+}
+
+fn bounds(x:int,z:int)->bool = x>=0 && x<Land.width && z>=0 && z<Land.depth
+
+fn device(id:int)->bool =
+    id==Land.turbine || id==Land.cable || id==Land.beacon || id==Land.lantern
+
+fn addDevice(x:int,y:int,z:int,id:int) {
+    guard machines<MACHINES else {return}
+    machine[machines].x=x
+    machine[machines].y=y
+    machine[machines].z=z
+    machine[machines].cell=Land.index(x,y,z)
+    machine[machines].kind=id
+    machines+=1
+}
+
+fn forgetDevice(cell:int) {
+    for k in 0..machines {
+        if machine[k].cell==cell {
+            machines-=1
+            machine[k].x=machine[machines].x
+            machine[k].y=machine[machines].y
+            machine[k].z=machine[machines].z
+            machine[k].cell=machine[machines].cell
+            machine[k].kind=machine[machines].kind
+            energized[cell]=0
+            return
+        }
+    }
+}
+
+fn feed(x:int,y:int,z:int) {
+    guard Land.inside(x,y,z) && connected<MACHINES else {return}
+    let i=Land.index(x,y,z)
+    if energized[i]==0 && device(Land.cells[i]) {
+        energized[i]=1
+        queue[connected]=i
+        connected+=1
+    }
+}
+
+// Multi-source flood. Disconnecting one link removes stale power, even in a cycle.
+pub fn network() {
+    connected=0
+    generators=0
+    buried=0
+    let previous=awake
+    awake=0
+    for j in 0..machines { energized[machine[j].cell]=0 }
+    for j in 0..machines {
+        if machine[j].kind==Land.turbine {
+            if Land.top(machine[j].x,machine[j].z)==machine[j].y {
+                feed(machine[j].x,machine[j].y,machine[j].z)
+                generators+=1
+            } else { buried+=1 }
+        }
+    }
+    var cursor=0
+    while cursor<connected {
+        let i=queue[cursor]
+        let x=i%160
+        let z=(i/160)%160
+        let y=i/25600
+        if Land.cells[i]==Land.beacon {awake+=1}
+        feed(x+1,y,z) feed(x-1,y,z)
+        feed(x,y,z+1) feed(x,y,z-1)
+        feed(x,y+1,z) feed(x,y-1,z)
+        cursor+=1
+    }
+    if awake>previous { notice=1 }
+    if awake<previous { notice=2 }
+    if awake==3 && previous!=3 { notice=3 }
+    revision+=1
+}
+
+pub fn reindex() {
+    for k in 0..machines {energized[machine[k].cell]=0}
+    machines=0
+    for y in 0..80 {
+        for z in 0..160 {
+            for x in 0..160 {
+                let id=Land[x,y,z]
+                if device(id) {addDevice(x,y,z,id)}
+            }
+        }
+    }
+    network()
+}
+
+fn column(x:int,z:int,h:int,depth:int,biome:int) {
+    let topsoil=match biome {1=>Land.chalk,2=>Land.sand,_=>Land.meadow}
+    Land.fill(x,max(1,h-depth),z,x+1,h-2,z+1,Land.basalt)
+    Land.fill(x,h-2,z,x+1,h,z+1,Land.clay)
+    Land[x,h,z]=topsoil
+    if random()<.28 {Land[x,h-3-int(random()*real(min(7,depth-3))),z]=Land.copper}
+    if random()<.06 {Land[x,h-4,z]=Land.prism}
+}
+
+fn crown(x:int,y:int,z:int,r:int,id:int) {
+    for k in -r..=r {
+        for j in -r..=r {
+            if sqr(k)+sqr(j) <= r*r+1 && Land[x+k,y,z+j]==0 {
+                Land[x+k,y,z+j]=id
+            }
+        }
+    }
+}
+
+fn tree(x:int,y:int,z:int,h:int,style:int) {
+    Land.line(x,y,z,x,y+h,z,Land.timber)
+    if style==1 {
+        for i in 0..5 {
+            crown(x,y+h-5+i,z,(i%2==0?3:2) - i/3,Land.pine)
+        }
+        crown(x,y+h+1,z,1,Land.pine)
+        Land[x,y+h+2,z]=Land.pine
+    } else {
+        let leaf=style==2?Land.autumn:Land.foliage
+        crown(x,y+h-2,z,2,leaf)
+        crown(x,y+h-1,z,3,leaf)
+        crown(x,y+h,z,3,leaf)
+        crown(x,y+h+1,z,2,leaf)
+        crown(x-1,y+h+2,z,1,leaf)
+        Land[x+1,y+h-3,z]=Land.timber
+        crown(x+2,y+h-2,z,2,leaf)
+    }
+}
+
+fn island(centreX:int,centreZ:int,r:int,level:int,biome:int,primary:bool) {
+    for z in centreZ-r-4..centreZ+r+5 {
+        for x in centreX-r-4..centreX+r+5 {
+            if !bounds(x,z) {continue}
+            let dx=x-centreX
+            let dz=z-centreZ
+            let dist=sqrt(real(dx*dx+dz*dz))
+            let grain=Land.noise(real(x)*.255,real(z)*.255,worldSeed)
+            let shape=dist/real(r)+(grain-.5)*.24
+            if shape>1.0 { continue }
+            let clear=primary && (abs(dx)<=2 || abs(dz)<=2 || (abs(dx)<=8 && abs(dz)<=6))
+            let n=Land.noise(real(x)*.112,real(z)*.112,worldSeed+2)
+            let high=clear?0:int(round((n-.40)*7.0))
+            let h=level+high
+            let depth=5+int((1.0-shape)*real(r)*1.12+grain*5.0)
+            column(x,z,h,depth,biome)
+            if !clear && random()<.009 && shape<.88 && !(centreX==80 && centreZ==80 && dx> -10 && dz> -4) {
+                let height=biome==1?7:4+int(random()*3.0)
+                tree(x,h+1,z,height,biome)
+            }
+            if !clear && shape>.81 && grain>.60 {
+                Land.line(x,h-depth,z,x,max(1,h-depth-int(random()*6.0)),z,Land.root)
+            }
+        }
+    }
+}
+
+fn cottage(x:int,y:int,z:int,paint:int) {
+    Land.fill(x-4,y-4,z-3,x+5,y,z+4,Land.brick)
+    Land.fill(x-4,y,z-3,x+5,y+5,z+4,Land.plaster)
+    Land.fill(x-3,y,z-2,x+4,y+4,z+3,Land.air)
+    for i in 0..2 {
+        let d=i*2-1
+        Land.fill(x+4*d,y,z-3,x+4*d+1,y+5,z-2,Land.timber)
+        Land.fill(x+4*d,y,z+3,x+4*d+1,y+5,z+4,Land.timber)
+        Land.fill(x+2*d,y+1,z+3,x+2*d+1,y+3,z+4,Land.ember)
+        Land.fill(x+4*d,y+1,z,x+4*d+1,y+3,z+2,Land.ember)
+    }
+    Land.fill(x,y,z+3,x+1,y+3,z+4,Land.air)
+    for i in 0..6 {
+        let step=abs(i-5)
+        for j in 0..2 {
+            let tx=x+step*(j*2-1)
+            Land.fill(tx,y+4+i,z-4,tx+1,y+5+i,z+5,paint)
+            if i>=1 { Land.fill(tx,y+4,z-3,tx+1,y+4+i,z+4,Land.plaster) }
+        }
+    }
+    Land.fill(x-2,y+7,z-2,x-1,y+12,z-1,Land.brick)
+    Land[x-2,y+12,z-2]=Land.basalt
+}
+
+fn station(i:int,x:int,z:int) {
+    // Foundation, central gap and the two marked sockets.
+    Land.fill(x-7,35,z-2,x+8,45,z+3,Land.air)
+    Land.fill(x-6,33,z-1,x+7,35,z+2,Land.brick)
+    Land.line(x-4,34,z,x+4,34,z,Land.pad)
+    Land[x+4,35,z]=Land.beacon
+    if i==0 {
+        Land[x-4,35,z]=Land.turbine
+        Land.line(x-3,35,z,x-1,35,z,Land.cable)
+        Land.line(x+1,35,z,x+3,35,z,Land.cable)
+    } else {
+        Land[x-5,34,z]=Land.pad
+        Land[x-4,34,z]=Land.ember
+    }
+}
+
+fn quarry(x:int,z:int) {
+    Land.fill(x-2,34,z-1,x+3,37,z+2,Land.basalt)
+    Land.fill(x-1,37,z,x+2,38,z+2,Land.basalt)
+    for j in 0..4 {Land[x-2+j,36,z+1]=Land.copper}
+    Land[x,37,z]=Land.prism
+    Land[x+1,35,z]=Land.copper
+}
+
+fn point(i:int,x:int,z:int,r:int,biome:int) {
+    hub[i].x=x hub[i].z=z hub[i].radius=r hub[i].biome=biome
+    island(x,z,r,FLOOR,biome,true)
+}
+
+pub fn terrain(key:int) {
+    worldSeed=key
+    salt=key==0?159:key
+    for i in 0..Land.cells.len {Land.cells[i]=0}
+    Land.rebuild()
+    point(0,80,80,20,0)
+    point(1,80,37,13,1)
+    point(2,124,80,14,2)
+    point(3,37,80,13,2)
+    point(4,80,124,12,1)
+    island(39,44,12,43,0,false)
+    island(125,40,9,47,2,false)
+    island(35,120,8,32,1,false)
+    island(117,119,12,41,0,false)
+    for j in 0..18 {
+        let angle=real(j)*tau/18.0
+        let x=int(80.0+71.0*cos(angle))
+        let z=int(80.0+71.0*sin(angle))
+        island(x,z,3+j%3,24+(j*13)%26,j%3,false)
+    }
+    // Keep the four walking lanes open even beside tall trees.
+    Land.fill(78,35,25,83,53,137,Land.air)
+    Land.fill(23,35,78,139,53,83,Land.air)
+    Land.fill(73,35,70,88,49,87,Land.air)
+    cottage(69,35,70,Land.roof)
+    cottage(85,35,30,Land.blueTile)
+    cottage(130,35,87,Land.roof)
+    cottage(37,35,74,Land.roof)
+    station(0,80,76)
+    station(1,80,37)
+    station(2,124,80)
+    tree(68,35,84,5,2)
+    tree(88,35,73,6,0)
+    tree(94,35,83,4,0)
+    tree(90,35,68,6,1)
+    quarry(86,85)
+    quarry(74,70)
+    quarry(86,44)
+    quarry(117,85)
+    quarry(39,84)
+    reindex()
+}
+
+pub fn home() {
+    px=80.5 py=35.01 pz=81.5
+    if Land.overlaps(px-.31,py,pz-.31,px+.31,py+1.79,pz+.31) {
+        py=real(Land.top(80,81))+1.01
+    }
+    vx=0.0 vy=0.0 vz=0.0
+    yaw=0.0 pitch=-.306
+    onGround=false held=false
+    jumpQueue=0.0 coyote=0.0
+    wind=1.0 sail=false mining=0.0 focus=-1
+}
+
+pub fn init(key:int,free:bool) {
+    creative=free canFly=free
+    terrain(key)
+    for i in 0..THINGS {bag[i]=0}
+    bag[Land.deck]=14
+    bag[Land.brick]=6
+    bag[Land.cable]=2
+    bag[Land.timber]=1
+    bag[Land.lantern]=1
+    for j in 0..128 {garden[j].seconds=0.0}
+    elapsed=0.0 daylight=.135 stride=0.0
+    fallCount=0 recipes=0 grown=0 activeBeds=0
+    travel=0.0 edits=0 harvested=0 built=0 notice=0
+    glider=free pickLevel=free?3:1
+    brush=0 lastDrop=0
+    home()
+}
+
+// A recipe commits under one check. No partial payment on failure.
+pub fn craft(recipe:int)->bool {
+    guard !creative else {return false}
+    if recipe==0 && bag[Land.timber]>=1 {
+        bag[Land.timber]-=1 bag[Land.deck]+=8
+    } else if recipe==1 && bag[Land.copper]>=1 {
+        bag[Land.copper]-=1 bag[Land.cable]+=6
+    } else if recipe==2 && bag[Land.timber]>=2 && bag[Land.basalt]>=2 && bag[Land.copper]>=1 {
+        bag[Land.timber]-=2 bag[Land.basalt]-=2 bag[Land.copper]-=1 bag[Land.turbine]+=1
+    } else if recipe==3 && bag[Land.prism]>=1 && bag[Land.timber]>=1 {
+        bag[Land.prism]-=1 bag[Land.timber]-=1 bag[Land.lantern]+=3
+    } else if recipe==4 && pickLevel==1 && bag[Land.basalt]>=3 && bag[Land.copper]>=1 {
+        bag[Land.basalt]-=3 bag[Land.copper]-=1 pickLevel=2
+    } else if recipe==5 && pickLevel==2 && bag[Land.prism]>=2 && bag[Land.copper]>=2 {
+        bag[Land.prism]-=2 bag[Land.copper]-=2 pickLevel=3
+    } else if recipe==6 && !glider && bag[Land.prism]>=1 && bag[Land.timber]>=2 && bag[Land.foliage]>=3 {
+        bag[Land.prism]-=1 bag[Land.timber]-=2 bag[Land.foliage]-=3 glider=true
+    } else if recipe==7 && bag[Land.basalt]>=2 {
+        bag[Land.basalt]-=2 bag[Land.brick]+=6
+    } else if recipe==8 && bag[Land.foliage]>=2 {
+        bag[Land.foliage]-=2 bag[Land.seedling]+=1
+    } else if recipe==9 && bag[Land.clay]>=2 {
+        bag[Land.clay]-=2 bag[Land.roof]+=4
+    } else {return false}
+    recipes+=1
+    return true
+}
+
+fn touches(x:int,y:int,z:int)->bool =
+    real(x)<px+.306 && real(x+1)>px-.306 && real(z)<pz+.306 && real(z+1)>pz-.306 &&
+    real(y)<py+1.79 && real(y+1)>py+.001
+
+fn reachable(x:int,y:int,z:int)->bool {
+    return sqr(real(x)+.5-px)+sqr(real(y)+.5-py-1.6)+sqr(real(z)+.5-pz) <= (creative?400.0:64.0)
+}
+
+fn nearBeacon(x:int,y:int,z:int)->bool {
+    for j in 0..machines {
+        if machine[j].kind==Land.beacon &&
+            abs(machine[j].x-x)+abs(machine[j].y-y)+abs(machine[j].z-z)<5 {return true}
+    }
+    return false
+}
+
+fn plant(x:int,y:int,z:int)->bool {
+    guard Land[x,y-1,z]==Land.meadow || Land[x,y-1,z]==Land.clay else {return false}
+    for i in 0..128 {
+        if garden[i].seconds<=0.0 {
+            garden[i].x=x garden[i].y=y garden[i].z=z garden[i].seconds=18.0
+            activeBeds+=1
+            return true
+        }
+    }
+    return false
+}
+
+fn grow(dt:real) {
+    if activeBeds==0 {return}
+    each seed in garden {
+        if seed.seconds<=0.0 {continue}
+        let x=seed.x let y=seed.y let z=seed.z
+        if Land[x,y,z]!=Land.seedling {
+            seed.seconds=0.0 activeBeds-=1 continue
+        }
+        seed.seconds-=dt
+        if seed.seconds<=0.0 {
+            if Land.overlaps(real(x),real(y+1),real(z),real(x+1),real(y+7),real(z+1)) ||
+              sqr(px-real(x))+sqr(pz-real(z))<20.0 {
+                seed.seconds=1.0
+                continue
+            }
+            tree(x,y,z,5,0)
+            activeBeds-=1 grown+=1
+            network()
+        }
+    }
+}
+
+pub fn change(x:int,y:int,z:int,id:int)->bool {
+    let old=Land[x,y,z]
+    if old==id || old==Land.beacon || old==Land.pad || id==Land.beacon || id==Land.pad {return false}
+    if device(id) && machines>=MACHINES {return false}
+    guard Land.set(x,y,z,id) else {return false}
+    if device(old) {forgetDevice(Land.index(x,y,z))}
+    if device(id) {addDevice(x,y,z,id)}
+    edits+=1
+    return true
+}
+
+pub fn place(x:int,y:int,z:int,id:int)->int {
+    if !Land.inside(x,y,z) || id<1 || id>=THINGS || Land[x,y,z]!=0 { return -1 }
+    if !reachable(x,y,z) || (!creative && Land.neighbors(x,y,z)==0) {return -2}
+    if touches(x,y,z) {return -3}
+    if !creative && bag[id]<=0 {return -4}
+    if id==Land.turbine {
+        if Land.top(x,z)!=y-1 {return -5}
+        if nearBeacon(x,y,z){return -6}
+    }
+    if id==Land.seedling && !plant(x,y,z) {return -7}
+    guard change(x,y,z,id) else {return -1}
+    if !creative {bag[id]-=1}
+    built+=1
+    network()
+    return 1
+}
+
+pub fn hardness(id:int)->real {
+    if creative {return .032}
+    if id==Land.beacon || id==Land.pad {return 100000.0}
+    let t=match id {
+        3=>.77, 4=>.39, 5=>.14, 6=>.14, 7=>.86, 8=>1.15,
+        9=>.18, 11=>.1, 13=>100000.0, 20=>.14, _=>.32
+    }
+    return t/real(pickLevel)
+}
+
+pub fn mine(x:int,y:int,z:int,dt:real)->int {
+    let id=Land[x,y,z]
+    if id==0 || !reachable(x,y,z) {mining=0.0 focus=-1 return 0}
+    if id==Land.beacon || id==Land.pad {mining=0.0 return -1}
+    let i=Land.index(x,y,z)
+    if focus!=i { mining=0.0 focus=i }
+    mining+=max(dt,0.0)/hardness(id)
+    if mining<1.0 {return 0}
+    mining=0.0 focus=-1
+    guard change(x,y,z,0) else {return 0}
+    let drop=match id { 5=>Land.foliage, 6=>Land.foliage, 25=>Land.timber, _=>id }
+    if !creative {bag[drop]+=id==Land.copper?2:1}
+    lastDrop=drop harvested+=1
+    network()
+    return drop
+}
+
+pub fn bridge()->int {
+    let sx=sin(yaw)
+    let sz=-cos(yaw)
+    let dx=abs(sx)>abs(sz)?(sx>0.0?1:-1):0
+    let dz=dx!=0?0:(sz>0.0?1:-1)
+    var x=int(floor(px))
+    var z=int(floor(pz))
+    let y=int(floor(py+.05))-1
+    guard (onGround || creative) && Land[x,y,z]!=0 else {return -1}
+    var n=0
+    for i in 0..7 {
+        x+=dx z+=dz
+        if Land[x,y,z]!=0 {
+            if n>0 {break}
+            continue
+        }
+        if !Land.inside(x,y,z) || (!creative && bag[Land.deck]<=0) {break}
+        if !change(x,y,z,Land.deck){break}
+        if !creative {bag[Land.deck]-=1}
+        n+=1 built+=1
+    }
+    if n>0 {network()}
+    return n
+}
+
+pub fn aim()->int {
+    let cp=cos(pitch)
+    return Land.pick(px,py+1.57,pz,sin(yaw)*cp,sin(pitch),-cos(yaw)*cp,creative?18.0:7.0)
+}
+
+fn blocked(x:real,y:real,z:real)->bool = Land.overlaps(x-.305,y+.001,z-.305,x+.305,y+1.78,z+.305)
+fn foot(x:real,y:real,z:real)->bool = Land.overlaps(x-.255,y-.08,z-.255,x+.255,y+.003,z+.255)
+
+fn walk(ax:real,az:real,safe:bool) {
+    let tx=px+ax let tz=pz+az
+    if safe && onGround && !foot(tx,py,tz) {return}
+    if !blocked(tx,py,tz) {
+        px=tx pz=tz
+    } else if onGround && !canFly && !blocked(tx,py+1.01,tz) && !blocked(px,py+1.01,pz) {
+        px=tx pz=tz py=floor(py+.05)+1.005
+    } else {
+        if ax!=0.0 {vx=0.0}
+        if az!=0.0 {vz=0.0}
+    }
+}
+
+pub fn move(strafe:real,forward:real,jump:bool,fast:bool,safe:bool) {
+    let dt=STEP
+    elapsed+=dt
+    daylight=fract(daylight+dt/420.0)
+    grow(dt)
+    onGround=foot(px,py,pz) && vy<=0.0
+    if onGround {coyote=.105} else {coyote=max(0.0,coyote-dt)}
+    if jump && !held {jumpQueue=.125} else {jumpQueue=max(0.0,jumpQueue-dt)}
+    held=jump
+    if !canFly && jumpQueue>0.0 && coyote>0.0 {
+        vy=8.65
+        onGround=false coyote=0.0 jumpQueue=0.0
+    }
+    sail=!canFly && glider && jump && !onGround && vy<0.0 && wind>0.0
+    let run=fast && wind>.04 && !safe
+    let speed=canFly?(fast?20.0:10.0):sail?10.4:safe?2.16:run?8.3:5.25
+    let length=max(1.0,sqrt(sqr(strafe)+sqr(forward)))
+    let dx=(strafe*cos(yaw)+forward*sin(yaw))*speed/length
+    let dz=(strafe*sin(yaw)-forward*cos(yaw))*speed/length
+    let response=dt*(canFly?12.0:onGround?20.0:6.0)
+    vx=mix(vx,dx,response)
+    vz=mix(vz,dz,response)
+    if canFly {
+        vy=mix(vy,real(int(jump)-int(safe))*speed,dt*12.0)
+    } else {
+        vy=max(vy-22.0*dt,sail?-1.42:-31.0)
+        if sail {wind=max(0.0,wind-dt*.17)}
+        else if run && length>0.0 && (forward!=0.0 || strafe!=0.0) {wind=max(0.0,wind-dt*.099)}
+        else if onGround {wind=min(1.0,wind+dt*.22)}
+    }
+    let oldX=px let oldZ=pz
+    walk(vx*dt,0.0,safe && !canFly)
+    walk(0.0,vz*dt,safe && !canFly)
+    let ny=py+vy*dt
+    if blocked(px,ny,pz) {
+        if vy<0.0 {
+            py=floor(py+.004)+.002
+            onGround=true
+        }
+        vy=0.0
+    } else {py=ny}
+    let ds=sqrt(sqr(px-oldX)+sqr(pz-oldZ))
+    travel+=ds
+    if onGround {stride+=ds}
+    px=clamp(px,.31,159.69) pz=clamp(pz,.31,159.69)
+    py=min(99.0,py)
+    if py<0.0 {home() fallCount+=1 notice=4}
+}
+
+// Creative edit log. One call commits a stamp containing up to 125 cells.
+field patch[125] { x:int, y:int, z:int, old:int, id:int }
+state patches=0
+
+pub fn stamp(x:int,y:int,z:int,r:int,id:int)->int {
+    patches=0
+    guard creative && id>=0 && id<THINGS && id!=Land.seedling && reachable(x,y,z) else {return 0}
+    let radius=clamp(r,0,2)
+    for j in y-radius..=y+radius {
+        for k in z-radius..=z+radius {
+            for i in x-radius..=x+radius {
+                if id!=0 && (touches(i,j,k) || Land[i,j,k]!=0) {continue}
+                let old=Land[i,j,k]
+                if change(i,j,k,id){
+                    patch[patches].x=i patch[patches].y=j patch[patches].z=k
+                    patch[patches].old=old patch[patches].id=id
+                    patches+=1
+                }
+            }
+        }
+    }
+    if patches>0 {network()}
+    return patches
+}
+
+pub fn replayStamp(n:int,backward:bool)->bool {
+    guard creative && n>=1 && n<=125 else {return false}
+    for i in 0..n {
+        let expected=backward?patch[i].id:patch[i].old
+        let target=backward?patch[i].old:patch[i].id
+        if Land[patch[i].x,patch[i].y,patch[i].z]!=expected {return false}
+        if target!=0 && touches(patch[i].x,patch[i].y,patch[i].z) {return false}
+    }
+    for i in 0..n {
+        change(patch[i].x,patch[i].y,patch[i].z,backward?patch[i].old:patch[i].id)
+    }
+    network()
+    return true
+}

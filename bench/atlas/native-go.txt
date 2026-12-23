@@ -1,0 +1,45 @@
+package main
+import("encoding/binary";"os";"io";"fmt";"math";"time";"unsafe";"strconv")
+__SUITE__
+var calls=[]func()float64{
+__CALLS__,
+}
+var realTask=[120]bool{__TYPES__}
+var sink float64
+var expected [120]float64
+func measure(k,n int)float64{
+    fn:=calls[k]
+    var v float64
+    start:=time.Now()
+    for i:=0;i<n;i++{v=fn()}
+    ns:=float64(time.Since(start).Nanoseconds())
+    sink=v
+    tolerance:=0.0
+    if realTask[k]{tolerance=1e-8*math.Max(1,math.Abs(expected[k]))}
+    if math.IsNaN(v)||math.Abs(v-expected[k])>tolerance{
+        panic(fmt.Sprintf("Task %d: %g expected %g",k,v,expected[k]))
+    }
+    return ns
+}
+func main(){
+    rounds,_:=strconv.Atoi(os.Args[1])
+    ms,_:=strconv.ParseFloat(os.Args[2],64)
+    var data [8192]byte
+    for f:=0;f<4;f++{
+        if _,err:=io.ReadFull(os.Stdin,data[:]);err!=nil{panic(err)}
+        if err:=binary.Read(os.Stdin,binary.LittleEndian,&expected);err!=nil{panic(err)}
+        for i:=range a{
+            a[i]=int32(data[i]);b[i]=int32(data[i+4096]);x[i]=float64(a[i])/256;y[i]=float64(b[i])/256
+        }
+        for i:=range calls{measure(i,1)}
+    }
+    for i:=range calls{
+        n:=1
+        for measure(i,n)<ms*220000 && n<131072{n*=2}
+        batch:=min(500000,max(1,int(float64(n)*ms*1000000/math.Max(1,measure(i,n)))))
+        measure(i,batch)
+        fmt.Printf("%d\tGo\t%d",i,batch)
+        for j:=0;j<rounds;j++{fmt.Printf("\t%.4f",measure(i,batch)/float64(batch))}
+        fmt.Println()
+    }
+}

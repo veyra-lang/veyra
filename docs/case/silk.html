@@ -1,0 +1,194 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nYldVOBEFqkbzBti249gnGVPT2NSvSM9teqLJ13VhlI='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Red Thread case study · Veyra</title><meta name="description" content="Hook your scarf onto a pine and swing across a valley painted in ink."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/case/silk.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Red Thread case study · Veyra"><meta property="og:description" content="Hook your scarf onto a pine and swing across a valley painted in ink."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.case{padding:42px 0 75px}.trail{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:12px;margin-bottom:37px}.case .top{display:grid;grid-template-columns:42% 56%;gap:2%;align-items:center;margin-bottom:52px}.case .top img{width:100%;height:auto;border-radius:4px}.case .top h1{font-size:clamp(48px,5vw,81px)}.case .intro{max-width:38ch}.case .top .row{margin-top:22px;gap:23px}
+.case .numbers{display:grid;grid-template-columns:repeat(4,1fr);margin:38px 0;border-block:1px solid var(--hair);padding:24px 0;gap:23px}
+.numbers b{font:500 clamp(20px,2.2vw,34px)/1.2 var(--mono);display:block}.numbers small{font-size:14px;color:var(--sub)}
+.case .body{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8%}
+.case h2{font-size:clamp(27px,2.2vw,35px);margin:30px 0 14px}
+.case .body p{margin:0 0 17px;line-height:1.75;max-width:66ch}
+.case aside h2{font-size:26px}.bar{height:13px;margin:6px 0 20px;background:#d6d7cd}
+.bar i{display:block;background:var(--col);height:100%}
+.case .spread{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.case .source{margin-top:36px;border-top:1px solid var(--hair)}
+.case summary{font-weight:800;padding:11px 0}.case pre{max-height:58vh}
+.case .next{margin-top:50px;border-top:1px solid var(--hair);padding-top:27px}
+@media(max-width:850px){.case .top{grid-template-columns:1fr;gap:35px;margin-bottom:15px}.case .top .intro{max-width:55ch}.case .numbers{grid-template-columns:1fr 1fr}.case .body{grid-template-columns:1fr;gap:16px}.case{padding-top:24px}.trail{margin-bottom:26px}.case .top .row{gap:16px}.case .next{flex-wrap:wrap;gap:18px}}
+</style></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" aria-current="page">Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav>
+</div></header>
+<main id="content"><article class="frame case">
+      <div class="trail"><a href="../index.html#gallery">← Demos</a><span class="eyebrow sub">Momentum platformer / 07</span></div>
+      <section class="top"><div><h1>Red Thread</h1><p class="intro">Hook your scarf onto a pine and swing across a valley painted in ink.</p><div class="row"><a class="btn" href="../d/silk/index.html">Play Red Thread ↗</a><a href="#source" class="text-link">Source ↓</a></div></div>
+      <a href="../d/silk/index.html" aria-label="Launch Red Thread"><img width="1120" height="630" alt="Red Thread in a browser" src="../assets/silk.jpg"></a></section>
+      <div class="numbers"><div><b>108</b><small>Veyra code lines</small></div><div><b>3,458 B</b><small>Wasm with metadata</small></div><div><b>468 B</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="body">
+        <section><h2>step · rope and cloth</h2><p>The rope removes outward motion only at full extension. The scarf follows a chain of points with a previous position. Both use a fixed tick so a restored state continues from the same coordinates.</p><h2>What to try</h2><p>Hold to catch the next pine and release near the bottom of the arc. Rewind to that instant. A later release changes the landing without altering the hills.</p>
+          <h2>When to choose it</h2><p>A general rigid-body solver would add contacts and collision shapes. One unilateral distance constraint is enough for the swing. A bounded Timeline owns the rewind history outside the kernel.</p><h2>Limits</h2><p>The brush-painted background and cloth strokes are host graphics. A rewind costs one saved state per recorded tick and stops at the oldest available state.</p>
+        </section>
+        <aside><h2>One measured operation</h2><p>Advance the scarf and grapple by 120 ticks. The result was <strong>281.237 horizontal distance</strong>.</p>
+          <div class="spread"><span>Default</span><b>133.323 µs</b></div><div class="bar"><i style="--col:#247254;width:100%"></i></div><div class="spread"><span>Scalar, optimiser off</span><b>132.771 µs</b></div><div class="bar"><i style="--col:#808579;width:99.58589259609566%"></i></div>
+          <p class="sub small">Median of 15 rounds with 16 calls per timed batch on Apple M3 Pro, Node v25.9.0. Both versions use WebAssembly. Outputs, globals and linear memory matched. Graphics, compilation and file I/O are excluded.</p>
+          <p class="sub small">1 linear memory pages include 48 bytes of alignment and 65,020 unused bytes. The browser, renderer and runtime have other costs. Line counts exclude blank lines and standalone comments.</p>
+          <div class="row"><a class="text-link" href="evidence.json" download>Raw samples ↓</a><a class="text-link" href="https://github.com/veyra-lang/veyra/blob/main/tools/lib/demo-work.mjs">Workloads ↗</a></div>
+        </aside>
+      </div>
+      <section id="source" class="source"><h2>Read the program</h2><details><summary>gallery/silk/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/veyra/blob/main/gallery/silk/sim.vey">GitHub ↗</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A unilateral rope constraint. Only outward velocity is removed at full extension.</span>
+<span class="lit-keyword">const</span> DT=<span class="lit-value">1.0</span>/<span class="lit-value">120.0</span>
+<span class="lit-keyword">const</span> LENGTH=<span class="lit-value">3600.0</span>
+<span class="lit-keyword">field</span> branch[<span class="lit-value">11</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, used:<span class="lit-type">bool</span> }
+<span class="lit-keyword">field</span> silk[<span class="lit-value">21</span>] { x:<span class="lit-type">real</span>, y:<span class="lit-type">real</span>, oldX:<span class="lit-type">real</span>, oldY:<span class="lit-type">real</span> }
+<span class="lit-keyword">state</span> x=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> y=<span class="lit-value">305.0</span>
+<span class="lit-keyword">state</span> vx=<span class="lit-value">232.0</span>
+<span class="lit-keyword">state</span> vy=<span class="lit-value">5.0</span>
+<span class="lit-keyword">state</span> rope=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> elapsed=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> attached=-<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> next=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> catches=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> best=<span class="lit-value">0.0</span>
+<span class="lit-keyword">state</span> phase=<span class="lit-value">0</span>
+<span class="lit-keyword">state</span> timing=<span class="lit-keyword">false</span>
+<span class="lit-keyword">state</span> last=-<span class="lit-value">1</span>
+<span class="lit-keyword">state</span> course=<span class="lit-value">0</span>
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">reset</span>(difficulty:<span class="lit-type">int</span>=<span class="lit-value">0</span>) {
+    course=difficulty
+    x=<span class="lit-value">0.0</span> y=<span class="lit-value">305.0</span> vx=<span class="lit-value">232.0</span> vy=<span class="lit-value">5.0</span> elapsed=<span class="lit-value">0.0</span>
+    rope=<span class="lit-value">0.0</span> phase=<span class="lit-value">0</span> attached=-<span class="lit-value">1</span> next=<span class="lit-value">0</span> last=-<span class="lit-value">1</span> catches=<span class="lit-value">0</span> timing=<span class="lit-keyword">false</span>
+    <span class="lit-keyword">each</span> b <span class="lit-keyword">in</span> branch {
+        b.x=<span class="lit-value">221.0</span>+<span class="lit-type">real</span>(b.index)*<span class="lit-value">311.0</span>
+        b.y=<span class="lit-value">124.0</span>+(course==<span class="lit-value">0</span>?<span class="lit-value">18.0</span>:<span class="lit-value">54.0</span>)*<span class="lit-call">sin</span>(<span class="lit-type">real</span>(b.index)*<span class="lit-value">1.59</span>)
+        b.used=<span class="lit-keyword">false</span>
+    }
+    <span class="lit-keyword">each</span> p <span class="lit-keyword">in</span> silk {
+        p.x=x-<span class="lit-value">5.0</span>*<span class="lit-type">real</span>(p.index) p.y=y-<span class="lit-value">13.0</span>
+        p.oldX=p.x p.oldY=p.y
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">grab</span>()-&gt;<span class="lit-type">bool</span> {
+    <span class="lit-keyword">guard</span> phase&gt;=<span class="lit-value">0</span> &amp;&amp; phase&lt;<span class="lit-value">2</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    <span class="lit-keyword">if</span> phase==<span class="lit-value">0</span> {phase=<span class="lit-value">1</span>}
+    <span class="lit-keyword">if</span> attached&gt;=<span class="lit-value">0</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    <span class="lit-keyword">while</span> next&lt;branch.len &amp;&amp; branch[next].x&lt;x+<span class="lit-value">12.0</span> { next+=<span class="lit-value">1</span> }
+    <span class="lit-keyword">if</span> next&gt;=branch.len {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    <span class="lit-keyword">let</span> dx=branch[next].x-x
+    <span class="lit-keyword">let</span> dy=branch[next].y-y
+    <span class="lit-keyword">let</span> length=<span class="lit-call">sqrt</span>(dx*dx+dy*dy)
+    <span class="lit-keyword">if</span> length&gt;<span class="lit-value">440.0</span> || dy&gt;<span class="lit-value">0.0</span> {<span class="lit-keyword">return</span> <span class="lit-keyword">false</span>}
+    rope=<span class="lit-call">clamp</span>(length,<span class="lit-value">148.0</span>,<span class="lit-value">319.0</span>)
+    attached=next last=attached next+=<span class="lit-value">1</span>
+    branch[attached].used=<span class="lit-keyword">true</span>
+    catches+=<span class="lit-value">1</span>
+    <span class="lit-keyword">return</span> <span class="lit-keyword">true</span>
+}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">release</span>() {
+    <span class="lit-keyword">if</span> attached&gt;=<span class="lit-value">0</span> {
+        <span class="lit-keyword">if</span> timing {
+            vx=<span class="lit-call">min</span>(<span class="lit-value">487.0</span>,vx+<span class="lit-value">59.0</span>)
+            vy=<span class="lit-call">min</span>(vy,-<span class="lit-value">157.0</span>)
+        }
+        attached=-<span class="lit-value">1</span> timing=<span class="lit-keyword">false</span>
+    }
+}
+
+<span class="lit-keyword">fn</span> <span class="lit-call">cloth</span>(){
+    silk[<span class="lit-value">0</span>].x=x-<span class="lit-value">3.0</span> silk[<span class="lit-value">0</span>].y=y-<span class="lit-value">11.0</span>
+    <span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">1</span>..silk.len {
+        <span class="lit-keyword">let</span> u=silk[i].x
+        <span class="lit-keyword">let</span> v=silk[i].y
+        silk[i].x+=(u-silk[i].oldX)*.<span class="lit-value">91</span> - .<span class="lit-value">41</span>
+        silk[i].y+=(v-silk[i].oldY)*.<span class="lit-value">89</span> + .<span class="lit-value">09</span>*<span class="lit-call">sin</span>(<span class="lit-type">real</span>(i)*.<span class="lit-value">45</span>-elapsed*<span class="lit-value">7.0</span>)
+        silk[i].oldX=u silk[i].oldY=v
+    }
+    <span class="lit-keyword">repeat</span> <span class="lit-value">4</span> {
+        <span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">1</span>..silk.len {
+            <span class="lit-keyword">let</span> dx=silk[j].x-silk[j-<span class="lit-value">1</span>].x
+            <span class="lit-keyword">let</span> dy=silk[j].y-silk[j-<span class="lit-value">1</span>].y
+            <span class="lit-keyword">let</span> d=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx)+<span class="lit-call">sqr</span>(dy))
+            <span class="lit-keyword">let</span> diff=(d-<span class="lit-value">5.0</span>)/<span class="lit-call">max</span>(.<span class="lit-value">001</span>,d)
+            <span class="lit-keyword">let</span> adjustment=j==<span class="lit-value">1</span>?<span class="lit-value">1.0</span>:.<span class="lit-value">5</span>
+            silk[j].x-=dx*diff*adjustment
+            silk[j].y-=dy*diff*adjustment
+            <span class="lit-keyword">if</span> j&gt;<span class="lit-value">1</span> {
+                silk[j-<span class="lit-value">1</span>].x+=dx*diff*.<span class="lit-value">5</span>
+                silk[j-<span class="lit-value">1</span>].y+=dy*diff*.<span class="lit-value">5</span>
+            }
+        }
+    }
+}
+
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">step</span>() {
+    <span class="lit-keyword">guard</span> phase==<span class="lit-value">1</span> <span class="lit-keyword">else</span> {<span class="lit-keyword">return</span>}
+    elapsed+=DT
+    vy+=<span class="lit-value">605.0</span>*DT
+    vx+=(<span class="lit-value">196.0</span>-vx)*.<span class="lit-value">21</span>*DT
+    x+=vx*DT
+    y+=vy*DT
+    <span class="lit-keyword">if</span> attached&gt;=<span class="lit-value">0</span> {
+        <span class="lit-keyword">let</span> dx=x-branch[attached].x
+        <span class="lit-keyword">let</span> dy=y-branch[attached].y
+        <span class="lit-keyword">let</span> d=<span class="lit-call">sqrt</span>(<span class="lit-call">sqr</span>(dx)+<span class="lit-call">sqr</span>(dy))
+        <span class="lit-keyword">if</span> d&gt;rope {
+            <span class="lit-keyword">let</span> a=dx/d <span class="lit-keyword">let</span> b=dy/d
+            <span class="lit-keyword">let</span> radial=<span class="lit-call">max</span>(<span class="lit-value">0.0</span>,a*vx+b*vy)
+            x-=a*(d-rope)
+            y-=b*(d-rope)
+            vx-=a*radial vy-=b*radial
+        }
+        timing=dx&gt;<span class="lit-value">34.0</span> &amp;&amp; dx&lt;<span class="lit-value">185.0</span> &amp;&amp; vx&gt;<span class="lit-value">100.0</span>
+    }
+    <span class="lit-call">cloth</span>()
+    best=<span class="lit-call">max</span>(best,x)
+    <span class="lit-keyword">if</span> x&gt;=LENGTH &amp;&amp; y&lt;<span class="lit-value">527.0</span> {phase=<span class="lit-value">2</span>}
+    <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> y&gt;<span class="lit-value">593.0</span> || elapsed&gt;<span class="lit-value">45.0</span> || x&lt; -<span class="lit-value">100.0</span> {phase=-<span class="lit-value">1</span>}
+}
+<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">finish</span>()-&gt;<span class="lit-type">real</span>=LENGTH</code></pre></div></details></section>
+      <div class="next spread"><a href="../index.html#gallery">All 23 demos</a><a href="glass.html">Next · Prism Abbey →</a></div>
+    </article></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.1 · Preview</small></div>
+<nav aria-label="Project links"><a href="../downloads/veyra-0.1.1-packages.zip" download>npm kit ↓</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded){
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm,p
+  const xy=i=>p[i]+' '+p[i+1]
+  function shape(i,t){
+    wasm.pose(0,i,t)
+    return 'M'+xy(0)+' Q'+xy(2)+' '+xy(4)+' L'+xy(6)+' Z'
+  }
+  for(const node of document.querySelectorAll('svg[data-sails]')){
+    const trigger=node.closest('a,button')||node.parentNode
+    let busy=false
+    const play=()=>{
+      if(busy||reduced.matches||!globalThis.WebAssembly)return
+      if(!wasm){
+        const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+        wasm=new WebAssembly.Instance(new WebAssembly.Module(bytes),{math:Math}).exports
+        p=new Float32Array(wasm.memory.buffer,0,8)
+      }
+      busy=true
+      const start=performance.now(),original=node.cloneNode(true)
+      node.setAttribute('viewBox','-109.2 -134.95 213.9 213.9')
+      node.innerHTML='<path fill="#ff5429"/><path/>'
+      function step(now){
+        const t=Math.max(0,(now-start)/610)
+        if(reduced.matches||t>=1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox',original.getAttribute('viewBox'));busy=false;return
+        }
+        node.children[0].setAttribute('d',[0,1,2].map(i=>shape(i,t-.07)).join(''))
+        node.children[1].setAttribute('d',[0,1,2].map(i=>shape(i,t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter',play)
+    trigger.addEventListener('focusin',play)
+    if(node.hasAttribute('data-intro'))play()
+  }
+})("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")</script></body></html>

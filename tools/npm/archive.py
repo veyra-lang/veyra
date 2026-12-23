@@ -1,0 +1,63 @@
+"""Copy the audited release tarballs, never the staging directory, to Pages."""
+import json
+from hashlib import sha256
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from subprocess import run
+from sys import executable
+
+run([executable, "tools/npm/inspect.py"], check=True)
+src = Path("dist/npm")
+dst = Path("docs/downloads")
+dst.mkdir(parents=True, exist_ok=True)
+manifest = json.loads((src / "manifest.json").read_text())
+version = json.loads(Path("package.json").read_text())["version"]
+names = [item["archive"] for item in manifest]
+assert all(item["version"] == version for item in manifest)
+instruction = f"""Veyra {version}
+
+Use Node.js 22.18 or later. Extract this folder. From your project, pass npm the
+local paths to all needed archives in the same npm install command.
+
+Compiler, with no external runtime dependencies:
+
+    npm install ./veyra-lang-veyra-{version}.tgz
+    npx veyra --version
+    npx veyra guide
+
+All six packages, from the extracted directory:
+
+    npm install {" ".join("./" + item for item in names)} typescript react react-dom vite
+
+Only the Veyra packages are in this archive. External dependencies, peer
+libraries and build tools need registry access or a pre-populated cache.
+The root package is required by the other packages. Vite integration also
+depends on the TypeScript tools.
+
+The manifest lists the exact file names and npm integrity digests.
+Review LICENSE before use. Source and documentation are available at
+https://github.com/veyra-lang/veyra and https://veyra-lang.github.io/veyra/guide/.
+"""
+all_files = {name: (src / name).read_bytes() for name in names}
+all_files["manifest.json"] = (src / "manifest.json").read_bytes()
+all_files["LICENSE"] = Path("LICENSE").read_bytes()
+all_files["INSTALL.txt"] = instruction.encode("utf-8")
+def checksums(files):
+    return "".join(sha256(data).hexdigest() + "  " + name + "\n" for name, data in files.items()).encode("ascii")
+all_files["SHA256SUMS"] = checksums(all_files)
+zip_name = f"veyra-{version}-packages.zip"
+with ZipFile(dst / zip_name, "w") as archive:
+    for name, data in all_files.items():
+        entry = ZipInfo(name)
+        entry.compress_type = ZIP_DEFLATED
+        entry.external_attr = 0o100644 << 16
+        archive.writestr(entry, data)
+with ZipFile(dst / zip_name) as archive:
+    assert archive.testzip() is None
+for name in names:
+    (dst / name).write_bytes(all_files[name])
+(dst / f"veyra-{version}-manifest.json").write_bytes(all_files["manifest.json"])
+release = {name: all_files[name] for name in names}
+release[zip_name] = (dst / zip_name).read_bytes()
+(dst / f"veyra-{version}-SHA256SUMS.txt").write_bytes(checksums(release))
+print(zip_name, (dst / zip_name).stat().st_size, "bytes")

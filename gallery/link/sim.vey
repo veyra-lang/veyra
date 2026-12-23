@@ -1,0 +1,66 @@
+// Both the on-wire HTTP probe and the RTC/MessageChannel echoes use Pulse.
+packet Pulse[37] { seq:int, value:real, pressed:bool, lane:byte }
+field sample[256] { sent:real, at:double, arrived:real, smoothed:real, elapsed:real, ok:bool }
+state sent=0
+state arrived=0
+state late=0
+state declined=0
+state newest=-1
+state base=0.0
+state deviation=0.0
+state forecast=0.0
+state current=0.0
+state average=0.0
+state maxTime=0.0
+
+pub fn reset(){
+    sent=0 arrived=0 newest=-1 late=0 declined=0 base=0.0 deviation=0.0 forecast=0.0 current=0.0
+    average=0.0 maxTime=0.0
+    each p in sample { p.sent=0.0 p.at=0.0 p.arrived=0.0 p.smoothed=0.0 p.elapsed=0.0 p.ok=false }
+}
+
+pub fn signal(t:real,drag:real,manual:bool)->real =
+    manual?drag:(.52*sin(t*4.15)+.25*sin(t*8.01)+.18*cos(t*1.25))
+
+pub fn commit(value:real,ms:double,accepted:bool){
+    if !accepted {declined+=1 return}
+    sample[sent&255].sent=value
+    sample[sent&255].ok=false
+    sample[sent&255].at=ms
+    sent+=1
+}
+pub fn receive(seq:int,value:real,ms:real)->bool {
+    guard seq>=0 && seq<sent && seq>=sent-256 && ms>=0.0 else {return false}
+    // Count each recorded echo in the latency series, even if its value is
+    // obsolete. Only fresh values advance the displayed signal.
+    let n=arrived+late+1
+    average+=(ms-average)/real(n)
+    maxTime=max(maxTime,ms)
+    if n==1 {base=ms current=value}
+    deviation=mix(deviation,abs(ms-base),.25)
+    base=mix(base,ms,.125)
+    forecast=base+4.0*deviation
+    if seq<=newest {late+=1 return false}
+    newest=seq
+    let j=seq&255
+    sample[j].arrived=value
+    sample[j].elapsed=ms
+    sample[j].ok=true
+    arrived+=1
+    current=mix(current,value,.61)
+    sample[j].smoothed=current
+    return true
+}
+test "two echoes out of order and one transport refusal" {
+    commit(.5,100,true)
+    commit(.4,110,true)
+    commit(.2,120,false)
+    assert sent==2
+    assert declined==1
+    assert receive(1,.4,10)
+    assert !receive(0,.5,90)
+    assert late==1
+    assert arrived==1
+    assert average==50.0
+    assert sample[1].at+double(sample[1].elapsed)==120.0
+}

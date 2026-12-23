@@ -1,0 +1,132 @@
+// Earliest finish for each (set of stops, last stop). A second pass
+// partitions disjoint reachable sets between two riders.
+const N=9
+const ALL=511
+const INF=100000
+field stop[10] {x:int, y:int, due:int, rider:int, arrive:int, rank:int}
+field dp[4608] {time:int, parent:int}
+buffer finish:int[512]
+buffer endAt:int[512]
+buffer times:int[100]
+buffer roads:int[100]
+buffer plan:int[18]
+buffer span:int[2]
+state bridges=7
+state fleet=2
+state served=0
+state duration=0
+state examined=0
+
+fn travel(i:int,j:int) {
+    let a=stop[i].x
+    let b=stop[j].x
+    let s=stop[i].y
+    let t=stop[j].y
+    var best=abs(s-t)
+    var cross=-1
+    if (a<7)!=(b<7) {
+        best=INF
+        for k in 0..3 {
+            if (bridges&(1<<k))==0 {continue}
+            let row=2+k*4
+            let d=abs(s-row)+abs(row-t)
+            if d<best { best=d cross=row }
+        }
+    }
+    let link=i*10+j
+    times[link]=abs(a-b)+best+1
+    roads[link]=cross
+}
+
+fn write(r:int,group:int){
+    span[r]=popcnt(group)
+    var maskNow=group
+    var last=endAt[group]
+    var pos=span[r]
+    while maskNow!=0 {
+        pos-=1
+        let key=maskNow*N+last
+        plan[r*N+pos]=last
+        stop[last].rank=pos+1
+        stop[last].rider=r
+        stop[last].arrive=dp[key].time
+        maskNow^=1<<last
+        last=dp[key].parent
+    }
+}
+pub fn solve(){
+    examined=0
+    for i in 0..10 {
+        stop[i].rider=-1 stop[i].rank=0 stop[i].arrive=0
+        for j in 0..N {travel(i,j)}
+    }
+    finish[0]=0 endAt[0]=-1
+    for group in 1..=ALL {
+        finish[group]=INF endAt[group]=-1
+        var left=group
+        while left!=0 {
+            let last=ctz(left)
+            left&=left-1
+            let before=group^(1<<last)
+            let idx=group*N+last
+            var best=before==0?times[N*10+last]:INF
+            var from=N
+            var prev=before
+            while prev!=0 {
+                let j=ctz(prev)
+                prev&=prev-1
+                let t=dp[before*N+j].time+times[j*10+last]
+                if t<best {best=t from=j}
+            }
+            if best>stop[last].due {best=INF}
+            dp[idx].time=best dp[idx].parent=from
+            if best<finish[group] {finish[group]=best endAt[group]=last}
+        }
+    }
+    var a=0 var b=0 var value=INF
+    served=0 duration=0
+    for first in 0..=ALL {
+        if finish[first]>=INF {continue}
+        let remain=ALL^first
+        var second=fleet==2?remain:0
+        while true {
+            examined+=1
+            if finish[second]<INF {
+                let n=popcnt(first)+popcnt(second)
+                let end=max(finish[first],finish[second])
+                let cost=end*256+finish[first]+finish[second]
+                if n>served || n==served && cost<value {
+                    served=n duration=end value=cost a=first b=second
+                }
+            }
+            if second==0 {break}
+            second=(second-1)&remain
+        }
+    }
+    write(0,a) write(1,b)
+}
+fn site(i:int,x:int,y:int,due:int){stop[i].x=x stop[i].y=y stop[i].due=due}
+pub fn init(){
+    bridges=7 fleet=2
+    site(0,2,1,19) site(1,1,7,36) site(2,5,10,26)
+    site(3,4,4,16) site(4,9,2,33) site(5,12,1,23)
+    site(6,13,6,13) site(7,11,10,30) site(8,9,7,20)
+    site(9,5,6,0)
+    solve()
+}
+pub fn move(i:int,x:int,y:int){
+    if i>=0 && i<N && x!=7 && (x!=5 || y!=6) && x>=0 && x<=14 && y>=0 && y<=12 {
+        for j in 0..N {if j!=i && stop[j].x==x && stop[j].y==y {return}}
+        site(i,x,y,stop[i].due) solve()
+    }
+}
+pub fn bridge(i:int){if i>=0 && i<=2 {bridges^=1<<i solve()}}
+pub fn deadline(i:int,due:int){if i>=0 && i<N { stop[i].due=clamp(due,1,60) solve() }}
+pub fn riders(n:int){fleet=clamp(n,1,2) solve()}
+test "no bridge means no east bank deliveries" {
+    init()
+    assert served==9
+    bridge(0) bridge(1) bridge(2)
+    for i in 4..9 {assert stop[i].rider<0}
+    assert served<=4
+}
