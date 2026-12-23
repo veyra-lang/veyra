@@ -1,0 +1,620 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Debugging and tests · Guide · Veyra</title><meta name="description" content="Reproduce a failed write and read structured diagnostics."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/debugging.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Debugging and tests · Guide · Veyra"><meta property="og:description" content="Reproduce a failed write and read structured diagnostics."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.book {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 165px;
+  gap: clamp(29px, 4.2vw, 77px);
+  position: relative;
+  padding: 42px 0 95px;
+}
+.book .side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d1c5 transparent;
+}
+.book #search-docs {
+  width: 100%;
+  margin-bottom: 20px;
+  min-height: 39px;
+}
+.book nav {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.book .side h2,
+.book .onpage h2 {
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+  color: var(--sub);
+  text-transform: uppercase;
+  margin: 24px 0 8px;
+}
+.book .side h2:first-child,
+.book .onpage h2:first-child {
+  margin-top: 0;
+}
+.book .side a {
+  font-weight: 600;
+  display: block;
+  padding: 4px 0;
+}
+.book .side [aria-current='page'] {
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: #ec704c;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+#matches {
+  gap: 12px;
+}
+#matches small {
+  font-size: 11px;
+  display: block;
+  color: var(--sub);
+}
+.book .onpage {
+  position: sticky;
+  top: 26px;
+  align-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+.book .onpage a {
+  font-weight: 600;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+.book .onpage a:hover {
+  color: var(--red);
+}
+.book .onpage .edit {
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+  margin-top: 24px;
+  font-weight: 800;
+  display: block;
+}
+#open-docs {
+  display: none;
+}
+.prose {
+  min-width: 0;
+  max-width: 83ch;
+  overflow-wrap: anywhere;
+  line-height: 1.79;
+}
+.prose h1 {
+  font-size: clamp(38px, 4vw, 65px);
+  margin-bottom: 21px;
+}
+.prose h1 + p {
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.63;
+  color: #484c44;
+}
+.prose h2 {
+  font-size: clamp(27px, 2.1vw, 36px);
+  margin: 46px 0 18px;
+  line-height: 1.18;
+}
+.prose h3 {
+  margin: 28px 0 12px;
+  font-size: 22px;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 16px 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  padding-left: 7px;
+  margin: 6px 0;
+}
+.prose p a,
+.prose td a,
+.prose li a {
+  color: var(--red);
+}
+.prose .snippet {
+  margin: 22px 0;
+}
+.prose .snippet pre {
+  font-size: 13.5px;
+  line-height: 1.66;
+}
+.prose .snippet-top button {
+  margin-left: auto;
+}
+.prose .snippet-top a {
+  color: #ffc19a;
+  margin-left: 10px;
+}
+.prose .snippet-top {
+  justify-content: flex-start;
+}
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 23px 0 29px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.prose thead {
+  background: #e8e7dd;
+}
+.prose th,
+.prose td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+}
+.prose td:first-child {
+  min-width: 95px;
+}
+.prose code {
+  font-size: 0.87em;
+}
+.prose pre code {
+  font: inherit;
+}
+.book .paging {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-top: 58px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+}
+.paging small {
+  display: block;
+  color: var(--sub);
+}
+.paging a:last-child {
+  text-align: right;
+  margin-left: auto;
+}
+@media (min-width: 1650px) {
+  .book {
+    grid-template-columns: 235px minmax(0, 1fr) 180px;
+  }
+}
+@media (max-width: 1160px) {
+  .book {
+    grid-template-columns: 191px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .book .onpage {
+    display: none;
+  }
+  .prose {
+    max-width: 100%;
+  }
+}
+@media (max-width: 850px) {
+  .book {
+    display: block;
+    padding-top: 16px;
+  }
+  .book .side {
+    position: static;
+    padding-right: 0;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 26px;
+  }
+  .book .searchbar {
+    display: flex;
+    gap: 17px;
+    align-items: center;
+  }
+  #open-docs {
+    display: block;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .book #search-docs {
+    margin-bottom: 0;
+  }
+  .book .side:not(.expanded) .directory {
+    display: none;
+  }
+  .book .directory {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .prose table {
+    font-size: 13px;
+  }
+  .prose .wide-table {
+    overflow: auto;
+    max-width: 100%;
+  }
+  .prose th,
+  .prose td {
+    min-width: 133px;
+  }
+  .prose .snippet pre {
+    font-size: 12px;
+  }
+  .prose {
+    font-size: 15px;
+  }
+  .book .paging {
+    gap: 20px;
+  }
+  .prose h2 {
+    margin-top: 38px;
+  }
+}
+.prose .listing {
+  margin: 24px 0 32px;
+}
+.prose .listing .snippet {
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose .listing .snippet-top {
+  gap: 15px;
+  flex-wrap: wrap;
+}
+.prose .listing .snippet-top a {
+  margin-left: auto;
+}
+.prose .listing .snippet-top button {
+  margin-left: 0;
+}
+.prose .build-product {
+  background: #eeeee3;
+  padding: 17px 22px 14px;
+  border: 1px solid #d6d6c7;
+  border-radius: 0 0 7px 7px;
+  font-size: 14px;
+}
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.file-line + .file-line {
+  margin-top: 11px;
+}
+.file-line b {
+  font-size: 14px;
+}
+.file-line .compiled-file,
+.artifact a {
+  font: 500 13px/1.65 var(--mono);
+  color: #144f3e;
+  text-decoration-color: #8fa89b;
+}
+.file-line span {
+  color: var(--sub);
+  font: 500 12px var(--mono);
+}
+.file-line output {
+  line-height: 1.55;
+  font: 500 13px/1.6 var(--mono);
+  color: #174939;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.file-line output.different {
+  color: var(--red);
+}
+.file-line button {
+  font: 800 13px/1.4 Manrope;
+  padding: 8px 13px;
+  border-radius: 3px;
+  background: #1a2a21;
+  color: #fff9dd;
+}
+.file-line button:hover {
+  background: #34473c;
+}
+.file-line button:disabled {
+  opacity: 0.68;
+}
+.prose .artifact {
+  border-top: 1px solid #d6d6c7;
+  margin-top: 13px;
+  padding-top: 9px;
+}
+.prose .artifact summary {
+  font-size: 13px;
+  color: #44483f;
+}
+.prose .build-product p {
+  margin: 8px 0 10px;
+}
+.prose .artifact pre {
+  overflow: auto;
+  font-size: 13px;
+  max-height: 17em;
+}
+.prose .artifact samp {
+  color: #2e584e;
+}
+@media (max-width: 540px) {
+  .prose .listing .snippet-top {
+    gap: 10px;
+    font-size: 11px;
+  }
+  .prose .build-product {
+    padding: 14px;
+  }
+  .prose .listing .snippet-top a {
+    font-size: 11px;
+  }
+  .file-line {
+    gap: 7px 13px;
+  }
+  .file-line output {
+    font-size: 12px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" aria-current="page">Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><div class="frame book">
+      <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
+        <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" aria-current="page">Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="debugging-and-tests">Debugging and tests</h1><p>The fastest route to a small failing example is to make the failing input an argument. Keep the simulation state inside one instance. A replay then needs only the source and those arguments.</p>
+<h2 id="find-a-failed-write">Find a failed write</h2><p>Save the following as <code>walk.vey</code>.</p>
+<section class="listing" data-example="debugging-1">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · walk.vey</span><a href="programs/debugging/walk.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="buffer" data-context="distance · 8 slots">buffer</span> <span data-v="buffer" data-context="distance · 8 slots">distance</span>: <span class="lit-type" data-v="int">int</span>[<span class="lit-value">8</span>]
+
+<span class="lit-keyword" data-v="state">state</span> total = <span class="lit-value">0</span>
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="walk(count: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="walk(count: int) → int">walk</span>(<span data-v="count">count</span>: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">5</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="count">count</span> {
+        <span class="lit-keyword" data-v="let">let</span> step = i + <span class="lit-value">1</span>
+        <span data-v="buffer" data-context="distance · 8 slots">distance</span>[i] = step
+        total += step
+    }
+    <span class="lit-keyword" data-v="return">return</span> total
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;three steps&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="walk(count: int) → int">walk</span>(<span class="lit-value">3</span>) == <span class="lit-value">6</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="distance · 8 slots">distance</span>[<span class="lit-value">2</span>] == <span class="lit-value">3</span>
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/walk.wasm" class="compiled-file" download>walk.wasm</a><span>613 bytes</span></div>
+        
+        <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>65,536 bytes of linear memory · 1 exported function</p>
+    <pre tabindex="0">walk(count: int) → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/debugging/walk.c">C source (.c)</a><a download href="programs/debugging/walk.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra check walk.vey
+npx veyra <span class="lit-keyword">test</span> walk.vey --both
+npx veyra debug walk.vey walk <span class="lit-value">9</span> --trace <span class="lit-value">3</span></code></pre></div><p>The buffer has eight entries. At the ninth write the debugger reports <code>V3001</code>, index 8, length 8 and the name <code>distance</code>. The earlier writes have already happened. At this point <code>total</code> is 36 and the new local <code>step</code> is 9.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra debug walk.vey walk <span class="lit-value">9</span> --<span class="lit-keyword">break</span> <span class="lit-value">8</span>
+npx veyra debug walk.vey walk <span class="lit-value">9</span> --<span class="lit-keyword">break</span> <span class="lit-value">8</span> --skip <span class="lit-value">3</span>
+npx veyra debug walk.vey walk <span class="lit-value">9</span> --step <span class="lit-value">27</span> --json
+npx veyra debug walk.vey walk <span class="lit-value">8</span></code></pre></div><p>The first command pauses before the first write. The second skips the first three statement events. The third replays to an exact event. With an argument of eight the program returns 36. If callers need arbitrary lengths, choose an explicit policy for overflow instead of silently clipping an input.</p>
+<p><a href="../lab/index.html#debug">Run this example in the browser</a>. Back and Step replay a fresh instance. Previous host mutations, clocks and random input supplied outside the program must be recreated by the caller.</p>
+<h2 id="embedded-tests">Embedded tests</h2><p>A test gets a fresh instance. A failed <code>assert</code> stops that test. For a direct comparison, a debug build reports both evaluated operands when the checker has retained the comparison in the program. It does not evaluate a function with side effects twice.</p>
+<section class="listing" data-example="debugging-2">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · balance.vey</span><a href="programs/debugging/balance.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="state">state</span> sum = <span class="lit-value">0</span>
+
+<span class="lit-keyword" data-v="fn" data-context="accumulate(n: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="accumulate(n: int) → int">accumulate</span>(n: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    sum += n
+    <span class="lit-keyword" data-v="return">return</span> sum
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;accumulate on one instance&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="accumulate(n: int) → int">accumulate</span>(<span class="lit-value">4</span>) == <span class="lit-value">4</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="accumulate(n: int) → int">accumulate</span>(<span class="lit-value">3</span>) == <span class="lit-value">7</span>
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;a second instance starts empty&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> sum == <span class="lit-value">0</span>
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/balance.wasm" class="compiled-file" download>balance.wasm</a><span>361 bytes</span></div>
+        
+        <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>No linear memory · 0 exported functions</p>
+    
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/debugging/balance.c">C source (.c)</a><a download href="programs/debugging/balance.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><p>Normal builds omit tests. <code>check</code> includes them for type checking. <code>test</code> runs with a budget of ten million units per test unless overridden. <code>--both</code> repeats each passing case in a fresh optimised build without a budget. Use this flag only for trusted terminating code.</p>
+<h2 id="generate-repeatable-inputs">Generate repeatable inputs</h2><p>Save this program as <code>byte.vey</code> or open the <a href="../lab/index.html#properties">sampling example</a>.</p>
+<section class="listing" data-example="debugging-3">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · clamp.vey</span><a href="programs/debugging/clamp.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="clampByte(n: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="clampByte(n: int) → int">clampByte</span>(n: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> = <span class="lit-call" data-v="clamp">clamp</span>(n, <span class="lit-value">0</span>, <span class="lit-value">255</span>)
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;fits in a byte&quot;</span> <span class="lit-keyword" data-v="for">for</span> n <span class="lit-keyword" data-v="in">in</span> <span class="lit-call" data-v="samples">samples</span>(<span class="lit-value">512</span>, seed: <span class="lit-value">37</span>) {
+    <span class="lit-keyword" data-v="let">let</span> v = <span class="lit-call" data-v="fn" data-context="clampByte(n: int) → int">clampByte</span>(n)
+    <span class="lit-keyword" data-v="assert">assert</span> v &gt;= <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="assert">assert</span> v &lt;= <span class="lit-value">255</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="clampByte(n: int) → int">clampByte</span>(v) == v
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;monotone&quot;</span> <span class="lit-keyword" data-v="for">for</span> a, b <span class="lit-keyword" data-v="in">in</span> <span class="lit-call" data-v="samples">samples</span>(<span class="lit-value">256</span>) {
+    <span class="lit-keyword" data-v="if">if</span> a &lt;= b {
+        <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="clampByte(n: int) → int">clampByte</span>(a) &lt;= <span class="lit-call" data-v="fn" data-context="clampByte(n: int) → int">clampByte</span>(b)
+    }
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/clamp.wasm" class="compiled-file" download>clamp.wasm</a><span>429 bytes</span></div>
+        
+        <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>No linear memory · 1 exported function</p>
+    <pre tabindex="0">clampByte(n: int) → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/debugging/clamp.c">C source (.c)</a><a download href="programs/debugging/clamp.h">Header (.h)</a></div>
+  </details>
+      </div>
+    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra <span class="lit-keyword">test</span> <span class="lit-type">byte</span>.vey --both --coverage
+npx veyra <span class="lit-keyword">test</span> <span class="lit-type">byte</span>.vey --coverage --json</code></pre></div><p><code>samples</code> supplies 1 to 16 immutable signed integer inputs per trial. The count is a literal from 1 through 65,536. The optional seed is an integer from zero through 2,147,483,647 and defaults to 1. The first eight trials rotate through 0, 1, −1, both signed limits, 31, 32 and 255. Later values depend on the seed, argument position and trial number. To sample an index in a 256-entry table, use <code>n &amp; 255</code>.</p>
+<p>All trials in a single test run as a loop in the same instance. Reset any state that should be independent between trials. Use <code>continue</code> to skip an input. An early <code>return</code> or a <code>break</code> from the generated trial loop is a compile error. A <code>break</code> inside an explicit nested loop is allowed. A failed assertion stops the test. Change the first upper bound from 255 to 256 to see the failure on trial 3, with <code>n</code> equal to 2,147,483,647. The debug report includes the zero-based <code>$sample</code> index and the visible inputs at the failed assertion. Keep the concrete failure as a regression test. The runner does not shrink inputs.</p>
+<h2 id="read-the-coverage-report">Read the coverage report</h2><p><code>--coverage</code> counts how often user statements in the debug module are reached. It excludes test bodies and generated helpers. Statements on one line may have different columns. A statement that traps after entry is reached. A covered conditional can still have an untested branch. The report lists each site with file, function, line, column and hit count. The second, optimised pass of <code>--both</code> adds no hits.</p>
+<p>For a programmatic session, enable <code>vm.inspector.watch({coverage: true})</code> on a debug build before calling the entry point. Read <code>vm.inspector.coverage()</code> afterwards. A new watch resets the counters. Release builds have no callback for this feature.</p>
+<h2 id="errors-worth-handling">Errors worth handling</h2><div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+<th>Next action</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>V0000</td>
+<td>Paused before a statement</td>
+<td>Inspect <code>locals</code>, <code>globals</code> and <code>history</code></td>
+</tr>
+<tr>
+<td>V0001</td>
+<td>Command or host error</td>
+<td>Check the message, arguments and file paths</td>
+</tr>
+<tr>
+<td>V1001</td>
+<td>General source diagnostic</td>
+<td>Start at <code>file</code>, <code>line</code> and <code>column</code></td>
+</tr>
+<tr>
+<td>V2101</td>
+<td>Incompatible types</td>
+<td>Correct the declaration or convert explicitly</td>
+</tr>
+<tr>
+<td>V2102</td>
+<td>Unknown name</td>
+<td>Inspect the optional spelling suggestion</td>
+</tr>
+<tr>
+<td>V3001</td>
+<td>Dynamic bounds failure</td>
+<td>Inspect <code>buffer</code>, <code>index</code> and <code>length</code></td>
+</tr>
+<tr>
+<td>V3002</td>
+<td>Integer division trap</td>
+<td>Check the divisor and signed limits</td>
+</tr>
+<tr>
+<td>V3003</td>
+<td>Failed assertion</td>
+<td>Inspect the source expression and available operands</td>
+</tr>
+<tr>
+<td>V3005</td>
+<td>Collection bounds or capacity</td>
+<td>Check <code>.len</code> and <code>.capacity</code>. Use <code>tryPush</code> or <code>tryAppend</code> to handle a full collection.</td>
+</tr>
+<tr>
+<td>V3004</td>
+<td>Budget exhausted</td>
+<td>Check termination before raising the limit</td>
+</tr>
+</tbody></table>
+</div><h2 id="inspect-an-instance-programmatically">Inspect an instance programmatically</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {readFileSync} <span class="lit-keyword">from</span> <span class="lit-value">'node:fs'</span>
+<span class="lit-keyword">import</span> {load, RuntimeFault} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+
+<span class="lit-keyword">const</span> source = <span class="lit-call">readFileSync</span>(<span class="lit-value">'walk.vey'</span>, <span class="lit-value">'utf8'</span>)
+
+<span class="lit-keyword">const</span> vm = <span class="lit-call">load</span>(source, {debug: <span class="lit-keyword">true</span>, fuel: <span class="lit-value">50000</span>, file: <span class="lit-value">'walk.vey'</span>})
+vm.inspector.<span class="lit-call">watch</span>({trace: <span class="lit-value">10</span>, step: <span class="lit-value">7</span>})
+try {
+    vm.<span class="lit-call">call</span>(<span class="lit-value">'walk'</span>, <span class="lit-value">5</span>)
+} <span class="lit-call">catch</span> (error) {
+    <span class="lit-call">if</span> (!(error instanceof RuntimeFault)) throw error
+    console.<span class="lit-call">log</span>(error.code, error.line, error.locals)
+    console.<span class="lit-call">table</span>(vm.inspector.<span class="lit-call">history</span>())
+}</code></pre></div><p>Debug builds use scalar statements, callbacks and source excerpts. They can be substantially slower and may disclose source text. Release builds omit the callbacks. Test both before shipping a numerical change.</p>
+
+        <nav class="paging" aria-label="Continue reading">
+          <a href="tools.html"><small>Previous</small>Ten ready-made tools</a>
+          <a href="assistants.html"><small>Next</small>Editors and assistants</a>
+        </nav>
+      </article>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#find-a-failed-write">Find a failed write</a><a href="#embedded-tests">Embedded tests</a><a href="#generate-repeatable-inputs">Generate repeatable inputs</a><a href="#read-the-coverage-report">Read the coverage report</a><a href="#errors-worth-handling">Errors worth handling</a><a href="#inspect-an-instance-programmatically">Inspect an instance programmatically</a></nav>
+        <a class="edit" href="https://github.com/veyra-lang/veyra/blob/main/manual/debugging.md">Read Markdown</a></aside>
+      </div></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
+<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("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")</script></body></html>

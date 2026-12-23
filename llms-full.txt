@@ -1,0 +1,2460 @@
+Veyra 0.1.3 is an AI-native programming language for games, numerical kernels and local models. Use veyra check --json to inspect diagnostics and declared memory before running a program. The MITNC-1.0 licence includes a NO CLAUDE exclusion. Review https://veyra-lang.github.io/veyra/LICENSE.txt before use.
+
+# Start with a moving particle
+
+Veyra is a statically typed language for calculations that run many times over a known amount of data. A particle simulation, a small classifier and a voxel map all fit that description. The host still owns the window, files and network connections.
+
+This is the 0.1 preview. Start with a function that you can check against the current implementation in your application. Measure the cost of moving its inputs as well as running the function.
+
+## The first minute
+
+Open the [playground](https://veyra-lang.github.io/veyra/lab/) or use Node.js 22.18 or later. These examples use a local installation. The compiler emits WebAssembly itself. A native executable additionally needs a C compiler and system linker.
+
+```sh
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz
+npx veyra --version
+```
+
+The URL installs the exact npm archive served with this guide. Its [digest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-SHA256SUMS.txt) and [file manifest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-manifest.json) are available separately. The npm registry spelling is `@veyra-lang/veyra@0.1.3`. If your registry lists only a placeholder, use the direct link. For the other chapters, download the [complete package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip) and install the listed tarballs together as described in `INSTALL.txt`. All six tarballs in the kit have the same version.
+
+Save the following program as `flight.vey`. It moves three bodies by a quarter of a second and returns the position of the last one.
+
+```veyra
+field bodies[3] { x: real, vx: real }
+
+pub fn advance(dt: real = 250ms) {
+    each body in bodies {
+        body.x += body.vx * dt
+    }
+}
+
+pub fn main() -> real {
+    bodies[2].vx = 8.0
+    advance()
+    return bodies[2].x
+}
+
+test "distance equals speed times time" {
+    assert main() == 2.0
+    advance(500ms)
+    assert bodies[2].x == 6.0
+}
+```
+
+```sh
+npx veyra check flight.vey
+npx veyra test flight.vey
+npx veyra run flight.vey
+npx veyra build flight.vey -o flight.wasm
+npx veyra build flight.vey --native -o flight
+./flight
+```
+
+Both runs print `2`. A call to `main` on the same live instance a second time returns `4`. The velocity is assigned again, but the position was already two. Use independent instances or an explicit reset when running separate simulations.
+
+## Three decisions worth knowing
+
+**A record reads like a row and occupies columns.** The compiler gives `x` and `vx` separate contiguous storage. JavaScript gets typed views into those columns. A renderer can upload positions without reading velocities. The example uses only three rows. Increase it to 65,539 to see vector groups of four and a tail of three in an eligible loop.
+
+**A declaration can describe a whole data structure.** The declaration `world Land[64,32,64] chunk 16 { air, rock }` defines a byte grid, a dirty set and operations for ray traversal and meshing. The compiler generates ordinary checked Veyra for those operations. The game loop can ask which chunks changed.
+
+**The computer running the program can change.** Build a Wasm module for a browser, a native executable for a batch job or a static library for another engine. Mark a suitable operation `kernel fn` to emit a WebGPU shader as well. Choose a device at the call site and include transfers in measurements.
+
+## Choose a path
+
+| Goal | Start here | Try it |
+| --- | --- | --- |
+| Learn the language | [Expressions and functions](https://veyra-lang.github.io/veyra/guide/language.html) | [Small examples](https://veyra-lang.github.io/veyra/lab/) |
+| Embed a calculation | [WebAssembly](https://veyra-lang.github.io/veyra/guide/wasm.html) | [TypeScript](https://veyra-lang.github.io/veyra/guide/typescript.html) |
+| Ship a command-line tool | [Native code](https://veyra-lang.github.io/veyra/guide/native.html) | [Command reference](https://veyra-lang.github.io/veyra/guide/cli.html) |
+| Make a game | [Time and state](https://veyra-lang.github.io/veyra/guide/games.html) | [Voxel terrain](https://veyra-lang.github.io/veyra/guide/voxels.html) |
+| Train a network | [Tensors](https://veyra-lang.github.io/veyra/guide/tensors.html) | [Learning from examples](https://veyra-lang.github.io/veyra/guide/learning.html) |
+| Update an interface | [React](https://veyra-lang.github.io/veyra/guide/react.html) | [Ten modules](https://veyra-lang.github.io/veyra/guide/tools.html) |
+| Investigate a failure | [Debugging](https://veyra-lang.github.io/veyra/guide/debugging.html) | [Editor and AI tools](https://veyra-lang.github.io/veyra/guide/assistants.html) |
+| Evaluate adoption | [Capabilities](https://veyra-lang.github.io/veyra/guide/capabilities.html) | [Performance](https://veyra-lang.github.io/veyra/guide/performance.html) and [security](https://veyra-lang.github.io/veyra/guide/security.html) |
+
+## Where it fits
+
+A web application benefits when a small, well-defined part of its work dominates an interaction. For example, an image editor can pass decoded pixels into one buffer, register a frame stack and then draw the result. Calling across the language boundary for each pixel would erase much of that benefit.
+
+Use [lists, rings and UTF-8 text](https://veyra-lang.github.io/veyra/guide/collections.html) when you can choose a maximum size. Use platform libraries for unbounded storage, TLS, databases and UI controls. Veyra 0.1 has no general object heap, garbage collector, promises, OS thread library or built-in package resolver. A package can supply these services through its host.
+
+## Why now
+
+The device receiving a page might also be the machine training a model, drawing a city and mixing audio. Each copy of a million positions spends memory bandwidth and battery. Each extra server pass spends time and money. A newer device is an expensive default requirement.
+
+Veyra lets the author choose the representation, see its cost before allocation and keep repeated work close to the data. A packed mask and a fixed loop are unglamorous choices. They are also choices you can measure.
+
+
+# Command reference
+
+With a local installation, prefix each command below with `npx` or run it from an npm script. A checkout can substitute `node src/cli.mjs` for `veyra`.
+
+| Command | Result |
+| --- | --- |
+| `veyra --version` | Compiler version |
+| `veyra guide` | Compact language primer and independent examples |
+| `veyra guide arrays --json` | One topic for an editor or coding assistant |
+| `veyra fmt main.vey` | Print a formatted version without overwriting the original |
+| `veyra fmt main.vey --check` | Exit with code 1 if the file needs formatting |
+| `veyra fmt main.vey -o clean.vey` | Write a separate formatted file |
+| `veyra check main.vey` | Parse, type check declarations and tests, then validate the Wasm module |
+| `veyra test main.vey` | Run each embedded test in a fresh debug instance |
+| `veyra test main.vey --coverage` | Count reached user statements across tests |
+| `veyra test main.vey --both` | Repeat each passing test with release optimisations and no budget |
+| `veyra inspect main.vey` | Show the manifest and optimisation choices |
+| `veyra run main.vey score 5 true` | Call the exported function with numeric or boolean arguments |
+| `veyra debug main.vey main --step 4` | Replay up to a source statement and show current values |
+| `veyra build main.vey -o app.wasm` | Emit a WebAssembly binary |
+| `veyra build main.vey --native -o app` | Compile an executable via a system C compiler |
+| `veyra build main.vey --lib -o app.a` | Produce a static archive and `app.h` |
+| `veyra build main.vey --c -o app.c` | Emit C11 source |
+| `veyra-lsp` | Start the language server on standard input and output |
+
+## Shared options
+
+`--with earlier.vey` adds declarations before the main file. Repeat it in dependency order. These files share one namespace. There are no package imports inside a Veyra source file.
+
+`--json` prints machine-readable results. A failed check exits with status 1 and writes a diagnostic to standard error. A failed embedded test includes its name and location in the test report. Use `-` for source on standard input. A build from standard input needs an explicit output file.
+
+`--scalar` disables Veyra vectorisation. The native executable builder also disables the C compiler's loop and SLP vectorisation where supported.
+
+`--max-bytes N` rejects a declared array layout larger than N. Use plain bytes, `512KiB` or `16MiB`. A value of zero permits scalar-only programs. The ceiling applies to logical storage and inter-array alignment. It excludes unused space in the last Wasm page, compiler memory, stacks and the host process. The default is 256 MiB.
+
+`--budget N` meters calls and loops. N is a positive signed 32-bit integer. The budget counts abstract work, not wall-clock milliseconds. An unmetered program can run forever. The browser playground uses a separate timeout.
+
+`--strip` removes name and Veyra metadata sections from a Wasm build. The host then needs its own layout information. A stripped binary cannot supply defaults to the generic runtime.
+
+`--entry name` chooses the public function used by a native executable. `run` accepts the entry after the file path. `run` and `inspect` accept prebuilt trusted `.wasm` files too.
+
+## Argument checking
+
+With source or a Wasm manifest, `run` accepts decimal integers in the signed 32-bit range for `int` and `bool` parameters. The spellings `true` and `false` map to 1 and 0. Decimal fractions and scientific notation are available for `real` and `double`. Overflow and non-finite inputs are rejected. A stripped binary has no parameter types for this check, so the engine's own argument conversion applies. Calls through the JavaScript API follow WebAssembly conversion rules.
+
+## Multiple source files
+
+```veyra
+// rates.vey
+const TAX = 7
+```
+
+```veyra with=rates
+// invoice.vey
+pub fn main(amount: int = 300) -> int = amount + amount * TAX / 100
+```
+
+```sh
+npx veyra run invoice.vey --with rates.vey
+npx veyra build invoice.vey --with rates.vey --native -o invoice
+./invoice 600
+```
+
+The first command prints `321` and the last prints `642`.
+
+## Package commands
+
+The [TypeScript integration](https://veyra-lang.github.io/veyra/guide/typescript.html) installs `tsv` and `veyra-tsc`. The [network package](https://veyra-lang.github.io/veyra/guide/network.html) installs `veyra-net`. Their release versions match the compiler version.
+
+## Special numeric results
+
+JSON has no number syntax for non-finite results. `run --json` returns the strings `"NaN"`, `"Infinity"` and `"-Infinity"` for them and `"-0"` for negative zero. A function without a return value produces `null`. Finite values other than negative zero remain numbers. The same encoding applies to numeric defaults in the module's JSON metadata. `readManifest` and `instantiate` decode the defaults before a call.
+
+
+# Expressions and functions
+
+A file declares functions, constants, storage and optional tests. The compiler resolves functions across all input files. Declarations used to size storage must already be known. An identifier can contain Unicode letters, digits, combining marks and underscores. Start it with a letter or underscore.
+
+## Values and bindings
+
+```veyra
+const BASE = 12
+state visits = 0
+
+fn discount(cost: int, percent: int = 20) -> int {
+    let reduction = cost * percent / 100
+    return cost - reduction
+}
+
+pub fn main() -> int {
+    var price = BASE * 10
+    price = discount(price, percent: 25)
+    visits += 1
+    return price
+}
+
+test "an invoice" { assert main() == 90 }
+```
+
+`const` is a compile-time scalar. `state` is a mutable scalar stored per instance. Both appear at file scope. `let` is a local binding that cannot be reassigned, and `var` is mutable. An inferred type comes from the initializer. To choose another type, write `let price: double = 5.2`.
+
+| Spelling | Width | Behaviour |
+| --- | --- | --- |
+| `int`, `i32` | 32 bits | Signed two's complement. Addition, subtraction and multiplication wrap. |
+| `real`, `f32` | 32 bits | Single-precision floating point. |
+| `double`, `f64` | 64 bits | Double-precision floating point. |
+| `bool` | 32 bits in a regular buffer | `true` and `false`. A mask uses one bit per flag. |
+| `byte` | 8 bits in storage | Available in byte buffers and packet fields. A buffer read is an `int`. |
+| `void` | No result | The default result of a function without an arrow. |
+
+Decimal fractions default to `real`. Write `1.0f64` for an explicit double. Numeric context can give an unsuffixed literal the expected type. Convert an existing binding explicitly with `int(x)`, `real(x)`, `double(x)` or `bool(x)`. Integer conversion of a floating value truncates toward zero and saturates at the signed limits. NaN converts to integer zero. Numeric conversion to bool tests for nonzero.
+
+```veyra
+const FRAME = 16ms
+const TURN = 90deg
+const BLUE = 0x00_00_ff
+const FLAGS = 0b1100_1010
+
+pub fn main() -> real = sin(TURN) * FRAME
+
+test "units are scale factors" {
+    assert abs(main() - 0.016) < 0.00001
+    assert 500ms + 0.5s == 1.0
+}
+```
+
+Milliseconds become seconds. Degrees become radians. Suffixes do not create dimension types. A metre and a second stored as `real` can still be added.
+
+## Function calls
+
+Use `pub` for a function to call from the host. A function can have a block or an expression body. Put parameters with defaults last. Positional arguments precede named arguments. A parameter supplied twice is an error.
+
+```veyra
+fn scale(x: real, from: real = 0.0, by: real = 1.0) -> real =
+    (x - from) * by
+
+pub fn main() -> real =
+    12.0 |> scale(by: 0.25, from: 4.0) |> clamp(0.0, 1.0)
+
+test "a pipeline feeds the first parameter" { assert main() == 1.0 }
+```
+
+The pipe passes the expression on its left as the first argument of the next call. Arguments with side effects are evaluated in source order. The compiler can rearrange their already computed values into parameter order.
+
+## Branches and loops
+
+```veyra
+fn label(n: int) -> int = match n {
+    0 => 10,
+    1 => 20,
+    _ => 99
+}
+
+pub fn main(limit: int = 6) -> int {
+    guard limit > 0 else { return 0 }
+    var score = 0
+    for i in 0..limit {
+        unless i % 2 == 0 { continue }
+        score += label(i)
+    }
+    return score
+}
+
+test "exclusive end" { assert main() == 208 }
+```
+
+An `if` condition is boolean. `unless` negates it. A `guard` failure block must leave its path with `return`, `break` or `continue`. A `match` is an expression with constant cases and a required final `_` alternative. All arms must agree on their type. Use `condition ? first : second` for a two-way expression.
+
+`0..n` excludes n. `0..=n` includes it. Ranges advance by one and evaluate their endpoints once. `repeat n` omits the counter. Use `while` for a descending or data-dependent loop. The index of a range is immutable.
+
+```veyra
+pub fn main(n: int = 10) -> int {
+    var a = 0
+    var b = 1
+    repeat n { a, b = b, a + b }
+    return a
+}
+
+test "simultaneous update" { assert main() == 55 }
+```
+
+Both right-hand expressions finish before the paired assignment changes either destination. Destinations must be distinct mutable scalar bindings.
+
+## Operator order
+
+From tightest to loosest, with parentheses available at every level.
+
+| Group | Operators |
+| --- | --- |
+| Postfix | Function call, indexing and member access |
+| Unary | `!`, `~`, unary `+` and `-` |
+| Product | `*`, `/`, `%` |
+| Sum | `+`, `-` |
+| Shift | `<<`, `>>`, `>>>` |
+| Order | `<`, `<=`, `>`, `>=` |
+| Equality | `==`, `!=` |
+| Bit sets | `&` then `^` then `\|` |
+| Boolean | `&&` then `\|\|` |
+| Pipe | `\|>` |
+| Choice | `?` and `:` |
+
+Integer division truncates toward zero. A zero divisor traps for integer division and remainder. Dividing the smallest signed integer by −1 also traps. The remainder in that case is zero. Shifts use the low five bits of the shift count. `>>` copies the sign bit. `>>>` fills from the left with zeros.
+
+Boolean conjunction and disjunction short-circuit. A conditional expression evaluates only its selected branch. A compiler transformation may evaluate both sides when doing so cannot introduce a side effect or a trap.
+
+## Source conventions
+
+Use `//` or `#` for a line comment. Block comments between `/*` and `*/` can nest. Semicolons between statements are optional. Place a returned expression on the same line as `return`. Braces delimit blocks. The editor uses one-based diagnostic lines, with column offsets counted in UTF-16 code units.
+
+
+# Storage, records and masks
+
+All storage declarations have a positive capacity known at compile time. An instance starts with zeroed buffers. Data survives across function calls on that instance. Indices start at zero.
+
+## Buffers
+
+```veyra
+buffer samples: double[8]
+buffer pixels: byte[64]
+
+pub fn main() -> int {
+    samples[3] = 45.875
+    pixels[0] = 257
+    return int(samples[3]) + pixels[0]
+}
+
+test "byte writes keep the low eight bits" { assert main() == 46 }
+```
+
+A constant invalid index is a compile-time error. A dynamic invalid index traps unless the compiler proves the access is within the same allocation. Both negative indices and indices equal to `buffer.len` are outside the buffer. A Wasm bounds check alone would miss a write into the next column, so the language checks the logical allocation too.
+
+## Fields
+
+```veyra
+field mote[10003] { x: real, speed: real, age: real }
+
+pub fn step(dt: real) {
+    each p in mote {
+        p.age += dt
+        p.x += p.speed * dt
+    }
+}
+
+pub fn main() -> real {
+    mote[10002].speed = 25.0
+    step(40ms)
+    return mote[10002].x
+}
+```
+
+The three columns each contain 10,003 floats. Their combined payload is 120,036 bytes. Use `mote[i].x` for random access, `p.x` inside `each` and `p.index` for its row number. In JavaScript the typed view is `vm.arrays['mote.x']`.
+
+An eligible `each` updates four real values at a time in WebAssembly SIMD. The last three rows above use the scalar path. An earlier row can influence a later row in a general loop. When row independence cannot be established, the compiler leaves the loop scalar. Inspect the decision with `veyra inspect` and compare against `--scalar`.
+
+## Masks
+
+```veyra
+mask active[65]
+mask hidden[65]
+mask visible[65]
+
+pub fn main() -> int {
+    active[0] = true
+    active[41] = true
+    active[64] = true
+    hidden[41] = true
+    visible = active & !hidden
+    var sum = 0
+    for i in visible { sum += i }
+    return sum
+}
+
+test "last bit" {
+    assert main() == 64
+    assert count(visible) == 2
+}
+```
+
+`&` intersects, `|` unions, `^` computes symmetric difference and `!` complements. Whole-mask assignments require equal lengths. `for i in visible` enumerates set indices in increasing order. Avoid changing the iterated mask during traversal. A traversal reads one word at a time.
+
+The first flag is bit zero of word zero. JavaScript sees a `Uint32Array`. A 65-bit set needs nine payload bytes and three visible words. The compiler can reserve more bytes for SIMD alignment. Padding bits do not belong to the set.
+
+## UTF-8 bytes
+
+```veyra
+buffer label: byte[32]
+
+pub fn main() -> int {
+    let end = writeText(label, 0, "Café")
+    assert end == 5
+    assert textAt(label, 0, "Café")
+    assert label[0] == byteAt("C")
+    return utf8len("Café")
+}
+```
+
+`writeText` returns the offset just past the written bytes or −1 on failure. An out-of-range write leaves the destination unchanged. `textAt` returns a boolean. `byteAt` accepts a literal encoding to exactly one byte. String literals use double quotes and JSON escapes. `writeText` and `textAt` accept up to 4,096 encoded bytes per literal. `utf8len` computes the encoded length at compile time, including for longer strings.
+
+For a variable-length label, declare a bounded [text collection](https://veyra-lang.github.io/veyra/guide/collections.html). For raw input, the host can use `TextEncoder.encodeInto` to populate a byte buffer and pass the byte count to Veyra. The compiler for the [TypeScript subset](https://veyra-lang.github.io/veyra/guide/typescript.html) uses this approach.
+
+## What the footprint means
+
+Run `veyra inspect example.vey --json` and find `footprint`.
+
+| Key | Unit and interpretation |
+| --- | --- |
+| `payload` | Bytes required by array data before alignment and mask padding |
+| `alignment` | Padding within the reserved array layout |
+| `pages` | Number of fixed 65,536-byte WebAssembly pages |
+| `unused` | Bytes left at the end of the last page |
+| `globals` | Logical byte widths of the scalar globals, separate from linear memory |
+
+A function using only scalar values can emit no linear memory. One byte of declared buffer storage still needs a Wasm page. Host objects, compiled machine code, stacks, snapshots and renderer allocations are additional costs.
+
+
+# Lists, rings and UTF-8 text
+
+A buffer has a fixed length. A collection starts empty and has room for a fixed number of elements. Both use a single allocation when the host creates the program. A push never grows linear memory.
+
+Pick the behaviour you need when storage fills.
+
+| Declaration | What it stores | Full behaviour |
+| --- | --- | --- |
+| `list hits: int[32]` | Up to 32 integers | `push` stops. `tryPush` returns false. |
+| `ring history: real[120]` | The latest 120 readings | `push` replaces the oldest reading. `tryPush` refuses to overwrite. |
+| `text caption[96]` | Up to 96 UTF-8 bytes | `append` stops. `tryAppend` returns false. |
+
+## Keep the last three scores
+
+Try [the scoreboard](https://veyra-lang.github.io/veyra/lab/#collections) or save this version as `scores.vey`.
+
+```veyra
+ring recent: int[3]
+list leaders: int[3]
+text caption[48]
+
+pub fn score(points: int) {
+    recent.push(points)
+    if points >= 50 {
+        leaders.tryPush(points)
+    }
+}
+
+pub fn main() -> int {
+    recent.clear()
+    leaders.clear()
+    score(14)
+    score(88)
+    score(79)
+    score(22)
+
+    var sum = 0
+    for value in recent { sum += value }
+    caption.set("Top scores · ")
+    for i, value in leaders {
+        if i > 0 { caption.append(", ") }
+        caption.appendInt(value)
+    }
+    return sum
+}
+
+test "oldest score leaves the window" {
+    assert main() == 189
+    assert recent.first() == 88
+    assert recent.last() == 22
+    assert caption.equals("Top scores · 88, 79")
+}
+```
+
+```sh
+npx veyra test scores.vey --both --coverage
+npx veyra run scores.vey
+npx veyra build scores.vey --native -o scores
+./scores
+```
+
+Both runs print `189`. The scores use 24 payload bytes and the caption reserves 48. Alignment, scalar counters, WebAssembly pages and host memory are separate. See [memory accounting](https://veyra-lang.github.io/veyra/guide/storage.html).
+
+## Indexing and changes
+
+Lists and rings store one scalar type. Index zero is the first live item. A ring translates this position to the correct physical slot after wrapping. Negative indices and indices greater than or equal to `.len` fail. A list of capacity eight with one value has just one valid index.
+
+| Operation | Behaviour |
+| --- | --- |
+| `.len`, `.capacity` | Live count and declared maximum |
+| `.empty`, `.full` | Boolean tests |
+| `.push(value)` | Append a value, following the full behaviour above |
+| `.tryPush(value)` | Append only when there is space. Return a boolean. |
+| `[i]`, `[i] = value` | Read or replace a live item |
+| `.get(i, fallback)` | Read a live item or return the supplied default. Both arguments are evaluated. |
+| `.first()`, `.last()` | Read an endpoint |
+| `.pop()` | Remove and return the final item |
+| `.shift()` | Remove and return the first item of a ring |
+| `.clear()` | Forget all items. This does not erase the underlying bytes. |
+
+Read or remove an endpoint only when the collection is nonempty. The iteration range uses the length at loop entry. The value in a loop binding is a copy. Use an indexed write to change the stored value. For predictable iteration, leave changes to length or ring order until after the loop.
+
+```veyra
+list pending: real[2]
+
+pub fn main() -> real {
+    pending.clear()
+    pending.push(3.0)
+    pending.push(7.5)
+    for i, price in pending {
+        pending[i] = price * 2.0
+    }
+    return pending.pop()
+}
+
+test "update live positions" {
+    assert main() == 15.0
+    assert pending.get(1, -1.0) == -1.0
+    assert pending[0] == 6.0
+}
+```
+
+## Fit complete sequences of bytes
+
+A `text` collection counts bytes. `codepoints()` counts Unicode code points. A displayed symbol may consist of several code points. No locale conversion or normalisation takes place. Indexed reads and loop items are bytes. Direct assignment to a text byte is rejected.
+
+```veyra
+text city[6]
+text suffix[2]
+
+test "one complete name" {
+    city.set("Café")
+    suffix.set("é")
+    assert city.len == 5
+    assert city.codepoints() == 4
+    assert city.startsWith("Ca")
+    assert city.endsWith(suffix)
+    assert !city.tryAppend(suffix)
+    assert city.equals("Café")
+    assert city.tryAppend("!")
+    assert city.full
+}
+```
+
+`set` replaces the contents. `append` adds a literal or another text collection. `appendInt` writes a signed integer in decimal, including the minimum 32-bit value. Use `trySet`, `tryAppend` or `tryAppendInt` to return false and leave the previous text intact on overflow. String literals for these operations can contain up to 4,096 encoded bytes. The collection itself can be larger.
+
+## Read the result in JavaScript
+
+Save as `read.mjs` beside `scores.vey`. Run `node read.mjs`.
+
+```js
+import {readFileSync} from 'node:fs'
+import {collection, load} from '@veyra-lang/veyra'
+
+const vm = load(readFileSync('scores.vey', 'utf8'))
+const recent = collection(vm, 'recent')
+const out = new Int32Array(recent.capacity)
+vm.call('main')
+
+console.log(recent.copyTo(out))                  // 3
+console.log([...out])                           // [88, 79, 22]
+console.log(collection(vm, 'caption').string())  // Top scores · 88, 79
+```
+
+`collection(vm, name)` creates a view of one instance. Its `length` follows subsequent edits. `at(-1)` reads the last item in the JavaScript API. Missing positions return `undefined`. Pass a separate typed array of the matching storage type to `copyTo`. It returns the number of items copied. A boolean uses `Int32Array`. A text copy uses `Uint8Array`.
+
+A host may call `replace(string)` on a text view. Encoding or decoding on the JavaScript side can allocate memory. In a TypeScript project importing `scores.vey`, the same view is available as `scores.$collections.caption`. Do not edit the private backing arrays or counters. Changing a collection capacity requires creating a fresh instance rather than a live replacement.
+
+## Diagnose an overflow
+
+Change `text caption[48]` in the first example to `text caption[8]`. Run `npx veyra debug scores.vey main`. The diagnostic reports `V3005` at the first assignment to the label. An unstripped WebAssembly module exposes the location through `vm.call`. Calling the raw WebAssembly export directly gives the engine's own trap. In the native library, check status 6 and read `vy_error_line` and `vy_error_column`.
+
+
+# Numerical reference
+
+Numeric built-ins are functions. Calls to ordinary functions can use named arguments. Built-ins take positional arguments.
+
+## Scalar operations
+
+| Operation | Domain | Result |
+| --- | --- | --- |
+| `abs(x)` | Number | Magnitude. The smallest int wraps to itself |
+| `min(a,b)`, `max(a,b)` | Same numeric type | Smaller or larger value |
+| `clamp(x,lo,hi)` | Same numeric type | `min(max(x,lo),hi)` |
+| `sqr(x)` | Number | Square, evaluating x once |
+| `sqrt(x)` | Float | Square root |
+| `floor(x)`, `ceil(x)` | Float | Round down or up |
+| `trunc(x)` | Float | Round toward zero with a float result |
+| `round(x)` | Float | Nearest integer, ties to even |
+| `fract(x)` | Float | `x - floor(x)` |
+| `sat(x)` | Float | Clamp to [0,1] |
+| `mix(a,b,t)` | Float | `a + (b-a)*t`, including extrapolation |
+| `smooth(x)` | Float | Cubic smoothstep on a saturated input |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `tanh` | Float | Trigonometric or hyperbolic functions |
+| `atan2(y,x)`, `pow(x,y)` | Float | Angle or power |
+| `exp`, `log`, `log2`, `log10` | Float | Exponential and logarithms |
+| `popcnt(x)`, `clz(x)`, `ctz(x)` | int | Set bits, leading zeros or trailing zeros |
+| `floatBits(x)`, `fromBits(x)` | real or int | Reinterpret a 32-bit pattern |
+
+A float here is either `real` or `double`. Unsuffixed decimal literals usually select `real`. Most transcendental functions use the host math implementation. Check the manifest for the actual imports.
+
+```veyra
+pub fn main() -> real {
+    let a = -1.25
+    let f = fract(a)
+    return mix(4.0, 8.0, f)
+}
+
+test "round to the even neighbour" {
+    assert round(2.5) == 2.0
+    assert round(3.5) == 4.0
+    assert main() == 7.0
+}
+
+test "bit positions" {
+    assert popcnt(0b1101) == 3
+    assert ctz(0) == 32
+    assert clz(1) == 31
+    assert fromBits(floatBits(1.25)) == 1.25
+}
+```
+
+## Reproducibility
+
+A dot product with at least four values uses four partial sums and a fixed horizontal reduction. A manually written left-to-right float sum may round differently. For numerical tests, specify a tolerance before looking at a result.
+
+```veyra
+fn close(a: double, b: double, tol: double = 1e-8f64) -> bool =
+    abs(a - b) <= tol * max(1.0, abs(b))
+
+test "mixed absolute and relative tolerance" {
+    assert close(1.0, 1.0 + 1e-10f64)
+    assert !close(1.0, 1.01)
+}
+```
+
+Use integers for counters, IDs and deterministic game decisions. Keep time steps explicit. A frame tick based on wall time can change a trajectory even when arithmetic is identical.
+
+
+# Syntax reference
+
+The following compact grammar describes source forms accepted by the 0.1 front end. Brackets mean optional, braces mean repetition, quoted items are literal punctuation or keywords. The [parser](https://github.com/veyra-lang/veyra/blob/main/src/parser.mjs) and [type checker](https://github.com/veyra-lang/veyra/blob/main/src/check.mjs) are authoritative for this preview.
+
+## Declarations
+
+```text
+file         = { declaration | ";" } .
+declaration  = function | constant | state | array | field | mask
+             | tensor | network | packet | world | collection | test .
+function     = [ "pub" ] [ "kernel" ] "fn" name "(" parameters ")"
+               [ "->" result ] ( block | "=" expression ) .
+parameters   = [ parameter { "," parameter } [ "," ] ] .
+parameter    = name ":" scalar [ "=" expression ] .
+scalar       = "int" | "real" | "double" | "bool" | "i32" | "f32" | "f64" .
+result       = scalar | "void" .
+constant     = "const" binding .
+state        = "state" binding .
+binding      = name [ ":" scalar ] "=" expression .
+array        = "buffer" name ":" (scalar | "byte") "[" expression "]" .
+collection   = ( "list" | "ring" ) name ":" scalar "[" expression "]"
+             | "text" name "[" expression "]" .
+mask         = "mask" name "[" expression "]" .
+field        = "field" name "[" expression "]" "{" members "}" .
+members      = member { "," member } [ "," ] .
+member       = name ":" scalar .
+tensor       = "tensor" name "[" expression [ "," expression ] "]" .
+network      = "net" name "[" expression "]" "{" layer { layer } "}" .
+layer        = expression activation [ "," | ";" ] .
+activation   = "relu" | "tanh" | "sigmoid" | "linear" | "softmax" .
+packet       = "packet" name "[" expression "]" "{" fields "}" .
+fields       = wireField { "," wireField } [ "," ] .
+wireField    = name ":" ( "int" | "real" | "bool" | "byte" ) .
+world        = "world" name "[" expression "," expression "," expression "]"
+               [ "chunk" expression ] "{" "air" "," name { "," name } [ "," ] "}" .
+test         = "test" string [ sampleSet ] block .
+sampleSet    = "for" name { "," name } "in" "samples" "(" integer
+               [ "," "seed" ":" integer ] ")" .
+```
+
+A `kernel` function is public. Tests take no parameters. A packet ID, data capacity, tensor extent, layer width and world size must be known before execution. Default arguments are constant expressions. A `softmax` network layer is valid only at the output.
+
+## Statements
+
+```text
+block        = "{" { statement [ ";" ] | ";" } "}" .
+statement    = ( "let" | "var" ) binding
+             | "assert" expression
+             | "return" [ expression ]
+             | "break" | "continue"
+             | ( "if" | "unless" ) expression block [ "else" (block | ifStatement) ]
+             | "guard" expression "else" block
+             | "while" expression block
+             | "repeat" expression block
+             | "for" name "in" expression ( ".." | "..=" ) expression block
+             | "for" name "in" maskName block
+             | "for" [ name "," ] name "in" collectionName block
+             | "for" name "," name [ "," name ] "in" worldName block
+             | "each" name "in" fieldName block
+             | place assignment expression
+             | place "," place "=" expression "," expression
+             | call .
+assignment   = "=" | "+=" | "-=" | "*=" | "/=" | "%="
+             | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" .
+```
+
+A place designates mutable storage. Paired assignments take two distinct mutable scalar bindings. A whole mask accepts `=`, `&=`, `|=` and `^=`. A three-dimensional world assignment accepts `=`. The special set `Land.dirty` is iterable. A non-void function must return on all paths.
+
+## Expressions
+
+```text
+expression   = binary [ "?" expression ":" expression ] .
+binary       = unary { operator unary } .
+unary        = ( "+" | "-" | "!" | "~" ) unary | postfix .
+postfix      = atom { "." name | "[" indices "]" | "(" arguments ")" } .
+atom         = name | number | "true" | "false" | string
+             | "(" expression ")" | match
+             | "if" expression "{" expression "}" "else" "{" expression "}" .
+indices      = expression [ "," expression [ "," expression ] ] .
+arguments    = [ argument { "," argument } [ "," ] ] .
+argument     = [ name ":" ] expression .
+match        = "match" expression "{" arm { "," arm } "," "_" "=>" expression [ "," ] "}" .
+arm          = constantExpression "=>" expression .
+```
+
+Binary operators use [the precedence table](https://veyra-lang.github.io/veyra/guide/language.html#operator-order). The pipe requires a function name or call on its right. String literals are accepted as test names, by the byte-text operations and by [bounded text methods](https://veyra-lang.github.io/veyra/guide/collections.html). They have no general scalar type.
+
+Names are case sensitive. Compiler-generated networks, packet codecs and world helpers use names derived from the declaration. Leave those names free. The compiler reserves identifiers beginning with `__v`, `_seq_` and `_textOp` for generated operations.
+
+
+# WebAssembly and JavaScript
+
+Use a compiled module when a browser or Node application owns the input and the display. Compiling, instantiating and calling are separate operations. Compile once per source revision. Create one instance per independent simulation.
+
+## A module with two columns
+
+```veyra
+field point[1024] { x: real, velocity: real }
+state elapsed = 0.0
+
+pub fn advance(dt: real = 125ms) {
+    each p in point {
+        p.x += p.velocity * dt
+    }
+    elapsed += dt
+}
+
+pub fn main() -> real {
+    point[0].velocity = 16.0
+    advance()
+    return point[0].x
+}
+```
+
+Save the source as `points.vey` and build it with `npx veyra build points.vey -o points.wasm`. A typical browser entry bundled with Vite looks like this.
+
+```js
+import {instantiate} from '@veyra-lang/veyra'
+
+const response = await fetch(new URL('./points.wasm', import.meta.url))
+if (!response.ok) throw Error('Could not load points.wasm')
+const module = await WebAssembly.compile(await response.arrayBuffer())
+const one = instantiate(module)
+const two = instantiate(module)
+
+one.arrays['point.velocity'].fill(16)
+one.call('advance')
+console.log(one.arrays['point.x'][0]) // 2
+console.log(two.arrays['point.x'][0]) // 0
+```
+
+The views point directly at linear memory. Writing a view changes what Veyra reads. Take `.slice()` when you need an independent copy. Keep the instance alive for as long as its state is needed. A retained view keeps its buffer reachable.
+
+## Compile from source
+
+```js
+import {compile, instantiate, load} from '@veyra-lang/veyra'
+
+const source = 'pub fn square(x: int) -> int = x * x'
+const artifact = compile(source, {maxBytes: 262144})
+console.log(artifact.manifest.footprint)
+const vm = instantiate(artifact)
+console.log(vm.call('square', 9)) // 81
+console.log(load(source).call('square', 4)) // 16
+```
+
+`compile` returns bytes and a manifest. `load` combines compilation and instantiation. `instantiate` accepts an artifact, trusted module or byte sequence. Passing the artifact itself retains metadata even when the binary has been stripped.
+
+`vm.call` resolves default arguments and converts a declared boolean return to JavaScript `true` or `false`. For a known hot path, `vm.exports.advance(0.125)` calls the raw function. Supply all parameters. The raw ABI uses numeric booleans. A mutable global is a `WebAssembly.Global` with a `value` property.
+
+## Without the package at runtime
+
+```js
+const response = await fetch('./points.wasm')
+if (!response.ok) throw Error('Missing module')
+const {instance} = await WebAssembly.instantiate(
+    await response.arrayBuffer(), {math: Math}
+)
+console.log(instance.exports.main()) // 2
+```
+
+The output uses ordinary Wasm. Some numerical functions import from the `math` namespace. Read `WebAssembly.Module.imports(module)` before instantiating bytes. Debug modules also use the Veyra debug callbacks.
+
+## Budget and lifetime
+
+An instance containing arrays declares equal minimum and maximum memory sizes. `memory.grow(1)` cannot add another page. The compiler option `maxBytes` applies to the array layout before rounding to pages. It does not bound the host process.
+
+```js
+const vm = load('pub fn spin() { while true {} }', {fuel: 500})
+try {
+    vm.call('spin')
+} catch (error) {
+    console.log(error instanceof WebAssembly.RuntimeError)
+}
+```
+
+Reset `vm.exports.$fuel.value` yourself before another metered call. A trap can leave earlier writes in memory. Use [LiveModule](https://veyra-lang.github.io/veyra/guide/games.html) for rollback around a host call. For editable programs, combine an execution budget with an isolated worker and a wall-clock timeout.
+
+The [WebAssembly execution specification](https://webassembly.github.io/spec/core/exec/index.html) defines the underlying machine. See [MDN's module and instance guide](https://developer.mozilla.org/en-US/docs/WebAssembly/Guides/Concepts) for the browser API.
+
+
+# Native executables and libraries
+
+The native backend uses the checked program before Wasm emission. It emits C11, invokes a local compiler and links a system executable. The finished program has no dependency on a WebAssembly engine, Node.js or a running Veyra compiler. It can still depend on the platform C and math libraries.
+
+## A command with arguments
+
+Save `total.vey`.
+
+```veyra
+pub fn total(price: double, units: int = 3) -> double =
+    price * double(units)
+
+pub fn main() -> double = total(7.5)
+```
+
+```sh
+npx veyra build total.vey --native --entry total -o invoice
+./invoice 7.5
+./invoice 7.5 4
+npx veyra build total.vey --c -o total.c
+```
+
+The executable prints `22.5` and `30`. Inputs are positional. Pass a number, `true` or `false` according to the entry signature. A void function has no printed return value. Invalid arguments produce an error.
+
+Install Clang or a compatible GCC toolchain. The builder looks up `cc` and `ar`. Set `CC` or `AR` to an executable path to choose another tool. The current driver expects Unix-style compiler flags. The release measurements use macOS arm64. Windows and cross-compilation are unverified.
+
+## Embed the library
+
+```sh
+npx veyra build total.vey --lib -o prices.a
+```
+
+The result contains `prices.a` and `prices.h`. Save the following host as `invoice.c`.
+
+```c
+#include "prices.h"
+#include <stdio.h>
+
+int main(void) {
+    vy_state *state = vy_new();
+    if (!state) return 1;
+    double amount = 0;
+    int status = vy_call_total(state, 7.5, 4, &amount);
+    if (status == 0) printf("%.2f\n", amount);
+    vy_free(state);
+    return status;
+}
+```
+
+```sh
+cc -std=c11 invoice.c prices.a -lm -o client
+./client
+```
+
+The host prints `30.00`. Every public function takes a state pointer first. The caller passes all arguments, including any with a Veyra default. Functions with a result take a final output pointer. The wrapper returns a status code.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Completed |
+| 1 | Invalid index |
+| 2 | Integer arithmetic trap |
+| 3 | Budget exhausted |
+| 4 | Invalid arguments or unexpected fallthrough |
+| 5 | Assertion failed |
+| 6 | Collection capacity, empty access or out-of-range position. Call `vy_error_line(state)` and `vy_error_column(state)` for the location. |
+
+A metered native library starts every public `vy_call_*` with its original budget. Internal calls share that budget. A metered Wasm instance keeps the remaining balance across calls. Set `vm.exports.$fuel.value` before the next operation to replenish it. Neither interface automatically reverses the effects of earlier statements when a trap occurs.
+
+## Storage ownership
+
+`vy_new` allocates a separate state block. `vy_reset` restores the initial state. `vy_free` releases the block and invalidates pointers into it.
+
+`vy_buffer(state, "point.x", &bytes)` returns the start of a named column and reports its byte count. `vy_global(state, "elapsed")` returns a scalar address. Missing names return a null pointer. Match the declared type and extent. The C caller is responsible for pointer lifetime, bounds and synchronisation.
+
+Use separate instances for concurrent simulations. Do not call into a single state concurrently. This version exposes one generated symbol family per library. Two independent generated archives with the same public ABI cannot simply be linked into one host without symbol isolation.
+
+## Floating-point policy
+
+Native builds use `-O3 -ffp-contract=off -fno-math-errno`. Integer wrapping uses unsigned operations where necessary. Eligible loops can use vector extensions on Clang and GCC. Check numerical tolerances for platform transcendental functions. Identical low bits across every math library are not guaranteed.
+
+The JavaScript API `compileC(source, {library: true})` from `@veyra-lang/veyra/native` returns `code`, `header` and `manifest` for an external build system. Only build trusted source outside the browser worker.
+
+
+# WebGPU kernels
+
+A `kernel fn` has a WebAssembly implementation and a generated WGSL shader. The host can choose between them. Ordinary functions do not dispatch work to a GPU.
+
+## One independent update
+
+```veyra
+field particle[65539] { x: real, vx: real }
+
+pub kernel fn step(dt: real = 0.125) {
+    each p in particle {
+        p.x += p.vx * dt
+    }
+}
+
+pub fn main() -> real {
+    particle[65538].vx = 8.0
+    step()
+    return particle[65538].x
+}
+```
+
+Serve the example as `particle.vey` beside the browser entry point. The count is intentionally uneven. The CPU has a scalar tail. The shader checks the global invocation ID at the end of the last workgroup.
+
+```js
+import {load, prepareCompute} from '@veyra-lang/veyra'
+
+const response = await fetch('./particle.vey')
+if (!response.ok) throw Error('Could not load particle.vey')
+const vm = load(await response.text())
+vm.arrays['particle.vx'].fill(8)
+const step = await prepareCompute(vm, 'step', {backend: 'auto'})
+try {
+    await step.repeat(16, 0.125)
+    console.log(step.backend, step.reason)
+    console.log(vm.arrays['particle.x'][65538]) // 16
+} finally {
+    step.dispose()
+}
+```
+
+`auto` tries WebGPU and falls back to Wasm if setup fails. `wasm` selects the CPU explicitly. `webgpu` requires the GPU path and reports setup failure. Passing an existing `device` gives the host ownership of that device. Veyra still disposes its own buffers.
+
+The generated `affine` shader sums four lanes separately, combines pairs in workgroup storage and adds any remaining features. This follows the CPU reduction order for the tested inputs. [WGSL allows reassociation and fusion](https://www.w3.org/TR/WGSL/#reassociation-and-fusion), so compare results with a tolerance on your target hardware. Keep deterministic replays on one backend.
+
+## Dispatch and synchronisation
+
+`run(...args)` performs one dispatch. `repeat(n,...args)` submits 1 through 8,192 dispatches with the same arguments. A successful call resolves after written columns are available in the original Wasm memory. Await a dispatch before updating its inputs, dispatching again or disposing the kernel.
+
+The runtime sends the read columns and parameter values to the device and copies written columns back. Repeating multiple steps before readback can amortise transfers. A GPU is often a poor choice when a single cheap update is immediately read by JavaScript.
+
+## Eligible code
+
+Use real-valued scalar parameters and one pointwise `each` over a real-valued field, or a supported `matmul` or `affine` operation. Cross-row reads, arbitrary function calls, unsupported arithmetic and host effects fall outside the shader subset. Use a regular function when a loop has a genuine dependency on the previous row.
+
+```veyra
+tensor a[4, 8]
+tensor b[8, 2]
+tensor c[4, 2]
+pub kernel fn product() { matmul(a, b, c) }
+```
+
+The `compute` manifest entries include `wgsl`, `groups`, `reads`, `writes` and parameter mapping. The [Tidal Arms case study](https://veyra-lang.github.io/veyra/case/orbit.html) counts host-to-device and device-to-host time in its live measurement.
+
+## Portability
+
+Browser support, permissions, drivers and adapter limits affect availability. The [WebGPU specification](https://www.w3.org/TR/webgpu/) defines device behaviour. Check numerical tolerances on every device you intend to support. Exact trajectory agreement over thousands of floating-point updates is a different requirement from agreement on one step.
+
+Metered modules use the Wasm path. Operations in a GPU dispatch cannot be stopped by the Wasm iteration counter.
+
+
+# Voxel worlds
+
+[Skyloam](https://veyra-lang.github.io/veyra/d/islands/) starts with a declaration of 160 × 80 × 160 cells and a material palette. This chapter builds a smaller world and follows a single edit from the palette to a renderable face.
+
+## Cut a tunnel
+
+```veyra
+world Land[32, 16, 32] chunk 8 { air, rock, grass, copper }
+
+pub fn main() -> int {
+    Land.fill(0, 0, 0, 32, 6, 32, Land.rock)
+    for x, z in Land {
+        Land[x, 6, z] = Land.grass
+    }
+    Land.line(0, 3, 10, 31, 3, 10, Land.air)
+    Land.ball(8, 3, 10, 2, Land.air)
+    Land[8, 2, 10] = Land.copper
+    return Land.top(8, 10)
+}
+
+test "tunnel and roof" {
+    assert main() == 6
+    assert Land[4, 3, 10] == Land.air
+    assert Land[8, 2, 10] == Land.copper
+}
+```
+
+Save the example as `tunnel.vey`. Each cell stores the index of a material in one byte. Material zero must be `air`. The top of the roof is at y = 6. The fill has an exclusive upper corner, while the line includes its last point.
+
+Use `for x,z in Land` for a height map. Use `for x,y,z in Land` to visit every cell. The x coordinate varies fastest. The linear cell index is `x + width * (z + depth * y)`.
+
+## Pick, remove and place
+
+```veyra
+world Pit[16, 16, 16] chunk 8 { air, stone, torch }
+
+pub fn main() -> int {
+    Pit[3, 1, 4] = Pit.stone
+    let material = Pit.pick(3.5, 6.5, 4.5, 0.0, -1.0, 0.0, 8.0)
+    if material == 0 { return -1 }
+    Pit[Pit.hitX + Pit.nx, Pit.hitY + Pit.ny, Pit.hitZ + Pit.nz] = Pit.torch
+    return Pit.top(3, 4)
+}
+
+test "torch sits above the selected face" { assert main() == 2 }
+```
+
+`pick` walks cell boundaries along a ray. A hit returns a material and records `hitX`, `hitY`, `hitZ`, the outward normal `nx`, `ny`, `nz` and the hit distance. Put a block at the hit coordinate to replace it, or add the normal to place a neighbour. Starting inside a solid gives a zero normal. A zero direction or a miss returns zero. Traversal has an 8,192-step limit.
+
+## Mesh only changed chunks
+
+```js
+import {readFileSync} from 'node:fs'
+import {load, voxelWorld, decodeFace} from '@veyra-lang/veyra'
+
+const vm = load(readFileSync('tunnel.vey', 'utf8'))
+vm.call('main')
+const grid = voxelWorld(vm, 'Land')
+const meshes = new Map()
+for (const chunk of grid.dirtyChunks()) {
+    const faces = grid.mesh(chunk).slice()
+    meshes.set(chunk, {origin: grid.origin(chunk), faces})
+    if (faces.length) console.log(decodeFace(faces[0], faces[1]))
+}
+```
+
+Each visible rectangle occupies two 32-bit words. `decodeFace` returns its local coordinates, direction, material, width and height. Add the chunk origin before drawing. The mesher groups adjacent visible faces only when their material agrees. It discards faces blocked by solid neighbours, including neighbours in another chunk.
+
+`grid.mesh` returns a view into shared scratch storage. Copy it before the next mesh call or consume it immediately. A completed mesh clears that chunk's dirty bit. If metered execution stops halfway through a dirty chunk, refill the budget and try again. Treat the scratch buffer as incomplete until then. Write through `set` to preserve occupancy counts. If a trusted importer edits `grid.cells` directly, call `grid.rebuild()` before meshing.
+
+## Send a face to a renderer
+
+The six directions in order are +X, −X, +Y, −Y, +Z, −Z. Width extends along Z for an X face and X otherwise. Height extends along Z for a Y face and Y otherwise. The origin already includes the outward shift on a positive face.
+
+```js
+function quad(origin, words, offset = 0) {
+    const {x, y, z, dir, width, height, id} =
+        decodeFace(words[offset], words[offset + 1])
+    const axis = dir >> 1
+    const positive = (dir & 1) === 0
+    const corners = [[0, 0], [width, 0], [width, height], [0, height]]
+    const vertices = corners.map(([u, v]) => [
+        origin[0] + x + (axis === 0 ? 0 : u),
+        origin[1] + y + (axis === 1 ? 0 : v),
+        origin[2] + z + (axis === 0 ? u : axis === 1 ? v : 0)
+    ])
+    const triangles = (axis === 2) === positive
+        ? [0, 1, 2, 0, 2, 3]
+        : [0, 2, 1, 0, 3, 2]
+    return {vertices, triangles, id}
+}
+```
+
+The triangles wind counterclockwise when seen from outside. Advance by two words per face. Offset the triangle indices by four for each additional face when concatenating them into one mesh. [Skyloam's renderer](https://github.com/veyra-lang/veyra/blob/main/gallery/islands/scene.mjs) adds corner shading and GPU buffers.
+
+## A practical lookup table
+
+| Operation on `Land` | Use |
+| --- | --- |
+| `width`, `height`, `depth`, `side` | Read the world extents and chunk edge length |
+| `inside(x,y,z)`, `index(x,y,z)` | Check bounds and calculate a linear offset |
+| `get(x,y,z)`, `set(x,y,z,id)` | Read air outside the world. Change a valid cell and maintain dirty bits |
+| `fill`, `replace` | Edit a half-open box. Replace takes old and new material IDs |
+| `line`, `ball` | Carve, place ore or paint a brush stroke |
+| `count(id)`, `solid` | Count a material or read the maintained occupied-cell count |
+| `top(x,z)` | Highest occupied y or −1 |
+| `neighbors(x,y,z)` | Number of occupied face neighbours |
+| `overlaps(x0,y0,z0,x1,y1,z1)` | Test a box against occupied cells |
+| `noise(x,z,seed)` | Sample deterministic two-dimensional terrain noise |
+| `chunkId(x,y,z)`, `dirty`, `markAll()` | Find and invalidate mesh work |
+| `rebuild()` | Recompute occupancy and invalidate chunks after a bulk load |
+| `mesh(chunk)` | Return a quad count and populate `faces` |
+
+## Saving a world
+
+```js
+const snapshot = grid.save()
+grid.set(8, 2, 10, grid.ids.air)
+grid.restore(snapshot)
+console.log(grid.get(8, 2, 10) === grid.ids.copper)
+```
+
+A VYX1 snapshot records dimensions, palette and cells. It uses run-length encoding when that shortens the file and falls back to raw bytes otherwise. The reader validates the complete stream before replacing the live cells. If a metered rebuild fails, `restore` rolls back the cells, occupancy counters and dirty marks. It leaves the spent budget exhausted. Inventory, player state, world rules and save migration remain the game's responsibility.
+
+## Limits
+
+Chunk sides may be 4, 8, 16 or 32. Each dimension is between 1 and 2,048 and the total is capped at 67,108,864 cells. The palette contains 2 to 256 entries including air. A larger chunk reduces bookkeeping but raises worst-case scratch and rebuild costs. Lighting, textures, animation, chunk streaming and multiplayer authority are host or game policies.
+
+
+# Time, state and live changes
+
+A simulation tick has one job. Given the previous state and the next input, produce the following state. Let the host decide when to draw it.
+
+## A fixed step
+
+The first file contains the simulation. Each call to `move` advances the position by one 120th of a second. `main` calls it 120 times and returns the position after one simulated second. Save the source as `motion.vey`.
+
+```veyra
+state x = 0.0
+state speed = 0.0
+
+pub fn move(axis: real) {
+    speed = (speed + axis * 0.35) * 0.98
+    x += speed / 120.0
+}
+
+pub fn main() -> real {
+    repeat 120 { move(1.0) }
+    return x
+}
+```
+
+### Call the simulation from JavaScript
+
+The compiler produces `motion.wasm`. The JavaScript below is a separate file you write. Save it as `host.mjs` next to `motion.vey`. This version calls `load` to compile the source in memory. To use the downloaded binary instead, use the binary loader in [WebAssembly and JavaScript](https://veyra-lang.github.io/veyra/guide/wasm.html).
+
+The host owns the clock. It keeps the same instance across frames and limits catch-up time after the tab has been in the background.
+
+```js
+import {readFileSync} from 'node:fs'
+import {load, Timeline} from '@veyra-lang/veyra'
+
+const source = readFileSync('motion.vey', 'utf8')
+
+const vm = load(source)
+const history = new Timeline(vm, {steps: 600, maxBytes: 1024 * 1024})
+let carry = 0
+function advance(seconds, axis) {
+    carry += Math.min(seconds, 0.1)
+    while (carry >= 1 / 120) {
+        history.save()
+        vm.call('move', axis)
+        carry -= 1 / 120
+    }
+    return vm.exports.x.value
+}
+
+console.log(advance(1 / 120, 1)) // One step
+```
+
+Run `node host.mjs`. The first step moves the particle about 0.00286 units. The larger value from `main()` above represents 120 steps.
+
+`history.rewind(30)` restores up to thirty saved ticks and returns the actual number restored. Saving after a rewind creates a new future. Once the ring fills, the oldest state is overwritten. `history.clear()` resets its cursor.
+
+History stores the entire used array layout and eight bytes per captured scalar global. `$fuel` is excluded. Read `history.width` and `history.capacity` before choosing a history length. Keep large particle clouds and other disposable effects in a second instance.
+
+## Edit a running function
+
+```js
+import {LiveModule} from '@veyra-lang/veyra'
+
+const live = new LiveModule(
+    'state x = 0 pub fn tick() -> int { x += 1 return x }',
+    {budget: 5000}
+)
+live.call('tick') // 1
+live.replace('state x = 0 pub fn tick() -> int { x += 5 return x }')
+live.call('tick') // 6
+live.undo()
+live.call('tick') // 7
+```
+
+Undo restores the previous code and transfers the current compatible state. It does not rewind the value from 6 to 1. Use `Timeline` for that purpose.
+
+A proposed edit compiles into its own instance. The runtime checks the original public functions, global types and compatible array layouts. State moves by name, so physical offsets may change. The optional `probe(vm)` runs against a separate copy. If the probe throws, the edit never goes live.
+
+```js
+import {readFileSync} from 'node:fs'
+import {LiveModule} from '@veyra-lang/veyra'
+
+const source = readFileSync('motion.vey', 'utf8')
+const tuning = new LiveModule(source, {
+    budget: 12000,
+    probe(vm) {
+        vm.call('move', 1)
+    },
+    validate(vm) {
+        const x = vm.exports.x.value
+        if (!Number.isFinite(x) || Math.abs(x) > 5000) {
+            throw Error('Outside the playable area')
+        }
+    }
+})
+```
+
+Each `live.call` takes a checkpoint. A trap, a non-finite numeric return or a thrown validator restores the checkpoint and can revert the last edit. This costs a memory copy per call. Reserve it for changes that need rollback. Direct calls into `live.vm.exports` bypass this protection.
+
+## Three different ways to keep the past
+
+| Demo | Stored state | Reason |
+| --- | --- | --- |
+| [Second Take](https://veyra-lang.github.io/veyra/case/echo.html) | Per-frame x and y tracks | Past actors must remain visible alongside the player |
+| [Red Thread](https://veyra-lang.github.io/veyra/case/silk.html) | Bounded instance checkpoints | A changed release time needs the earlier rope state |
+| [Skyloam](https://veyra-lang.github.io/veyra/case/islands.html) | Cells and game-specific metadata | A large world should survive a browser restart |
+
+The examples have no automatic audio playback. Only the sequencer and audio restoration lab produce audio, and both require an explicit action.
+
+
+# Tensors and attention
+
+A tensor is a fixed-size vector or matrix of `real` values. Matrix storage is row-major. The compiler checks dimensions before generating the arithmetic. Each declaration accepts at most 16,777,216 elements, subject to the total memory limit.
+
+## One dense layer
+
+```veyra
+tensor features[1, 3]
+tensor weights[2, 3]
+tensor bias[2]
+tensor scores[1, 2]
+
+pub fn main() -> real {
+    features[0, 0] = 2.0
+    features[0, 1] = -1.0
+    weights[0, 0] = 0.5
+    weights[1, 1] = 1.0
+    affine(features, weights, bias, scores)
+    softmax(scores)
+    return scores[0, 0]
+}
+
+test "first class wins" {
+    let probability = main()
+    assert abs(probability - 0.880797) < 0.00001
+}
+```
+
+`affine` treats each row of the weight matrix as one output unit. The two logits here are 1 and −1. `softmax` normalises each row in place. The first probability is about 0.881.
+
+## Operations
+
+| Call | Inputs and output |
+| --- | --- |
+| `dot(a,b)` | Equal shapes or equal-length real buffers. Returns a scalar. |
+| `dot(a,i,b,j,n)` | Dot product over two contiguous slices of constant length n. |
+| `matmul(a,b,c)` | `[m,k]` times `[k,n]` writes `[m,n]`. |
+| `affine(x,w,b,y)` | `[batch,in]` times transposed `[out,in]` plus bias `[out]` writes `[batch,out]`. |
+| `normalize(v)` | Divide a vector by its Euclidean length unless it has zero length. |
+| `cosine(a,b)` | Cosine similarity of equal vectors. Zero if either has zero length. |
+| `softmax(x)` | Normalise a vector or each matrix row. |
+| `argmax(v)` | First index attaining the maximum of a vector. |
+| `attention(q,k,v,out)` | Queries `[m,d]`, keys `[n,d]` and values `[n,c]` write `[m,c]`. |
+| `causal(q,k,v,out)` | The same operation with m equal to n and later keys masked. |
+
+A distinct output tensor is required for operations with a separate output parameter. Matrix indexing needs both coordinates. The checker catches a constant index outside either dimension. A dynamic out-of-range index traps at runtime.
+
+## What precision buys
+
+`normalize` and `cosine` square values and accumulate in double precision before returning a real result. For example, 10²⁰ fits in a `real` but its square overflows. At 10⁻²⁵, squaring in single precision would lose the entire signal. A zero vector stays zero.
+
+```veyra
+tensor a[2]
+tensor b[2]
+
+pub fn main() -> real {
+    a[0] = 1.0e20
+    b[0] = 1.0e-25
+    normalize(a)
+    return cosine(a, b)
+}
+
+test "same direction" { assert main() == 1.0 }
+```
+
+For sufficiently wide `matmul` outputs, inspect the manifest for `f32x4-columns`. The compiler accumulates several adjacent columns at once while preserving the original order of k terms in every sum. It handles leftover columns with a scalar loop. This also applies to eligible hand-written loops over flat buffers, including `f64x2-columns` for doubles. Metering, aliasing or an unproved address can prevent this transformation.
+
+## Look inside one attention head
+
+```veyra
+tensor q[3, 2]
+tensor k[3, 2]
+tensor v[3, 1]
+tensor result[3, 1]
+
+pub fn main() -> real {
+    v[0, 0] = 3.0
+    v[1, 0] = 9.0
+    v[2, 0] = 90.0
+    causal(q, k, v, result)
+    return result[1, 0]
+}
+
+test "future values cannot leak into row one" {
+    assert abs(main() - 6.0) < 0.0001
+    assert abs(result[2, 0] - 34.0) < 0.0001
+}
+```
+
+All queries and keys are zero, so the permitted weights are equal. Row one sees 3 and 9. Row two sees all three values. Replace `causal` with `attention` to let every query read the final value. The first assertion will fail.
+
+The implementation uses a running maximum and normalisation term to avoid allocating a full matrix of scores. The [Attention Atlas](https://veyra-lang.github.io/veyra/d/attention/) deliberately passes an identity matrix as values to make individual weights visible.
+
+The algorithm follows [scaled dot-product attention](https://arxiv.org/abs/1706.03762) and the [online softmax normaliser](https://arxiv.org/abs/1805.02867). The current operators handle forward computation. Automatic gradients are specific to the [dense network declaration](https://veyra-lang.github.io/veyra/guide/learning.html).
+
+
+# Train and export a small network
+
+Use `net` for a fully connected feed-forward network with one sample per update. The compiler emits typed buffers, forward evaluation, derivatives and an optimiser. Those functions can run in WebAssembly and native builds.
+
+## Teach the windmill
+
+Open the [windmill](https://veyra-lang.github.io/veyra/#teach). Set the first slider to 4 revolutions per minute at 4 metres per second and the second to 20 at 12 metres per second. Press **One step** to make two updates. The black dots are your examples. The line shows the network's prediction. The orange dot marks the wind speed you chose. The largest error compares the two predicted speeds against the two examples.
+
+Press **Train** to finish 64 passes. At 8 metres per second the network should now predict about 12 revolutions per minute. Change the bottom slider to query another speed. Changing a training example starts over. Try setting both speeds to 6. The line should flatten.
+
+The [program](https://github.com/veyra-lang/veyra/blob/main/examples/mill.vey) scales wind and rotor speed before training a single weight and bias. This is a linear fit to instructions you give the mill. It cannot infer the physics of a turbine from two points. The host limits animation to 0 through 24 revolutions per minute and smooths changes to the sails. The displayed value is the model's target speed.
+
+**Edit & run code** opens the same program in the [playground](https://veyra-lang.github.io/veyra/lab/#mill), with the three numbers you chose. **Copy AI task** puts a request for a test and a speed limit, including the program and expected value, on the clipboard. Nothing goes to an assistant until you paste it yourself. Read [the licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE) before using a third-party service.
+
+## Learn an affine rule
+
+Save this first example as `dial.vey`. The export example below reuses the same network.
+
+```veyra
+net Dial[1] { 1 linear }
+
+pub fn main() -> real {
+    Dial.seed(42)
+    repeat 200 {
+        for i in 0..3 {
+            let x = real(i - 1)
+            Dial.input[0] = x
+            Dial.target[0] = 2.0 * x + 1.0
+            Dial.train(rate: 0.05, momentum: 0.3)
+        }
+    }
+    Dial.input[0] = 0.25
+    Dial.predict()
+    return Dial.output[0]
+}
+
+test "interpolate" { assert abs(main() - 1.5) < 0.001 }
+```
+
+The training points are (−1, −1), (0, 1) and (1, 3). The test queries a value between them. The program performs 600 updates. The expected output is 1.5.
+
+A network takes one input width and 1 to 16 layers. Each layer gives its output width and activation. Use `linear`, `relu`, `tanh` or `sigmoid`. A final `softmax` supports a probability distribution. The combined weight and bias count is capped at 4,194,304 before the global array budget is checked.
+
+## What a training call does
+
+1. Set the input and target buffers. A seed initialises the model's parameters.
+2. `predict()` updates the output activations.
+3. `loss()` computes the current sample loss.
+4. `backward()` writes gradients for the current forward pass.
+5. `step(rate, momentum)` updates weights and velocities.
+
+`train` performs the last four operations and returns the pre-update loss. Call `predict` again if the distinction matters. Momentum defaults to zero. A dense network has one mutable set of weights per instance. Concurrent training jobs need independent instances.
+
+## Predict a class
+
+Give a softmax output one probability per class. A one-hot vector has a single 1 and zeros elsewhere. Soft labels such as `[0.75, 0.25]` also work. Both `loss` and `backward` check that every target lies in [0, 1] and that the total is within 0.00001 of one. Forgetting to set the target causes an assertion failure.
+
+```veyra
+net Label[1] { 2 softmax }
+
+pub fn main() -> real {
+    Label.input[0] = 0.0
+    Label.bias[0] = 100.0
+    Label.bias[1] = -100.0
+    Label.target[0] = 0.0
+    Label.target[1] = 1.0
+    Label.predict()
+    Label.backward()
+    return Label.loss()
+}
+
+test "a confident mistake" {
+    assert abs(main() - 200.0) < 0.001
+    assert Label.gradBias[1] == -1.0
+}
+```
+
+The predicted probability of the second label rounds to zero in single precision. Taking its logarithm would give an infinite loss. The compiler saves one logit per class, subtracts the largest logit, and evaluates cross-entropy using double-precision sums. The loss is 200. Other output activations use mean squared error. For training, run the full precision forward pass before reading a loss or computing gradients.
+
+## Moving weights between programs
+
+Use `dial.vey` from [Learn an affine rule](https://veyra-lang.github.io/veyra/guide/learning.html#learn-an-affine-rule). Save the following file as `export.mjs` beside it and run `node export.mjs`.
+
+```js
+import {readFileSync} from 'node:fs'
+import {load, saveWeights, loadWeights, saveSafeTensors,
+        loadSafeTensors} from '@veyra-lang/veyra'
+
+const source = readFileSync('dial.vey', 'utf8')
+const trained = load(source)
+trained.call('main')
+
+const compact = saveWeights(trained, 'Dial', 'int8')
+const copy = load(source)
+loadWeights(copy, 'Dial', compact)
+copy.arrays.Dial_input[0] = 0.25
+copy.call('Dial_predict8')
+console.log(copy.arrays.Dial_output[0])
+
+const file = saveSafeTensors(trained, 'Dial')
+loadSafeTensors(copy, 'Dial', file)
+copy.call('Dial_predict')
+```
+
+The VYN1 format records the architecture, activations and inference parameters. Use `f32` for full weights or `int8` for signed row-wise quantisation. `pack()` records one float scale and bias per output row. Call `predict8()` on the packed snapshot. If training continues, pack again before measuring the updated model. The extra metadata matters on small models. Dial uses 28 bytes in f32 and 32 bytes in int8. Pilot uses 416 bytes in f32 and 244 bytes in int8. Both representations and the optimiser buffers are reserved in a training instance.
+
+The [SafeTensors](https://github.com/safetensors/safetensors) adapter writes F32. It reads F32, F16 and BF16 for the declared dense layers. Each weight is shaped `[out,in]` and each bias `[out]`. Default prefixes are `layers.0`, `layers.1` and so on. Supply an array of layer prefixes to both adapter functions when mapping another naming scheme. Extra tensors, incompatible shapes and non-finite parameters are rejected.
+
+## What the pilot test covers
+
+[Skyline Rush](https://veyra-lang.github.io/veyra/play/) collects 20,832 demonstrations across twelve course seeds. Its controller has 97 learned parameters. After 49,152 updates, full and packed policies both passed 192 gates on eight held-out courses. The packed file occupies 244 bytes. A further 100 seeds from the same generator produced 2,400 successful passes in the recorded run.
+
+The [training report](https://github.com/veyra-lang/veyra/blob/main/results/training.json) contains the loss history and evaluation counts. This experiment is imitation learning with a fixed teacher. It does not establish performance in an unrelated simulator.
+
+## Reproduce the checks
+
+```sh
+node tools/train.mjs
+node --test tests/ai.test.mjs tests/pilot.test.mjs tests/safetensors.test.mjs
+node tools/interop.mjs
+```
+
+The final command also needs Python, NumPy and the Python `safetensors` package. It crosses the language boundary using real weight files. For an interactive task with corrections, open [Shape School](https://veyra-lang.github.io/veyra/d/draw/).
+
+
+# Network records and transports
+
+Separate the bytes from the connection. A Veyra `packet` defines the bytes and creates the encoder and decoder. A browser or Node.js host supplies transport, authentication and permissions.
+
+## A fixed-size message
+
+```veyra
+packet Move[7] { seq: int, x: real, y: real, pressed: bool, tool: byte }
+
+pub fn main() -> real {
+    let n = Move.pack(82, 12.5, 6.25, true, 3)
+    if Move.unpack(n) { return Move.x + Move.y }
+    return -1.0
+}
+
+test "truncated input leaves fields unchanged" {
+    let n = Move.pack(5, 1.0, 2.0, true, 1)
+    assert !Move.unpack(n - 1)
+    assert Move.seq == 0
+    assert Move.unpack(n)
+    assert Move.seq == 5
+}
+```
+
+This message occupies twenty bytes. Its first six bytes are `56 59 01 07 14 00` in hexadecimal. They encode the two-byte signature, format version 1, packet ID 7 and an unsigned 16-bit length of 20. Numeric fields use little-endian order.
+
+| Field type | Bytes | Check |
+| --- | --- | --- |
+| `int` | 4 | Signed 32-bit value |
+| `real` | 4 | Finite single-precision value |
+| `bool` | 1 | Exactly 0 or 1 |
+| `byte` | 1 | Between 0 and 255 |
+
+Use distinct packet IDs in the range 1 through 255. A packet has 1 to 128 fields. Give a changed layout a new ID. The format does not include field names, a schema registry, authentication or retransmission.
+
+## Browser echo
+
+Install `@veyra-lang/net` alongside the compiler. This example creates two actual RTC peers inside one tab. It never needs a signaling service. The browser may still block host-only candidate negotiation.
+
+```js
+import {load, packetCodec} from '@veyra-lang/veyra'
+import {peers, channel} from '@veyra-lang/net'
+
+const vm = load('packet Pulse[37] { seq:int, value:real }')
+const codec = packetCodec(vm, 'Pulse')
+const pair = await peers({ordered: true, timeout: 5000})
+try {
+    const echo = channel(pair.rx, codec, {receive: p => echo.send(p)})
+    const answer = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Timeout')), 3000)
+        const tx = channel(pair.tx, codec, {receive(p) {
+            clearTimeout(timer)
+            resolve(p)
+        }})
+        if (!tx.send({seq: 1, value: 0.75})) {
+            clearTimeout(timer)
+            reject(Error('Channel is busy'))
+        }
+    })
+    console.log(await answer)
+} finally {
+    pair.close()
+}
+```
+
+With `ordered: false` the helper requests unordered delivery and zero retransmissions. That remains an [RTCDataChannel](https://developer.mozilla.org/en-US/docs/Web/API/RTCDataChannel). An in-tab `MessageChannel` is a separate local option in the demo. It carries no network traffic. A general web page cannot expose arbitrary TCP or UDP sockets. [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) requires a different browser deployment model.
+
+## Bound the queues
+
+`channel(transport, codec, options)` works with a binary WebSocket or RTC data channel. It returns `false` from `send` when the transport is closed or the buffered amount would exceed `maxBuffered`. Decide whether to retry a reliable command or discard an obsolete position. The binding does not grow an invisible retry queue.
+
+`Latest.accept(seq)` treats forward distances smaller than half the 32-bit sequence space as newer. Duplicate and stale samples return false. A gap counts skipped sequence numbers, not proven network loss. A delayed packet can arrive later.
+
+`FrameReader` assembles fixed-length records across TCP chunk boundaries. It retains one partial record. Call `finish()` on end of stream to detect truncation. `fetchPacket` reads a single known-size HTTP response, rejects redirects and omits credentials. It does not validate business rules such as player ownership, allowed coordinates or rate limits.
+
+## Predict a move and reconcile a correction
+
+Steer the kite in [The missing reply](https://veyra-lang.github.io/veyra/network/). A second local instance acts as the authority. Send a gust to that instance alone. The kite splits into a prediction and a true position. When the delayed state arrives, the client restores that state and replays only the inputs the server has yet to confirm. The delay and reordering in this exercise are simulated.
+
+Here is a smaller one-dimensional version. Save it as `motion.vey`.
+
+```veyra
+packet Input[1] { seq: int, delta: int }
+packet State[2] { seq: int, value: int }
+state position = 0
+
+pub fn step(delta: int) {
+    assert delta >= -10 && delta <= 10
+    position += delta
+}
+
+pub fn anchor(value: int) {
+    position = value
+}
+```
+
+```js
+import {readFileSync} from 'node:fs'
+import {load, instantiate, packetCodec} from '@veyra-lang/veyra'
+import {prediction} from '@veyra-lang/net'
+
+const client = load(readFileSync('motion.vey', 'utf8'))
+const server = instantiate(client.module)
+const q = prediction(client, {
+    input: 'Input', snapshot: 'State', capacity: 24, maxBytes: 1024
+})
+
+const first = q.push({delta: 2})
+q.push({delta: 5})
+console.log(client.exports.position.value) // 7
+
+const command = packetCodec(server, 'Input').unpack(first)
+server.call('step', command.delta)
+server.call('anchor', 1) // The server stopped the move at a wall.
+const reply = packetCodec(server, 'State').pack({
+    seq: command.seq, value: server.exports.position.value
+})
+const result = q.receive(reply)
+console.log(result.replayed, client.exports.position.value) // 1, 6
+```
+
+The input order is cumulative. A snapshot with sequence 10 means the server has processed every input through 10. Include all state that affects the next tick in the snapshot. The library checks the packet fields against the argument names and types of the public `step` and `anchor` functions. Pass `step`, `apply` and `sequence` in the options to change those names. Each packet needs an integer sequence. Byte fields map to integer parameters.
+
+| Operation | Behaviour |
+| --- | --- |
+| `push(fields)` | Assign the next sequence, store a private copy and predict with the decoded packet. Return bytes to send or null when the history is full. |
+| `pendingAt(i)` | Copy one pending packet for retransmission. Zero means the oldest. |
+| `receive(bytes)` | Apply an in-window snapshot or report `stale` or `future`. Sequence comparisons include signed wraparound. |
+| `resync(bytes)` | Explicitly trust a new baseline, discard all pending input and resume at its successor. |
+| `pending`, `next`, `confirmed` | Pending count, next sequence and last accepted sequence. |
+| `bytes` | Reserved packet history plus one reusable state checkpoint. Excludes the VM itself and JavaScript overhead. |
+
+If validation, application or replay throws, the helper restores the original application state and queue. A spent execution budget remains spent. Side effects in the host are outside the checkpoint. Keep the simulation small and deterministic. Keep decorative buffers elsewhere.
+
+Snapshots need a trusted source. The helper does not establish identity, validate game rules or recover a missing input on its own. Implement server-side rules and use an ordered channel or an explicit retransmission policy. Never use `resync` as an automatic response to an arbitrary future packet. Sequence numbers are scoped to one session. Before reusing a sequence range, close the old transport and its listener, drain queued messages, or verify a session identifier in an outer envelope. A delayed packet from an earlier session could otherwise acknowledge a new command. [Read the full simulation](https://github.com/veyra-lang/veyra/blob/main/examples/prediction.vey).
+
+## Reproduce the transport tests
+
+```sh
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-net-0.1.3.tgz
+npx veyra-net --json > local.json
+```
+
+The command sends 36 records through each of TCP, UDP, HTTP and WebSocket on 127.0.0.1, comparing the decoded reply with every request. Load the output in [Wire room](https://veyra-lang.github.io/veyra/d/link/). The Node transports use [net](https://nodejs.org/api/net.html) and [dgram](https://nodejs.org/api/dgram.html). Browser HTTP uses a static sample from the same site.
+
+In a source checkout, the optional browser smoke test uses a local [Pion TURN](https://pkg.go.dev/github.com/pion/turn/v4) relay restricted to loopback. It generates an ephemeral credential in the driver and shuts down with the test. The public website runs no TURN service.
+
+```sh
+mkdir -p .tmp
+(cd tools/rtc && go build -o ../../.tmp/loopback-turn .)
+node tools/rtc-test.mjs
+node tools/rtc-test.mjs --webkit
+```
+
+The recorded machine passed the relay test in Chromium and WebKit. Firefox did not connect in this setup. Direct host-only negotiation also timed out in the test browsers. These are local compatibility results. No public latency or reliability claim follows from them.
+
+
+# TypeScript projects
+
+There are three different tasks here. One checks a TypeScript project. Another removes type syntax from a standalone module. The third moves selected arithmetic into WebAssembly. A build may use all three.
+
+## Add a Veyra file
+
+```sh
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-typescript-0.1.3.tgz typescript
+```
+
+Save `tax.vey`.
+
+```veyra
+pub fn total(cents: int, rate: int = 7) -> int =
+    cents + cents * rate / 100
+```
+
+Import it from `index.ts`.
+
+```ts
+import tax, {create} from './tax.vey'
+
+const subtotal = 1800
+console.log(tax.total(subtotal))       // 1926
+console.log(create().total(1800, 10))  // 1980
+```
+
+```sh
+npx tsv types tax.vey
+npx tsv run index.ts
+npx tsv build index.ts --browser -o dist/app.mjs
+```
+
+`tsv types` writes `tax.vey.d.ts`. It uses the parameter names and defaults from the compiled manifest. Regenerate it after changing the interface. The generated default export is lazy. A named `create` import compiles the module once and creates state only when requested. Buffer views live under `$arrays`, mutable Wasm globals under `$globals`.
+
+## NodeNext projects
+
+For ECMAScript modules, use `"type": "module"` in `package.json` or an entry ending in `.mts`. Generate declarations in the [arbitrary extension format](https://www.typescriptlang.org/tsconfig/allowArbitraryExtensions.html). This configuration does not require the DOM library for Veyra's numerical or network record APIs.
+
+```json
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowArbitraryExtensions": true,
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "types": ["node"],
+    "strict": true
+  },
+  "include": ["index.ts", "*.d.vey.ts"]
+}
+```
+
+```sh
+npm install --save-dev @types/node
+npx tsv types --node tax.vey
+npx tsv check
+node --import @veyra-lang/typescript/register index.ts
+```
+
+The declaration for this mode is `tax.d.vey.ts`. Keep using `tsv types tax.vey` with bundler resolution. The declarations describe exports. The loader supplies the runtime behaviour. WebRTC still needs a browser implementation.
+
+## Keep the official project compiler
+
+```json
+{
+  "scripts": {
+    "check": "tsv check -p tsconfig.json",
+    "emit": "veyra-tsc -p tsconfig.json",
+    "bundle": "tsv build src/index.ts --browser -o dist/app.mjs"
+  }
+}
+```
+
+`tsv check` invokes the TypeScript compiler resolved from the current project with `--noEmit`. `veyra-tsc` and `tsv tsc` pass arguments to that project's compiler, preserving its exit status. These commands delegate module resolution, JSX, generics, project references, declarations and diagnostics. Running `tsc` by itself does not bundle a `.vey` file.
+
+This choice matters across TypeScript versions. The [TypeScript native port](https://github.com/microsoft/typescript-go) changed how parts of the compiler are delivered. The project path uses the installed CLI described by the [official compiler options](https://www.typescriptlang.org/docs/handbook/compiler-options.html) instead of assuming one internal JavaScript API.
+
+## A checker written in Veyra
+
+```ts
+export function prefix(xs: number[]): number {
+    let sum = 0
+    for (let i: number = 0; i < xs.length; ++i) {
+        sum += xs[i]
+        xs[i] = sum
+    }
+    return sum
+}
+export const total = prefix([1, 3, 5, 7])
+```
+
+Save this as `scan.ts` and run `npx tsv fast scan.ts -o scan.mjs`. Another entry point is `npx veyra-tsc --engine=veyra scan.ts`. Both run the [Veyra frontend](https://github.com/veyra-lang/veyra/blob/main/packages/typescript/compiler.vey). It tokenises UTF-8 bytes, resolves lexical bindings, tracks primitive types, checks calls and removes annotations. The emitted module exports `total` with a value of 16.
+
+The subset includes primitive annotations, homogeneous arrays, simple aliases, some unions, arithmetic, declarations, function calls, conditionals and structured loops. Unsupported syntax can report TSV90001. It has a 256 KiB source buffer, a bounded token table and an execution budget. Its successful result does not guarantee that the full TypeScript project is valid.
+
+The recorded [compatibility corpus](https://github.com/veyra-lang/veyra/blob/main/results/typescript.json) contains 191 focused examples and seven outside the subset. The supported examples agreed on success versus failure with TypeScript 5.9.3 and 7.1.2. Diagnostic numbers and wording may differ. Test your own project with its installed compiler.
+
+## Move a loop into WebAssembly
+
+```ts
+// @veyra size=65536
+export function drift(x: Float32Array, vx: Float32Array, dt: number): void {
+    for (let i = 0; i < x.length; i++) {
+        x[i] += vx[i] * dt
+    }
+}
+```
+
+Save this as `particles.ts`. Run `npx tsv inspect particles.ts` to see the generated Veyra. The marker applies to a named exported function with a single forward loop. Use an index starting at zero, float arrays, numeric scalars, element-wise assignments and supported arithmetic. Use `+`, `-`, `*`, `/` and parentheses. The available `Math` functions are `abs`, `min`, `max`, `floor`, `ceil`, `trunc` and `sqrt`. Array writes may use `=`, `+=`, `-=`, `*=` and `/=`. Put separate writes on separate lines or end them with semicolons.
+
+If a loop uses unsupported syntax or a different index, TSV keeps the original TypeScript. The CLI and plugins report the location and reason. `tsv inspect` returns both `kernels` and `skipped`. Collect these diagnostics in code with `onSkip` on the esbuild plugin or read `transformKernels(source).skipped`. Use `transformKernels(source, {strict: true})` to reject an unsupported marker explicitly.
+
+The marker changes arithmetic to Float32 intermediates. JavaScript normally evaluates intermediates as doubles. The generated function copies referenced inputs into Wasm and written outputs back. If the array lengths differ, their underlying buffers alias, or WebAssembly validation fails, it calls the original loop. For many consecutive steps, a persistent Veyra module avoids repeated copies.
+
+## Vite, esbuild and Node
+
+```ts
+import {defineConfig} from 'vite'
+import veyra from '@veyra-lang/vite'
+
+export default defineConfig({plugins: [veyra()]})
+```
+
+Install `@veyra-lang/vite` as a development dependency. `veyra({declarations: true})` writes declarations during build. See the [Vite plugin API](https://vite.dev/guide/api-plugin.html). For an existing esbuild pipeline, import `plugin` from `@veyra-lang/typescript` and add `plugin()` to its [plugin list](https://esbuild.github.io/plugins/). Esbuild handles extended project syntax. The optional `strictSubset` plugin setting reports non-fallback subset diagnostics during bundling.
+
+In a trusted ESM project, `node --import @veyra-lang/typescript/register index.ts` installs synchronous [Node module hooks](https://nodejs.org/api/module.html) for local Veyra imports and marked TypeScript. [Node's own TypeScript constraints](https://nodejs.org/api/typescript.html) still apply. The loader, bundler and project compiler run with your process permissions.
+
+
+# React and the independent renderer
+
+There are two ways to put Veyra behind a user interface. Keep React DOM for an existing application, including server rendering and hydration. Or try the smaller Veyra DOM renderer in an isolated client root. They use different hooks.
+
+## Subscribe to a scalar
+
+```sh
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-react-0.1.3.tgz react react-dom
+```
+
+```tsx
+import {load} from '@veyra-lang/veyra'
+import {createStore, useVeyra} from '@veyra-lang/react'
+
+export function makeCounter() {
+    return createStore(load(
+        'state clicks=0 pub fn add(n:int){ clicks+=n }'
+    ))
+}
+
+export function Counter({store}: {store: ReturnType<typeof makeCounter>}) {
+    const n = useVeyra(store, vm =>
+        Number((vm.exports.clicks as WebAssembly.Global).value)
+    )
+    return <button onClick={() => store.call('add', 1)}>{n}</button>
+}
+```
+
+Construct the store once per independent tree. For a server, give each request its own state. The first client snapshot must match the server snapshot. The binding uses [useSyncExternalStore](https://react.dev/reference/react/useSyncExternalStore) and React's ordinary [hydration path](https://react.dev/reference/react-dom/client/hydrateRoot).
+
+Return a scalar or a cached immutable result from a selector. A fresh array on every read is unstable. A mutable typed array returned by reference can change without React detecting a different identity. Use a scalar version as the snapshot and read the view in a drawing effect when needed.
+
+`store.call` notifies subscribers even if a call traps after a partial write. `store.batch` coalesces notifications. It does not roll back failed operations. Call `store.notify()` after direct buffer edits.
+
+## Display many rows
+
+```tsx
+import {VirtualList} from '@veyra-lang/react'
+
+export function Jobs() {
+    return <VirtualList
+        count={100000}
+        label="Jobs"
+        estimate={36}
+        height={360}
+        overscan={4}
+        renderItem={(i, selected) =>
+            <span>{i + 1} {selected ? 'selected' : ''}</span>}
+    />
+}
+```
+
+A Fenwick tree stores row heights. A prefix sum finds the offset of a given row. The inverse lookup finds the row at a scroll position. Both take logarithmic time after construction. `rowLayout(n, height).measure(i, h, anchor)` returns the offset correction needed to keep the anchor at the same position.
+
+The component exposes a single-select listbox. Arrow keys, Page Up, Page Down, Home and End move the active descendant. Only visible rows, overscan and the active item exist in the DOM. Follow the [WAI-ARIA listbox guidance](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) and keep interactive controls outside individual options. A complex data grid needs different semantics.
+
+## Use Canvas for points
+
+```tsx
+import {PointCloud} from '@veyra-lang/react'
+
+export function Trace() {
+    return <PointCloud
+        label="Frame time"
+        description="A single spike at the second sample."
+        domain={[0, 4, 0, 200]}
+        x={[1, 2, 3]}
+        y={[16, 173, 17]}
+        pageSize={10}
+    />
+}
+```
+
+The server emits a figure, caption, status and the first table page. A client effect draws visible points using a device-pixel-aware backing buffer. The decorative canvas is hidden from the accessibility tree. The table supports paging and selection by keyboard.
+
+The layout copies the coordinates into a Wasm buffer. Pass new arrays when points change. If a simulation mutates its existing arrays, pass a changing `version` such as a frame number so the canvas and the table use the same snapshot. A React render still needs to be scheduled. Keep the coordinate values within the finite Float32 range.
+
+A canvas bitmap has no inherent document structure. The [Canvas reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/canvas) explains the accessibility implications. Provide a real description of the result. For pages that need search indexing, put the essential content in server HTML and link to stable paginated URLs. The component does not make every hidden point or virtualised row discoverable by search engines. See [Google's JavaScript SEO guidance](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics).
+
+## A client root without React DOM
+
+```tsx
+/** @jsxImportSource @veyra-lang/react */
+import {createRoot, useState} from '@veyra-lang/react/dom'
+
+function Counter({label}: {label: string}) {
+    const [n, inc] = useState(0)
+    return <button onClick={() => inc(x => x + 1)}>{label} {n}</button>
+}
+
+const root = createRoot(document.getElementById('sample')!)
+root.render(['a','b','c'].map(key => <Counter key={key} label={key} />))
+root.render(['c','a','b'].map(key => <Counter key={key} label={key} />))
+console.log(root.stats.moves) // 1
+```
+
+The host maps keys to previous positions. A Veyra kernel computes the longest increasing subsequence. Existing nodes in that sequence stay put and the others move in reverse destination order. A retained key of the same type keeps its component state. Stable keys matter for [state identity](https://react.dev/learn/preserving-and-resetting-state).
+
+This independent renderer supports basic HTML, SVG, refs, function components with one root, state, reducers, memoisation, callbacks and effects. It has no React context, concurrent scheduling, Suspense, portals, server components or hydration. Use React DOM for these requirements. Do not mix the two hook implementations inside a component.
+
+A keyed fragment can group siblings without adding an HTML wrapper. Keys are local to their group. When you move the group, the children keep their own state. Refs attach before layout effects run, and child effects run before parent effects. Duplicate keys in a plain JSX subtree are rejected before it changes the host. A component can still throw during a commit. If updates already began, the renderer discards that tree so a later valid render can start cleanly.
+
+## A score list backed by Veyra
+
+Use `createRows` from `@veyra-lang/react@0.1.3` when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.
+
+```veyra
+// scores.vey
+buffer player: int[3]
+buffer score: int[3]
+
+pub fn start() {
+    player[0] = 15
+    player[1] = 27
+    player[2] = 41
+    score[0] = 810
+    score[1] = 770
+    score[2] = 740
+}
+
+pub fn bonus() {
+    score[1] += 15
+}
+
+test "bonus changes one position" {
+    start()
+    bonus()
+    assert score[1] == 785
+}
+```
+
+Place `<ol id="scores" aria-label="Player scores"></ol>` in the page. Compile `scores.vey` with `npx veyra build scores.vey -o scores.wasm` and serve the files from the same origin.
+
+```ts
+import {instantiate} from '@veyra-lang/veyra'
+import {createRows} from '@veyra-lang/react/dom'
+
+const source = await fetch('./scores.wasm')
+const vm = instantiate(new Uint8Array(await source.arrayBuffer()))
+const scores = createRows(document.querySelector<HTMLOListElement>('#scores')!, {
+    tag: 'li',
+    keyAttribute: 'data-player'
+})
+
+vm.call('start')
+const player = vm.arrays.player as Int32Array
+const score = vm.arrays.score as Int32Array
+scores.columns(player, score)
+
+vm.call('bonus')
+scores.write([1], score.subarray(1, 2))
+```
+
+Use `columns` for a complete snapshot, including a change in rank. It copies the values before returning, so Veyra can reuse both buffers. Pass up to 1,048,576 distinct signed 32-bit keys. `write` takes zero-based positions in the **current order**. A player ID may be unrelated to its current position. Call `scores.unmount()` when the owning view goes away.
+
+For object records, use the same component with two selectors.
+
+```ts
+const players = createRows<{id: number, name: string}>(host, {
+    tag: 'li',
+    key: player => player.id,
+    text: player => player.name
+})
+players.render([{id: 5, name: 'Willow'}, {id: 7, name: 'Pine'}])
+players.render([{id: 7, name: 'Pine'}, {id: 5, name: 'Willow'}])
+```
+
+Every record still has a real HTML element. A full update visits every record, even when only one label changed. Use `write` for known edits and a virtualised view for very large data sets. For rich components choose the JSX renderer. For server output and hydration use React DOM.
+
+Integer-key matching uses a bounded probe table in WebAssembly and falls back to a host map after 32 probes. The planner finds an increasing subsequence of old positions in destination order. Moving the remaining elements preserves the maximum number of existing positions. The browser moves existing elements atomically when possible. The fallback uses `insertBefore` and restores the active control and input selection. Focus events can still fire on this path.
+
+## What to measure
+
+An algorithm can avoid scanning a million rows on one edit. It cannot remove the browser's costs for layout, painting and assistive technology. Measure the same inputs and visible result in production builds. Include startup, transfer and keyboard interactions. A React render measurement alone excludes part of the [render and commit cycle](https://react.dev/learn/render-and-commit).
+
+The [keyed-list measurements](https://veyra-lang.github.io/veyra/benchmarks/dom.html) compare nine updates with React DOM and a direct TypeScript implementation in Chromium and WebKit. Inspect moves and time separately. An update with fewer moves can still lose if planning or layout dominates.
+
+Try [the two renderers](https://veyra-lang.github.io/veyra/workshop/renderer.html) together and the [virtualised formula table](https://veyra-lang.github.io/veyra/workshop/).
+
+
+# Ten modules for an application
+
+```sh
+npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-tools-0.1.3.tgz
+```
+
+Import a function from the package or its named subpath. The package ships precompiled kernels for several capacities. A wrapper selects the smallest fitting binary and creates state on demand. Compiled modules are cached by size. Work buffers are separate for each instance.
+
+## Formula engine
+
+```ts
+import {createSheet} from '@veyra-lang/tools/sheet'
+const sheet = createSheet([4, 5, ['*', 0, 1], ['+', 2, 1]])
+const off = sheet.subscribe(indices => console.log([...indices]))
+sheet.batch([[0, 7], [1, 8]])
+console.log(sheet.get(3)) // 64
+off()
+```
+
+A formula is an operator and two input indices. Operators are `+`, `-`, `*`, `/`, `min` and `max`. Forward references work. Cycles fail during construction. A repeated edit in one batch uses the last supplied value. Only input cells can be edited. The listener receives a borrowed list of affected indices. Copy it to keep it. The upper limit is 1,048,576 cells.
+
+## Time series
+
+```ts
+import {timeSeries} from '@veyra-lang/tools/series'
+const series = timeSeries([5, NaN, 16, 200, 17])
+series.range(2, 5) // min 16, max 200, peak index 3
+series.window(2)   // lo, hi and gaps arrays
+```
+
+Ranges are half-open. NaN marks a missing measurement. An all-gap interval has index −1 for both extrema. Equal values favour the earliest sample. The index accepts 1,048,576 measurements and at most 8,192 columns per window. Use [Peak finder](https://veyra-lang.github.io/veyra/workshop/series.html) to locate a single slow frame.
+
+## Graphs
+
+```ts
+import {dependencyGraph} from '@veyra-lang/tools/graph'
+const graph = dependencyGraph(4, [[0, 1], [1, 2], [2, 1], [2, 3]])
+graph.path(1, 1)     // true, through a cycle
+graph.affected(0)    // [1, 2, 3]
+graph.nodes[2].cycle // true
+```
+
+Edges go from prerequisite to dependent. Reachability uses packed rows. Mutually reachable nodes belong to the same component. `affected` excludes the starting node. The display level counts upstream nodes outside the component. It does not minimise edge crossings. The graph limit is 512 nodes.
+
+## Vector and word search
+
+```ts
+import {vectorIndex, textIndex} from '@veyra-lang/tools'
+
+const vectors = vectorIndex([1, 0, 0, 1, 1, 1], 2)
+vectors.search([1, 0.1], 2)
+
+const words = textIndex(['ice and snow', 'spring rain', 'ice'])
+words.search('ice', 2)
+```
+
+Vector rows are contiguous. Supply your own embeddings and their width. The index stores Float32 values and accumulates in Float64. It scans every row and returns exact cosine ranking for stored values. Zero vectors are omitted. Limits are 4,096 dimensions, 262,144 rows and 4,194,304 elements in total.
+
+Word search applies Unicode NFKC, lowercase and runs of letters, numbers and marks. Veyra accumulates a BM25 score on posting lists with k₁ = 1.2 and b = 0.75. Repeated query terms count once. Up to 65,536 documents and 1,048,576 unique document–term pairs fit. Both indices support a result count of 1 through 256. See the [BM25 reference](https://lucene.apache.org/core/9_9_0/core/org/apache/lucene/search/similarities/BM25Similarity.html).
+
+## Before joining two tables
+
+```ts
+import {auditJoin} from '@veyra-lang/tools/join'
+const plan = auditJoin([7, 7, null], [7, 7, 7, 9], {limit: 2})
+plan.rows          // 6 matched pairs
+plan.manyToMany    // one key appears twice on both sides or more
+plan.unmatchedLeft // 1
+plan.left          // two left row indices
+```
+
+Numeric and string keys are distinct. NaN, null and undefined do not match. The default output limit is zero. Count the rows first and materialise only the required prefix. The limit on either input length and the materialised prefix is 1,048,576. The output count can exceed a 32-bit integer.
+
+## Text changes
+
+```ts
+import {diffLines} from '@veyra-lang/tools/diff'
+const changes = diffLines('a\nb\n', 'a\nc\n')
+const before = changes.filter(x => x.op !== 'insert').map(x => x.text).join('')
+const after = changes.filter(x => x.op !== 'remove').map(x => x.text).join('')
+```
+
+Exact line endings are part of each token. Hirschberg's longest common subsequence algorithm uses two work rows and quadratic worst-case time. Each side can contain up to 8,192 lines. Pass large comparisons to a worker.
+
+## Texture sheets
+
+```ts
+import {packSprites} from '@veyra-lang/tools/atlas'
+const pack = packSprites([{width: 32, height: 24}, {width: 64, height: 64}],
+                         {width: 256, padding: 2})
+console.log(pack.sprites, pack.height, pack.occupancy)
+```
+
+The skyline algorithm packs taller sprites first and preserves the input order in its result. It calculates coordinates only. The caller must enforce hardware texture limits before allocating the final sheet. At most 4,096 rectangles fit. The width limit is 8,192 pixels. Use the [sprite packer](https://veyra-lang.github.io/veyra/workshop/atlas.html) for a PNG and a coordinate file.
+
+## Skeletal motion
+
+```ts
+import {pose2D} from '@veyra-lang/tools/rig'
+const arm = pose2D([-1, 0], [0,0,0, 8,0,0], [0,0,1.5, 8,0,0])
+const world = arm.blend(0.5).slice()
+```
+
+Each parent index must precede its child. −1 starts a root. Local triples contain x, y and radians. Interpolation follows the shorter angular path. Each call overwrites a borrowed array of six [Canvas transform coefficients](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/transform) per bone. The limit is 16,384 bones.
+
+## Profiling
+
+```ts
+import {cpuProfile, compareProfiles} from '@veyra-lang/tools/profile'
+const oldRun = cpuProfile(JSON.parse(await beforeFile.text()))
+const newRun = cpuProfile(JSON.parse(await afterFile.text()))
+console.table(compareProfiles(oldRun, newRun).slice(0, 10))
+```
+
+A sampled [Chrome CPU profile](https://chromedevtools.github.io/devtools-protocol/tot/Profiler/) supplies nodes, sample IDs and time deltas in microseconds. The reader validates the tree and attributes each interval to one sample. Parent totals include descendants. The comparison sums only self time by name, URL, line and column. Comparing unrelated recordings or sources that moved between lines can be misleading. There is a 131,072-node limit.
+
+## Memory and scheduling
+
+The `bytes` property, where present, counts reserved Wasm linear memory. Host maps, input strings, generated JavaScript objects and copied results use additional space. These operations are synchronous. Profile on the target device before putting a large operation on the browser main thread.
+
+
+# Debugging and tests
+
+The fastest route to a small failing example is to make the failing input an argument. Keep the simulation state inside one instance. A replay then needs only the source and those arguments.
+
+## Find a failed write
+
+Save the following as `walk.vey`.
+
+```veyra
+buffer distance: int[8]
+
+state total = 0
+
+pub fn walk(count: int = 5) -> int {
+    for i in 0..count {
+        let step = i + 1
+        distance[i] = step
+        total += step
+    }
+    return total
+}
+
+test "three steps" {
+    assert walk(3) == 6
+    assert distance[2] == 3
+}
+```
+
+```sh
+npx veyra check walk.vey
+npx veyra test walk.vey --both
+npx veyra debug walk.vey walk 9 --trace 3
+```
+
+The buffer has eight entries. At the ninth write the debugger reports `V3001`, index 8, length 8 and the name `distance`. The earlier writes have already happened. At this point `total` is 36 and the new local `step` is 9.
+
+```sh
+npx veyra debug walk.vey walk 9 --break 8
+npx veyra debug walk.vey walk 9 --break 8 --skip 3
+npx veyra debug walk.vey walk 9 --step 27 --json
+npx veyra debug walk.vey walk 8
+```
+
+The first command pauses before the first write. The second skips the first three statement events. The third replays to an exact event. With an argument of eight the program returns 36. If callers need arbitrary lengths, choose an explicit policy for overflow instead of silently clipping an input.
+
+[Run this example in the browser](https://veyra-lang.github.io/veyra/lab/#debug). Back and Step replay a fresh instance. Previous host mutations, clocks and random input supplied outside the program must be recreated by the caller.
+
+## Embedded tests
+
+A test gets a fresh instance. A failed `assert` stops that test. For a direct comparison, a debug build reports both evaluated operands when the checker has retained the comparison in the program. It does not evaluate a function with side effects twice.
+
+```veyra
+state sum = 0
+
+fn accumulate(n: int) -> int {
+    sum += n
+    return sum
+}
+
+test "accumulate on one instance" {
+    assert accumulate(4) == 4
+    assert accumulate(3) == 7
+}
+
+test "a second instance starts empty" {
+    assert sum == 0
+}
+```
+
+Normal builds omit tests. `check` includes them for type checking. `test` runs with a budget of ten million units per test unless overridden. `--both` repeats each passing case in a fresh optimised build without a budget. Use this flag only for trusted terminating code.
+
+## Generate repeatable inputs
+
+Save this program as `byte.vey` or open the [sampling example](https://veyra-lang.github.io/veyra/lab/#properties).
+
+```veyra
+pub fn clampByte(n: int) -> int = clamp(n, 0, 255)
+
+test "fits in a byte" for n in samples(512, seed: 37) {
+    let v = clampByte(n)
+    assert v >= 0
+    assert v <= 255
+    assert clampByte(v) == v
+}
+
+test "monotone" for a, b in samples(256) {
+    if a <= b { assert clampByte(a) <= clampByte(b) }
+}
+```
+
+```sh
+npx veyra test byte.vey --both --coverage
+npx veyra test byte.vey --coverage --json
+```
+
+`samples` supplies 1 to 16 immutable signed integer inputs per trial. The count is a literal from 1 through 65,536. The optional seed is an integer from zero through 2,147,483,647 and defaults to 1. The first eight trials rotate through 0, 1, −1, both signed limits, 31, 32 and 255. Later values depend on the seed, argument position and trial number. To sample an index in a 256-entry table, use `n & 255`.
+
+All trials in a single test run as a loop in the same instance. Reset any state that should be independent between trials. Use `continue` to skip an input. An early `return` or a `break` from the generated trial loop is a compile error. A `break` inside an explicit nested loop is allowed. A failed assertion stops the test. Change the first upper bound from 255 to 256 to see the failure on trial 3, with `n` equal to 2,147,483,647. The debug report includes the zero-based `$sample` index and the visible inputs at the failed assertion. Keep the concrete failure as a regression test. The runner does not shrink inputs.
+
+## Read the coverage report
+
+`--coverage` counts how often user statements in the debug module are reached. It excludes test bodies and generated helpers. Statements on one line may have different columns. A statement that traps after entry is reached. A covered conditional can still have an untested branch. The report lists each site with file, function, line, column and hit count. The second, optimised pass of `--both` adds no hits.
+
+For a programmatic session, enable `vm.inspector.watch({coverage: true})` on a debug build before calling the entry point. Read `vm.inspector.coverage()` afterwards. A new watch resets the counters. Release builds have no callback for this feature.
+
+## Errors worth handling
+
+| Code | Meaning | Next action |
+| --- | --- | --- |
+| V0000 | Paused before a statement | Inspect `locals`, `globals` and `history` |
+| V0001 | Command or host error | Check the message, arguments and file paths |
+| V1001 | General source diagnostic | Start at `file`, `line` and `column` |
+| V2101 | Incompatible types | Correct the declaration or convert explicitly |
+| V2102 | Unknown name | Inspect the optional spelling suggestion |
+| V3001 | Dynamic bounds failure | Inspect `buffer`, `index` and `length` |
+| V3002 | Integer division trap | Check the divisor and signed limits |
+| V3003 | Failed assertion | Inspect the source expression and available operands |
+| V3005 | Collection bounds or capacity | Check `.len` and `.capacity`. Use `tryPush` or `tryAppend` to handle a full collection. |
+| V3004 | Budget exhausted | Check termination before raising the limit |
+
+## Inspect an instance programmatically
+
+```js
+import {readFileSync} from 'node:fs'
+import {load, RuntimeFault} from '@veyra-lang/veyra'
+
+const source = readFileSync('walk.vey', 'utf8')
+
+const vm = load(source, {debug: true, fuel: 50000, file: 'walk.vey'})
+vm.inspector.watch({trace: 10, step: 7})
+try {
+    vm.call('walk', 5)
+} catch (error) {
+    if (!(error instanceof RuntimeFault)) throw error
+    console.log(error.code, error.line, error.locals)
+    console.table(vm.inspector.history())
+}
+```
+
+Debug builds use scalar statements, callbacks and source excerpts. They can be substantially slower and may disclose source text. Release builds omit the callbacks. Test both before shipping a numerical change.
+
+
+# Editors and coding assistants
+
+The language reference, diagnostics and examples can be consumed without an account or a model-specific server. The compiler does not send source to a model.
+
+## Configure an editor
+
+Download the [VS Code extension](https://veyra-lang.github.io/veyra/downloads/veyra.vsix). In the Extensions view, select Install from VSIX and choose the downloaded file. Open a `.vey` file. The extension includes syntax colouring, top-level definition lookup, completion snippets, formatting and diagnostics for the current document. Run Format Document on a syntactically complete file. The same formatter runs in the playground and in `veyra fmt`.
+
+For another LSP client, install `@veyra-lang/veyra` and start `node_modules/.bin/veyra-lsp` over standard input and output. Associate the `veyra` language ID with `.vey`. The server uses UTF-16 positions and full document synchronisation. It publishes the first compiler diagnostic. Its definition lookup is file-local. For multi-file programs, run the CLI with `--with`.
+
+The protocol follows [Language Server Protocol 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/). The extension does not execute editor contents.
+
+## Give a model a compact reference
+
+```sh
+npx veyra guide
+npx veyra guide world --json
+npx veyra guide ai --json
+```
+
+Topics include `start`, `properties`, `types`, `flow`, `arrays`, `ai`, `world`, `packet` and `bytes`. The JSON result has a format identifier, an `examples` map and plain text. Each example is an independent program checked by the test suite. A model that can read URLs can start with [llms.txt](https://veyra-lang.github.io/veyra/llms.txt). The index also links the full guide.
+
+Here is a task description you can adapt.
+
+```text
+Write one .vey module.
+Inputs are two real buffers with 256 elements each.
+Export distance() returning the squared Euclidean distance as real.
+Keep storage under 4096 payload bytes.
+Include tests for identical vectors and one changed coordinate.
+Use the local Veyra reference. Do not invent methods or host APIs.
+Return the source and list the host-visible array names.
+```
+
+A short solution uses explicit buffers and one loop.
+
+```veyra
+buffer a: real[256]
+buffer b: real[256]
+
+pub fn distance() -> real {
+    var sum = 0.0
+    for i in 0..a.len { sum += sqr(a[i] - b[i]) }
+    return sum
+}
+
+test "zero" { assert distance() == 0.0 }
+test "one axis" {
+    b[9] = 3.0
+    assert distance() == 9.0
+}
+```
+
+## Close the feedback loop
+
+1. Pass the current example, memory ceiling and expected exports to the assistant.
+2. Run `veyra check file.vey --max-bytes 16MiB --json`, replacing the ceiling with the application budget. For unsaved text, send the file on standard input to `veyra check - --json`.
+3. Return just the first diagnostic and the relevant input lines. A proposed correction should preserve the public data layout.
+4. Review the source. Run `veyra test file.vey --coverage --json` in an isolated environment. Do not grant a generated program access to credentials.
+5. Check `manifest.footprint` and `manifest.functions`. If a valid program fails an example, use the [debugger](https://veyra-lang.github.io/veyra/guide/debugging.html) to return the failing values.
+
+These interfaces are portable text and structured data. Ease of use has not been measured across all language models. A type-correct response can still encode a wrong algorithm. Check the [licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE) before providing the project to any model or service.
+
+
+# Performance and memory
+
+A speed ratio needs a workload, a comparison and a machine. In the [interactive results](https://veyra-lang.github.io/veyra/benchmarks/) the ratio is the other implementation's median time divided by Veyra's median time. A result below one favours the other implementation.
+
+## What the 120 tasks measure
+
+Twelve groups contain ten independent algorithms each. The same source generator emits an implementation in five target languages from a restricted Python reference. This keeps loop bounds and representations close. It also excludes many optimisations an experienced author could introduce by changing the algorithm.
+
+Each driver validates four deterministic input sets. Only the last set is timed. The suite warms up and chooses batch sizes for 21 timed rounds. In the V8 group and the native C harness every task rotates its starting implementation. The harness checks the balance. Native Go and CPython run separately. Input generation, process startup and compilation are outside the measured interval. The browser-target table comes from the Node implementation of V8. It is not a survey of browser engines.
+
+For Rust, paired resampling of the timed rounds produces an interval for each ratio. A point estimate can favour one implementation while its interval crosses one. The chart labels that outcome unclear. The experiment covers one machine and one toolchain combination per target.
+
+| Target | Veyra faster | Unclear | Rust faster | Median ratio |
+| --- | ---: | ---: | ---: | ---: |
+| WebAssembly | 31 | 11 | 78 | 0.940× |
+| Native | 18 | 43 | 59 | 0.991× |
+
+These are the recorded Apple M3 Pro results. They do not support the original 5–10× goal across workloads. Both tables include substantial losses. The [raw report](https://veyra-lang.github.io/veyra/benchmarks/atlas.json) contains individual samples, machine details, compiler versions and seeds.
+
+## Compare representations before languages
+
+In the separate packed-mask benchmark, a million flags occupy 128 KiB per column. A byte-per-flag column occupies 1 MiB. Veyra completed the packed operation in roughly 5.97 µs. Rust using bytes took about 46.28 µs. Rust with packed words took about 5.76 µs. The large ratio mostly describes storage and work per instruction. See [all layouts](https://veyra-lang.github.io/veyra/benchmarks/#layout).
+
+The three layout experiments also test movement and routing. A movement batch starts from the same state and runs exactly seventeen steps. The driver checks the bytes after the batch. The grid calculation minimises cost when allowed moves are east and south.
+
+## Reproduce the suite
+
+Use a POSIX host with Node.js, Python 3, Rust including `wasm32-unknown-unknown`, Zig, Go, and C and C++ compilers. The recorded versions and flags are in the report. The build looks at `RUSTC`, `ZIG`, `GO`, `CC`, `CXX` and `PYTHON` when an executable is outside the ordinary search path.
+
+```sh
+npm ci
+npm test
+npm run bench:atlas
+python3 -B bench/atlas/verify.py
+npm run bench
+npm run bench:demos
+npm run stress
+```
+
+The full atlas rebuilds all targets. The separate layout test reads checked-in reference binaries under `bench/prebuilt`. Rebuild them with `node bench/build.mjs` before changing their sources. NumPy results appear only when Python can import NumPy.
+
+For each [demo](https://veyra-lang.github.io/veyra/#gallery), the measured operation compares default Veyra with the same code compiled with the optimiser and SIMD disabled. The driver checks the result, globals and final memory. Drawing and I/O are excluded. A small or negative difference is still reported. This comparison examines the compiler settings. It cannot establish a win against another language.
+
+## User interface measurements
+
+The [DOM comparison](https://veyra-lang.github.io/veyra/benchmarks/dom.html) measures attached lists with 120 or 1,200 keyed rows. It includes a direct TypeScript implementation with the same minimum-move algorithm as Veyra. Use `npm run bench:dom` with Playwright's Chromium and WebKit installed. The [raw report](https://veyra-lang.github.io/veyra/benchmarks/dom-0.1.2.json) separates commit, forced layout, mutation counts and frame callbacks.
+
+## Memory experiments
+
+The [stress report](https://github.com/veyra-lang/veyra/blob/main/results/memory.json) contains ten workloads. After warm-up, the driver records process memory, runs a fixed batch, requests garbage collection and samples again. It checks buffer identity for fixed instances, enforces a history cap and releases temporary instances. One run included 720 fresh 1 MiB instances, 120,000 state-history operations and 300,000 subscription cycles.
+
+In that run, the final `arrayBuffers` counter matched its starting value in all ten tests. Heap and resident size changed. Runtime caches, the allocator, browser rendering, the process stack and native libraries live outside the language's fixed buffers. A finite run cannot prove that every program is free from leaks.
+
+On macOS, use `node tools/native-memory.mjs` to check a separate executable with the system leak detector. The [exit-time result](https://github.com/veyra-lang/veyra/blob/main/results/native-memory.json) covers 1,000 sequential allocations, updates, resets and releases. An exit-time check does not measure how high memory use rose while the program was running.
+
+## Optimise a real application
+
+1. Measure the action from input to a visible correct result. Record the device, browser, viewport and workload.
+2. Keep the same data layout in both versions. Compare a typed-array implementation with a typed-array implementation.
+3. Include data transfer. A Wasm kernel that finishes in a microsecond can still make a small task slower.
+4. Use `inspect` to see whether a loop was widened. Compare with `--scalar`. Remove one change at a time.
+5. Check correctness at sizes just below, equal to and just above a vector group or chunk boundary.
+6. Measure again after a long session. Separate peak memory, retained memory and time spent collecting garbage.
+
+
+# Evaluate a language before adopting it
+
+Start with the constraints of one product. A browser game, a data pipeline and a payment service give different weights to asset loading, data layout and recovery from failure. The table below describes the 0.1 implementation. A host feature requires JavaScript, an operating system library or another runtime.
+
+## Engineering checklist
+
+| Area | Available in this release | Boundary to test |
+| --- | --- | --- |
+| Types and inference | Monomorphic functions, local inference, numeric conversions, bool and checked tensor shapes | No generic user-defined types, traits, unions or nullable references |
+| Names and scope | Unicode identifiers, nested lexical scopes, immutable and mutable locals | Source units share a namespace. No module-level privacy beyond non-exported functions |
+| Data layout | Fixed arrays, bounded lists, circular buffers, UTF-8 text, columns and bit sets | Unbounded containers and object graphs live in the host |
+| Ownership and lifetime | Per-instance state, views and explicit native lifetime | No borrow checker. A host can retain or mutate a view |
+| Numeric semantics | Wrapping 32-bit integers, f32 and f64, explicit casts, strict expression order | Transcendental functions and GPU rounding can differ |
+| Safety | Logical bounds checks, static checks for literal indices, memory ceilings and optional metering | Host imports, C pointers, compilation resources and recursion need separate controls |
+| Error handling | Diagnostics with locations, assertions, traps and native status codes | No typed exception system or general result type |
+| Control flow | Ranges, masks, match, guards, pipelines, named parameters and parallel assignment | No closures or first-class functions |
+| Algorithms and libraries | Tensor operations, dense training, voxel operations, packets, ten packaged kernels | No general filesystem or string library |
+| Parallel work | Independent rows, explicit GPU compute, Web Workers in hosts | No language-level scheduler, threads, async functions or shared-memory protocol |
+| Interoperability | JavaScript views, C headers, Node loader, TypeScript declarations, Vite and esbuild integration | Native ABI and binary formats may change during preview |
+| Testability | Embedded checks, seeded integer samples, statement coverage and replay | No automatic shrinking of failing inputs or branch coverage |
+| Editing | Formatting, syntax colours, file-local LSP diagnostics, outline, completion and definition lookup | No automated rename or cross-file semantic navigation |
+| Debugging | CLI and browser step replay, locals, source positions and bounded history | No native source-level debugger adapter |
+| Release engineering | CLI, npm packages, reproducible benchmark inputs, separate website | No package manager intrinsic to Veyra or long-term compatibility policy |
+| Performance | Raw measurements, checked results, independent baselines, SIMD and shader output | No universal speed claim or guaranteed deadline on a specific device |
+| Documentation | Executable examples, memory accounting, case studies and source links | A preview guide is not a formal standard |
+| Licence | MITNC-1.0, with its exclusion and redistribution conditions | Read the [actual licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE) before using or distributing the work |
+
+## What other ecosystems make easy to ask
+
+The following sources informed the checklist. They are a sample of established language designs. No single survey can cover every language, compiler, runtime and library.
+
+| Reference | Question to bring to a Veyra review |
+| --- | --- |
+| [Rust ownership](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) and [recoverable errors](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html) | Which code owns a buffer and how does the caller recover from a failed operation? |
+| [Cargo tests](https://doc.rust-lang.org/cargo/guide/tests.html) | Can a new contributor reproduce the tests with one command? |
+| [C11 draft](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf) and [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines) | Where are the numeric, ABI and resource lifetime assumptions? |
+| [TypeScript narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html) and [generics](https://www.typescriptlang.org/docs/handbook/2/generics.html) | Which mistakes can the type system reject without a runtime branch? |
+| [Go modules](https://go.dev/doc/modules/managing-dependencies) and [Effective Go](https://go.dev/doc/effective_go) | How do dependency versions, formatting and team conventions travel between projects? |
+| [Python typing](https://docs.python.org/3/library/typing.html) | How do callers know the accepted shapes and input types at a dynamic boundary? |
+| [Zig reference](https://ziglang.org/documentation/master/) | What can be resolved before runtime and who supplies the allocator? |
+| [Kotlin null safety](https://kotlinlang.org/docs/null-safety.html) | How is an absent value represented? A sentinel like −1 needs a documented contract. |
+| [Swift concurrency](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/), [Java virtual threads](https://docs.oracle.com/en/java/javase/25/core/virtual-threads.html) and [Dart async](https://dart.dev/language/async) | Where does work suspend, who cancels it and how does a caller avoid blocking the UI? |
+| [Julia performance tips](https://docs.julialang.org/en/v1/manual/performance-tips/) | Which allocations and memory access patterns dominate the hot path? |
+| [C# LINQ](https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/linq/) | What work does a compact query actually perform? |
+| [OCaml variants](https://dev.realworldocaml.org/variants.html) and [Haskell type classes](https://www.haskell.org/onlinereport/haskell2010/haskellch6.html) | Can a public API encode all valid cases without undocumented numeric tags? |
+| [Lua memory management](https://www.lua.org/manual/5.4/manual.html#2.5) and [AssemblyScript concepts](https://www.assemblyscript.org/concepts.html) | What runtime ships with an embedded program? |
+| [Clojure data structures](https://clojure.org/reference/data_structures) and [Elixir processes](https://hexdocs.pm/elixir/processes.html) | Can updates be isolated and replayed without copying unbounded state? |
+| [WebAssembly execution](https://webassembly.github.io/spec/core/exec/index.html) and [WebGPU](https://www.w3.org/TR/webgpu/) | What is guaranteed by the target, and what must the compiler or host enforce? |
+
+## A practical adoption test
+
+Take one representative operation that already has a trusted result. Include the largest permitted input, an empty input, an invalid request and the first call after page load. Compare:
+
+1. Time until the correct output is visible, including any copies and device synchronisation.
+2. Peak and retained memory, including arrays, snapshots and host objects.
+3. Bundle bytes and the effect on first use.
+4. Debugging time when a teammate changes one assumption.
+5. The smallest fallback that keeps the product usable if an optional backend fails.
+
+Use the incumbent implementation when the measured gains do not justify another compiler, binary format or integration boundary. A Veyra module can be removed independently if its host-facing tests are precise.
+
+
+# Preview verification
+
+This is a record of the 23 December 2026 run on one Apple M3 Pro. A result here covers the named input and platform. Check [the adoption guide](https://veyra-lang.github.io/veyra/guide/capabilities.html) before choosing a component for an application.
+
+## Try a claim
+
+| Question | How to check it |
+| --- | --- |
+| Can I use the language without a Wasm engine? | Build the [native example](https://veyra-lang.github.io/veyra/guide/native.html). Run the resulting executable from a clean shell. Inspect the emitted C with `--c`. |
+| Can I edit a world without rebuilding it all? | In [Skyloam](https://veyra-lang.github.io/veyra/d/islands/), build a bridge. In the [voxel chapter](https://veyra-lang.github.io/veyra/guide/voxels.html), inspect the dirty set after changing a cell on a chunk boundary. |
+| What happens when a prediction is wrong? | Open [The missing reply](https://veyra-lang.github.io/veyra/network/), send a gust and pause. Step until a server confirmation triggers a replay. |
+| Is the toolchain faster than Rust? | Filter [the measured tasks](https://veyra-lang.github.io/veyra/benchmarks/) by target and group. Both targets have wins and losses. |
+| Does the UI renderer replace React? | Compare [nine list operations](https://veyra-lang.github.io/veyra/benchmarks/dom.html). The independent renderer implements a smaller feature set, described in the [React guide](https://veyra-lang.github.io/veyra/guide/react.html). |
+
+## Compilation and execution
+
+The test suite passed 134 cases, including cross-backend numerical checks, packet validation, voxel meshing, invalid inputs, debugging and rollback. The documentation harness compiled and ran 43 Veyra listings in both debug and release configurations. All three landing-page tasks returned matching results in Veyra, Rust, C++, Go, TypeScript and Python.
+
+The independent atlas verifier recomputed 480 reference outputs and checked 25,200 measured batches, their medians and the paired Rust intervals. See [the method](https://veyra-lang.github.io/veyra/guide/performance.html) and [the verification script](https://github.com/veyra-lang/veyra/blob/main/bench/atlas/verify.py). Each demo's case study reports the time for a particular operation with and without Veyra optimisations. In this run the optimised median was lower in 18 of 23 workloads. The five slower workloads are included in [the evidence file](https://veyra-lang.github.io/veyra/case/evidence.json).
+
+The [TypeScript fixture corpus](https://github.com/veyra-lang/veyra/blob/main/results/typescript.json) contains 191 in-scope programs. The small checker agreed on acceptance and rejection with TypeScript 5.9.3 and 7.1.2 on this corpus. Seven additional examples exercise unsupported features. The comparison does not imply matching diagnostics or complete TypeScript semantics.
+
+## Browsers and devices
+
+The documentation, benchmark, workshop, motion and playground checks ran in Chromium 147 and WebKit 26.4. They included 1,440- and 390-pixel layouts, keyboard interaction, static workshop markup with scripting disabled and automated accessibility checks on the site pages in Chromium. The games and tools had separate interaction tests. The main flight test completed 24 gates in each engine.
+
+The [keyed-list run](https://veyra-lang.github.io/veyra/benchmarks/dom.html) compares the original 0.1.1 renderer, the 0.1.2 JSX and fixed-template paths, production React DOM and two direct TypeScript variants. The harness verifies retained element identity and layout after every batch. Separate [browser tests](https://github.com/veyra-lang/veyra/blob/main/tools/lib/dom-fixture.mjs) covered parent and child effects, grouped keys, invalid updates, focus, selection, a Veyra score buffer and unmounting in Chromium, Firefox and WebKit.
+
+The [WebGPU run](https://github.com/veyra-lang/veyra/blob/main/results/compute-chromium.json) compared seven kernels against WebAssembly in Chromium on Metal. The largest absolute difference was about 0.000122. The largest error divided by the greater of one and the magnitude of the reference value was below 0.00000045. This WebKit instance had no WebGPU adapter. Its [automatic fallback](https://github.com/veyra-lang/veyra/blob/main/results/compute-webkit.json) selected Wasm and produced identical values on all five inputs.
+
+The [transport run](https://github.com/veyra-lang/veyra/blob/main/results/loopback.json) used 36 verified replies each for TCP, UDP, WebSocket and HTTP over the loopback interface. Chromium and WebKit each returned 32 ordered and 32 unordered packets through real RTC data channels using the test-only local relay. Direct peer negotiation timed out on this setup. MessageChannel is a separate in-page mode. See the [network chapter](https://veyra-lang.github.io/veyra/guide/network.html) for reproduction.
+
+These were desktop browser engines and emulated viewport sizes. They do not establish device battery use, touch behaviour on a physical phone, screen reader compatibility or frame rates on other GPUs.
+
+## Memory and security
+
+- [Node memory measurements](https://github.com/veyra-lang/veyra/blob/main/results/memory.json) cover ten stress workloads. The net change in the `arrayBuffers` counter after explicit garbage collection was zero in each. The largest positive resident memory delta was 1,245,184 bytes. Both observations are specific to this run.
+- The [renderer reachability test](https://github.com/veyra-lang/veyra/blob/main/results/dom-memory.json) retained references to three closed lists of 65,536 rows and a stale state setter. After explicit collection, none of the three private Wasm buffers (1,966,080 bytes each) or the 4 MiB state value remained reachable through the weak references. This Node test uses a minimal host. It excludes shared small-list workspaces, DOM engine allocations and process memory.
+- [macOS leaks](https://github.com/veyra-lang/veyra/blob/main/results/native-memory.json) reported zero leaked bytes at exit for 1,000 sequential instances. Each instance had 1,080,641 bytes of declared arrays. The program created, used, reset and freed every state.
+- [Clang 21 instrumentation](https://github.com/veyra-lang/veyra/blob/main/results/sanitizers.json) covered 480 native reference outputs, both single- and double-precision column paths, recovery after traps and eight sample programs. AddressSanitizer and UndefinedBehaviorSanitizer reported no failures in those checks. The exit-time leak test ran separately.
+- npm reported no known advisories for the development tree and a separate consumer installation at the time of the check. The package builder restricted the file list and disabled lifecycle scripts. Six local archives passed installation, import, declaration generation and build checks. The [release manifest](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-manifest.json) lists their exact contents and integrity data.
+
+The review also corrected numerical stability at large logits, premature completion of sampled tests, state recovery after interrupted voxel loads, NodeNext declarations, stale network controls after pausing and the order of benchmark candidates. The [security chapter](https://veyra-lang.github.io/veyra/guide/security.html) describes the remaining trust boundaries. These finite checks are not a guarantee of security, absence of leaks or future dependency safety.
+
+
+# Artwork and sample images
+
+Four static illustrations in the gallery were created with OpenAI ImageGen for this project. They are original sample material. The gameplay and simulations run in code.
+
+| File | How it is used |
+| --- | --- |
+| [Woodcut atlas](https://github.com/veyra-lang/veyra/blob/main/gallery/cards/woodcut.png) | Nine illustrations for the cards in Borrowed Crown. The host selects an image by card type. |
+| [Forest guardian](https://github.com/veyra-lang/veyra/blob/main/gallery/runes/guardian.png) | The background of Runeweaver. The strokes drawn by the player supply the training samples. |
+| [Crane](https://github.com/veyra-lang/veyra/blob/main/gallery/ink/crane.png) | A sample input for Ink Engine. The application measures the local tones and constructs plotter strokes. |
+| [Observatory](https://github.com/veyra-lang/veyra/blob/main/gallery/stack/summit.png) | A sample for Night Stack. The demo creates synthetic frames with known translation and noise before registration. |
+
+The crane and night scene are synthetic and do not document real observations. Both applications can use a local file instead. The examples on the landing page are captured from the running demos.
+
+The Veyra sails are defined by quadratic curves and straight segments. [Motion sources](https://github.com/veyra-lang/veyra/blob/main/brand/README.md) describe all ten independent entrances. The screenshots, procedural environments, shaders and illustrations in this repository accompany the preview under its [project licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE).
+
+
+# Security and deployment
+
+Treat the compiler, the generated module and the surrounding application as three separate trust boundaries. A module that handles bad indices correctly can still consume too much time. A host with broad permissions can expose data that the module could never access by itself.
+
+## Trusted code versus editable input
+
+| Input | Intended treatment |
+| --- | --- |
+| Versioned application source | Review, compile, test and bundle it as application code |
+| Visitor-edited playground source | Compile and run in a disposable worker with a size cap, a memory ceiling, a budget and a wall-clock timeout |
+| Unfamiliar Wasm or native binaries | Keep outside a privileged application. Inspect provenance and imports before choosing a sandbox |
+| A third-party TypeScript project | Treat its configuration, dependencies, plugins, scripts and compiler as executable code |
+| Images, CSV, weights and saves | Limit sizes and validate structure and values before use |
+| Network messages | Authenticate peers separately and validate every application-level field and permission |
+
+The public playground accepts at most 65,536 UTF-16 code units. A worker limits the array layout to 16 MiB and charges calls and loops against 28 million units for normal execution. The parent stops an overlong job after five seconds. The TypeScript tab presents emitted text. It never evaluates that text as JavaScript. Downloaded release modules do not retain the playground execution budget.
+
+Worker isolation reduces the impact of a slow computation on interaction. A worker still shares the browser's process and origin policies. These controls are not a general-purpose hostile-code service. See the [WebAssembly security model](https://webassembly.org/docs/security/) and [OWASP input validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html).
+
+## Wasm and native code
+
+Generated modules check logical indices even when two arrays share a memory page. A proof pass can remove checks when a range is known. Tests cover negative indices, tails, step direction, wrapping arithmetic and updates to a loop bound. A programming error can still produce a valid but incorrect value.
+
+Use a metered build for interruptible calculations. An execution budget does not cap recursion depth, compiler allocations, a slow host function or GPU work. Apply operating-system resource limits to untrusted workloads. The CLI, native builder, Node module hook, Vite plugin and project compiler are designed for trusted local development.
+
+Native calls return status codes. The C host owns pointer lifetime. The language cannot protect a pointer retained after `vy_free`. Use a separate instance per concurrent caller and inspect the generated header whenever you change a signature.
+
+## Data handling
+
+The SafeTensors reader checks the supplied layer names, tensor ranks, element widths, byte offsets and finite values against the declared architecture. It prepares the entire update before replacing weights. It does not evaluate Python objects. The packed VYN1 and voxel VYX1 readers also validate layout before committing.
+
+The browser demos process selected files locally. The network example contacts its own static HTTP sample on request and asks the browser for two local RTC peers. The transport CLI binds only to loopback. The optional test relay is local, ephemeral and separate from the deployed site. A binary header is not identity or authentication. Remote deployment needs a transport and an application policy appropriate to the system.
+
+Do not put confidential source in a debug build intended for publication. Its metadata includes source paths, line excerpts and names. Avoid embedding credentials in sample code, issue reports or URLs.
+
+## Static site restrictions
+
+The site builder adds a [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP) to each HTML document. It computes a digest for every bundled inline program. External script loads are limited to the same origin. The policy permits [WebAssembly compilation](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src), local worker blobs and inline styles. It does not grant general JavaScript string evaluation. A policy inside a page cannot prevent tampering by a party that can replace the whole page. Protect the publishing account and the branch separately.
+
+## Reproduce the release checks
+
+```sh
+npm ci --ignore-scripts
+npm audit
+npm test
+npm run check:types
+npm run test:packages -- --online
+python3 tools/npm/inspect.py
+python3 tools/check-distribution.py
+node tools/sanitize.mjs
+npm run stress
+```
+
+The packaging script stages only named files, compares the actual tar contents with the declared set and installs the six archives in an empty project. The inspector checks archive integrity, file types and known secret patterns without printing matched values. The checks cannot detect every secret, dependency issue or logic error. [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/) reports known advisories for the submitted dependency tree.
+
+Use [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) and [UndefinedBehaviorSanitizer](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) on native integration builds. Record the platform and test path. A passing run covers that configuration only.
+
+Read the [preview verification record](https://veyra-lang.github.io/veyra/guide/verification.html) for the exact runs and their limitations.
+
+## Reporting
+
+Read the repository's [security policy](https://github.com/veyra-lang/veyra/blob/main/SECURITY.md) for private reporting and scope. No independent audit, security certification or general proof of memory safety is claimed for this preview.

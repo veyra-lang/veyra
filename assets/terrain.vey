@@ -1,0 +1,146 @@
+// An isometric archipelago. The host chooses how to ink each column.
+// The rotor and wind streaks use a separate clock from terrain generation.
+const N = 54
+
+field land[N * N] { top: int, root: int, grass: int, tree: int }
+field wind[196] { x: real, y: real, len: real, v: real }
+
+state seed = 7
+state blocks = 0
+state angle = 0.0
+state speed = .53
+state gust = 0.0
+state history = 0
+state cursor = 0
+
+field edit[96] { cell: int, height: int, tree: int, tint: int }
+
+fn random() -> real {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return real(seed >>> 8) / 16777216.0
+}
+
+fn mound(x: real, z: real, x0: real, z0: real, width: real, depth: real) -> real =
+    (1.0 - sqr((x - x0) / width) - sqr((z - z0) / depth)) * min(width, depth)
+
+pub fn grow(key: int = 78) {
+    seed = key
+    history = 0
+    cursor = 0
+    gust = 0.0
+    blocks = 0
+    each cell in land {
+        let x = real(cell.index % N)
+        let z = real(cell.index / N)
+        var r = mound(x, z, 24, 24, 15, 12)
+        r = max(r, mound(x, z, 15, 18, 8, 7))
+        r = max(r, mound(x, z, 29, 30, 7.6, 8.0))
+        r = max(r, mound(x, z, 33, 8, 5.6, 5.3))
+        r = max(r, mound(x, z, 8, 36, 6.6, 5.8))
+        r = max(r, mound(x, z, 46, 22, 3.8, 4.0))
+        let p = real(key) * .1
+        let scale = sin(x * .55 + p) * .93 + sin(z * .72) * 1.12 +
+            cos(z * .34 - x * .48 + p) * 1.31
+        let cliff = r + scale + (random() - .5) * 2.5
+        let fieldHeight = sat(1.0 - r * .085)
+        let y = 10 + int(round(scale * fieldHeight * 1.1)) +
+            int(min(0.0, cliff - 5.0) * 1.4)
+        let top = abs(x - 24.0) < 5.0 && abs(z - 23.0) < 5.0 ? 10 : y
+        let hang = sqrt(sat(cliff * .067)) * (8.0 + 10.0 * random())
+        let low = min(top - 1, int(5.5 + scale * .79 - hang - random() * 3.4))
+        let path = abs(x - (24.0 + sin(z * .41) * 1.9)) < 1.46 && z > 24.0
+        cell.top = cliff > 0.0 ? top : -100
+        cell.root = low
+        cell.grass = path ? 3 : random() < .071 ? 2 : random() < .43 ? 1 : 0
+        cell.tree = cliff > 2.7 && (abs(x - 24.0) > 6.0 || abs(z - 22.0) > 6.0) &&
+            !path && random() < .125 ? 1 + int(random() * 7.0) : 0
+        blocks += max(0, cell.top - cell.root)
+    }
+    each f in wind {
+        f.x = random() * 900.0 - 60.0
+        f.y = random() * 558.0
+        f.len = 4.0 + random() * 32.0
+        f.v = 55.0 + random() * 98.0
+    }
+}
+
+pub fn advance(dt: real, force: real) {
+    gust = max(0.0, gust - dt * 1.4)
+    speed = mix(speed, force + gust * gust, sat(dt * 3.0))
+    angle += speed * dt
+    if angle > 360deg {
+        angle -= 360deg
+    }
+    each p in wind {
+        p.x += dt * speed * p.v
+        if p.x > 846.0 {
+            p.x -= 930.0
+        }
+    }
+}
+
+pub fn spin() {
+    gust = 3.25
+    angle += 0.28
+}
+
+pub fn editable(i: int, tool: int) -> bool {
+    guard i >= 0 && i < N * N && land[i].top > -80 else {
+        return false
+    }
+    let nearMill = abs(i % N - 24) <= 2 && abs(i / N - 22) <= 2
+    if nearMill {
+        return false
+    }
+    if tool == 0 {
+        return land[i].top < 18
+    }
+    if tool == 1 {
+        return land[i].top > land[i].root + 1
+    }
+    return tool == 2
+}
+
+pub fn sculpt(i: int, tool: int) -> bool {
+    guard editable(i, tool) else {
+        return false
+    }
+    edit[cursor].cell = i
+    edit[cursor].height = land[i].top
+    edit[cursor].tree = land[i].tree
+    edit[cursor].tint = land[i].grass
+    cursor = (cursor + 1) % 96
+    history = min(history + 1, 96)
+
+    if tool == 2 {
+        land[i].tree = land[i].tree == 0 ? 3 + (i & 3) : 0
+    } else {
+        let amount = tool == 0 ? 1 : -1
+        land[i].top += amount
+        blocks += amount
+        land[i].grass = tool == 0 ? 3 : 1
+        land[i].tree = 0
+    }
+    return true
+}
+
+pub fn undo() -> int {
+    guard history > 0 else {
+        return -1
+    }
+    history -= 1
+    cursor = (cursor + 95) % 96
+    let i = edit[cursor].cell
+    blocks += edit[cursor].height - land[i].top
+    land[i].top = edit[cursor].height
+    land[i].tree = edit[cursor].tree
+    land[i].grass = edit[cursor].tint
+    return i
+}
+
+pub fn main() -> int {
+    grow()
+    return blocks
+}
