@@ -98,10 +98,10 @@ export async function landing(guides = []) {
   })
   const main = `<div class="frame"><section class="hero" id="teach"><div class="hero-text">
   <div id="mill-intro"><h1>Veyra</h1>
-  <p class="stretch">An AI-native language for people and coding agents.</p>
-  <p class="sub">Declare a neural network in one line. Teach the windmill how fast to turn. Run the same code in a browser or a native app.</p>
-  <div class="row"><button id="train-mill" class="btn" aria-controls="mill-lesson" aria-expanded="false" hidden>Teach the mill</button><a class="btn secondary" href="lab/index.html">Playground</a><a class="text-link" href="guide/index.html">Guide</a></div>
-  <div class="install"><button data-copy="npm i https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz" title="npm i https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz">Copy npm install command <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="11" height="11" rx="1"/><path d="M13 5V2H2v11h3"/></svg></button><a href="downloads/veyra-lang-veyra-0.1.3.tgz" download>0.1.3 (.tgz)</a></div>
+  <p class="stretch">An AI-native language for browser games and real-time apps.</p>
+  <p class="sub">Build a voxel world. Train an autopilot. Start with a working example and a test your coding agent can run.</p>
+  <div class="row"><button id="train-mill" class="btn" aria-controls="mill-lesson" aria-expanded="false" hidden>Teach the mill</button><a class="btn secondary" href="play/index.html">Fly a plane</a><a class="text-link" href="lab/index.html">Playground</a></div>
+  <div class="install"><button data-copy="npm i https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz" title="npm i https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz">Copy npm install command <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="11" height="11" rx="1"/><path d="M13 5V2H2v11h3"/></svg></button><a href="downloads/veyra-lang-veyra-0.1.3.tgz" download>0.1.3</a></div>
   </div>
   <div id="mill-lesson" hidden>
     <div class="mill-head"><h2 id="lesson-title" tabindex="-1">Teach the mill</h2><button id="close-mill">Back</button></div>
@@ -169,7 +169,7 @@ export async function landing(guides = []) {
     title: 'Veyra',
     body: main,
     description:
-      'An AI-native programming language for people and coding agents. Train a model locally. Build games and simulations for WebAssembly, native machines and WebGPU.',
+      'An AI-native programming language for browser games and real-time apps. Create voxel worlds, train an autopilot and run the same game logic in WebAssembly or native code.',
     styles: text('web/site/home.css') + '\n' + text('web/site/mill.css'),
     js,
   })
