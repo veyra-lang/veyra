@@ -69,8 +69,9 @@ $('clear').onclick = () => {
 }
 function links() {
   const target = location.hash.slice(1)
-  if (target.startsWith('demo-') && all('.demo-entry').some(a => a.id === target)) {
-    location.replace('case/' + target.slice(5) + '.html')
+  if (target.startsWith('demo-')) {
+    const details = document.getElementById(target)?.querySelector('.case-link a')
+    if (details) location.replace(details.href)
   }
   if (__GUIDES__.includes(target)) location.replace('guide/' + target + '.html')
 }

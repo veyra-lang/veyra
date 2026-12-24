@@ -42,11 +42,20 @@ function miniScore(rows, key) {
   return `<article><strong>${key === 'web' ? 'WebAssembly' : 'Native'}</strong><b>${n} / ${m} / ${l}</b>
   <div class="bar" aria-hidden="true">${[n, m, l].map((v, i) => `<i style="flex:${v};background:${colors[i]}"></i>`).join('')}</div></article>`
 }
+export const independentApps = [
+  {
+    id: 'leonida-drive',
+    name: 'Leonida Drive',
+    game: true,
+    direct: 'https://leonida-drive.io/',
+  },
+]
 const rel = (id, link) => 'case/' + id + '.html'
 const data = s => Buffer.from(compile(s, { simd: false, metadata: false }).bytes).toString('base64')
 export async function landing(guides = []) {
-  const demos = catalog.slice().sort((a, b) => {
+  const demos = catalog.concat(independentApps).sort((a, b) => {
     const order = [
+      'leonida-drive',
       'rail',
       'ink',
       'deep',
@@ -64,14 +73,18 @@ export async function landing(guides = []) {
     return rank(a) - rank(b)
   })
   const articles = demos
-    .map(
-      (
-        m,
-        i,
-      ) => `<article class="demo-entry" id="demo-${m.id}" data-type="${m.game ? 'game' : 'app'}">
+    .map(m => {
+      if (m.direct)
+        return `<article class="demo-entry direct-game" id="demo-${m.id}" data-type="game">
+  <a href="${html(m.direct)}">
+    <img alt="" width="1080" height="1040" loading="lazy" decoding="async" src="assets/${m.id}.jpg">
+    <h3>${html(m.name)}</h3>
+    <svg aria-hidden="true" viewBox="0 0 44 44" width="44" height="44"><circle cx="22" cy="22" r="22" fill="currentColor"/><path d="M18 14.5 30 22 18 29.5Z" fill="#171c19"/></svg>
+  </a></article>`
+      return `<article class="demo-entry" id="demo-${m.id}" data-type="${m.game ? 'game' : 'app'}">
   <a href="${m.url}index.html"><figure><img alt="" width="1120" height="630" loading="lazy" decoding="async" src="assets/${m.id}.jpg"></figure><h3>${m.name}</h3></a>
-  <p>${html(m.pitch)}</p><div class="case-link"><span>${m.genre}</span><a href="${rel(m.id)}" aria-label="Why Veyra for ${m.name}">Why Veyra?</a></div></article>`,
-    )
+  <p>${html(m.pitch)}</p><div class="case-link"><span>${m.genre}</span><a href="${rel(m.id)}" aria-label="Why Veyra for ${m.name}">Why Veyra?</a></div></article>`
+    })
     .join('')
   const atlas = JSON.parse(text('results/atlas.json'))
   const examples = samples.map(({ id, name, description, Veyra, result, ...other }) => {
@@ -143,7 +156,7 @@ export async function landing(guides = []) {
   <div class="grid2 pair"><div class="tabs" id="choose-lang">${languages.map((v, i) => `<button data-lang="${v}" aria-pressed="${!i}">${v}</button>`).join('')}</div>
   <div class="slot" id="first">${examples[0].listings.Veyra}</div><div class="slot" id="second">${examples[0].listings.Rust}</div></div>
   <div class="row runline"><button class="btn" id="execute">Run Veyra</button><output class="mono" id="answer">Expected 2</output><a class="text-link" id="edit" href="lab/index.html#motion">Edit in playground</a></div></section>
-  <section id="gallery" class="rule block"><div class="heading"><h2>Built with Veyra</h2><div class="row"><span class="mono sub">11 games · 12 applications</span><a class="text-link" href="tour/index.html">Watch 30 seconds</a></div></div>
+  <section id="gallery" class="rule block"><div class="heading"><h2>Demos</h2><div class="row"><span class="mono sub">${demos.filter(x => x.game).length} games · ${demos.filter(x => !x.game).length} applications</span><a class="text-link" href="tour/index.html">Watch 30 seconds</a></div></div>
   <div class="gallery-controls"><div class="tabs">${[
     ['all', 'All'],
     ['game', 'Games'],
@@ -155,7 +168,7 @@ export async function landing(guides = []) {
     )
     .join(
       '',
-    )}</div><div class="row"><output class="small sub" id="matches">23 results</output><input type="search" placeholder="Find a demo" id="find-demo" aria-label="Find a demo"></div></div>
+    )}</div><div class="row"><output class="small sub" id="matches">${demos.length} results</output><input type="search" placeholder="Find a demo" id="find-demo" aria-label="Find a demo"></div></div>
   <p id="none" hidden>No matches. <button id="clear" class="text-link">Show all demos</button></p><div class="g-wall">${articles}</div></section></div>
   <section class="news"><div class="frame block callout"><div><h2>Use it in a web app</h2><p class="intro">Keep your React components and TypeScript project. Import a Veyra file or use a ready-made module for search, charts, sprites and more.</p><div class="row"><a href="workshop/index.html" class="btn accent">Open the workshop</a><a href="guide/typescript.html" class="text-link">TypeScript guide</a></div></div>
   <div class="art"><img src="mark/vortex.svg" loading="lazy" alt="The three sails of Veyra"><a href="mark/index.html">10 motion studies</a></div></div></section>
