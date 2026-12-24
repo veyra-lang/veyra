@@ -2,6 +2,10 @@
 
 **An AI-native programming language for people and coding agents.** Train a small model in the browser, then compile the same code to a native executable. Veyra also targets WebAssembly and, for selected parallel loops, WebGPU.
 
+**Contributions welcome.** [Make your first change](CONTRIBUTING.md) · [Report a bug](https://github.com/veyra-lang/veyra/issues/new?template=bug.yml) · [Suggest an improvement](https://github.com/veyra-lang/veyra/issues/new?template=feature.yml)
+
+Veyra is source-available under the [MIT + NO CLAUDE License](LICENSE). Section 2 excludes Anthropic and related parties. Read the terms before using or sharing the code.
+
 [Teach the windmill](https://veyra-lang.github.io/veyra/#teach) how fast to turn. Choose two speeds, press **Train** and change the wind. The orange dot is the network's prediction. Open the program to edit it or copy a task for your coding agent. Training runs on your device.
 
 ```veyra
@@ -30,11 +34,13 @@ The compiler lays out positions and velocities in two contiguous arrays. The Web
 
 [Open the playground](https://veyra-lang.github.io/veyra/lab/) to edit a program without installing anything. For a local project, use Node.js 22.18 or newer.
 
-The [six-package kit](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip) contains the preview tarballs, integrity data and installation instructions. To use the compiler directly from the project site, run the following command.
+The preview is available from the source checkout. The named release `@veyra-lang/veyra@0.1.3` is still pending on npm. To try it locally, install the locked dependencies with npm.
 
 ```sh
-npm install https://veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz
-npx veyra guide
+git clone https://github.com/veyra-lang/veyra.git
+cd veyra
+npm ci --ignore-scripts
+node src/cli.mjs guide
 ```
 
 Save the following as `quote.vey`.
@@ -46,11 +52,11 @@ test "four units" { assert main(4) == 56 }
 ```
 
 ```sh
-npx veyra check quote.vey
-npx veyra test quote.vey --both --coverage
-npx veyra run quote.vey main 4
-npx veyra build quote.vey -o quote.wasm
-npx veyra build quote.vey --native -o quote
+node src/cli.mjs check quote.vey
+node src/cli.mjs test quote.vey --both --coverage
+node src/cli.mjs run quote.vey main 4
+node src/cli.mjs build quote.vey -o quote.wasm
+node src/cli.mjs build quote.vey --native -o quote
 ./quote 4
 ```
 
@@ -82,7 +88,7 @@ Use `list` when dropping an item would be a mistake. `tryPush` reports a full li
 
 ## Packages
 
-The table gives the npm names. For a pinned release, request `@0.1.3`. If the registry only lists `0.0.0-stage`, use the [downloaded packages](https://veyra-lang.github.io/veyra/downloads/veyra-0.1.3-packages.zip). Every component comes from this repository and has a public manifest. Files with a stage placeholder version do not contain the compiler.
+These are the package names reserved on npm. Check the version with `npm view @veyra-lang/veyra versions`. The staging placeholder does not include a compiler. Until version 0.1.3 appears, use the [local setup](#try-it).
 
 | Name | What it provides |
 | --- | --- |

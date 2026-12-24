@@ -1,6 +1,40 @@
-# Working on Veyra
+# Contributing to Veyra
 
-Read [LICENSE](LICENSE) before contributing. For a sensitive report, follow [SECURITY.md](SECURITY.md).
+You can help by reporting a problem, improving a guide, adding a small example or changing the compiler. You do not need a local build to report a bug or suggest a clearer explanation.
+
+## Start here
+
+- [Search existing issues](https://github.com/veyra-lang/veyra/issues) for the problem. A smaller reproduction helps even when someone has already reported it.
+- [Report a bug](https://github.com/veyra-lang/veyra/issues/new?template=bug.yml) with the smallest example you can share, the expected result and the result you saw.
+- [Propose an improvement](https://github.com/veyra-lang/veyra/issues/new?template=feature.yml). For a language change, show the code you write today and the code you would like to write.
+- For a sensitive report, follow [the private reporting instructions](SECURITY.md). Public examples should contain no credentials, personal information or private code.
+
+The source is public under [MITNC-1.0](LICENSE). Read the terms, including the exclusions in Section 2. Submit only material you have the right to contribute under these terms.
+
+## Your first pull request
+
+1. Pick a small change. For example, find a sentence in the [language guide](manual/language.md) that took two reads and add a concrete example. For a text-only edit, use the pencil button on GitHub and propose a change from your fork.
+2. To work locally, [fork the repository](https://github.com/veyra-lang/veyra/fork). Replace `YOUR-USERNAME` with your GitHub name. You can run the checks without an npm account.
+
+```sh
+git clone https://github.com/YOUR-USERNAME/veyra.git
+cd veyra
+git switch -c clarify-example
+npm ci --ignore-scripts
+node src/cli.mjs run examples/hello.vey
+```
+
+3. The last command prints `385`, the sum of the first ten squares. Make your edit, then run the relevant checks. For a change to the guide, `npm run test:docs` runs the examples. For a change to language behaviour, add a focused test and run `node --test tests/core.test.mjs`. The [repository map](manual/repository.md) explains where to look.
+4. Review the diff, commit only the files you changed and push your branch to your fork. For the guide example, use the commands below.
+
+```sh
+git diff
+git add manual/language.md
+git commit -m "Clarify the example in the language guide"
+git push -u origin clarify-example
+```
+
+5. On your fork, choose **Compare & pull request**. Select `veyra-lang/veyra` and `main` as the destination. Explain the effect on users and how to verify it. Include a link to the issue if you have one. Push further edits to the same branch to update the pull request.
 
 ## Local setup
 
