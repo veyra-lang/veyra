@@ -1,0 +1,418 @@
+// A scratch name is visible only in its declaring function. Descriptors
+// use the unused tail of the column arena. The persistent column count,
+// storage accessors, trace snapshots and public arrays never include them.
+const SCRATCH_SCOPE = 2610
+const SCRATCH_CYCLE = 2611
+const SCRATCH_PARALLEL = 2612
+const SCRATCH_LENGTH = 2613
+const SCRATCH_CALL = 2614
+const SCRATCH_MEMORY = 2615
+const SCRATCH_FORMAT = 2616
+
+state scratchSyntax = false
+state scratchPlanning = false
+state scratchFirst = 0
+state scratchLimit = 0
+state scratchTrials = 0
+state scratchPeak = 0
+state scratchFamily = 0
+state scratchNodes = 0
+buffer scratchSize: int[4]
+buffer scratchOffset: int[4]
+buffer scratchOrigin: int[4]
+
+// Contextual. Existing uses such as 'let scratch = 7' remain ordinary names.
+fn scratchTag(t: int) -> bool {
+    if t + 1 >= total || tok[t].kind != WORD || tok[t + 1].kind != WORD {
+        return false
+    }
+    let i = tok[t].start
+    return tok[t].end - i == 7 && textAt(source, i, "scratch")
+}
+
+fn scratchHead(start: int) -> int {
+    var t = start
+    while t < total && tok[t].kind == 59 {
+        t += 1
+    }
+    return t
+}
+
+fn scratchType(col: int) -> int {
+    if column[col].shift == 0 {
+        return 0
+    }
+    let ty = column[col].ty
+    return ty == DOUBLE ? 3 : ty == REAL ? 2 : 1
+}
+
+fn scratchShift(family: int) -> int = family == 0 ? 0 : family == 3 ? 3 : 2
+
+fn scratchDeclaration() {
+    cursor += 1
+    let key = name()
+    if scratchLimit == COLUMN_LIMIT {
+        failAt(LIMIT, key)
+        return
+    }
+    if !eat(58) {
+        explainAt(SCRATCH_FORMAT, key, SCRATCH_FORMAT)
+        return
+    }
+    let p = tok[cursor].start
+    let packed = tok[cursor].end - p == 4 && textAt(source, p, "byte")
+    let ty = packed ? INT : scalar(false)
+    if packed {
+        cursor += 1
+    }
+    if !eat(91) || peek() == 93 {
+        explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
+        return
+    }
+    let count = int(tree[constantValue(INT)].value)
+    if failure == UNKNOWN || failure == CONSTANT || failure == TYPE || failure == NUMBER {
+        resetIssue()
+        failure = 0
+        explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
+        return
+    }
+    need(93)
+    if failure != 0 {
+        return
+    }
+    if peek() == 61 {
+        explainAt(SCRATCH_FORMAT, key, SCRATCH_FORMAT)
+        return
+    }
+    let shift = packed ? 0 : ty == DOUBLE ? 3 : 2
+    if count <= 0 || count > (2147418112 >> shift) {
+        explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
+        return
+    }
+    let col = scratchLimit
+    scratchLimit += 1
+    column[col].key = key
+    column[col].ty = ty
+    column[col].count = count
+    column[col].shift = shift
+    column[col].offset = 0
+    // Persistent initializers are positive IDs. Private descriptors have
+    // no initializer. A negative value retains the end token without
+    // reserving another column-sized buffer in the compiler's own state.
+    column[col].init = -cursor
+    column[col].cols = 0
+    column[col].flex = 0
+    shaderOwner[col] = 0
+    let local = bind(key, BUFFER, ty, col, false)
+    if failure == 0 {
+        symbol[local].width = 1
+    }
+}
+
+// Every user call is either followed by an argument list (possibly around a
+// parenthesized name), or preceded by a pipe. A later semantic check rejects
+// an unrecognized form rather than assuming a disjoint lifetime.
+fn scratchCallSite(t: int) -> bool {
+    if t < 1 || t >= total || tok[t].kind != WORD || tok[t - 1].kind == 46 {
+        return false
+    }
+    if tok[t + 1].kind == 40 || precedingPipe(t) != 0 {
+        return true
+    }
+    var n = 0
+    while t > n + 1 && t + n + 1 < total && tok[t - n - 1].kind == 40 &&
+        tok[t + n + 1].kind == 41 {
+        n += 1
+        if n > DEPTH_LIMIT {
+            return false
+        }
+    }
+    return n > 0 && t + n + 1 < total && tok[t + n + 1].kind == 40
+}
+
+fn scratchBody(id: int, body: int, end: int) {
+    running = id
+    callee[id].first = callEdges
+    callee[id].attribute = scratchLimit
+    if body > 0 && body < end && tok[body].kind == 123 {
+        cursor = scratchHead(body + 1)
+        if scratchTag(cursor) {
+            if id < functions && (dispatchRole[id] != 0 || flowSlot[id] != 0) {
+                explainAt(SCRATCH_PARALLEL, cursor + 1, SCRATCH_PARALLEL)
+                return
+            }
+            // Resolve bounds with the same lexical shadowing as the body.
+            // A previous scratch length is a constant. A parameter is not.
+            let outer = scope
+            let mark = symbols
+            scope = mark
+            let owner = id < functions ? id : FUNCTION_LIMIT - 1 - (id - functions)
+            for i in 0..routine[owner].arity {
+                let p = routine[owner].first + i
+                bind(param[p].key, LOCAL, param[p].ty, i, false)
+            }
+            while failure == 0 && scratchTag(cursor) {
+                scratchDeclaration()
+                cursor = scratchHead(cursor)
+            }
+            unwind(mark)
+            scope = outer
+        }
+    }
+    callee[id].name = scratchLimit
+    if failure != 0 || body <= 0 || body >= end || tok[body].start >= originalSize {
+        return
+    }
+    for t in body..end {
+        if tok[t].kind == WORD && scratchCallSite(t) {
+            let s = lookup(t)
+            if s != 0 && symbol[s].kind == FN {
+                captureCall(symbol[s].home)
+                if failure != 0 {
+                    return
+                }
+            }
+        }
+    }
+}
+
+// Tarjan closes all callees before a caller. A recursive component with
+// zero storage can still have children that borrow temporary space. Carry
+// their maximum back through *every* member, including intermediate helpers.
+fn scratchComponent(root: int) {
+    let recursive = callee[root].self || callGroup[callPending - 1] != root
+    var first = callPending
+    var peak = 0
+    while first > 0 {
+        first -= 1
+        let memberId = callGroup[first]
+        if recursive && callee[memberId].attribute != callee[memberId].name {
+            let col = callee[memberId].attribute
+            explainAt(SCRATCH_CYCLE, column[col].key, SCRATCH_CYCLE)
+            return
+        }
+        let stop = memberId + 1 == scratchNodes ? callEdges : callee[memberId + 1].first
+        for edge in callee[memberId].first..stop {
+            let child = callTargets[edge]
+            if !callee[child].active {
+                peak = max(peak, callee[child].cost)
+            }
+        }
+        if memberId == root {
+            break
+        }
+    }
+    let emitted = root < functions || testBuild
+    if !recursive && emitted {
+        for col in callee[root].attribute..callee[root].name {
+            if scratchType(col) != scratchFamily {
+                continue
+            }
+            let bytes = column[col].count << column[col].shift
+            if peak > memoryLimit - bytes {
+                explainAt(MEMORY_LIMIT, column[col].key, SCRATCH_MEMORY, memoryLimit)
+                return
+            }
+            column[col].offset = peak
+            peak += bytes
+            if peak > scratchSize[scratchFamily] {
+                scratchSize[scratchFamily] = peak
+                scratchOrigin[scratchFamily] = column[col].key
+            }
+        }
+    }
+    for i in first..callPending {
+        let id = callGroup[i]
+        if id < functions && dispatchRole[id] != 0 && peak != 0 {
+            explainAt(SCRATCH_PARALLEL, routine[id].key, SCRATCH_PARALLEL)
+            return
+        }
+        callee[id].active = false
+        callee[id].cost = peak
+    }
+    callPending = first
+}
+
+fn planScratch() {
+    let saved = cursor
+    let enclosing = running
+    scratchFirst = columns
+    scratchLimit = columns
+    scratchNodes = functions + trials
+    if scratchNodes > FUNCTION_LIMIT {
+        fail(LIMIT)
+        return
+    }
+    callEdges = 0
+    for i in 0..scratchNodes {
+        callee[i].caller = -1
+        callee[i].self = false
+    }
+    for i in 0..functions {
+        scratchBody(i, routine[i].body, routine[i].end)
+        if failure != 0 {
+            return
+        }
+    }
+    scratchTrials = scratchLimit
+    for i in 0..trials {
+        scratchBody(functions + i, trialInfo[i].body, trialInfo[i].end)
+        if failure != 0 {
+            return
+        }
+    }
+    scratchPlanning = true
+    for family in 0..4 {
+        scratchFamily = family
+        scratchSize[family] = 0
+        callOrder = 0
+        callDepth = 0
+        callPending = 0
+        for i in 0..scratchNodes {
+            callee[i].active = false
+            callee[i].visit = 0
+            callee[i].next = callee[i].first
+        }
+        walkCalls(scratchNodes)
+        if failure != 0 {
+            break
+        }
+    }
+    scratchPlanning = false
+    running = enclosing
+    cursor = saved
+}
+
+// Keep one scalar type per slab in both C and Wasm, so distinct live
+// objects never alias through incompatible pointer types. Only the space
+// for the largest concurrent chain in each family is reserved.
+fn placeScratch(start: int) -> int {
+    var size = start
+    scratchPeak = 0
+    for family in 0..4 {
+        let bytes = scratchSize[family]
+        if bytes == 0 {
+            continue
+        }
+        let offset = (size + 15) & -16
+        if offset > memoryLimit - bytes {
+            explainAt(MEMORY_LIMIT, scratchOrigin[family], SCRATCH_MEMORY, memoryLimit)
+            return start
+        }
+        scratchOffset[family] = offset
+        scratchPeak += bytes
+        size = offset + bytes
+    }
+    let limit = testBuild ? scratchLimit : scratchTrials
+    for col in scratchFirst..limit {
+        column[col].offset += scratchOffset[scratchType(col)]
+    }
+    return size
+}
+
+// Normal functions and tests are each recorded in source order. The
+// declaration token is a stable key even when a test is given a new ID.
+fn scratchFind(key: int, start: int, stop: int) -> int {
+    var a = start
+    var b = stop
+    while a < b {
+        let i = (a + b) >> 1
+        if column[i].key < key {
+            a = i + 1
+        } else {
+            b = i
+        }
+    }
+    return a < stop && column[a].key == key ? a : -1
+}
+
+fn scratchEnter() {
+    let start = scratchHead(cursor)
+    if !scratchTag(start) {
+        return
+    }
+    if start != scratchHead(routine[running].body + 1) {
+        explainAt(SCRATCH_SCOPE, start + 1, SCRATCH_SCOPE)
+        return
+    }
+    cursor = start
+    var col = scratchFind(cursor + 1, scratchFirst, scratchTrials)
+    if col < 0 {
+        col = scratchFind(cursor + 1, scratchTrials, scratchLimit)
+    }
+    while scratchTag(cursor) && failure == 0 {
+        let key = cursor + 1
+        if col < scratchFirst || col >= scratchLimit || column[col].key != key {
+            explainAt(SCRATCH_SCOPE, key, SCRATCH_SCOPE)
+            return
+        }
+        let s = bind(key, BUFFER, column[col].ty, col, false)
+        if failure != 0 {
+            return
+        }
+        symbol[s].width = 1
+        cursor = scratchHead(-column[col].init)
+        if meterBudget > 0 && !planning {
+            nativeMayTrap = true
+            let amount = allocate(INT)
+            writeLocal(amount, emitLiteral(INT, double(column[col].count)))
+            debitRange(key, amount)
+        }
+        let bytes = column[col].count << column[col].shift
+        if nativeCode {
+            append(writeText(output, used, "memset(a"))
+            decimal(col)
+            append(writeText(output, used, ",0,"))
+            decimal(bytes)
+            append(writeText(output, used, ");\n"))
+        } else {
+            intLiteral(column[col].offset)
+            intLiteral(0)
+            intLiteral(bytes)
+            put(0xfc)
+            put(11)
+            put(0)
+        }
+        if traceActive {
+            traceStep(key, LET)
+        }
+        col += 1
+    }
+}
+
+fn cScratch() {
+    for family in 0..4 {
+        if scratchSize[family] == 0 {
+            continue
+        }
+        if !libraryBuild {
+            append(writeText(output, used, "static "))
+        }
+        append(writeText(output, used, "_Alignas(16) "))
+        if family == 0 {
+            append(writeText(output, used, "uint8_t"))
+        } else {
+            cType(family == 1 ? INT : family == 2 ? REAL : DOUBLE)
+        }
+        append(writeText(output, used, " vy_tmp"))
+        decimal(family)
+        put(91)
+        decimal(scratchSize[family] >> scratchShift(family))
+        append(writeText(output, used, "];\n"))
+    }
+    let limit = testBuild ? scratchLimit : scratchTrials
+    for col in scratchFirst..limit {
+        let family = scratchType(col)
+        append(writeText(output, used, "#define a"))
+        decimal(col)
+        append(writeText(output, used, " ("))
+        if libraryBuild {
+            append(writeText(output, used, "ctx->"))
+        }
+        append(writeText(output, used, "vy_tmp"))
+        decimal(family)
+        put(43)
+        decimal((column[col].offset - scratchOffset[family]) >> column[col].shift)
+        append(writeText(output, used, ")\n"))
+    }
+}

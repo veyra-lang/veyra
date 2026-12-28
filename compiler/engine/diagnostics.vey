@@ -260,6 +260,31 @@ fn describeIssue() {
         issueName(issueToken)
         put(46)
     }
+    else if issueReason == SCRATCH_SCOPE {
+        append(writeText(output, used, "Declare scratch buffers at the start of a function or test body."))
+    }
+    else if issueReason == SCRATCH_CYCLE {
+        append(writeText(output, used, "Scratch buffer "))
+        issueName(issueToken)
+        append(writeText(output, used, " can be entered again before its owner returns. Move it outside the recursive cycle."))
+    }
+    else if issueReason == SCRATCH_PARALLEL {
+        append(writeText(output, used, "A kernel or flow cannot own or borrow a scratch buffer. Use a fixed column with a separate row for each worker."))
+    }
+    else if issueReason == SCRATCH_LENGTH {
+        append(writeText(output, used, "A scratch buffer needs a positive constant element count that fits in memory."))
+    }
+    else if issueReason == SCRATCH_CALL {
+        append(writeText(output, used, "Cannot prove scratch lifetimes for this call. Call the named function directly."))
+    }
+    else if issueReason == SCRATCH_MEMORY {
+        append(writeText(output, used, "Live scratch storage exceeds the program limit of "))
+        decimal(issueExpected)
+        append(writeText(output, used, " bytes. Reduce a buffer size or run these stages sequentially."))
+    }
+    else if issueReason == SCRATCH_FORMAT {
+        append(writeText(output, used, "Use scratch name: int[64] with a fixed size. Each call starts with zeroes."))
+    }
     else if issueReason == NAME_SHADOW {
         append(writeText(output, used, "This name shadows a declaration used by generated code. Choose another name."))
     }

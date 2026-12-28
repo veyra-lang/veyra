@@ -37,8 +37,8 @@ pub fn main(n:int)->int {
 """
 TESTS = """test "sample" for n in samples(5){assert n<2147483647}
 """
-FILES = [("первая.vey", HELPER), ("order.vey", MAIN)]
-ARGS = ["order.vey", "--with", "первая.vey", "--trace", "--budget", "5000"]
+FILES = [("first_α.vey", HELPER), ("order.vey", MAIN)]
+ARGS = ["order.vey", "--with", "first_α.vey", "--trace", "--budget", "5000"]
 
 
 def build(compiler, files, mode, budget=0, tests=False, target=3):
@@ -193,13 +193,13 @@ trap 'rm -rf "$work"' EXIT
 cmp compiler.c "$work/compiler.c"
 "$@" build compiler.vey --strip -o "$work/compiler.wasm"
 cmp compiler.wasm "$work/compiler.wasm"
-"$@" build order.vey --with первая.vey --trace --budget 5000 -o "$work/program.wasm"
+"$@" build order.vey --with first_α.vey --trace --budget 5000 -o "$work/program.wasm"
 cmp program.wasm "$work/program.wasm"
-"$@" inspect order.vey --with первая.vey --trace --budget 5000 -o "$work/program.json"
+"$@" inspect order.vey --with first_α.vey --trace --budget 5000 -o "$work/program.json"
 cmp program.json "$work/program.json"
 "$@" test test.vey --wasm --trace -o "$work/test.wasm"
 cmp test.wasm "$work/test.wasm"
-if "$@" build order.vey --with первая.vey --trace --strip -o "$work/invalid" 2>"$work/error"; then
+if "$@" build order.vey --with first_α.vey --trace --strip -o "$work/invalid" 2>"$work/error"; then
     exit 1
 fi
 grep -q V8020 "$work/error"

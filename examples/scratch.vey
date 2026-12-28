@@ -1,0 +1,49 @@
+// A 64 × 64 arena. The wave heatmap and the projectile histogram never
+// need to be alive at the same time. Only the four HUD counters persist.
+buffer hud: int[4]
+
+fn paintWave(seed: int) -> int {
+    scratch heat: int[4096]
+    for i in 0..960 {
+        let cell = ((i * 73 + seed * 31) ^ (i >> 2)) & 4095
+        heat[cell] += 1
+    }
+    var score = 0
+    for i in 0..heat.len {
+        if heat[i] > 0 { score += 1 }
+    }
+    return score
+}
+
+fn traceBolts(seed: int) -> int {
+    scratch hits: int[4096]
+    for i in 0..720 {
+        let cell = ((i * 97 + seed * 11) ^ (i >> 1)) & 4095
+        hits[cell] += 1
+    }
+    var duplicates = 0
+    for i in 0..hits.len {
+        duplicates += max(hits[i] - 1, 0)
+    }
+    return duplicates
+}
+
+fn passThrough(seed: int) -> int = traceBolts(seed)
+
+pub fn main(seed: int = 17) -> int {
+    scratch frame: int[16]
+    frame[0] = paintWave(seed)
+    frame[1] = passThrough(seed)
+    hud[0] = frame[0]
+    hud[1] = frame[1]
+    hud[2] = frame[2]
+    hud[3] = seed
+    return frame[0] * 1000 + frame[1]
+}
+
+test "repeat the same encounter after another wave" {
+    let first = main(17)
+    assert main(18) != first
+    assert main(17) == first
+    assert hud[2] == 0
+}

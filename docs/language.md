@@ -60,6 +60,66 @@ Fixed buffers and fields have known storage costs. A `field` stores records in p
 
 A [big integer](../examples/factorial.vey) has a decimal digit budget. Use a suffix `n` to keep a large integer literal exact, including digits beyond machine precision. `./build/veyra run examples/factorial.vey 25 --show product` prints the full number.
 
+## Function-local scratch buffers
+
+Use `scratch` for work you can discard as soon as a function returns. Declare all such buffers at the start of a function or test, before executable statements. Give each a scalar storage type and a positive, constant size. They start at zero on **every** call, including after a previous early return or trap.
+
+```veyra
+fn histogram(x: int) -> int {
+    scratch bins: int[64]
+    bins[x & 63] += 1
+    return bins[x & 63]
+}
+
+pub fn main() -> int {
+    scratch frame: int[4]
+    frame[0] = histogram(7)
+    frame[1] = histogram(7)
+    return 10 * frame[0] + frame[1]
+}
+
+test "each call gets fresh bins" {
+    assert main() == 11
+}
+```
+
+Here the two histogram calls reuse 64 integers. The caller needs its four integers throughout both calls. The compiler reserves `(64 + 4) × 4 = 272` temporary bytes. The two calls return one each. The result is 11 even after another call to `main`.
+
+Run the [arena example](../examples/scratch.vey). It counts occupied cells and overlapping projectile hits in a 64 × 64 arena. The wave heatmap and the projectile histogram use the same slots. The four HUD values remain public.
+
+```sh
+./build/veyra inspect examples/scratch.vey
+./build/veyra run examples/scratch.vey main 17
+./build/veyra test examples/scratch.vey
+```
+
+The result is `906011`. The inspection report shows `footprint.payload = 16` bytes and `footprint.scratch = 16448` bytes. The scratch field is absent when a build needs no temporary storage. Alignment and unused page tails are counted separately.
+
+### Lifetime rules
+
+- A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. You can return one element. You cannot return the buffer or borrow it from another function.
+- `byte`, `int`, `bool`, `real` and `double` are supported. Initializers and runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
+- The compiler builds a conservative call graph, including helpers and pipelines. A direct or indirect cycle that can re-enter an owner is rejected. Recursion without an owned temporary is permitted. A helper called through that recursion still reserves its own space alongside its active callers.
+- The compiler keeps distinct storage for byte, integer/Boolean, real and double elements. For each family it reserves the longest simultaneously active chain, including the owner’s local buffers. The temporary figure sums these family peaks. It can exceed the largest sum along one mixed-type path. This preserves typed native access without unsafe pointer casts.
+- Each slab begins at a 16-byte boundary. Alignment, permanent storage, scratch and the declared upper bounds of growing data must fit `--max-bytes`. The program performs no heap allocation to enter a scratch scope.
+- With metering enabled, entry still costs one unit. Clearing a temporary costs an additional unit per element. A buffer with insufficient fuel fails before its zero-fill. Prior user writes elsewhere are not rolled back.
+- Ordinary test builds validate scratch scopes and initialize them per generated sample. Unpublished test bodies add no storage to a release module. Kernel and flow bodies cannot declare scratch. Give parallel workers disjoint rows of a fixed column.
+- The same compiled Wasm module may be instantiated multiple times. Give each concurrent native caller its own library state. Serialize access to any one instance, including host callbacks. The standalone C module has a single state.
+
+The generated scratch slots have no public buffer entry. A host with raw access to Wasm linear memory can still inspect or corrupt the bytes. A scratch declaration guarantees initialization for language-level use. It does not cryptographically erase memory on exit or provide a security boundary against a hostile host.
+
+### Diagnostics
+
+| Code | What to change |
+| --- | --- |
+| `V2610` | Move the declaration before the function’s first executable statement. |
+| `V2611` | Move the temporary owner outside the recursive cycle. |
+| `V2612` | Use fixed, disjoint rows for a kernel, or own the temporary in an ordinary serial function. |
+| `V2613` | Supply a positive compile-time count that fits the supported address range. |
+| `V2614` | Use a named call whose lifetime the compiler can establish. |
+| `V2616` | Specify the scalar storage type and omit an initializer. |
+| `V8013` | Reduce the simultaneous footprint or increase the declared storage budget. |
+
 ## Data-parallel code
 
 The [lamp simulation](../examples/flow.vey) has two passes. The first updates a position on each row. The second reads the resulting position to set a light level. The compiler checks the row accesses of a `kernel` before it can dispatch in parallel. A `flow` preserves the order of its kernel calls. A CPU host can choose the number of threads. The WebGPU interface includes source for the shader, uniform values and the columns each pass reads or writes. A graphics application still needs a device and a host to submit work.

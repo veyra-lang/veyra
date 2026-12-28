@@ -35,7 +35,7 @@ buffer h:int[6]
 net N[2]{3 tanh 1 sigmoid}
 pub fn main()->int{h[2]=42 return h[2]}
 """
-CHARTS = r"""view "  Высота \u2605 \ud83c\udfc1  " = heatmap(h,W,h.len/W)
+CHARTS = r"""view "  Height \u2605 \ud83c\udfc1  " = heatmap(h,W,h.len/W)
 view "Path" = path(P.x,P.y)
 view "Cloud" = scatter(P.y,P.x)
 view "Trace" = plot(h)
@@ -51,9 +51,9 @@ BAD_VIEWS = [
     'buffer a:int[5] view "Pair" = path(a,h)',
     'view "Shape" = heatmap(h,2147483647,2147483642)',
 ]
-NAMES = "state счёт = 1\npub fn величина(цена:int=10)->int=счёт+цена\n"
+NAMES = "state Δ = 1\npub fn δTotal(π:int=10)->int=Δ+π\n"
 TESTS = """state x=0
-test "проверка" {x=42 assert x==42}
+test "check ✓" {x=42 assert x==42}
 test "reset" {assert x==0}
 test "samples" for a,b in samples(16,seed:42) {assert a+b==b+a}
 """
@@ -201,7 +201,7 @@ def build(options, folder):
     raw.probe("check compiler", ["check", "compiler.vey"])
     invoice = "pub fn main(units:int=4)->int=14*units\r\n"
     sources = {
-        "invoice": invoice, "цена 42": "\ufeff" + invoice, "rates": "const RATE=14\r\n",
+        "invoice": invoice, "π 42": "\ufeff" + invoice, "rates": "const RATE=14\r\n",
         "order": "pub fn main()->int=RATE*3\r\n", "names": NAMES, "test": TESTS,
         "bad": "const K=2\r\npub fn broken()->int = missing\r\n",
         "layout": "buffer x:int[1]", "arguments": ARGUMENTS,
@@ -216,8 +216,8 @@ def build(options, folder):
     local("build", "invoice.vey", "-o", "invoice.wasm")
     raw.probe("stdin", ["build", "-", "-o", "stdin.wasm"], stdin="invoice.vey",
               file="stdin.wasm", ref="invoice.wasm")
-    raw.probe("UTF-16 paths and UTF-8 BOM", ["build", "цена 42.vey", "-o", "сумма 42.wasm"],
-              file="сумма 42.wasm", ref="invoice.wasm")
+    raw.probe("UTF-16 paths and UTF-8 BOM", ["build", "π 42.vey", "-o", "Σ 42.wasm"],
+              file="Σ 42.wasm", ref="invoice.wasm")
     for title, args in (
         ("multiple units", ["build", "order.vey", "--with", "rates.vey"]),
         ("chart metadata", ["build", "views.vey", "--metadata"]),
@@ -233,7 +233,7 @@ def build(options, folder):
         ("trace tests", ["test", "test.vey", "--trace", "--wasm"]),
         ("trace metadata", ["build", "compute.vey", "--trace", "--metadata"]),
         ("trace sources", ["inspect", "parallel.vey", "--trace"]),
-        ("alternate entry", ["build", "names.vey", "--entry", "величина", "--c"]),
+        ("alternate entry", ["build", "names.vey", "--entry", "δTotal", "--c"]),
         ("big output", ["build", "factorial.vey", "--show", "product", "--c"]),
         ("thread pool", ["build", "parallel.vey", "--threads", "4", "--c"]),
         ("debug", ["build", "compute.vey", "--debug", "--metadata"]),
@@ -327,7 +327,7 @@ def build(options, folder):
         native.probe("run default", ["run", "invoice.vey"], stdout="56")
         native.probe("run inputs", ["run", "invoice.vey", "5"], stdout="70")
         native.probe("run negative", ["run", "invoice.vey", "-3"], stdout="-42")
-        native.probe("run Unicode entry", ["run", "names.vey", "величина"], stdout="11")
+        native.probe("run Unicode entry", ["run", "names.vey", "δTotal"], stdout="11")
         native.probe("decimal", ["run", "factorial.vey", "25", "--show", "product"], transcript="factorial.txt")
         native.probe("pool", ["run", "parallel.vey", "--threads", "4"], stdout="14")
         native.probe("tests", ["test", "test.vey", "--json"], transcript="test.txt")

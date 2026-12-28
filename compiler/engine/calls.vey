@@ -135,7 +135,11 @@ fn closeComponent(root: int) {
 
 fn finishCalls() {
     callGraph = false
-    for root in 0..functions {
+    walkCalls(functions)
+}
+
+fn walkCalls(count: int) {
+    for root in 0..count {
         if callee[root].visit != 0 {
             continue
         }
@@ -143,7 +147,7 @@ fn finishCalls() {
         while callDepth != 0 && failure == 0 {
             let from = callPath[callDepth - 1]
             let edge = callee[from].next
-            let stop = from + 1 == functions ? callEdges : callee[from + 1].first
+            let stop = from + 1 == count ? callEdges : callee[from + 1].first
             if edge < stop {
                 callee[from].next = edge + 1
                 let child = callTargets[edge]
@@ -160,7 +164,11 @@ fn finishCalls() {
                 callee[parent].low = min(callee[parent].low, callee[from].low)
             }
             if callee[from].low == callee[from].visit {
-                closeComponent(from)
+                if scratchPlanning {
+                    scratchComponent(from)
+                } else {
+                    closeComponent(from)
+                }
             }
         }
         if failure != 0 {

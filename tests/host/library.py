@@ -25,7 +25,7 @@ list stack:int[] limit 128
 text words[] limit 5
 rng light = 42
 big amount[28]=1234567890123456789012345n
-view "Пример ??/ $" = bars(raw)
+view "Example ✓ ??/ $" = bars(raw)
 pub fn grow(n:int)->bool=stack.reserve(n)
 pub fn push(n:int)->int {
     stack.push(n)
@@ -47,7 +47,7 @@ pub fn good()->bool=amount==1234567890123456789012345n
 pub fn overflow(){amount*=100000n}
 pub fn append(){words.append("abc")}
 pub fn main()->int{add() return 7}
-pub fn бег(v:int)->int=v+3
+pub fn αβγ(v:int)->int=v+3
 kernel fn step(dt:real){each p in data{p.x+=dt}}
 pub fn negative(){amount=-123456n}
 pub fn zero(){amount=0n}
@@ -75,10 +75,10 @@ def check_manifest(data):
     library = meta["library"]
     ensure(library["prefix"] == "vy" and library["abi"] == 1, library)
     names = {item["name"]: item["cName"] for item in library["functions"]}
-    ensure(names["бег"] == "vy_call_u__431_435_433", names)
+    ensure(names["αβγ"] == "vy_call_u__3b1_3b2_3b3", names)
     fast = {v["fn"] for v in meta["optimizations"] if v["kind"] == "native-scalar-entry"}
-    ensure(fast == {"бег", "cost"}, ("Unexpected scalar entries", fast))
-    ensure(meta["views"][0]["title"] == "Пример ??/ $", meta["views"])
+    ensure(fast == {"αβγ", "cost"}, ("Unexpected scalar entries", fast))
+    ensure(meta["views"][0]["title"] == "Example ✓ ??/ $", meta["views"])
     span = meta["compute"][0]["range"]
     ensure(span["rows"] == 7 and span["cName"].startswith("vy_call_"), span)
     return len(names)
@@ -93,7 +93,7 @@ def programs(cc, cxx):
 def check(options, directory):
     driver = (options.build_dir / ("veyra.exe" if os.name == "nt" else "veyra")).resolve()
     tools = ["--cc", options.cc] if os.name == "nt" else []
-    src = directory / "модуль 1.vey"
+    src = directory / "module_Δ 1.vey"
     src.write_bytes(SOURCE.replace("\n", "\r\n").encode())
     archive, header = directory / "embed.a", directory / "embed.h"
 
@@ -112,7 +112,7 @@ def check(options, directory):
     ensure("typedef struct other_2_state other_2_state;" in (directory / "other.h").read_text(),
            "Missing custom state type")
     first = archive.read_bytes(), header.read_bytes()
-    for prefix in ("", "9bad", "_bad", "ab_", "a__b", "c;d", "a\nb", "имя", "x" * 129):
+    for prefix in ("", "9bad", "_bad", "ab_", "a__b", "c;d", "a\nb", "nameλ", "x" * 129):
         build(archive, "--prefix", prefix, fail=True)
     for args in (("--show", "amount"), ("--entry", "add"), ("--tests",), ("--threads", "4")):
         build(archive, *args, fail=True)
@@ -166,7 +166,7 @@ def main():
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--cxx", default="c++")
     options = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="Veyra расчёт ") as temporary:
+    with tempfile.TemporaryDirectory(prefix="Veyra total_Δ ") as temporary:
         print(json.dumps(check(options, Path(temporary))))
 
 

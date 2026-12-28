@@ -1,0 +1,27 @@
+fn nested(value: int) -> int {
+    scratch hist: int[32]
+    let old = hist[1]
+    hist[1] = value
+    return old + hist[1]
+}
+
+fn forward(value: int) -> int = nested(value)
+
+pub fn main(value: int = 17) -> int {
+    scratch counters: int[8]
+    scratch bytes: byte[counters.len]
+    counters[1] = 100
+    bytes[1] = 257
+    return forward(value) + nested(value) + counters[1] + bytes[1]
+}
+
+test "callee slots do not overwrite a live caller" {
+    assert main() == 135
+    assert main(4) == 109
+}
+
+test "a generated sample starts empty" for x in samples(64, seed: 11) {
+    scratch stateAtEntry: int[8]
+    assert stateAtEntry[0] == 0
+    stateAtEntry[0] = x
+}

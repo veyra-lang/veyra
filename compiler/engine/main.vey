@@ -38,6 +38,9 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     libraryCut = 0
     nativeSaved = 0
     callGraph = false
+    scratchSyntax = false
+    scratchPlanning = false
+    scratchPeak = 0
     nativeSites = libraryBuild
     executableBuild = target == 1 && !testBuild
     shownValue = -1
@@ -156,9 +159,22 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     if failure != 0 {
         return -failure
     }
+    if scratchSyntax {
+        planScratch()
+        if failure != 0 {
+            return -failure
+        }
+    }
     planWide()
     if failure != 0 {
         return -failure
+    }
+    if scratchSyntax && wideCount != 0 {
+        // Decimal expansion can append persistent columns and helpers.
+        planScratch()
+        if failure != 0 {
+            return -failure
+        }
     }
     planStorage()
     if failure == 0 && dispatches != 0 {

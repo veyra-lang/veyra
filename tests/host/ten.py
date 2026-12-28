@@ -94,7 +94,7 @@ def check(options, directory):
     for i, (name, (expected, argument, edited)) in enumerate(CASES.items()):
         prefix = f"lesson_{i}"
         earlier = LESSONS / f"{name}.vey"
-        wrapper = directory / "вызов.vey"
+        wrapper = directory / "call_λ.vey"
         ty = "real" if isinstance(expected, float) else "int"
         wrapper.write_text(f"""state probeCalls = 0
 pub fn probeDefault() -> {ty} {{

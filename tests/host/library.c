@@ -94,7 +94,7 @@ int main(void) {
     CHECK(*(int32_t *)vy_global(a, "hits") == 1);
     CHECK(*(int32_t *)vy_global(b, "hits") == 11);
     CHECK(*(float *)vy_buffer(a, "data.x", &len) == 0.0f);
-    CHECK(vy_call_u__431_435_433(a, 9, &x) == 0 && x == 12);
+    CHECK(vy_call_u__3b1_3b2_3b3(a, 9, &x) == 0 && x == 12);
 #ifdef __cplusplus
     std::thread first(run_instance, a, 17), second(run_instance, b, 39);
     first.join();

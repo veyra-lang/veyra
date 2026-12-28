@@ -29,10 +29,10 @@ def width(text):
 
 def check(compiler, folder):
     other = folder / "first.vey"
-    source = folder / "слово.vey"
-    other.write_bytes("fn два(n:int)->int=n*2\r".encode())
-    prefix = "\ufeff// Линия 🌍\r\npub fn testValue(𐐀ена:int)->int = /*🌿*/ "
-    missing = "𐐀неа"
+    source = folder / "word_λ.vey"
+    other.write_bytes("fn twice(n:int)->int=n*2\r".encode())
+    prefix = "\ufeff// Row 🌍\r\npub fn testValue(𐐀sum:int)->int = /*🌿*/ "
+    missing = "𐐀smu"
     source.write_bytes((prefix + missing).encode())
     args = [compiler, "check", source, "--with", other]
     issue = json.loads(invoke(*args, "--json", expected=1).stdout)["diagnostics"][0]
@@ -40,7 +40,7 @@ def check(compiler, folder):
     ensure(issue["file"] == str(source) and issue["line"] == 2, issue)
     ensure(issue["column"] == width(prefix.splitlines()[1]) + 1, issue)
     ensure(issue["byte"] == len(prefix.encode()) and issue["length"] == width(missing), issue)
-    ensure(missing in issue["message"] and "𐐀ена" in issue["hint"], issue)
+    ensure(missing in issue["message"] and "𐐀sum" in issue["hint"], issue)
     printed = invoke(*args, expected=1).stderr.decode()
     ensure(issue["message"] in printed and issue["hint"] in printed, printed)
 
@@ -48,7 +48,7 @@ def check(compiler, folder):
         ("fn n()->int {}", "V8010", "every path"),
         ("fn n()->int = true", "V8007", "Expected int, got bool"),
         ("fn testValue(){ let a=1 a=2 }", "V8008", "Cannot change"),
-        ("list имена: int[2] fn f(){имена.push()}", "V8009", "parameter"),
+        ("list namesλ: int[2] fn f(){namesλ.push()}", "V8009", "parameter"),
         ("list jobs: int[] limit 8", "V8013", "Collection exceeds the 31 byte limit"),
         ("buffer jobs: int[8]", "V8013", "storage exceeds the 31 byte limit"),
     ]:
@@ -67,13 +67,13 @@ def check(compiler, folder):
     ensure(problem["code"] == "V8002" and problem["file"] == str(large), problem)
     ensure(problem["byte"] == 2 << 20, problem)
 
-    program = """list очередь:int[1]
-big счёт[1]=9n
-rng кубик=10
+    program = """list queueλ:int[1]
+big Δ[1]=9n
+rng diceλ=10
 pub fn bad(n:int) {
-    if n==0{ /* 🌳 */ очередь.pop() }
-    if n==1{ /* 🌳 */ счёт+=1 }
-    if n==2{ /* 🌳 */ кубик.roll(0) }
+    if n==0{ /* 🌳 */ queueλ.pop() }
+    if n==1{ /* 🌳 */ Δ+=1 }
+    if n==2{ /* 🌳 */ diceλ.roll(0) }
 }"""
     source.write_bytes(program.encode())
     app = folder / "probe"
@@ -85,9 +85,9 @@ pub fn bad(n:int) {
     ensure(json.loads(raw.rsplit(b"\x05veyra", 1)[-1]) == info, "Metadata drift")
     ensure(str(folder).encode() not in raw and "🌳".encode() not in raw, "Private source leaked")
     cases = [
-        ("collectionFaults", "очередь", "pop", "V3005"),
-        ("bigFaults", "счёт", "add", "V3007"),
-        ("randomFaults", "кубик", "roll", "V3006"),
+        ("collectionFaults", "queueλ", "pop", "V3005"),
+        ("bigFaults", "Δ", "add", "V3007"),
+        ("randomFaults", "diceλ", "roll", "V3006"),
     ]
     for n, (group, name, operation, code) in enumerate(cases):
         line = 5 + n
