@@ -6,6 +6,8 @@ The [rejection cases](reject/) are intentionally invalid. The [ticket example wi
 
 ## Deeper tests
 
+`make audit` runs the host checks with the local compiler, a C11 and C++17 toolchain and Python with Wasmtime. `make sanitize-grids` instruments the native grid loops. See the [proof conditions and verification commands](../compiler/README.md#reading-an-optimization-decision).
+
 The native host checks use Python 3 and a C/C++ toolchain. The WebAssembly checks also use the `wasmtime` Python package. They run test files in temporary directories.
 
 ```sh

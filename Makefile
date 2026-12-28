@@ -43,7 +43,8 @@ verify: all
 	cmp $(BUILD)/veyra.c $(BUILD)/rebuilt.c
 	cmp $(BUILD)/veyra.wasm $(BUILD)/rebuilt.wasm
 
-.PHONY: test check install sources
+.PHONY: test check audit sanitize-grids install sources
+PYTHON ?= python3
 PREFIX ?= /usr/local
 
 sources:
@@ -55,6 +56,17 @@ sources:
 check: test
 test: verify
 	sh -eu tests/run.sh "$(BUILD)"
+
+# Normal builds only need a C11 toolchain. The extended suite also needs
+# Python, Wasmtime and a C++17 compiler. All inputs are local fixtures.
+audit: test
+	@for group in diagnostics library ten workspace debug kernel flow grid; do \
+		$(PYTHON) -B tests/host/$$group.py --build-dir "$(BUILD)" || exit 1; \
+	done
+	$(PYTHON) -B tests/host/optimizer.py --build-dir "$(BUILD)" --native --atlas
+
+sanitize-grids: verify
+	$(PYTHON) -B tests/host/grid.py --build-dir "$(BUILD)" --cc "$(CC)" --sanitize
 
 install: $(BUILD)/veyra
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin"

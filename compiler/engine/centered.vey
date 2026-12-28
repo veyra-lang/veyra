@@ -1,0 +1,106 @@
+// An antisymmetric integer filter is a sum of weighted differences. Pair
+// opposite displacements with the same orientation so adjacent filters can
+// reuse their shared differences. All factors operate modulo 2^32.
+const CENTRE_LIMIT = 24
+field centreTap[CENTRE_LIMIT] { term: int, gain: int, delta: int, pair: int }
+
+state centreCount = 0
+state centreGroup = 0
+state centreBudget = 0
+
+fn centreCollect(id: int, gain: int) -> bool {
+    if centreBudget <= 0 || id <= 0 || id > vTerms {
+        return false
+    }
+    centreBudget -= 1
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    if op == 43 || op == 45 {
+        return centreCollect(x, gain) && centreCollect(y, op == 45 ? -gain : gain)
+    }
+    if op == NEG {
+        return centreCollect(x, -gain)
+    }
+    if op == 42 {
+        if vTerm[x].op == NUM {
+            return centreCollect(y, gain * vTerm[x].x)
+        }
+        if vTerm[y].op == NUM {
+            return centreCollect(x, gain * vTerm[y].x)
+        }
+        return false
+    }
+    if op != V_AFFINE || vTerm[id].z != 1 || centreCount >= CENTRE_LIMIT {
+        return false
+    }
+    let group = pointerTerm[id].group
+    let delta = pointerTerm[id].delta
+    if group == 0 || (centreCount > 0 && group != centreGroup) {
+        return false
+    }
+    for i in 0..centreCount {
+        if centreTap[i].delta == delta {
+            return false
+        }
+    }
+    centreGroup = group
+    centreTap[centreCount].term = id
+    centreTap[centreCount].gain = gain
+    centreTap[centreCount].delta = delta
+    centreTap[centreCount].pair = -1
+    centreCount += 1
+    return true
+}
+
+fn centrePlan(root: int) -> bool {
+    centreCount = 0
+    centreBudget = 96
+    if !centreCollect(root, 1) || centreCount < 4 || (centreCount & 1) != 0 {
+        return false
+    }
+    var low = centreTap[0].delta
+    var high = low
+    for i in 1..centreCount {
+        low = min(low, centreTap[i].delta)
+        high = max(high, centreTap[i].delta)
+    }
+    let centre = double(low) + double(high)
+    for i in 0..centreCount {
+        if centreTap[i].pair != -1 {
+            continue
+        }
+        for j in (i + 1)..centreCount {
+            if centreTap[j].pair < 0 && centreTap[i].gain == -centreTap[j].gain &&
+                double(centreTap[i].delta) + double(centreTap[j].delta) == centre {
+                centreTap[i].pair = j
+                centreTap[j].pair = i
+                break
+            }
+        }
+        if centreTap[i].pair == -1 {
+            return false
+        }
+    }
+    return true
+}
+
+fn centreSum() {
+    var emitted = false
+    for i in 0..centreCount {
+        let j = centreTap[i].pair
+        if centreTap[i].delta < centreTap[j].delta {
+            continue
+        }
+        if emitted {
+            put(43)
+        }
+        put(40)
+        cvName(centreTap[i].term)
+        put(45)
+        cvName(centreTap[j].term)
+        append(writeText(output, used, ")*(U)"))
+        decimal(centreTap[i].gain)
+        emitted = true
+    }
+}

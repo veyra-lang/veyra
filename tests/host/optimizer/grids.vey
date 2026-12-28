@@ -1,0 +1,185 @@
+// Read-only stencils overlap the final lanes. Corrected stores and prefix
+// scans must instead leave a scalar suffix. Every final local is observable.
+buffer plane: int[17 * 21]
+buffer layer: int[17 * 21]
+state cursor = 0
+state value = 0
+
+pub fn neighbours(seed: int) -> int {
+    var total = seed
+    var i = 0
+    var wave = 0
+    for y in 1..16 {
+        for x in 1..20 {
+            i = y * 21 + x
+            wave = 4 * plane[i] - plane[i - 1] - plane[i + 1] - plane[i - 21] - plane[i + 21]
+            total += abs(wave)
+        }
+    }
+    cursor = i
+    value = wave
+    return total
+}
+
+pub fn symmetries(seed: int) -> int {
+    var total = seed
+    var p = 0
+    var across = 0
+    var down = 0
+    for y in 1..16 {
+        for x in 2..18 {
+            p = y * 21 + x
+            across = layer[p + 17] + 3 * layer[p + 1] - layer[p - 17] - 3 * layer[p - 1]
+            down = layer[p + 17] - 5 * layer[p + 2] - layer[p - 17] + 5 * layer[p - 2]
+            total -= abs(across) + abs(down)
+        }
+    }
+    cursor = across
+    value = down
+    return total
+}
+
+pub fn uneven(seed: int) -> int {
+    var total = seed
+    var p = 0
+    var offset = 0
+    for row in 1..15 {
+        for x in 2..19 {
+            p = row * 21 + x
+            offset = layer[p - 2] - layer[p + 1] + layer[p + 9] - layer[p - 17]
+            total += offset
+        }
+    }
+    cursor = p
+    value = offset
+    return total
+}
+
+pub fn selectNeighbours(seed: int) -> int {
+    var total = seed
+    var p = 0
+    var alive = 0
+    var score = 0
+    for row in 1..16 {
+        for x in 1..19 {
+            p = row * 21 + x
+            score = 0
+            for y in 0..3 {
+                for j in 0..3 {
+                    score += plane[p - 22 + y * 21 + j] & 1
+                }
+            }
+            alive = plane[p] & 1
+            if score == 6 || (score == 5 && alive == 0) {
+                total += 1
+            }
+        }
+    }
+    cursor = score
+    value = alive
+    return total
+}
+
+pub fn refresh(seed: int) -> int {
+    var touched = seed
+    for i in 2..353 {
+        plane[i] -= seed
+        if plane[i] < 17 {
+            plane[i] += layer[i] - 6
+            touched += 2
+        }
+    }
+    return touched
+}
+
+pub fn threshold(seed: int) -> int {
+    var count = seed
+    for i in 3..=326 {
+        plane[i] += 7
+        unless plane[i] < 0 {
+            plane[i] = layer[i] ^ seed
+            count -= 1
+        }
+    }
+    return count
+}
+
+pub fn prefix(seed: int) -> int {
+    var carry = seed
+    var acc = 7
+    for i in 5..356 {
+        carry = (carry + plane[i]) & 1023
+        acc -= carry
+    }
+    value = carry
+    return acc
+}
+
+pub fn badMask(seed: int) -> int {
+    var carry = seed
+    var acc = 5
+    for i in 3..352 {
+        carry = (carry + layer[i]) & 253
+        acc += carry
+    }
+    value = carry
+    return acc
+}
+
+pub fn rolling(seed: int) -> int {
+    var acc = seed
+    var last = 0
+    for i in 4..333 {
+        acc += layer[i]
+        last = acc + i
+    }
+    value = last
+    return acc
+}
+
+pub fn dependent(seed: int) -> int {
+    var count = 0
+    for i in 1..327 {
+        plane[i] -= seed
+        if plane[i] <= 0 {
+            plane[i] += plane[i - 1]
+            count += 1
+        }
+    }
+    return count
+}
+
+pub fn pivot(seed: int) -> int {
+    let dst = (seed & 7) - 1
+    let src = ((seed >>> 6) & 7) - 1
+    let pivot = 32 + ((seed >>> 3) & 15)
+    var spot = 0
+    for j in 32..48 {
+        spot = dst * 24 + j
+        plane[spot] = min(plane[spot], plane[dst * 24 + pivot] + plane[src * 24 + j])
+    }
+    cursor = spot
+    return plane[spot]
+}
+
+pub fn flipped(seed: int) -> int {
+    let src = (seed >>> 8) & 3
+    let dst = (seed >>> 4) & 3
+    let p = seed & 15
+    for i in 0..16 {
+        layer[32 * dst + i] = max(layer[32 * dst + i], plane[i + src * 32] - layer[p + 32 * dst])
+    }
+    return layer[32 * dst + p]
+}
+
+pub fn mayTrap(seed: int) -> int {
+    var count = 0
+    for i in 0..357 {
+        plane[i] -= 1
+        if plane[i] < seed {
+            plane[i] += layer[i + 1]
+            count += 2
+        }
+    }
+    return count
+}

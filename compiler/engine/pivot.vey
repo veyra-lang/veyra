@@ -1,0 +1,92 @@
+// A row update uses the same destination cell as a comparison pivot
+// throughout the row. The pivot itself might change midway through.
+// rowPlan proves whole rows are equal or disjoint, and the spot lies
+// inside the active range. Speculate only when updating the pivot is
+// an identity. Otherwise leave the original scalar loop untouched.
+fn pivotLocal(id: int) {
+    if vTerm[id].op == NUM {
+        decimal(vTerm[id].x)
+    } else {
+        reg(vTerm[id].x)
+    }
+}
+
+fn pivotStart(base: int) {
+    let a = vTerm[base].x
+    let b = vTerm[base].y
+    append(writeText(output, used, "((U)"))
+    pivotLocal(vTerm[a].op == NUM ? b : a)
+    append(writeText(output, used, "*(U)"))
+    decimal(rowMultiplier(base))
+    put(43)
+    decimal(vFirst)
+    put(41)
+}
+
+fn pivotCode(start: int) -> bool {
+    if (rowAction != MIN && rowAction != MAX) ||
+        (rowJoin != 43 && rowJoin != 45 && rowJoin != 42 &&
+            rowJoin != 38 && rowJoin != 124 && rowJoin != 94) ||
+        (vSteps == 1 && vStep[0].dest >= vIndex) {
+        return false
+    }
+    let previous = used
+    gridPrologue()
+    append(writeText(output, used, "U base="))
+    pivotStart(rowOutput)
+    append(writeText(output, used, ";I *dst=a"))
+    decimal(rowTarget)
+    append(writeText(output, used, "+base;const I *src=a"))
+    decimal(rowInput)
+    put(43)
+    pivotStart(rowReader)
+    append(writeText(output, used, ";U p=(U)"))
+    pivotLocal(rowSpot)
+    put(45)
+    decimal(vFirst)
+    append(writeText(output, used, ";I old=dst[p];U left=(U)old,right=(U)src[p];if(old"))
+    put(rowAction == MIN ? 60 : 62)
+    put(61)
+    if rowReverse {
+        append(writeText(output, used, "(I)(right"))
+    } else {
+        append(writeText(output, used, "(I)(left"))
+    }
+    put(rowJoin)
+    if rowReverse {
+        append(writeText(output, used, "left)){"))
+    } else {
+        append(writeText(output, used, "right)){"))
+    }
+    append(writeText(output, used, "V fixed=(V){0}+left;for(U j=0;j<"))
+    decimal(vEnd - vFirst)
+    append(writeText(output, used, ";j+=4){V a,b;memcpy(&a,src+j,16);memcpy(&b,dst+j,16);"))
+    if rowReverse {
+        append(writeText(output, used, "V c=a"))
+    } else {
+        append(writeText(output, used, "V c=fixed"))
+    }
+    put(rowJoin)
+    if rowReverse {
+        append(writeText(output, used, "fixed;"))
+    } else {
+        append(writeText(output, used, "a;"))
+    }
+    append(writeText(output, used, "V m=(V)((S)c"))
+    put(rowAction == MIN ? 60 : 62)
+    append(writeText(output, used, "(S)b);V z=(m&c)|(~m&b);memcpy(dst+j,&z,16);}"))
+    if vSteps == 1 {
+        assign(vStep[0].dest)
+        append(writeText(output, used, "(I)(base+"))
+        decimal(vEnd - vFirst - 1)
+        append(writeText(output, used, ");"))
+    }
+    assign(vIndex)
+    decimal(vEnd)
+    append(writeText(output, used, ";}}\n#endif\n"))
+    if fpReplace(start, previous, locals, true) {
+        recordExtraOptimization(EXTRA_PIVOT)
+        return true
+    }
+    return false
+}

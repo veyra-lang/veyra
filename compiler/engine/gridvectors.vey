@@ -1,0 +1,214 @@
+// Four neighbouring rows share a contiguous load only after vectorAddress()
+// has proved the complete subscript range and a slope of exactly one.
+// Arithmetic on unsigned vector lanes implements wrapping i32 operations.
+const EXTRA_WINDOW = 1 << 26
+const EXTRA_REFRESH = 1 << 27
+const EXTRA_PREFIX = 1 << 28
+const EXTRA_PIVOT = 1 << 29
+
+fn gridPrologue() {
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{\n"))
+    append(writeText(output, used, "typedef U V __attribute__((vector_size(16)));typedef I S __attribute__((vector_size(16)));\n"))
+}
+
+fn gridPrefix(i: int) {
+    append(writeText(output, used, "{V x="))
+    cvSlot(i)
+    append(writeText(output, used, ";x+=(V){0,x[0],x[1],x[2]};x+=(V){0,0,x[0],x[1]};V sum=(V){x[3],x[3],x[3],x[3]};x+=prior;prior+=sum;"))
+    cvSlot(i)
+    append(writeText(output, used, "=x&(U)"))
+    decimal(prefixMask)
+    append(writeText(output, used, ";}\n"))
+}
+
+// Leave the final partial group to scalar code whenever a store or a
+// dependency crosses lanes. Only a read-only fold may replay earlier
+// samples with a zero weight. Write the last value of a surviving local.
+fn gridRows(tail: int) -> bool {
+    for j in 1..=vTerms {
+        cvSeen[j] = false
+    }
+    for i in 0..vSteps {
+        let dest = vStep[i].dest
+        let root = vStep[i].root
+        let op = vStep[i].reduce
+        if !cvValue(root, i, true) {
+            return false
+        }
+        append(writeText(output, used, "V "))
+        cvSlot(i)
+        put(61)
+        if vWrite < 0 && historyRead == 0 && centrePlan(root) {
+            centreSum()
+        } else {
+            cvName(root)
+        }
+        put(59)
+        if i == prefixSlot {
+            gridPrefix(i)
+        }
+        if dest == -1 {
+            append(writeText(output, used, "memcpy(a"))
+            decimal(vWrite)
+            put(43)
+            reg(vIndex)
+            append(writeText(output, used, ",&"))
+            cvSlot(i)
+            append(writeText(output, used, ",16);"))
+        } else if op != 0 {
+            put(104)
+            decimal(i)
+            append(writeText(output, used, "[g]"))
+            put(op)
+            put(61)
+            cvSlot(i)
+            if tail > 0 {
+                append(writeText(output, used, "&(V){"))
+                for lane in 0..4 {
+                    comma(lane)
+                    decimal(lane < 4 - tail ? 0 : -1)
+                }
+                put(125)
+            }
+            put(59)
+        } else if dest < vIndex && vectorSlot(dest) == i {
+            assign(dest)
+            append(writeText(output, used, "(I)"))
+            cvSlot(i)
+            append(writeText(output, used, "[3]"))
+            if localType[dest] == BOOL {
+                append(writeText(output, used, "&1"))
+            }
+            put(59)
+        }
+        newline()
+    }
+    return true
+}
+
+fn gridPlan() -> int {
+    if !eventReady() || vCells != 0 || vExtent >= 0 || vBulk != 0 ||
+        warmEnd >= 0 || forwardSecond >= 0 || rowUpdate || bestIndex >= 0 ||
+        scoreGuards != 0 || activePredicate != 0 || runPhase != 0 || vAnchor >= 0 ||
+        edgeSlot >= 0 || toggleSlot >= 0 || vCorrecting || vEnd - vFirst < 12 ||
+        !vectorSafe() {
+        return 0
+    }
+    for i in 0..vSteps {
+        let d = vStep[i].dest
+        let op = vStep[i].reduce
+        if vStep[i].exchange || (op != 0 && (op != 43 && op != 45 || d < 0 ||
+                    d >= vIndex || localType[d] != INT)) {
+            return 0
+        }
+        if d < 0 || d >= LOCAL_LIMIT {
+            if !vCorrected || op != 0 || !(i == 0 && d == CURRENT_ROW || i == 1 && d == -1) {
+                return 0
+            }
+        }
+    }
+    if vCorrected {
+        if historyRead == 0 && vWrite >= 0 && vSteps >= 2 && vStep[1].dest == -1 &&
+            vStep[0].dest == CURRENT_ROW && column[vWrite].shift == 2 &&
+            column[vWrite].ty == INT && vEnd - vFirst >= 32 {
+            return EXTRA_REFRESH
+        }
+        return 0
+    }
+    if vWrite >= 0 || vReductions < 1 {
+        return 0
+    }
+    if historyRead != 0 {
+        return prefixSlot == 0 && prefixMask > 0 && vEnd - vFirst >= 64 ? EXTRA_PREFIX : 0
+    }
+    var windows = 0
+    for i in 1..=vTerms {
+        if vTerm[i].op == V_AFFINE && vTerm[i].z == 1 {
+            windows += 1
+        }
+    }
+    return windows >= 3 ? EXTRA_WINDOW : 0
+}
+
+fn gridCode(start: int) -> bool {
+    if eventReady() && rowUpdate {
+        return pivotCode(start)
+    }
+    let kind = gridPlan()
+    if kind == 0 {
+        return false
+    }
+    let previous = used
+    gridPrologue()
+    let width = vEnd - vFirst
+    let join = kind != EXTRA_WINDOW && width >= 32
+    let groups = join ? 4 : 1
+    append(writeText(output, used, "enum{G="))
+    decimal(groups)
+    append(writeText(output, used, "};\n"))
+    for i in 0..vSteps {
+        if vStep[i].reduce != 0 {
+            append(writeText(output, used, "V h"))
+            decimal(i)
+            append(writeText(output, used, "[G]={0};\n"))
+        }
+    }
+    if kind == EXTRA_PREFIX {
+        append(writeText(output, used, "V prior=(V){0}+(U)"))
+        reg(vStep[prefixSlot].dest)
+        append(writeText(output, used, ";\n"))
+    }
+    let tail = width % (4 * groups)
+    append(writeText(output, used, "for(;"))
+    reg(vIndex)
+    put(60)
+    decimal(vEnd - tail)
+    append(writeText(output, used, ";){\n"))
+    if join {
+        append(writeText(output, used, "#if defined(__clang__)\n#pragma clang loop unroll(full)\n#elif defined(__GNUC__)\n#pragma GCC unroll 4\n#endif\n"))
+    }
+    append(writeText(output, used, "for(I g=0;g<G;g++,"))
+    reg(vIndex)
+    append(writeText(output, used, "+=4){\n"))
+    if !gridRows(0) {
+        used = previous
+        return false
+    }
+    append(writeText(output, used, "}}\n"))
+    if tail > 0 && kind == EXTRA_WINDOW {
+        append(writeText(output, used, "{const I g=0;"))
+        assign(vIndex)
+        decimal(vEnd - 4)
+        put(59)
+        if !gridRows(tail) {
+            used = previous
+            return false
+        }
+        assign(vIndex)
+        decimal(vEnd)
+        append(writeText(output, used, ";}\n"))
+    }
+    for i in 0..vSteps {
+        if vStep[i].reduce != 0 {
+            let slot = vStep[i].dest
+            append(writeText(output, used, "for(I g=0;g<G;g++)"))
+            assign(slot)
+            append(writeText(output, used, "(I)((U)"))
+            reg(slot)
+            for lane in 0..4 {
+                append(writeText(output, used, "+h"))
+                decimal(i)
+                append(writeText(output, used, "[g]["))
+                decimal(lane)
+                put(93)
+            }
+            append(writeText(output, used, ");\n"))
+        }
+    }
+    append(writeText(output, used, "}\n#endif\n"))
+    if !fpReplace(start, previous, locals, true) {
+        return false
+    }
+    recordExtraOptimization(kind)
+    return true
+}

@@ -226,7 +226,22 @@ cc -std=c11 -O2 tests/host/unicode.c -o build/check-unicode
 
 Large metadata records use the free end of the output arena. The compiler reserves a small gap for fixed compiler literals. A build can reach a workspace limit before the final file reaches 8 MiB. On `V8002`, reduce the program or omit optional metadata. This diagnostic is independent of the program's `--max-bytes` setting.
 
+## Reading an optimization decision
+
+Run `build/veyra inspect tests/host/optimizer/grids.vey --native` and look at the `optimizations` array. The compiler records a decision for each eligible loop family in a function. The following cases come from [these complete programs](../tests/host/optimizer/grids.vey).
+
+| Decision | Why the compiler can group work | What can prevent it |
+| --- | --- | --- |
+| `native-affine-neighbours` | Each read is in bounds. Advancing one column advances every address by one element. Overlapping tail lanes carry zero weight. | Changing a source row during the scan can invalidate the next read. |
+| `native-conditional-write` | The first store and its conditional correction belong to the same cell. The compiler combines them before one write. | Reading an earlier cell may observe the first store. |
+| `native-modular-prefix` | Dropping high bits under a mask of the form `2^k − 1` preserves every lower bit of a later addition. | A mask with holes, another assignment to the running value or an unrelated recurrence needs a different proof. |
+| `native-pivot-update` | Whole rows are equal or disjoint. A runtime check determines whether the pivot remains unchanged at its own position. | If the pivot would change, the original ordered loop runs. |
+
+These transformations preserve 32-bit wrapping. The native backend emits a checked scalar path for unsupported toolchains and incomplete groups. Execution metering keeps its original charge order. The [grid checker](../tests/host/grid.py) compares error codes, answers, two live globals and every byte of both arrays over 512 inputs per function. It also checks rejected cases and tails.
+
 ## Independent checks
+
+Run `make audit` for the portable host suites, or `make audit PYTHON=/path/to/python` to select an environment with Wasmtime. With a C compiler and runtime that support AddressSanitizer and UndefinedBehaviorSanitizer, use `make sanitize-grids` for additional memory checks.
 
 The source checkout includes extra checks for maintainers. The diagnostic check uses the Python standard library to run the native driver and a compiled program. It checks Unicode locations, suggestions, source limits and runtime faults. The lesson check links all ten tutorial projects and one deliberately incorrect ticket edit under distinct C prefixes. It uses two preceding units per build, compares 33 answers from 22 independent states and checks the lamp kernel's last partial row. The library check uses Python, C11 and C++17. The Wasm checks additionally use the Python `wasmtime` package. GPU device execution requires a WebGPU browser.
 
@@ -236,6 +251,9 @@ python3 -B tests/host/library.py --build-dir build
 python3 -B tests/host/ten.py --build-dir build
 python3 -B tests/host/kernel.py --build-dir build
 python3 -B tests/host/debug.py --build-dir build
+python3 -B tests/host/workspace.py --build-dir build
+python3 -B tests/host/grid.py --build-dir build
+python3 -B tests/host/flow.py --build-dir build
 python3 -B tests/host/optimizer.py --build-dir build --native
 python3 -B tests/host/windows.py --build-dir build --zig zig --cpu aarch64
 ```
