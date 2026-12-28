@@ -5,7 +5,8 @@ const N = 54
 field land[N * N] { top: int, root: int, grass: int, tree: int }
 field wind[196] { x: real, y: real, len: real, v: real }
 
-state seed = 7
+rng hills = xorshift32(7)
+
 state blocks = 0
 state angle = 0.0
 state speed = .53
@@ -15,18 +16,11 @@ state cursor = 0
 
 field edit[96] { cell: int, height: int, tree: int, tint: int }
 
-fn random() -> real {
-    seed ^= seed << 13
-    seed ^= seed >>> 17
-    seed ^= seed << 5
-    return real(seed >>> 8) / 16777216.0
-}
-
 fn mound(x: real, z: real, x0: real, z0: real, width: real, depth: real) -> real =
     (1.0 - sqr((x - x0) / width) - sqr((z - z0) / depth)) * min(width, depth)
 
 pub fn grow(key: int = 78) {
-    seed = key
+    hills.seed(key)
     history = 0
     cursor = 0
     gust = 0.0
@@ -43,26 +37,26 @@ pub fn grow(key: int = 78) {
         let p = real(key) * .1
         let scale = sin(x * .55 + p) * .93 + sin(z * .72) * 1.12 +
             cos(z * .34 - x * .48 + p) * 1.31
-        let cliff = r + scale + (random() - .5) * 2.5
+        let cliff = r + scale + (hills.real() - .5) * 2.5
         let fieldHeight = sat(1.0 - r * .085)
         let y = 10 + int(round(scale * fieldHeight * 1.1)) +
             int(min(0.0, cliff - 5.0) * 1.4)
         let top = abs(x - 24.0) < 5.0 && abs(z - 23.0) < 5.0 ? 10 : y
-        let hang = sqrt(sat(cliff * .067)) * (8.0 + 10.0 * random())
-        let low = min(top - 1, int(5.5 + scale * .79 - hang - random() * 3.4))
+        let hang = sqrt(sat(cliff * .067)) * (8.0 + 10.0 * hills.real())
+        let low = min(top - 1, int(5.5 + scale * .79 - hang - hills.real() * 3.4))
         let path = abs(x - (24.0 + sin(z * .41) * 1.9)) < 1.46 && z > 24.0
         cell.top = cliff > 0.0 ? top : -100
         cell.root = low
-        cell.grass = path ? 3 : random() < .071 ? 2 : random() < .43 ? 1 : 0
+        cell.grass = path ? 3 : hills.real() < .071 ? 2 : hills.real() < .43 ? 1 : 0
         cell.tree = cliff > 2.7 && (abs(x - 24.0) > 6.0 || abs(z - 22.0) > 6.0) &&
-            !path && random() < .125 ? 1 + int(random() * 7.0) : 0
+            !path && hills.real() < .125 ? 1 + int(hills.real() * 7.0) : 0
         blocks += max(0, cell.top - cell.root)
     }
     each f in wind {
-        f.x = random() * 900.0 - 60.0
-        f.y = random() * 558.0
-        f.len = 4.0 + random() * 32.0
-        f.v = 55.0 + random() * 98.0
+        f.x = hills.real() * 900.0 - 60.0
+        f.y = hills.real() * 558.0
+        f.len = 4.0 + hills.real() * 32.0
+        f.v = 55.0 + hills.real() * 98.0
     }
 }
 

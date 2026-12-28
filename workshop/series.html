@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Peak finder · Veyra</title><meta name="description" content="Find a single slow frame among 1,048,576 samples, even at the widest zoom."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/workshop/series.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
-<meta property="og:title" content="Peak finder · Veyra"><meta property="og:description" content="Find a single slow frame among 1,048,576 samples, even at the widest zoom."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Peak finder · Veyra</title><meta name="description" content="Find the slowest of a million frames. Zoom in or try your own trace."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/workshop/series.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Peak finder · Veyra"><meta property="og:description" content="Find the slowest of a million frames. Zoom in or try your own trace."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.workshop {
   display: grid;
   grid-template-columns: 215px minmax(0, 1fr);
@@ -85,12 +85,6 @@
   min-width: 0;
   font: 500 13px var(--mono);
   color: var(--sub);
-}
-#sample input[type='file'] {
-  font: 600 13px Manrope;
-  max-width: 100%;
-  padding: 5px 0;
-  color: var(--ink);
 }
 #sample input[type='search'],
 #sample select {
@@ -460,6 +454,728 @@ meter {
     padding-right: 4px;
   }
 }
+
+/* The same controls work with keyboard, mouse and touch. */
+#sample > div,
+#sample .duet > div,
+#sample .sheet-demo > div {
+  min-width: 0;
+}
+#sample input[type='search'],
+#sample select,
+#sample button {
+  min-height: 44px;
+}
+#sample input,
+#sample select,
+#sample .tool-upload,
+#sample .control > * {
+  max-width: 100%;
+}
+#sample .control {
+  gap: 12px 19px;
+}
+#sample .control .slider {
+  flex: 1 1 245px;
+  min-width: 190px;
+}
+#sample .slider input {
+  min-height: 32px;
+  accent-color: var(--red);
+}
+#sample .slider b {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#sample .measure {
+  min-width: 0;
+  max-width: 100%;
+}
+#sample .measure strong {
+  overflow-wrap: anywhere;
+}
+#sample .btn {
+  padding-inline: 16px;
+}
+#sample .tool-kicker {
+  color: var(--sub);
+  font: 500 13px/1.5 var(--mono);
+}
+#sample .live-note,
+#sample .tool-error {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 18px 0 0;
+  padding: 12px 15px;
+  background: #e9f1e5;
+  color: #1d472f;
+  border-left: 3px solid #347055;
+  overflow-wrap: anywhere;
+}
+#sample .tool-error {
+  background: #fff0e9;
+  color: #922b13;
+  border-color: var(--red);
+}
+#sample .words-query {
+  flex: 1 1 200px;
+}
+#sample .tool-upload {
+  flex: 1 1 165px;
+}
+#sample .tool-upload small {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+#sample .file-picker {
+  position: relative;
+  overflow: hidden;
+  align-self: flex-start;
+  font-family: Manrope, sans-serif;
+  max-width: 100%;
+  cursor: pointer;
+}
+#sample .file-picker input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+#sample .file-picker:focus-within {
+  outline: 2px solid #00669a;
+  outline-offset: 3px;
+}
+#sample summary {
+  padding-block: 9px;
+}
+#sample .sheet-demo h2 {
+  margin-bottom: 5px;
+}
+#sample .quote-calc {
+  border-radius: 5px;
+  line-height: 1.5;
+}
+#sample .trace-plot {
+  cursor: zoom-in;
+  min-height: 120px;
+}
+#sample .trace-plot text {
+  font: 500 14px var(--mono);
+  fill: #555850;
+}
+#sample .graph-scroll {
+  overflow: auto;
+  padding: 4px;
+}
+#sample .module-node {
+  cursor: pointer;
+}
+#sample .module-node:hover rect,
+#sample .module-node:focus-visible rect {
+  stroke: #00669a;
+  stroke-width: 4;
+}
+#sample .feature-compare {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  border-block: 1px solid var(--hair);
+  padding: 16px 0;
+  margin-top: 20px;
+}
+#sample .feature-compare > div {
+  display: grid;
+  gap: 4px;
+}
+#sample .feature-compare small {
+  color: var(--sub);
+}
+#sample .feature-compare strong {
+  font: 500 14px/1.6 var(--mono);
+}
+#sample .ranked meter {
+  height: 14px;
+  accent-color: #287150;
+}
+#sample .ranked > div {
+  margin-bottom: 12px;
+}
+#sample .word-choice {
+  padding-inline: 14px;
+  min-height: 38px;
+}
+#sample mark {
+  background: #fbe2a5;
+  color: inherit;
+  border-radius: 3px;
+}
+#sample .open-demo {
+  display: inline-block;
+  font-size: 13px;
+  color: var(--red);
+  margin-left: 12px;
+  white-space: nowrap;
+}
+#sample .tablewrap table {
+  font-variant-numeric: tabular-nums;
+}
+#sample .changes {
+  font-size: 13px;
+}
+#sample .changes b {
+  font: inherit;
+  color: currentColor;
+  opacity: 0.82;
+  user-select: none;
+}
+#sample .changes small {
+  font: 500 10px var(--mono);
+  border: 1px solid currentColor;
+  padding: 0 3px;
+  border-radius: 3px;
+  margin-left: 10px;
+}
+#sample .changes span {
+  min-height: 24px;
+}
+#sample .sprite {
+  border-radius: 6px;
+  border: 1px solid var(--hair);
+}
+#sample .sprite-view {
+  margin: auto;
+  position: relative;
+  max-width: 100%;
+}
+#sample .sprite-view canvas {
+  cursor: crosshair;
+  width: 100%;
+}
+#sample .sprite-view i {
+  position: absolute;
+  box-shadow:
+    0 0 0 1px white,
+    0 0 0 3px #145c88;
+  pointer-events: none;
+}
+#sample .profile-location {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  max-width: 34ch;
+}
+#sample .profile-location small {
+  color: var(--sub);
+  font: 500 11px/1.5 var(--mono);
+}
+#sample .more-time {
+  color: var(--red);
+}
+#sample .less-time {
+  color: #236747;
+}
+#sample #key-result {
+  display: block;
+  margin: 8px 0 26px;
+  font: 500 13px/1.5 var(--mono);
+}
+#sample figure details button {
+  padding: 3px 12px;
+  color: var(--red);
+  font-weight: 800;
+  border: 1px solid var(--hair);
+  border-radius: 5px;
+}
+#sample figure details button[aria-pressed='true'] {
+  background: #254f3d;
+  border-color: #254f3d;
+  color: #fff;
+}
+#sample figure details tr:has([aria-pressed='true']) {
+  background: #e9f1e5;
+}
+#sample figure details button:disabled {
+  color: var(--sub);
+  opacity: 0.7;
+}
+#sample figure details > button {
+  margin-right: 8px;
+}
+#sample .chart-heading {
+  margin-top: 32px;
+  border-top: 1px solid var(--hair);
+  padding-top: 28px;
+}
+#sample .tag {
+  min-height: 48px;
+}
+@media (max-width: 760px) {
+  #sample .feature-compare {
+    grid-template-columns: 1fr 1fr;
+  }
+  #sample .control {
+    gap: 9px 13px;
+  }
+  #sample .control .slider {
+    flex-basis: 100%;
+  }
+  #sample .measure {
+    flex: 1 1 110px;
+  }
+}
+@media (max-width: 520px) {
+  #sample {
+    padding: 16px 14px;
+  }
+  #sample .btn {
+    font-size: 13px;
+    padding-inline: 12px;
+    white-space: normal;
+  }
+  #sample .quote {
+    padding-inline: 12px;
+  }
+  #sample .slider {
+    grid-template-columns: auto 1fr 42px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  #sample .changes {
+    font-size: 12px;
+  }
+  #sample .changes b {
+    font-size: 11px;
+  }
+  #sample .control > label:not(.slider) {
+    flex: 1 1 145px;
+  }
+  #sample .results li {
+    gap: 9px;
+    font-size: 14px;
+  }
+  #sample .tag {
+    padding: 6px 1px;
+    font-size: 12px;
+    letter-spacing: -0.03em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #sample .tags {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+  #sample .tablewrap {
+    overflow-x: auto;
+  }
+  #sample .tablewrap th {
+    min-width: 68px;
+  }
+}
+#sample select {
+  height: 44px;
+}
+#sample .results li > code {
+  flex: none;
+  white-space: nowrap;
+}
+#sample .results li > span {
+  flex: 1;
+  min-width: 0;
+}
+#sample .word-choice {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#sample .ranked meter {
+  display: block;
+  overflow: hidden;
+  border-radius: 3px;
+  appearance: none;
+  background: #e8ebe4;
+  height: 10px;
+  margin-top: 5px;
+}
+#sample .ranked meter::-webkit-meter-bar {
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+#sample .ranked meter::-webkit-meter-optimum-value {
+  background: #347456;
+}
+#sample .ranked meter::-moz-meter-bar {
+  background: #347456;
+}
+#tool-picker {
+  display: none;
+}
+@media (max-width: 960px) {
+  .workshop .index {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .workshop .index h2 {
+    margin: 0;
+  }
+  .workshop .index nav {
+    display: none;
+  }
+  #tool-picker {
+    display: block;
+    min-width: 0;
+    max-width: 70%;
+    height: 44px;
+  }
+}
+
+#sample .btn:disabled {
+  color: #666860;
+  background: #f0efe8;
+  border-color: #d7d6cf;
+  opacity: 1;
+}
+#sample .tool-upload {
+  min-width: 0;
+}
+#sample .tool-upload small {
+  color: var(--ink);
+}
+#sample .control:has(.tool-upload) {
+  align-items: flex-start;
+}
+#sample[data-view='diff'] .control:has(.tool-upload) {
+  align-items: flex-end;
+}
+#sample .changes span {
+  padding-inline: 4px;
+}
+#sample .changes b {
+  opacity: 1;
+}
+#sample .profile-location b,
+#sample .profile-location small {
+  overflow-wrap: anywhere;
+}
+#sample .slider input {
+  height: 36px;
+  cursor: pointer;
+}
+@media (forced-colors: none) {
+  #sample .slider input::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--red) var(--position), #c8c9bf var(--position));
+    height: 5px;
+    border-radius: 3px;
+  }
+  #sample .slider input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 19px;
+    height: 19px;
+    border: 2px solid #fffef9;
+    box-shadow: 0 0 0 1px var(--red);
+    border-radius: 50%;
+    background: var(--red);
+    margin-top: -7px;
+  }
+  @supports selector(input::-webkit-slider-thumb) {
+    #sample .slider input {
+      appearance: none;
+      background: none;
+      border: 0;
+      padding: 0;
+    }
+  }
+}
+@media (max-width: 640px) {
+  #sample[data-view='join'] .duet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+  }
+  #sample[data-view='join'] .duet textarea {
+    padding: 8px;
+  }
+  #sample[data-view='graph'] .control:first-child > button {
+    flex: 1 1 100%;
+  }
+  #sample .feature-compare strong {
+    font-size: 13px;
+  }
+  #sample .tool-upload .file-picker {
+    width: 100%;
+  }
+  .tool-results summary {
+    padding-block: 8px;
+  }
+  #sample .ranked .spread {
+    font-size: 15px;
+  }
+}
+@media (max-width: 520px) {
+  #sample[data-view='atlas'] .control .tool-upload {
+    flex-basis: 100%;
+  }
+  #sample[data-view='atlas'] .control:has(.tool-upload) {
+    gap: 9px;
+  }
+  #sample[data-view='atlas'] .control:has(.tool-upload) .btn {
+    padding-inline: 9px;
+  }
+  #sample[data-view='profile'] .tablewrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  #sample[data-view='profile'] tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--hair);
+  }
+  #sample[data-view='profile'] tbody td {
+    border: 0;
+    text-align: left;
+    padding: 3px 0;
+    overflow-wrap: anywhere;
+  }
+  #sample[data-view='profile'] tbody td:first-child {
+    grid-column: 1/-1;
+    font-size: 15px;
+  }
+  #sample[data-view='profile'] .profile-location {
+    max-width: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  #sample[data-view='profile'] tbody td:not(:first-child)::before {
+    content: attr(data-head);
+    display: block;
+    font-size: 11px;
+    color: var(--sub);
+    margin-bottom: 3px;
+  }
+}
+
+/* The station board is live at startup. The adjacent input intentionally
+   keeps its original HTML until its reader chooses to connect it. */
+#sample .queue-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(338px, 100%), 1fr));
+  gap: clamp(23px, 3vw, 46px);
+}
+.queue-tools section {
+  container-type: inline-size;
+  min-width: 0;
+}
+#sample .queue-tools h2 {
+  margin-bottom: 7px;
+  letter-spacing: -0.03em;
+}
+#sample .queue-tools p {
+  margin-bottom: 18px;
+  max-width: 42ch;
+  font-size: 15px;
+  color: var(--sub);
+  line-height: 1.55;
+}
+#sample .queue-tools .tags {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 1.9cqi, 10px);
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+#sample .queue-tools .tag {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  padding: 15px 0 11px;
+  font: 700 clamp(19px, 6.6cqi, 29px)/1 var(--mono);
+  text-align: center;
+  color: #733716;
+  background: #fae3c9;
+  border: 1px solid #d5af8c;
+  border-radius: 6px;
+  box-shadow: inset 0 4px #d37a40;
+}
+#sample .queue-tools .tag b {
+  padding-top: 10px;
+  font: 500 clamp(15px, 4.6cqi, 19px)/1 var(--mono);
+  border-top: 1px dashed #b97d51;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#sample .queue-tools .tag[data-used='true'] {
+  background: #175544;
+  color: white;
+  border-color: #174c3e;
+  box-shadow: inset 0 4px #64bfa2;
+}
+#sample .queue-tools .tag[data-used='true'] b {
+  border-color: #77ad9d;
+}
+#sample .queue-tools [data-moved] .tag {
+  outline: 2px solid #bc480e;
+  outline-offset: 2px;
+}
+#sample .queue-tools button:focus-visible,
+#sample .queue-tools .tag:focus-visible {
+  outline: 3px solid #234f89;
+  outline-offset: 3px;
+}
+#sample .queue-tools .btn {
+  transition: none;
+}
+#sample .queue-tools .tag:enabled:hover {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+#sample .tag-dot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.key-actions,
+.ticket-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+#sample .queue-tools .key-actions button,
+#sample .queue-tools .ticket-actions button {
+  min-height: 44px;
+  line-height: 1.25;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+#sample .queue-tools button.key-action {
+  padding-inline: 1px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#sample #key-result {
+  display: block;
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+  font: 500 13px/1.6 var(--mono);
+  color: #38554b;
+}
+#sample .ticket-layout {
+  display: grid;
+  gap: 14px;
+}
+#sample .ticket-demo label {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+#sample .ticket-demo input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  background: #fff;
+  border: 1px solid #858b82;
+  font: 500 16px/1.4 var(--mono);
+  color: var(--ink);
+  border-radius: 5px;
+}
+#sample .ticket-preview {
+  background: #e9eee6;
+  color: #345343;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 12px 19% 13px 15px;
+  position: relative;
+  border-radius: 5px;
+  min-height: 82px;
+}
+#sample .ticket-preview::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  bottom: 14px;
+  width: 10%;
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 1px,
+    transparent 1px 3px,
+    currentColor 3px 6px,
+    transparent 6px 7px,
+    currentColor 7px 9px,
+    transparent 9px 12px
+  );
+}
+#sample [data-live] .ticket-preview {
+  background: #123d34;
+  color: #e3fcdf;
+}
+#sample .ticket-preview span {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#sample .ticket-preview output {
+  display: block;
+  margin: 0;
+  font-size: clamp(19px, 5.6cqi, 25px);
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  line-height: 1.21;
+  overflow-wrap: anywhere;
+}
+#sample .ticket-actions {
+  margin-top: 14px;
+}
+#ticket-note {
+  flex: 1 1 11em;
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+@container (max-width:335px) {
+  #sample .queue-tools .key-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 10px;
+  }
+  #sample .queue-tools #shift {
+    grid-column: 1/-1;
+    justify-content: center;
+  }
+  #sample .queue-tools .ticket-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 390px) {
+  .workshop .readout:has(.queue-tools) h1 {
+    font-size: clamp(28px, 8.5vw, 36px);
+  }
+  .workshop .readout:has(.queue-tools) .lead {
+    font-size: 15px;
+  }
+}
 </style><script defer src="app.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
@@ -467,20 +1183,23 @@ meter {
 <nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" aria-current="page">Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
 </div></header>
 <main id="content"><div class="frame workshop">
-    <aside class="index"><h2>Workshop</h2><nav aria-label="Tools"><a href="index.html" ><span class="num">01</span>Formula engine</a><a href="series.html" aria-current="page"><span class="num">02</span>Peak finder</a><a href="graph.html" ><span class="num">03</span>Dependency map</a><a href="vectors.html" ><span class="num">04</span>Vector search</a><a href="text.html" ><span class="num">05</span>Local search</a><a href="join.html" ><span class="num">06</span>Join audit</a><a href="diff.html" ><span class="num">07</span>Line diff</a><a href="atlas.html" ><span class="num">08</span>Sprite packer</a><a href="rig.html" ><span class="num">09</span>Pose blending</a><a href="profile.html" ><span class="num">10</span>Profile comparison</a><a href="renderer.html" ><span class="num">UI</span>React and the DOM</a></nav></aside>
-    <article class="readout"><h1>Peak finder</h1><p class="lead">Find a single slow frame among 1,048,576 samples, even at the widest zoom.</p>
-    <div id="sample" data-view="series"><div><div class="row control"><div class="measure"><small>Frames</small><strong>1,048,576</strong></div><div class="measure"><small>Worst frame</small><strong>173.8 ms</strong></div><div class="measure"><small>Index</small><strong>610,791</strong></div><div class="measure"><small>Missing</small><strong>33,201</strong></div></div><figure><svg viewBox="0 0 892 250" aria-hidden="true"><path d="M16 210.48h860" stroke="#c8c8bd" stroke-dasharray="3 4"></path><path d="M16 169h860" stroke="#c8c8bd" stroke-dasharray="3 4"></path><path d="M16 108h860" stroke="#c8c8bd" stroke-dasharray="3 4"></path><path d="M16 47h860" stroke="#c8c8bd" stroke-dasharray="3 4"></path><path d="M355 7v222M356 7v222M357 7v222M358 7v222M359 7v222M360 7v222M361 7v222M362 7v222M363 7v222M364 7v222M365 7v222M366 7v222M367 7v222M368 7v222M369 7v222M370 7v222M371 7v222M372 7v222M373 7v222M374 7v222M375 7v222M376 7v222M377 7v222M378 7v222M379 7v222M380 7v222M381 7v222M382 7v222" stroke="#d3d3ca" stroke-width="1.4"></path><path d="M16 183V216M17 206V219M18 206V219M19 204V217M20 207V219M21 204V218M22 204V219M23 206V219M24 204V217M25 206V219M26 204V218M27 204V218M28 206V219M29 204V216M30 206V219M31 204V218M32 204V218M33 206V219M34 204V217M35 182V219M36 205V219M37 204V217M38 207V219M39 204V217M40 205V219M41 206V219M42 204V216M43 207V219M44 205V219M45 204V218M46 207V219M47 204V217M48 205V219M49 205V219M50 204V218M51 207V219M52 204V217M53 205V219M54 187V219M55 204V217M56 207V219M57 204V218M58 205V219M59 205V219M60 204V216M61 207V219M62 204V218M63 205V219M64 207V219M65 204V216M66 206V219M67 205V219M68 204V217M69 207V219M70 204V218M71 205V219M72 206V219M73 186V217M74 206V219M75 204V218M76 204V219M77 206V219M78 204V217M79 206V219M80 204V218M81 204V218M82 206V219M83 204V217M84 206V219M85 204V219M86 204V218M87 207V219M88 204V217M89 205V219M90 206V219M91 204V216M92 207V219M93 186V218M94 204V218M95 207V219M96 204V217M97 205V219M98 205V219M99 204V218M100 207V219M101 204V217M102 205V219M103 205V219M104 204V217M105 207V219M106 204V217M107 205V219M108 205V219M109 204V217M110 207V219M111 204V218M112 190V219M113 206V219M114 204V216M115 207V219M116 205V219M117 204V217M118 207V219M119 204V217M120 205V219M121 206V219M122 204V217M123 206V219M124.00000000000001 204V218M125.00000000000001 204V219M126 206V219M127 204V217M128 206V219M129 204V218M130 204V218M131 188V219M132 204V217M133 206V219M134 204V218M135 204V218M136 207V219M137 204V217M138 206V219M139 205V219M140 204V216M141 207V219M142 205V218M143 204V218M144 206V219M145 204V216M146 206V219M147 205V219M148 204V218M149 207V219M150 204V217M151 187V219M152 205V219M153 204V218M154 207V219M155 204V217M156 205V219M157 205V219M158 204V217M159 207V219M160 204V218M161 205V219M162 206V219M163 204V216M164 207V219M165 204V218M166 204V217M167 207V219M168 204V216M169 205V219M170 190V219M171 204V217M172 207V219M173 204V218M174 205V219M175 206V219M176 204V217M177 206V219M178 204V218M179 204V219M180 206V219M181 204V217M182 206V219M183 204V218M184 204V218M185 207V219M186 204V217M187 206V219M188 205V219M189 185V216M190 207V219M191 204V217M192 204V218M193 206V219M194 204V216M195 206V219M196 205V219M197 204V218M198 207V219M199 204V217M200 205V219M201 205V219M202 204V218M203 207V219M204 204V217M205 205V219M206 205V219M207 204V217M208 207V219M209 186V217M210 205V219M211 205V219M212 204V216M213 207V219M214 204V218M215 204V218M216 207V219M217 204V216M218 205V219M219 205V219M220 204V217M221 207V219M222 204V218M223 205V219M224 206V219M225 204V217M226 206V219M227 204V218M228 185V219M229 206V219M230 204V217M231 206V219M232.00000000000003 204V218M233 204V218M234.00000000000003 206V219M235 204V216M236 206V219M236.99999999999997 204V218M238 204V217M239.00000000000003 208V219M240 204V217M241.00000000000003 205V219M242 206V219M243 204V216M243.99999999999997 207V219M245 205V219M245.99999999999997 204V218M247 182V219M248.00000000000003 204V217M249 205V219M250.00000000000003 205V219M251 204V218M252 207V219M252.99999999999997 204V217M254 205V219M255.00000000000003 205V219M256 204V218M257 207V219M258 204V217M259 205V219M260 205V219M261 204V216M262 207V219M263 204V218M264 205V218M265 207V219M266 204V216M267 181V219M268 205V219M269 204V217M270 207V219M271 204V218M272 205V219M273 205V219M274 204V217M275 206V219M276 204V218M277 205V219M278 206V219M279 204V217M280 206V219M281 204V218M282 204V219M283 206V219M284 204V216M285 206V219M286 184V218M287 204V218M288 208V219M289 204V217M290 205V219M291 206V219M292 204V216M293 207V219M294 205V219M295 204V218M296 206V219M297 204V217M298 206V219M299 205V219M300 204V218M301 207V219M302 204V217M303 205V219M304 205V219M305 178V218M306 207V219M307 204V217M308 205V219M309 205V219M310 204V217M311 207V219M312 204V217M313 205V219M314 207V219M315 204V216M316 207V219M317 205V219M318 204V217M319 207V219M320 204V217M321 205V219M322 205V219M323 204V217M324 207V219M325 183V218M326 205V219M327 206V219M328 204V217M329 206V219M330 204V218M331 204V219M332 206V219M333 204V216M334 206V219M335 204V218M336 204V218M337 208V219M338 204V216M339 206V219M340 206V219M341 204V216M342 208V219M343 204V218M344 183V218M345 206V219M346 204V216M347 206V219M348 205V219M349 204V218M350 206V219M351 204V217M352 205V219M353 205V219M354 204V218M355 207V217M382 185V216M383 206V219M384 204V218M385 204V219M386 207V219M387 204V216M388 206V219M389 205V219M390 204V216M391 208V219M392 204V218M393 204V218M394 206V219M395 204V216M396 206V219M397 205V219M398 204V218M399 206V219M400 204V217M401 206V219M402 188V219M403 204V218M404 207V219M405 204V217M406 205V219M407 205V219M408 204V218M409 207V219M410 204V217M411 205V219M412 205V219M413 204V216M414 207V219M415 204V218M416 204V217M417 207V219M418 204V216M419 205V219M420 205V219M421 184V217M422 207V219M423 204V218M424 205V219M425 205V219M426 204V217M427 207V219M428 204V218M429 205V219M430 206V219M431 204V217M432 206V219M433 204V218M434 204V219M435 206V219M436 204V216M437 206V219M438 205V218M439 204V217M440 191V219M441 204V217M442 204V218M443 206V219M444 204V216M445 206V219M446 204V219M447 204V218M448.00000000000006 206V219M448.99999999999994 204V217M450 206V219M451 205V219M452.00000000000006 204V218M452.99999999999994 206V219M454 204V217M455 205V219M456 205V219M457.00000000000006 204V218M457.99999999999994 207V219M459 204V217M460 188V219M461 205V219M462.00000000000006 204V216M463 207V219M464 204V217M465 204V218M466.00000000000006 207V219M466.99999999999994 204V216M468 206V219M469 205V219M470 204V217M471.00000000000006 207V219M471.99999999999994 204V218M473 205V219M474 205V219M475.00000000000006 204V217M475.99999999999994 207V219M477 204V218M478 205V219M479 188V219M480.00000000000006 204V217M480.99999999999994 206V219M482 204V218M483 205V219M484.00000000000006 206V219M484.99999999999994 204V216M486 206V219M487 204V218M488 204V217M489.00000000000006 208V219M489.99999999999994 204V216M491 205V219M492 206V219M493 204V216M494.00000000000006 207V219M495 204V218M496 204V218M497 206V219M498.00000000000006 188V217M498.99999999999994 206V219M500 205V219M501 204V218M502 206V219M503.00000000000006 204V217M503.99999999999994 206V219M505 205V219M506 204V218M507.00000000000006 207V219M507.99999999999994 204V217M509 205V219M510 205V219M511 204V217M512 207V219M513 204V217M514 204V219M515 207V219M517 206V219M518 188V219M519 204V217M520 207V219M521 204V217M522 205V219M523 205V219M524 204V217M525 207V219M526 204V218M527 205V219M528 205V219M529 204V217M530 207V219M531 204V218M532 205V219M533 206V219M534 204V216M535 206V219M536 204V218M537 183V218M538 208V219M539 204V216M540 206V219M541 206V219M542 204V217M543 208V219M544 204V218M545 204V218M546 206V219M547 204V216M548 206V219M549 204V219M550 204V218M551 206V219M552 204V217M553 206V219M554 205V219M555 204V218M556 188V219M557 204V217M558 205V219M559 205V219M560 204V217M561 207V219M562 204V217M563 205V219M564 207V219M565 204V216M566 207V219M567 205V219M568 204V217M569 207V219M570 204V217M571 205V219M572 205V219M573 204V217M574 207V219M575 204V218M576 181V219M577 205V219M578 204V217M579 207V219M580 204V218M581 205V219M582 205V219M583 204V216M584 206V219M585 204V218M586 205V219M587 207V219M588 204V216M589 206V219M590 205V219M591 204V217M592 208V219M593 204V218M594 204V218M595 182V219M596 204V216M597 206V219M598 204V218M599 204V218M600 206V219M601 204V217M602 206V219M603 205V219M604 204V218M605 206V219M606 204V217M607 206V219M608 205V219M609 204V218M610 207V219M611 204V217M612 205V219M613 206V219M614 182V216M615 207V219M616 204V219M617 204V218M618 207V219M619 204V216M620 205V219M621 205V219M622 204V217M623 207V219M624 204V218M625 205V219M626 205V219M627 204V217M628 207V219M629 204V218M630 205V219M631 205V219M632 204V217M633 182V219M634 204V218M635 205V219M636 207V219M637 204V216M638 206V219M639 205V219M640 204V217M641 208V219M642 204V217M643 204V219M644 206V219M645 204V217M646 206V219M647 204V218M648 204V218M649 206V219M650 204V217M651 206V219M652 204V219M653 179V218M654 206V219M655 204V217M656 206V219M657 205V219M658 204V218M659 207V219M660 204V217M661 205V219M662 205V219M663 204V216M664 207V219M665 204V218M666 204V218M667 207V219M668 204V216M669 205V219M670 205V219M671 204V217M672 186V219M673 204V217M674 205V219M675 205V219M676 204V217M677 207V219M678 204V218M679 205V219M680 205V219M681 204V217M682 207V219M683 204V218M684 205V219M685 206V219M686 204V216M687 206V219M688 204V218M689 204V217M690 207V219M691 180V216M692 205V219M693 206V219M694 204V217M695 207V219M696 204V218M697 204V218M698 206V219M699 204V216M700 206V219M701 204V218M702 204V218M703 206V219M704 204V217M705 206V219M706 205V219M707 204V218M708 207V219M709 204V217M710 206V219M711 186V219M712 204V216M713 207V219M714 204V217M715 204V218M716 207V219M717 204V216M718 206V219M719 205V219M720 204V218M721 207V219M722 204V217M723 205V219M724 205V219M725 204V217M726 207V219M727 204V218M728 205V219M729 205V219M730 186V217M731 207V219M732 204V218M733 205V219M734 206V219M735 204V216M736 207V219M737 204V218M738 204V218M739 207V219M740 204V216M741 206V219M742 206V219M743 204V217M744 208V219M745 204V218M746 204V219M747 206V219M748 204V217M749 187V219M750 204V218M751 204V218M752 206V219M753 204V217M754 206V219M755 204V219M756 204V218M757 206V219M758 204V217M759 206V219M760 205V219M761 204V217M762 207V219M763 204V217M764 205V219M765 207V219M766 204V216M767 207V219M768 205V219M769 186V218M770 207V219M771 204V217M772 205V219M773 205V219M774 204V217M775 207V219M776 204V217M777 205V219M778 205V219M779 204V217M780 207V219M781 204V218M782 205V219M783 205V219M784 204V216M785 207V219M786 204V218M787 205V219M788 192V219M789 204V216M790 206V219M791 206V219M792 204V217M793 207V219M794 204V218M795 204V219M796 206V219M797 204V217M798 206V219M799 204V218M800 204V218M801 206V219M802 204V217M803 206V219M804 204V218M805 204V218M806 206V219M807 185V217M808 206V219M809 205V219M810 204V218M811 207V219M812 204V217M813 205V219M814 206V219M815 204V216M816 207V219M817 205V219M818 204V218M819 207V219M820 204V217M821 205V219M822 205V219M823 204V218M824 207V219M825 204V217M826 205V219M827 191V219M828 204V217M829 207V219M830 204V218M831 205V219M832 205V219M833 204V217M834 207V219M835 204V218M836 205V219M837 207V219M838 204V216M839 207V219M840 205V219M841 204V217M842 207V219M843 204V217M844 205V219M845 206V219M846 187V217M847 206V219M848 204V218M849 204V219M850 206V219M851 204V217M852 206V219M853 204V218M854 204V218M855 206V219M856 204V217M857 206V219M858 204V219M859 204V218M860 207V219M861 204V217M862 206V219M863 206V219M864 204V216M865 186V219M866 205V218M867 204V218M868 207V219M869 204V216M870 205V219M871 205V219M872 204V218M873 207V219M874 204V217M875 205V219" stroke="#276c4d" stroke-width="1.6"></path><path d="M516 18V216" stroke="#bb3616" stroke-width="4"></path></svg><figcaption>Grey marks missing frames. The red line is the original peak, rather than a bucket average.</figcaption></figure><div class="row control"><label class="slider">Zoom<input type="range" min="0" max="14" step="1" value="0"/><b>0</b></label><button type="button" class="btn secondary">Go to peak</button><button type="button" class="btn secondary">Entire trace</button></div></div></div>
+    <aside class="index"><h2>Workshop</h2><select id="tool-picker" aria-label="Workshop tool"><option value="index.html" >Formula engine</option><option value="series.html" selected>Peak finder</option><option value="graph.html" >Dependency map</option><option value="vectors.html" >Vector search</option><option value="text.html" >Local search</option><option value="join.html" >Join audit</option><option value="diff.html" >Line diff</option><option value="atlas.html" >Sprite packer</option><option value="rig.html" >Pose blending</option><option value="profile.html" >Profile comparison</option><option value="renderer.html" >React and the DOM</option></select><nav aria-label="Tools"><a href="index.html" ><span class="num">01</span>Formula engine</a><a href="series.html" aria-current="page"><span class="num">02</span>Peak finder</a><a href="graph.html" ><span class="num">03</span>Dependency map</a><a href="vectors.html" ><span class="num">04</span>Vector search</a><a href="text.html" ><span class="num">05</span>Local search</a><a href="join.html" ><span class="num">06</span>Join audit</a><a href="diff.html" ><span class="num">07</span>Line diff</a><a href="atlas.html" ><span class="num">08</span>Sprite packer</a><a href="rig.html" ><span class="num">09</span>Pose blending</a><a href="profile.html" ><span class="num">10</span>Profile comparison</a><a href="renderer.html" ><span class="num">UI</span>React and the DOM</a></nav></aside>
+    <article class="readout"><h1>Peak finder</h1><p class="lead">Find the slowest of a million frames. Zoom in or try your own trace.</p>
+    <div id="sample" data-view="series"><div><div class="row control"><div class="measure" data-metric="Frames"><small>Frames</small><strong>1,048,576</strong></div><div class="measure" data-metric="Worst frame"><small>Worst frame</small><strong>173.8 ms</strong></div><div class="measure" data-metric="Index"><small>Index</small><strong>610,791</strong></div><div class="measure" data-metric="Missing"><small>Missing</small><strong>33,201</strong></div></div><figure><svg viewBox="0 0 880 256" class="trace-plot" role="img" aria-label="The peak in this window is frame 610,791."><g><line x1="62" x2="870" y1="218" y2="218" stroke="#c8c8bd" stroke-dasharray="4 4"></line><text x="54" y="223" text-anchor="end">0</text></g><g><line x1="62" x2="870" y1="117" y2="117" stroke="#c8c8bd" stroke-dasharray="4 4"></line><text x="54" y="122" text-anchor="end">96</text></g><g><line x1="62" x2="870" y1="16" y2="16" stroke="#c8c8bd" stroke-dasharray="4 4"></line><text x="54" y="21" text-anchor="end">191</text></g><path d="M380.5 16V218M381.5 16V218M382.5 16V218M383.5 16V218M384.5 16V218M385.5 16V218M386.5 16V218M387.5 16V218M388.5 16V218M389.5 16V218M390.5 16V218M391.5 16V218M392.5 16V218M393.5 16V218M394.5 16V218M395.5 16V218M396.5 16V218M397.5 16V218M398.5 16V218M399.5 16V218M400.5 16V218M401.5 16V218M402.5 16V218M403.5 16V218M404.5 16V218M405.5 16V218M406.5 16V218" stroke="#d7d9d2" stroke-width="1"></path><path d="M62.5 176.88585851541472V205.9498309853971M63.5 197.57139929873216V208.696285346607M64.5 195.658242079985V207.5972095941971M65.5 195.958132521284V208.1741273728614M66.5 196.93873085961394V208.72106272652792M67.5 195.65758469531144V206.48375263521163M68.5 197.38488651223324V208.74056326076118M69.5 195.6829373110093V207.79706355565384M70.5 195.8314395365916V208.0464757872696M71.5 197.0832574722554V208.75084359040292M72.5 195.73423077423269V206.34786911507058M73.5 198.6077584852421V208.73459652847197M74.5 195.7682314023873V206.30681039919693M75.5 197.13263495100836V208.74379699236627M76.5 195.81318597199783V208.00339264100518M77.5 195.70539722540542V207.8331583543959M78.5 197.34637167189442V208.74544442724527M79.5 195.6684066945465V206.45576000074047M80.5 176.58696611171825V208.73674651272162M81.5 195.91749125950201V208.15188718829373M82.5 195.6574112448762V207.6513247610383M83.5 197.5176727996487V208.70371109512004M84.5 195.6385200223925V205.98774616028265M85.5 198.37423818310938V208.69732216663942M86.5 195.5908624389841V206.71194752693987M87.5 196.70759516489738V208.68236417202704M88.5 196.0790382266653V208.3395830058681M89.5 195.56955966282138V207.42817765952032M90.5 197.75532332080266V208.65420464288556M91.5 195.57471031934222V206.85198031271153M92.5 196.57213215065295V208.60523654173844M93.5 196.25366295446884V208.41936815312908M94.5 195.57458869179888V207.2325474247684M95.5 197.93779050836145V208.58325014002045M96.5 195.54340435298002V205.7093719219826M97.5 198.04551944697894V208.55280261777787M98.5 180.96576581178624V207.13535073706572M99.5 196.32791136382056V208.50665043153282M100.5 196.4353385234087V208.57678355385823M101.5 195.5607483978785V206.9894211182046M102.5 197.88761809806223V208.59033424735503M103.5 195.57940130866257V207.27609079998177M104.5 196.20028721592982V208.40589398559138M105.5 196.59831454698138V208.62506712694142M106.5 195.5650891659526V206.82324855511362M107.5 198.31141235075572V208.67532420492694M108.5 195.57721829608104V205.86592876695164M109.5 197.65547501907218V208.699366663568M110.5 195.61577241807097V207.54513507292455M111.5 196.0137578651866V208.22527678773343M112.5 196.85574952507665V208.697149062544M113.5 195.65317365879295V206.56339787321548M114.5 197.47320082869084V208.7143551292836M115.5 195.65521932320257V207.71057855371876M116.5 179.6018047599228V208.1173572814434M117.5 196.99693303660575V208.7472933459522M118.5 195.6832754168678V206.42055239082922M119.5 198.57996615748627V208.75487867147464M120.5 195.7372717255934V206.2154417448742M121.5 197.24356907967586V208.7359296868272M122.5 195.79336422996272V207.90973636306995M123.5 195.7673965527179V207.89092617483868M124.5 197.2807638965795V208.7375565834189M125.5 195.7072669512182V206.39018540160612M126.5 197.04835438987885V208.75049513705574M127.5 195.85263971956715V208.09195011829672M128.5 195.67297774537153V207.74557710693318M129.5 197.42119562400657V208.74124918495573M130.5 195.66203834718627V206.0553134296025M131.5 198.42938199422062V208.7055128173127M132.5 195.63722522719246V206.62000044624293M133.5 196.80328317927948V208.69154918939628M134.5 180.26919290455245V208.26831144737724M135.5 195.59227034304865V207.5078264647249M136.5 197.68381383649023V208.68470967414999M137.5 195.57366718256517V206.78931747519005M138.5 196.63283911473394V208.65917159895588M139.5 196.15659254227631V208.3921576874234M140.5 195.58151332744163V207.33164256111576M141.5 197.83904848912402V208.6075020335614M142.5 195.57282736658877V205.76314975017294M143.5 198.0092207890155V208.57794092208937M144.5 195.5443453065763V207.05052556717848M145.5 196.40063202219125V208.55247431629377M146.5 196.35171163067187V208.54099378160663M147.5 195.5424174735922V207.08323749992744M148.5 197.98258273978578V208.57751670852895M149.5 195.56708418795466V207.1990135259944M150.5 196.26674345313825V208.44620178798212M151.5 196.54496713726712V208.58835899699093M152.5 183.38662049610355V206.89197955559692M153.5 198.219573704717V208.63166036285878M154.5 195.56556193664437V206.00429751969747M155.5 197.49069910552603V208.67922115952M156.5 195.58039173339643V207.4753826189174M157.5 196.05900373683244V208.30598138574126M158.5 196.75003281037846V208.70056249788394M159.5 195.62164277798166V206.66089547642946M160.5 197.57627976539882V208.69563999040827M161.5 195.65047500534482V207.60531351955856M162.5 195.9597353452853V208.16768428990915M163.5 196.92741384709691V208.72021874935413M164.5 195.65522661625923V206.48050330899466M165.5 198.53523100333754V208.75165537030946M166.5 195.68598614560767V206.5515253150966M167.5 197.035547927352V208.75654179173247M168.5 195.74268231758683V207.86267508372242M169.5 195.80177430733846V207.963292209808M170.5 181.41774228378068V208.73488992345415M171.5 195.76893468873237V206.3119568544477M172.5 197.14226370544068V208.74070412492597M173.5 195.80991025947822V208.01154995683584M174.5 195.7115084657421V207.82213452875823M175.5 197.33965822008363V208.7553244471599M176.5 195.67952821849957V206.1116939122919M177.5 198.05549237471467V208.7433803006955M178.5 195.65554356191782V207.06467887447351M179.5 196.6653120322213V208.7049415634701M180.5 195.99116202979593V208.18255855756408M181.5 195.63830334199488V207.56979437518777M182.5 197.62588965009093V208.6919803460204M183.5 195.59605041899454V206.7122724819011M184.5 196.71199801777905V208.69000454399395M185.5 196.08029034876606V208.3431877480596M186.5 195.580143196636V207.42703852752788M187.5 197.75339273862073V208.66176748216537M188.5 195.57508489329214V205.9433612182523M189.5 180.8549983506359V208.60739457427718M190.5 195.5734387966131V207.5134536537891M191.5 196.39333891160922V208.57567812064292M192.5 196.2878884305168V208.48265475153445M193.5 195.54765873600698V207.1611832710428M194.5 198.006540165393V208.5582291468467M195.5 195.54842706949051V207.13091860563733M196.5 196.32122320999076V208.51512815880193M197.5 196.44116652964712V208.5758769734437M198.5 195.56337447850638V206.9995905210391M199.5 198.1372328556444V208.58401307305087M200.5 195.5773126449935V206.4615429321785M201.5 197.00976442042122V208.63588591120998M202.5 195.568407407727V207.87175829936382M203.5 196.12540824049722V208.36518539428218M204.5 196.66236065238016V208.68074630501238M205.5 195.5859351104368V206.74438976088433M206.5 197.64996730016833V208.69938534057093M207.5 183.5044763375659V207.53601514320206M208.5 196.0049612183047V208.2292321819192M209.5 196.8662093118401V208.69175968430773M210.5 195.65014855965683V206.5705318999304M211.5 198.46262850696206V208.72490786254585M212.5 195.65760675493337V206.97640470983848M213.5 196.56970842877973V208.7536460216304M214.5 195.69106741790705V208.12364633516995M215.5 195.83399772657052V208.05319763756108M216.5 197.08606497524528V208.7558318977009M217.5 195.74435310451858V206.34879270972803M218.5 197.24621466414834V208.73147844489822M219.5 195.78941277865286V207.9110018122298M220.5 195.77284509254628V207.88060573477395M221.5 197.27330889001536V208.7458605940308M222.5 195.71811879199745V206.1713118078546M223.5 198.23487037979737V208.75778289963546M224.5 195.6727031071329V207.45567972763592M225.5 178.7998520126509V208.74313845889162M226.5 195.92933015600573V208.26405394700262M227.5 195.65141795456378V207.6633332284829M228.5 197.5275915682317V208.70199819254236M229.5 195.6417539965406V206.6210652788891M230.5 196.80937468301025V208.69760403313842M231.5 196.02506088078482V208.27258864641826M232.5 195.60220003715247V207.504974548163M233.5 197.68113181313086V208.69292915096418M234.5 195.57562184387862V205.84080566929825M235.5 197.76500015703144V208.66199054393223M236.5 195.57049282181663V207.86913977325693M237.5 195.98357829728326V208.60491467521817M238.5 196.2440328611226V208.40693981204132M239.5 195.57642295924907V207.22417594904724M240.5 197.94677201945476V208.5817649728515M241.5 195.5533423589872V207.04682018199688M242.5 196.39560239927815V208.56161438838126M243.5 179.57666201058328V208.54075232771902M244.5 195.5466182486119V207.0916656797861M245.5 198.0666125815536V208.57186575817892M246.5 195.55831416922558V206.22137133561597M247.5 197.24277210361487V208.5773001433992M248.5 195.57982741989994V208.19076486377472M249.5 195.86720669079824V208.40267071626923M250.5 196.5930470264594V208.63774031543264M251.5 195.57362364436835V206.8135904963491M252.5 197.71538163856044V208.6798984433925M253.5 195.5868365567244V207.46697744787247M254.5 196.04952477840203V208.31061059340112M255.5 196.7597905975061V208.69583625363248M256.5 195.6151139283082V206.6687684622971M257.5 198.37332163777V208.68551146497114M258.5 195.65219499437836V206.75975739475592M259.5 196.77815392993176V208.72722637880878M260.5 195.66235815190157V208.4006096794741M261.5 179.40080200065634V208.12277751525497M262.5 196.99866195873315V208.7532637543449M263.5 195.69465413895037V206.4200374552155M264.5 197.30484642609562V208.75274970377887M265.5 195.7383667003554V207.8552274843221M266.5 195.79681701238346V207.96335939118862M267.5 197.19404810088355V208.7256982246605M268.5 195.7791252789359V206.26805571090597M269.5 197.86300877740237V208.74864709264537M270.5 195.71281948799557V207.27326267827277M271.5 196.39845705011902V208.7578686014005M272.5 195.86574799456167V208.58115112515392M273.5 195.66824615667932V207.75862845856676M274.5 197.4300170734968V208.74052402631892M275.5 195.6496642906999V206.5160470342886M276.5 196.89973821575708V208.69668533071734M277.5 195.9910456568108V208.18611817742502M278.5 195.64757505302077V207.56521040229524M279.5 176.24432942079798V208.70085845550315M280.5 195.5995796669333V206.12334201607092M281.5 197.34833986740574V208.69348125451964M282.5 195.57070133673034V207.72828845883106M283.5 196.12534133281298V208.65984080339751M284.5 196.161073608171V208.5535749142228M285.5 195.56827232397353V207.33771471125715M286.5 197.8494512829564V208.60006461518432M287.5 195.58177806416776V206.9469954495668M288.5 196.48964337918736V208.58548334516638M289.5 196.2923336816838V208.48307767915466M290.5 195.55343051467173V207.16785892566142M291.5 198.00792770688267V208.56262745296462M292.5 195.54123083712238V206.62267500030438M293.5 196.84842767954268V208.56548623908336M294.5 195.55562498442652V208.0975716009752M295.5 195.97319124509312V208.44012931414397M296.5 196.54071424934799V208.58320812932126M297.5 175.8901296449702V206.8909650656406M298.5 197.79429795409726V208.63722188544494M299.5 195.57642729574906V207.38034093434905M300.5 196.11525273585536V208.3704870488845M301.5 196.67141625130063V208.67667814450783M302.5 195.58098282172654V206.75300210271863M303.5 198.021304704805V208.6899180661516M304.5 195.61195814632927V207.1256274240541M305.5 196.40493854875442V208.6887148080991M306.5 195.65661321428703V208.35950532004466M307.5 195.93293865117278V208.17179188804573M308.5 196.9771078447301V208.72717226056935M309.5 195.667861406523V206.45050423208494M310.5 197.3787407636479V208.75050879067354M311.5 195.68833857542108V207.7872085921146M312.5 195.82836850592915V208.05394926376428M313.5 197.09186090623592V208.74729769170622M314.5 195.73475028462832V206.3525920164945M315.5 197.53463972744697V208.72617893450465M316.5 177.9283137378826V207.59985799373084M317.5 196.04788170976795V208.7490612357609M318.5 195.82278601123906V208.49968460520373M319.5 195.70803308893727V207.8349643126489M320.5 197.43925669343608V208.75558142703852M321.5 195.66616062438084V206.45289478380698M322.5 196.9607179681056V208.73553913730245M323.5 195.91882596765788V208.14617178170533M324.5 195.65028356876684V207.65947854237476M325.5 197.52199582059643V208.69444823342033M326.5 195.6468656131345V206.39721823770668M327.5 197.04494734042314V208.70174088074182M328.5 195.5943322269602V208.0263201175769M329.5 195.79880384307145V208.6916603816117M330.5 196.08606067911836V208.5119317199438M331.5 195.56815176683455V207.43417590132515M332.5 197.89496960229346V208.65532004741056M333.5 195.56842474578735V206.85345310408655M334.5 173.3271354349775V208.59513727151588M335.5 196.2477756300633V208.41775343469902M336.5 195.5837753476502V207.22796304795096M337.5 197.93776853439223V208.58683015792573M338.5 195.5477171273227V206.86990163944472M339.5 196.5845103771686V208.56126751992838M340.5 195.5382138027183V208.36969867184607M341.5 195.67204622354308V208.51005380055258M342.5 196.43822955542282V208.56944902194456M343.5 195.5553086176753V206.99966546714433M344.5 197.88647095915005V208.58788956813973M345.5 195.5894337723148V207.27641960297M346.5 196.20192150659008V208.40864889355024M347.5 196.60139495712724V208.63433069890823M348.5 195.5702469512949V206.82294770861847M349.5 197.83261208001693V208.67108774563897M350.5 195.5774988242942V207.34517910711335M351.5 196.18413213479988V208.69119737055695M352.5 177.3227881692199V208.60462283782041M353.5 195.67371998770693V208.21737728271526M354.5 196.8544514557699V208.6938621416556M355.5 195.66340035710408V206.56344243052536M356.5 197.4677164123611V208.72474523785363M357.5 195.6612170327072V207.70009673107452M358.5 195.88211843793866V208.12421365641248M359.5 197.00618386105157V208.7453831204563M360.5 195.68439203073942V206.42459254272222M361.5 197.37481631205284V208.74586649880604M362.5 195.73350624582824V207.79083074388842M363.5 195.86117117013535V208.73179507110447M364.5 195.80832587739957V208.71682010268614M365.5 195.77063091426885V207.84586955063259M366.5 197.3044183289167V208.7471024057734M367.5 195.7056173945963V206.38663408224096M368.5 197.03859787674227V208.75092301889237M369.5 195.85457789481933V208.0856152087334M370.5 177.00342291186737V207.75547027101604M371.5 197.4261797743985V208.73139305224475M372.5 195.65327501932984V206.50836410564682M373.5 196.91469097605204V208.70053215125532M374.5 195.66608515589036V208.17611972532032M375.5 195.64128997943527V208.6434306764504M376.5 196.11645637645807V208.70025034363738M377.5 195.59145489964015V207.41421258869343M378.5 197.75605351489924V208.68746782703843M379.5 195.56797497226404V206.79011100988615M380.5 196.63117081397726V207.43181027324658M406.5 178.8194526493136V206.48385305915934M407.5 197.38600615458273V208.74205348585792M408.5 195.6828173851801V207.7976623075085M409.5 195.83222936986402V208.54102137985547M410.5 195.97863715225196V208.75181151760555M411.5 195.73463520504276V207.69484760047982M412.5 197.44745396017274V208.73504058627452M413.5 195.76788401194037V206.30772475497642M414.5 197.13315353178544V208.742771752943M415.5 195.81245287266256V208.00459862171584M416.5 195.70557438754003V207.8325042745217M417.5 197.34530553298148V208.74487923502664M418.5 195.66910800865054V206.45560752466912M419.5 196.97069860323265V208.73780508351533M420.5 195.89093232515108V208.1520408764053M421.5 195.6586361056473V208.41381843512187M422.5 196.3157243727859V208.70424602100857M423.5 195.6380834455826V207.21816459843694M424.5 181.51901890930043V208.69638764685334M425.5 195.59095001498181V206.712394603385M426.5 196.70856749180865V208.68090665247064M427.5 196.0787440445955V208.3403480254591M428.5 195.57017102340143V207.42707382342093M429.5 197.75472059446417V208.6553532096049M430.5 195.5758448936189V206.85136213073667M431.5 196.5710312580917V208.60586139966057M432.5 195.90806755416352V208.419081358581M433.5 195.57406165771445V208.17375360495126M434.5 196.7423781638798V208.58240562140776M435.5 195.54340135429538V206.71714875049594M436.5 198.044102229138V208.551434217023M437.5 195.53929783980342V207.1353364149124M438.5 196.32933037232206V208.50788760681883M439.5 196.43548828595775V208.57711124513037M440.5 195.56179227392727V206.9892540847524M441.5 197.8882014717974V208.5901365636004M442.5 195.57878329261092V207.2772086067821M443.5 178.16744634738146V208.40513802438238M444.5 196.05287174586817V208.62653077350248M445.5 195.56499535975632V207.82399785968596M446.5 197.23200718316693V208.67626532317965M447.5 195.57764840659254V206.22309877488593M448.5 197.6545255830353V208.69978408537614M449.5 195.61672594884817V207.54466570520998M450.5 196.01248978425096V208.2260758663114M451.5 196.8563490200216V208.69704182374372M452.5 195.6524649009136V206.56450491660468M453.5 197.47424962144672V208.71471614039416M454.5 195.65503524039707V207.71124481421646M455.5 195.88531138437844V208.20924902405162M456.5 196.31653902401172V208.7483246162788M457.5 195.6836157519795V207.3853283594234M458.5 197.75405364566632V208.75538671104135M459.5 195.73813601549588V206.21642898177902M460.5 197.24401786861182V208.73591349397196M461.5 183.91001802543627V207.90881828457475M462.5 195.7675093871299V207.89034044566898M463.5 197.27962603143675V208.73607219454325M464.5 195.7079042827089V206.39010661349192M465.5 197.04986119670326V208.75161698306087M466.5 195.8528918237638V208.0921704149991M467.5 195.67413860312163V208.05372490821483M468.5 196.67724993889476V208.74184797369347M469.5 195.66059364661942V206.88439434137948M470.5 198.26789746614477V208.70558750918576M471.5 195.63724883338753V206.6205192391684M472.5 196.80418744074964V208.69015536032944M473.5 196.0241289801831V208.26914157949005M474.5 195.5928181355558V207.50679163421148M475.5 197.6831383261743V208.68592175486813M476.5 195.57473822288915V206.7887721363802M477.5 196.63166923788216V208.65986050457275M478.5 196.15728441694193V208.39193699930544M479.5 181.30240236408932V207.77643217851926M480.5 197.12608506726616V208.6076666894774M481.5 195.57276045831858V206.35180682737322M482.5 198.1093882476552V208.57663694971177M483.5 195.5448025561842V207.05058178723243M484.5 196.40198445590426V208.55377553958488M485.5 196.35179445601943V208.54138597414916M486.5 195.5433979794905V207.08174841171925M487.5 197.9821595197076V208.5773841394697M488.5 195.56858684689843V207.19800831036983M489.5 196.26602003662308V208.44645476219597M490.5 196.47492897995045V208.58770130611876M491.5 195.57701275344425V207.3939901963684M492.5 197.63634444596934V208.63266513832036M493.5 195.56592839512328V205.83409686927953M494.5 197.720622373962V208.67970243085617M495.5 195.58128174972404V207.47498273008878M496.5 196.05766964943672V208.3068457240833M497.5 181.4596293878145V208.70051966677752M498.5 195.62305528582164V206.66207403153734M499.5 197.5772576329359V208.69507266295662M500.5 195.65022621275494V207.6060473615412M501.5 195.9603956082681V208.16655508439032M502.5 196.7599516632918V208.72131337632356M503.5 195.6555027991226V206.93714890309914M504.5 198.17737148266008V208.75222690545445M505.5 195.68678647650353V206.13602488810665M506.5 197.30577120580756V208.75658960116453M507.5 195.74400576339664V207.861825651551M508.5 195.80087816446184V207.96371433409695M509.5 197.1909618250353V208.73441357577624M510.5 195.76950774695973V206.3119512189397M511.5 197.14370134618366V208.74188933251008M512.5 195.8100974221967V208.01183656805932M513.5 195.71260552726037V207.82242444004456M514.5 197.15231553647584V208.75598668509704M515.5 182.04488801026818V206.41983275054616M516.5 198.49603699937484V208.7435188974786M517.5 195.6545580754762V206.514831448478M518.5 196.89640421552605V208.70455604973438M519.5 195.99073521378446V208.18126577141237M520.5 195.63878719757923V207.56882941850333M521.5 197.62514047034313V208.69325610127592M522.5 195.5970580560716V206.71179918006223M523.5 196.71075996837362V208.69075715914312M524.5 196.0809165568983V208.34303248301373M525.5 195.5813113502132V207.42814513698386M526.5 197.62749370643434V208.66199624939907M527.5 195.57400897915898V205.87273511161058M528.5 198.18651333856914V208.60709898916582M529.5 195.57383214796732V206.95010218333906M530.5 196.494301690496V208.57704363130978M531.5 196.2879039772585V208.4831113401231M533.5 181.8598798775643V208.55907106240468M534.5 195.5498666333606V207.12998432871328M535.5 196.32043222512468V208.51544573978035M536.5 196.44223599639417V208.57528427927323M537.5 195.56220779886394V207.0002409832509M538.5 198.13802030185946V208.58289594846647M539.5 195.5776149366583V205.79463532210744M540.5 197.80021428450408V208.63643100717834M541.5 195.56923389375757V207.38770525379778M542.5 196.12400873857587V208.3661148269084M543.5 196.66282365429225V208.68076735890625M544.5 195.587284357391V206.74563983340008M545.5 197.6499379081573V208.69888232434587M546.5 195.61938328804587V207.53462705535324M547.5 196.0046126786056V208.2291109022185M548.5 196.7298212211052V208.6907327742424M549.5 195.65036000100739V206.57071905217595M550.5 198.46389044858665V208.72554294329922M551.5 177.2497546517567V206.08729451741607M552.5 197.38033263658892V208.75375738367228M553.5 195.69232713674174V207.79555694344396M554.5 195.8330365177892V208.05368611921386M555.5 197.0869810710718V208.75541947736582M556.5 195.74300692581681V206.34957656373757M557.5 197.24664811251898V208.7305423810513M558.5 195.78953433072041V207.91135496713193M559.5 195.77387803067717V207.87910112293466M560.5 197.0610845577815V208.74658640404002M561.5 195.71840062962315V206.1710291414402M562.5 198.5655097399315V208.757985024207M563.5 195.67165341931994V206.44229727805902M564.5 196.95804327951774V208.74281679666018M565.5 195.92789670146155V208.14305418605022M566.5 195.65089235669677V207.66337493345475M567.5 197.52896648008354V208.70115284446152M568.5 195.6426978250118V206.6206637010783M569.5 196.8080687621561V208.69842055483483M570.5 181.63085925255223V208.2724986468857M571.5 195.60366680428552V207.5061500341649M572.5 197.4845668331628V208.6932217278798M573.5 195.5744823009576V205.84224415122037M574.5 198.27417893078916V208.66175903829725M575.5 195.5698766973644V206.84718840860947M576.5 196.56536351034345V208.6041591529393M577.5 196.24398027222344V208.4084032502844M578.5 195.57727636114186V207.2237645030745M579.5 197.94548388164333V208.58267142930848M580.5 195.55471884892313V207.04595623518762M581.5 196.39474450470524V208.56199635619035M582.5 196.35785295746564V208.54022406714833M583.5 195.5453882074871V207.13074778045177M584.5 197.97477887945539V208.57081341691762M585.5 195.55760716499339V205.74517758688563M586.5 197.89306060799166V208.577710519024M587.5 195.58058982437257V207.28314252984714M588.5 175.79017273698648V208.40366560555006M589.5 196.5934412904938V208.63782526596637M590.5 195.57490957811234V206.81491258837175M591.5 197.71527891915784V208.67945925217276M592.5 195.5855161362447V207.46565840719563M593.5 196.0491099424425V208.31055469172145M594.5 196.76124050295724V208.6948734629191M595.5 195.61431645582059V206.67025156453695M596.5 198.4015085900869V208.6840258207241M597.5 195.6528665954304V206.0272922845593M598.5 197.46997047737418V208.72740138003385M599.5 195.66355401422047V207.7101843823221M600.5 195.88738932564542V208.12333232813782M601.5 196.99950843877113V208.7529148481866M602.5 195.693244217127V206.4208944857178M603.5 197.30520728628395V208.75187739691265M604.5 195.737479922437V207.85658828464528M605.5 195.7968410782213V207.96286110515365M606.5 176.84240225220168V208.7243032257972M607.5 195.78061741045218V206.26784629397662M608.5 198.58917101061098V208.74891290440718M609.5 195.7117059809527V206.3775283657241M610.5 197.0365747212572V208.75761045008323M611.5 195.8642501740888V208.08421201463284M612.5 195.6676562170997V207.75873775639445M613.5 197.43132133345068V208.73974238090148M614.5 195.6495989132361V206.51571736560433M615.5 196.9005561097687V208.69538086213362M616.5 195.9915391953428V208.18703534417585M617.5 195.64897823519243V207.56645545910231M618.5 197.62261754523848V208.70121507562538M619.5 195.5983768014178V205.91833700464937M620.5 198.32222143931133V208.69331356326134M621.5 195.57002142162054V206.78316735288442M622.5 196.62493203958138V208.6591492333074M623.5 196.16001445973552V208.37996258935416M624.5 176.49697420360923V207.33737239987477M625.5 197.8480909710493V208.59884980224726M626.5 195.58309096476387V206.9462017261106M627.5 196.48871871524045V208.58593001207896M628.5 196.2932693375658V208.48261381998796M629.5 195.55213734523355V207.16865031555824M630.5 198.00856701195283V208.56254917567182M631.5 195.5404602880124V205.68588938993716M632.5 197.98697792232494V208.56397507118294M633.5 195.55537812222167V207.20143614337857M634.5 196.2661963428913V208.43900255698043M635.5 196.5400999473736V208.5843013758891M636.5 195.58593563099961V206.89016484734483M637.5 197.79412260757087V208.63684656741012M638.5 195.5750436327338V207.37909051348745M639.5 196.11477212283654V208.37049643274636M640.5 196.672798303589V208.67577902337905M641.5 195.58012174208915V206.75333288436514M642.5 176.12916847381683V208.6884962541148M643.5 195.61162075359644V205.95619026969163M644.5 197.57437305826983V208.68989836840328M645.5 195.65774455796625V207.60603388886346M646.5 195.9637470651261V208.17241352801136M647.5 196.92883089055724V208.72688699170712M648.5 195.66638782397513V206.4794653534624M649.5 197.37903001946395V208.74969986411026M650.5 195.68738782791183V207.7886370230467M651.5 195.82832736370983V208.05351730583675M652.5 197.0905666469971V208.74596618415538M653.5 195.7343235088399V206.3524556611991M654.5 198.6170998159758V208.727453366439M655.5 195.7745701417231V206.30050157557054M656.5 197.13177881174957V208.7488667913011M657.5 195.82272705470905V208.00490280899518M658.5 195.7073791533125V207.83514133053828M659.5 197.34861086789647V208.7548631802129M660.5 173.80162807149068V206.45357334063127M661.5 196.9614652031862V208.7342981272053M662.5 195.91831166290916V208.1471562470469M663.5 195.65067840066166V207.65860023074404M664.5 197.5211607595829V208.69581333261624M665.5 195.64559919516748V205.9962582750125M666.5 198.36739476835686V208.70163727390405M667.5 195.59358879088626V206.70478043582557M668.5 196.70296498008835V208.6910325351325M669.5 196.0849360182254V208.32977646969064M670.5 195.56793197416522V207.43390250952518M671.5 197.76378256907597V208.6541689640177M672.5 195.56872905553607V206.85366584343421M673.5 196.5734431205672V208.59659207418846M674.5 196.248643243905V208.41829778084755M675.5 195.58241874638486V207.22882595878986M676.5 197.93739993379225V208.58681664250653M677.5 195.54688323000428V205.71107295317918M678.5 179.56855868652084V208.5607290430618M679.5 195.5379033076261V207.13201586377176M680.5 196.31956280419783V208.50899133313567M681.5 196.43754818394444V208.5706072045885M682.5 195.5555220213095V206.9989355582218M683.5 197.88622319368034V208.58852302910844M684.5 195.58798649080694V207.27523788444935M685.5 196.20137511084732V208.40872399817277M686.5 196.60270858501923V208.63349533206534M687.5 195.5693223877121V206.8233509186321M688.5 198.30838805896192V208.6697293524562M689.5 195.57709771484951V205.87427813321256M690.5 197.66084306322298V208.69244509955675M691.5 195.6112978796751V207.54558265832387M692.5 196.0105873288701V208.21587758967257M693.5 196.85421989591885V208.69458602399274M694.5 195.66251185725682V206.56225005842123M695.5 197.46793455388638V208.72399985124696M696.5 195.66020236153236V207.70159228307938M697.5 174.56213505406254V208.1238480733981M698.5 197.00482026504693V208.74411476398913M699.5 195.68390115422835V206.424529553593M700.5 198.5897342749514V208.74720463366614M701.5 195.73353973082152V206.21108775124225M702.5 197.2432932126745V208.7326099480485M703.5 195.80277631465876V207.9139168031359M704.5 195.7699127944552V207.89234075520872M705.5 197.28107519837678V208.74644779000673M706.5 195.70542355304127V206.38738626977187M707.5 197.03927525208124V208.74974519969723M708.5 195.85399882336722V208.08666609381342M709.5 195.6667784966011V207.754659375609M710.5 197.42527381267212V208.7328216965892M711.5 195.65412970667822V206.0632098924548M712.5 198.42315926074437V208.70143783380126M713.5 195.64048275605563V206.6122384232428M714.5 196.79921974296866V208.69968652732948M715.5 179.48104641534252V208.2597440649372M716.5 195.5911714830193V207.5129766506172M717.5 197.6928764415817V208.6863802811072M718.5 195.56821545388442V206.79039673311192M719.5 196.63230040177243V208.64999603083407M720.5 196.15429486910188V208.39053757866841M721.5 195.57171393398477V207.32864165033274M722.5 197.83926061620647V208.60267957309895M723.5 195.57683675834463V205.76686002362345M724.5 198.0098384896681V208.58533035063695M725.5 195.5439992135599V207.0466046982088M726.5 196.39283864673322V208.5565372484201M727.5 196.35447742382033V208.5342821888864M728.5 195.537719109134V207.0921691953764M729.5 197.98955225938116V208.57516415848073M730.5 195.55803844518505V207.20391874422995M731.5 196.2762055692595V208.4406456442935M732.5 196.5389711848656V208.59037276338088M733.5 179.63694400779514V206.88370723900152M734.5 198.21586918745547V208.6277737480114M735.5 195.56597055825887V205.98913873444823M736.5 197.48738001823952V208.6717699309808M737.5 195.5764462448029V207.47525222174977M738.5 196.0540603653807V208.2983292846737M739.5 196.74907108356183V208.69746416548765M740.5 195.61334776461877V206.66166705294646M741.5 197.57160406432385V208.6969021081397M742.5 195.6559948863175V207.59596238791937M743.5 195.95770143553037V208.17361935639155M744.5 196.93588353425898V208.71874179926027M745.5 195.65638555221938V206.48386422885451M746.5 198.52756945641613V208.74345477158028M747.5 195.68278673375647V206.52359531328165M748.5 197.02835804464965V208.75269029029548M749.5 195.7351288665759V207.8662836362922M750.5 195.8085734308519V207.95633126601172M751.5 180.4793849503992V208.73539538490402M752.5 195.76762586825382V206.3085499724485M753.5 197.13376134371802V208.74165739361936M754.5 195.8118089596674V208.0057155666961M755.5 195.70584081993658V207.83176099537394M756.5 197.34432848148396V208.74637094498365M757.5 195.66989850590173V206.11896991687834M758.5 198.48934517956377V208.73877452554498M759.5 195.65994995194797V207.02422106164514M760.5 196.65889416798467V208.70469169622172M761.5 195.99815984964408V208.18985766572732M762.5 195.63773610214406V207.57436295201052M763.5 197.63115324291698V208.6953639814211M764.5 195.59112686511685V206.71275243903872M765.5 196.7096289333921V208.6803009599611M766.5 196.07853912625737V208.34102385566143M767.5 195.5708715882633V207.42588093012077M768.5 197.75420708388128V208.65641267628047M769.5 180.0271376808612V205.81272448122795M770.5 198.17695111453887V208.60639701838403M771.5 195.57362384064098V207.4607032903009M772.5 196.39903435824078V208.58147193438933M773.5 196.29121292067143V208.47540906388423M774.5 195.54348763064272V207.16952794922858M775.5 198.0123271405026V208.5499768486989M776.5 195.53990776765627V207.13523282807253M777.5 196.3308383003378V208.50903571375645M778.5 196.43572731066791V208.5773496722735M779.5 195.56292520924666V206.9907342188405M780.5 198.13414025111703V208.58984963056326M781.5 195.57825447422525V205.79662746344712M782.5 197.74358560810865V208.62790549910264M783.5 195.5649908264985V207.8069307297073M784.5 196.11870544996896V208.35927840204792M785.5 196.6619664332905V208.67711729700704M786.5 195.57816775469936V206.74708331319425M787.5 184.85297750648965V208.70011224976517M788.5 195.6177685713021V207.5441071276205M789.5 196.01131076737565V208.22678573752708M790.5 196.85703769667998V208.6968453251179M791.5 195.6518453183719V206.56552284023934M792.5 198.4555872280188V208.71618056109713M793.5 195.65494042545166V206.28366858970412M794.5 197.26525404420326V208.74926676912224M795.5 195.68404533686999V208.04286038071274M796.5 195.8390541450416V208.04568616717364M797.5 197.08190212936944V208.75580550287674M798.5 195.7390894265015V206.33898791266077M799.5 197.24455590581834V208.73580803372542M800.5 195.7918563639739V207.90781112976128M801.5 195.76771149490472V207.88966549748258M802.5 197.27857720343638V208.7363803307447M803.5 195.70863082604427V206.1702071289213M804.5 198.31419368475355V208.75264974149704M805.5 178.80145121271082V206.81620223560833M806.5 196.86752641805043V208.74235752737562M807.5 195.92172398160926V208.15594613198098M808.5 195.65923794400453V207.65953244122488M809.5 197.5196094911746V208.70557292908765M810.5 195.63736171263517V206.62094880875227M811.5 196.80518085533785V208.68867254871412M812.5 196.02385809055272V208.26988255376145M813.5 195.59345515685553V207.50566770544037M814.5 197.6825520025897V208.68704478091334M815.5 195.57589833718166V205.84856566323685M816.5 197.77390800180336V208.66046019079528M817.5 195.57906446191987V207.29203524880896M818.5 196.56621805491898V208.60774207182396M819.5 196.24792289960504V208.4153510870804M820.5 195.572782819815V207.23081281295504M821.5 197.94306423200973V208.57524395896974M822.5 195.54534904855657V207.05054873874968M823.5 196.40342586887604V208.55498774408323M824.5 183.92700972577234V208.5416889127214M825.5 195.54446759057203V207.08222675810407M826.5 198.06413337814547V208.57716230570438M827.5 195.56764028023738V206.2306626500008M828.5 197.247806722856V208.58695445039777M829.5 195.57694405413167V207.68382185748365M830.5 196.20429035326063V208.39852097523308M831.5 196.5932241869864V208.63358080928873M832.5 195.56638410735164V206.81822189418273M833.5 197.7196888796035V208.6800944591144M834.5 195.58226089946015V207.47449360621889M835.5 196.05642458129842V208.30762088324366M836.5 196.75118450217155V208.70038756459536M837.5 195.62455669627428V206.66316350918027M838.5 198.37190558828334V208.69441614704198M839.5 195.65006667440812V206.75907297669764M840.5 196.77937404253552V208.72231892990862M841.5 195.65586824373378V207.96986577386951M842.5 180.66229005677525V208.11471600906995M843.5 196.99507861459725V208.75270921139153M844.5 195.68767596605932V206.41219414904626M845.5 197.30530096563774V208.75654813613207M846.5 195.7454181543014V207.86088709659336M847.5 195.80007119858894V207.9640471977314M848.5 197.19203644225473V208.73384801899581M849.5 195.77017003864316V206.26634206390275M850.5 197.85763708007715V208.742985500796M851.5 195.71379167573554V207.26433306657944M852.5 196.39591595433313V208.75655971068298M853.5 195.85640920130567V208.13566604278233M854.5 195.67659983073494V207.75426632274412M855.5 197.42262393376163V208.74356821939548M856.5 195.65366174455744V206.51533287140222M857.5 196.89639141622328V208.7040813092396M858.5 195.9903976246062V208.1798840534735M859.5 195.63936029938668V207.56777532952597M860.5 180.01674576884375V208.69444285431203M861.5 195.59815481012637V206.1207833812065M862.5 197.33908355718515V208.69142058177917M863.5 195.57980191967317V207.7231286110423M864.5 196.11908374465546V208.66213574435014M865.5 196.1635064881714V208.38861310081572M866.5 195.57302219610537V207.33710564931434M867.5 197.84380427095306V208.60671416262227M868.5 195.5743147553381V206.95013950080002M869.5 196.49567654662016V208.57832017979658" stroke="#24694b" stroke-width="1.3"></path><path d="M532.5 34.363636363636374V207.15976460828193" stroke="#b63314" stroke-width="4" data-peak="610791"></path><g pointer-events="none"><line x1="532.5" y1="34.363636363636374" x2="532.5" y2="218" stroke="#b63314" stroke-dasharray="3 4" stroke-opacity="0.65"></line><circle cx="532.5" cy="34.363636363636374" r="5" stroke="#fffef9" stroke-width="1.75" fill="#b63314"></circle></g><text x="62" y="245">Frame 0</text><text x="870" y="245" text-anchor="end">1,048,575</text></svg><figcaption>The peak in this window is frame 610,791. Grey marks gaps. Select a column to zoom into its slowest frame.</figcaption></figure><div class="row control"><label class="slider">Zoom<input type="range" aria-label="Zoom" min="0" max="14" step="1" style="--position:0%" value="0"/><b>0</b></label><button type="button" class="btn">Go to peak</button><button type="button" class="btn secondary">Entire trace</button></div><div class="row control"><button type="button" class="btn secondary" disabled="">Earlier</button><button type="button" class="btn secondary" disabled="">Later</button><button type="button" class="btn secondary">Save visible bins</button></div><p class="explain">Indices start at zero. The chart keeps both extremes per column. A tie uses the first original frame.</p><details><summary>Use your own frame times</summary><label>Milliseconds, separated by commas or new lines<textarea rows="4" spellCheck="false" aria-label="Milliseconds, separated by commas or new lines" maxLength="32000">16, 17, 15, -, 16, 44, 18, 19, 16, 16</textarea></label><p class="explain">A dash or blank sample marks a gap. Leave out thousands separators.</p><div class="row control"><button type="button" class="btn secondary">Load trace</button><button type="button" class="btn secondary">Restore sample</button></div></details></div></div>
     <p class="reading">A segment tree stores the first index of each minimum and maximum. Missing samples have their own count. Every displayed column can refer back to the original frame, even when it represents thousands of measurements. </p>
+    <p class="small"><a href="../guide/tools.html#time-series">Try the step-by-step exercise</a> · <a href="../projects/workshop.zip" download>Get all workshop projects</a></p>
     <section class="tool-results">
-    <h2>Measured cost</h2>
-    <p>Map 262,144 signal samples to 768 pixel columns.</p>
-    <table><thead><tr><th scope="col">Median</th><th scope="col">Veyra</th><th scope="col">TypeScript</th></tr></thead>
-    <tbody><tr><th scope="row">Operation</th><td>93.0 µs<i style="width:100.00%" aria-hidden="true"></i></td><td>85.0 µs<i style="width:91.39%" aria-hidden="true"></i></td></tr><tr><th scope="row">Build index</th><td>4.99 ms<i style="width:100.00%" aria-hidden="true"></i></td><td>3.57 ms<i style="width:71.67%" aria-hidden="true"></i></td></tr></tbody></table>
-    <p class="note">Each row has its own scale. This operation used a 8.13 MiB Wasm memory. Host allocations and browser rendering are outside that figure.</p>
+    <h2>No clear winner per operation</h2>
+    <p>Map 262,144 signal samples to 768 pixel columns. The gap was small or the lead changed between rounds.</p>
+    <table><thead><tr><th scope="col">Median time</th><th scope="col">Veyra</th><th scope="col">TypeScript</th></tr></thead>
+    <tbody><tr><th scope="row">Operation</th><td>103.2 µs<i style="width:100.00%" aria-hidden="true"></i></td><td>93.65 µs<i style="width:90.78%" aria-hidden="true"></i></td></tr><tr><th scope="row">Build index</th><td>5.136 ms<i style="width:100.00%" aria-hidden="true"></i></td><td class="faster">3.535 ms<i style="width:68.83%" aria-hidden="true"></i></td></tr></tbody></table>
+    <p><b>Building the index</b> · TypeScript was 1.45× faster. TypeScript took less time in 21 of 21 rounds.</p>
+    <p class="note">Shorter is faster. Compare bars within one row. 1,000 microseconds (µs) make one millisecond. The Veyra module reserved 8.13 MiB of linear memory. This excludes the host and the browser.</p>
     <details><summary>Inputs and verification</summary>
       <p>Both versions build a segment tree. The TypeScript version reuses the supplied power-of-two input. Veyra validates and copies it.</p><p><strong>Checked before and after timing</strong><br>All minimum and maximum indices and gap counts in eight viewports.</p>
-      <p>We timed the public package API and an independent TypeScript function on identical data. Both ran in Node v25.9.0 on Apple M3 Pro. Order alternated across 21 rounds with 128 calls per batch. Module loading and the page interface are outside the timer.</p>
-      <p><a href="../benchmarks/workshop.json" download>Ten reports (.json)</a> · <a href="https://github.com/veyra-lang/labs/tree/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/bench/workshop">Read both tests</a></p>
+      <p>We timed the public package API of Veyra 0.2.0 and an independent TypeScript function on identical data. Both ran in Node v25.9.0 on Apple M3 Pro. Order alternated across 21 rounds. Each operation batch had 64 calls. Each index batch had 2 calls. Module loading and the page interface are outside the timer.</p>
+      <p>We name a leader only if the median difference is at least 5% of the longer time and at least three quarters of the paired rounds agree. The multiplier divides the longer median by the shorter one.</p>
+      <p><a href="../benchmarks/workshop.json" download>All ten measurements (.json)</a> · <a href="https://github.com/veyra-lang/labs/tree/main/bench/workshop">Read both tests</a></p>
     </details>
   </section>
     <div class="code">
@@ -491,19 +1210,19 @@ samples.<span class="lit-call">range</span>()   <span class="lit-comment">// max
 samples.<span class="lit-call">window</span>(<span class="lit-value">2</span>) <span class="lit-comment">// two columns with original peak indices</span></code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>Veyra source · series.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// A segment tree of extrema indices. -1 denotes a gap. Each plotted</span>
 <span class="lit-comment">// column carries the number of missing samples and the exact peak offsets.</span>
-<span class="lit-keyword" data-v="const">const</span> CAP = <span class="lit-value">1024</span>
-<span class="lit-keyword" data-v="const">const</span> BINS = <span class="lit-value">1024</span>
+<span class="lit-keyword" data-v="const" data-context="CAP">const</span> <span data-v="const" data-context="CAP">CAP</span> = <span class="lit-value">1024</span>
+<span class="lit-keyword" data-v="const" data-context="BINS">const</span> <span data-v="const" data-context="BINS">BINS</span> = <span class="lit-value">1024</span>
 
-<span class="lit-keyword" data-v="buffer">buffer</span> value: <span class="lit-type" data-v="double">double</span>[CAP]
+<span class="lit-keyword" data-v="buffer" data-context="value">buffer</span> <span data-v="buffer" data-context="value">value</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="CAP">CAP</span>]
 
-<span class="lit-keyword" data-v="field">field</span> tree[CAP * <span class="lit-value">2</span>] { lo: <span class="lit-type" data-v="int">int</span>, hi: <span class="lit-type" data-v="int">int</span>, gaps: <span class="lit-type" data-v="int">int</span> }
-<span class="lit-keyword" data-v="field">field</span> bins[BINS] { lo: <span class="lit-type" data-v="int">int</span>, hi: <span class="lit-type" data-v="int">int</span>, gaps: <span class="lit-type" data-v="int">int</span> }
+<span class="lit-keyword" data-v="field" data-context="tree">field</span> <span data-v="field" data-context="tree">tree</span>[<span data-v="const" data-context="CAP">CAP</span> * <span class="lit-value">2</span>] { <span data-v="field.column" data-context="tree.lo · int">lo</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="tree.hi · int">hi</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="tree.gaps · int">gaps</span>: <span class="lit-type" data-v="int">int</span> }
+<span class="lit-keyword" data-v="field" data-context="bins">field</span> <span data-v="field" data-context="bins">bins</span>[<span data-v="const" data-context="BINS">BINS</span>] { <span data-v="field.column" data-context="bins.lo · int">lo</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="bins.hi · int">hi</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="bins.gaps · int">gaps</span>: <span class="lit-type" data-v="int">int</span> }
 
-<span class="lit-keyword" data-v="state">state</span> size = <span class="lit-value">0</span>
-<span class="lit-keyword" data-v="state">state</span> root = <span class="lit-value">0</span>
-<span class="lit-keyword" data-v="state">state</span> low = -<span class="lit-value">1</span>
-<span class="lit-keyword" data-v="state">state</span> high = -<span class="lit-value">1</span>
-<span class="lit-keyword" data-v="state">state</span> missing = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="size">state</span> <span data-v="state" data-context="size">size</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="root">state</span> <span data-v="state" data-context="root">root</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="low">state</span> <span data-v="state" data-context="low">low</span> = -<span class="lit-value">1</span>
+<span class="lit-keyword" data-v="state" data-context="high">state</span> <span data-v="state" data-context="high">high</span> = -<span class="lit-value">1</span>
+<span class="lit-keyword" data-v="state" data-context="missing">state</span> <span data-v="state" data-context="missing">missing</span> = <span class="lit-value">0</span>
 
 <span class="lit-keyword" data-v="fn" data-context="lower(a: int, b: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="lower(a: int, b: int) → int">lower</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
     <span class="lit-keyword" data-v="if">if</span> a &lt; <span class="lit-value">0</span> {
@@ -512,10 +1231,10 @@ samples.<span class="lit-call">window</span>(<span class="lit-value">2</span>) <
     <span class="lit-keyword" data-v="if">if</span> b &lt; <span class="lit-value">0</span> {
         <span class="lit-keyword" data-v="return">return</span> a
     }
-    <span class="lit-keyword" data-v="if">if</span> value[a] == value[b] {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="buffer" data-context="value">value</span>[a] == <span data-v="buffer" data-context="value">value</span>[b] {
         <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="min">min</span>(a, b)
     }
-    <span class="lit-keyword" data-v="return">return</span> value[a] &lt; value[b] ? a : b
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="buffer" data-context="value">value</span>[a] &lt; <span data-v="buffer" data-context="value">value</span>[b] ? a : b
 }
 
 <span class="lit-keyword" data-v="fn" data-context="upper(a: int, b: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="upper(a: int, b: int) → int">upper</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
@@ -525,45 +1244,45 @@ samples.<span class="lit-call">window</span>(<span class="lit-value">2</span>) <
     <span class="lit-keyword" data-v="if">if</span> b &lt; <span class="lit-value">0</span> {
         <span class="lit-keyword" data-v="return">return</span> a
     }
-    <span class="lit-keyword" data-v="if">if</span> value[a] == value[b] {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="buffer" data-context="value">value</span>[a] == <span data-v="buffer" data-context="value">value</span>[b] {
         <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="min">min</span>(a, b)
     }
-    <span class="lit-keyword" data-v="return">return</span> value[a] &gt; value[b] ? a : b
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="buffer" data-context="value">value</span>[a] &gt; <span data-v="buffer" data-context="value">value</span>[b] ? a : b
 }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="build(n: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="build(n: int) → void">build</span>(n: <span class="lit-type" data-v="int">int</span>) {
-    size = n
-    root = <span class="lit-value">1</span>
-    <span class="lit-keyword" data-v="while">while</span> root &lt; n {
-        root *= <span class="lit-value">2</span>
+    <span data-v="state" data-context="size">size</span> = n
+    <span data-v="state" data-context="root">root</span> = <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="while">while</span> <span data-v="state" data-context="root">root</span> &lt; n {
+        <span data-v="state" data-context="root">root</span> *= <span class="lit-value">2</span>
     }
-    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>root {
-        <span class="lit-keyword" data-v="let">let</span> valid = i &lt; n &amp;&amp; value[i] == value[i]
-        tree[root + i].lo = valid ? i : -<span class="lit-value">1</span>
-        tree[root + i].hi = tree[root + i].lo
-        tree[root + i].gaps = valid ? <span class="lit-value">0</span> : <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="root">root</span> {
+        <span class="lit-keyword" data-v="let">let</span> valid = i &lt; n &amp;&amp; <span data-v="buffer" data-context="value">value</span>[i] == <span data-v="buffer" data-context="value">value</span>[i]
+        <span data-v="field" data-context="tree">tree</span>[<span data-v="state" data-context="root">root</span> + i].<span data-v="field.column" data-context="tree.lo · int">lo</span> = valid ? i : -<span class="lit-value">1</span>
+        <span data-v="field" data-context="tree">tree</span>[<span data-v="state" data-context="root">root</span> + i].<span data-v="field.column" data-context="tree.hi · int">hi</span> = <span data-v="field" data-context="tree">tree</span>[<span data-v="state" data-context="root">root</span> + i].<span data-v="field.column" data-context="tree.lo · int">lo</span>
+        <span data-v="field" data-context="tree">tree</span>[<span data-v="state" data-context="root">root</span> + i].<span data-v="field.column" data-context="tree.gaps · int">gaps</span> = valid ? <span class="lit-value">0</span> : <span class="lit-value">1</span>
     }
-    <span class="lit-keyword" data-v="var">var</span> i = root - <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="var">var</span> i = <span data-v="state" data-context="root">root</span> - <span class="lit-value">1</span>
     <span class="lit-keyword" data-v="while">while</span> i &gt; <span class="lit-value">0</span> {
-        tree[i].lo = <span class="lit-call" data-v="fn" data-context="lower(a: int, b: int) → int">lower</span>(tree[i * <span class="lit-value">2</span>].lo, tree[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].lo)
-        tree[i].hi = <span class="lit-call" data-v="fn" data-context="upper(a: int, b: int) → int">upper</span>(tree[i * <span class="lit-value">2</span>].hi, tree[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].hi)
-        tree[i].gaps = tree[i * <span class="lit-value">2</span>].gaps + tree[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].gaps
+        <span data-v="field" data-context="tree">tree</span>[i].<span data-v="field.column" data-context="tree.lo · int">lo</span> = <span class="lit-call" data-v="fn" data-context="lower(a: int, b: int) → int">lower</span>(<span data-v="field" data-context="tree">tree</span>[i * <span class="lit-value">2</span>].<span data-v="field.column" data-context="tree.lo · int">lo</span>, <span data-v="field" data-context="tree">tree</span>[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].<span data-v="field.column" data-context="tree.lo · int">lo</span>)
+        <span data-v="field" data-context="tree">tree</span>[i].<span data-v="field.column" data-context="tree.hi · int">hi</span> = <span class="lit-call" data-v="fn" data-context="upper(a: int, b: int) → int">upper</span>(<span data-v="field" data-context="tree">tree</span>[i * <span class="lit-value">2</span>].<span data-v="field.column" data-context="tree.hi · int">hi</span>, <span data-v="field" data-context="tree">tree</span>[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].<span data-v="field.column" data-context="tree.hi · int">hi</span>)
+        <span data-v="field" data-context="tree">tree</span>[i].<span data-v="field.column" data-context="tree.gaps · int">gaps</span> = <span data-v="field" data-context="tree">tree</span>[i * <span class="lit-value">2</span>].<span data-v="field.column" data-context="tree.gaps · int">gaps</span> + <span data-v="field" data-context="tree">tree</span>[i * <span class="lit-value">2</span> + <span class="lit-value">1</span>].<span data-v="field.column" data-context="tree.gaps · int">gaps</span>
         i -= <span class="lit-value">1</span>
     }
 }
 
 <span class="lit-keyword" data-v="fn" data-context="include(i: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="include(i: int) → void">include</span>(i: <span class="lit-type" data-v="int">int</span>) {
-    low = <span class="lit-call" data-v="fn" data-context="lower(a: int, b: int) → int">lower</span>(low, tree[i].lo)
-    high = <span class="lit-call" data-v="fn" data-context="upper(a: int, b: int) → int">upper</span>(high, tree[i].hi)
-    missing += tree[i].gaps
+    <span data-v="state" data-context="low">low</span> = <span class="lit-call" data-v="fn" data-context="lower(a: int, b: int) → int">lower</span>(<span data-v="state" data-context="low">low</span>, <span data-v="field" data-context="tree">tree</span>[i].<span data-v="field.column" data-context="tree.lo · int">lo</span>)
+    <span data-v="state" data-context="high">high</span> = <span class="lit-call" data-v="fn" data-context="upper(a: int, b: int) → int">upper</span>(<span data-v="state" data-context="high">high</span>, <span data-v="field" data-context="tree">tree</span>[i].<span data-v="field.column" data-context="tree.hi · int">hi</span>)
+    <span data-v="state" data-context="missing">missing</span> += <span data-v="field" data-context="tree">tree</span>[i].<span data-v="field.column" data-context="tree.gaps · int">gaps</span>
 }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="range(start: int, end: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="range(start: int, end: int) → void">range</span>(start: <span class="lit-type" data-v="int">int</span>, end: <span class="lit-type" data-v="int">int</span>) {
-    <span class="lit-keyword" data-v="var">var</span> i = root + start
-    <span class="lit-keyword" data-v="var">var</span> j = root + end
-    low = -<span class="lit-value">1</span>
-    high = -<span class="lit-value">1</span>
-    missing = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="var">var</span> i = <span data-v="state" data-context="root">root</span> + start
+    <span class="lit-keyword" data-v="var">var</span> j = <span data-v="state" data-context="root">root</span> + end
+    <span data-v="state" data-context="low">low</span> = -<span class="lit-value">1</span>
+    <span data-v="state" data-context="high">high</span> = -<span class="lit-value">1</span>
+    <span data-v="state" data-context="missing">missing</span> = <span class="lit-value">0</span>
     <span class="lit-keyword" data-v="while">while</span> i &lt; j {
         <span class="lit-keyword" data-v="if">if</span> (i &amp; <span class="lit-value">1</span>) != <span class="lit-value">0</span> {
             <span class="lit-call" data-v="fn" data-context="include(i: int) → void">include</span>(i)
@@ -583,19 +1302,19 @@ samples.<span class="lit-call">window</span>(<span class="lit-value">2</span>) <
     <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>width {
         <span class="lit-call" data-v="fn" data-context="range(start: int, end: int) → void">range</span>(start + <span class="lit-type" data-v="int">int</span>(<span class="lit-call" data-v="floor">floor</span>(<span class="lit-type" data-v="double">double</span>(i) * delta)), i == width -
                 <span class="lit-value">1</span> ? end : start + <span class="lit-type" data-v="int">int</span>(<span class="lit-call" data-v="floor">floor</span>(<span class="lit-type" data-v="double">double</span>(i + <span class="lit-value">1</span>) * delta)))
-        bins[i].lo = low
-        bins[i].hi = high
-        bins[i].gaps = missing
+        <span data-v="field" data-context="bins">bins</span>[i].<span data-v="field.column" data-context="bins.lo · int">lo</span> = <span data-v="state" data-context="low">low</span>
+        <span data-v="field" data-context="bins">bins</span>[i].<span data-v="field.column" data-context="bins.hi · int">hi</span> = <span data-v="state" data-context="high">high</span>
+        <span data-v="field" data-context="bins">bins</span>[i].<span data-v="field.column" data-context="bins.gaps · int">gaps</span> = <span data-v="state" data-context="missing">missing</span>
     }
 }</code></pre></div></details>
-      <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install https:<span class="lit-comment">//veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-tools-0.1.3.tgz</span></code></pre></div>
-      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/labs/tree/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/packages/tools">Package sources</a> · <a href="../downloads/veyra-0.1.3-packages.zip">npm archives (.zip)</a></p></details>
+      <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools@<span class="lit-value">0.2</span>.<span class="lit-value">0</span></code></pre></div>
+      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/labs/tree/main/packages/tools">Package sources</a> · <a href="../install/index.html#tools">Choose npm packages</a></p></details>
     </div>
     <div class="journey"><a href="../guide/react.html">React integration</a><a href="graph.html">Dependency map</a></div>
     <p class="small sub" style="margin-top:25px"><a href="THIRD_PARTY.txt">Third-party notices</a></p>
     </article></div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -637,4 +1356,4 @@ samples.<span class="lit-call">window</span>(<span class="lit-value">2</span>) <
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

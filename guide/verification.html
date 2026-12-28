@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Release checks · Guide · Veyra</title><meta name="description" content="Recorded results for the compiler, packages, browsers, memory and networking."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/verification.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Release checks · Guide · Veyra"><meta property="og:description" content="Recorded results for the compiler, packages, browsers, memory and networking."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,7 +386,384 @@
     font-size: 12px;
   }
 }
-</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
@@ -382,8 +772,8 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" aria-current="page">Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="preview-verification">Preview verification</h1><p>This is a record of the 23 December 2026 run on one Apple M3 Pro. A result here covers the named input and platform. Check <a href="capabilities.html">the adoption guide</a> before choosing a component for an application.</p>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" aria-current="page">Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="preview-verification">Preview verification</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../benchmarks/index.html" data-guide-demo aria-haspopup="dialog">Repeat a measurement</a></div><p>This is a record of the 23 to 28 December 2026 runs on one Apple M3 Pro. A result here covers the named input and platform. Check <a href="capabilities.html">the adoption guide</a> before choosing a component for an application.</p>
 <h2 id="try-a-claim">Try a claim</h2><div class="wide-table" tabindex="0"><table>
 <thead>
 <tr>
@@ -412,20 +802,30 @@
 <td>Compare <a href="../benchmarks/dom.html">nine list operations</a>. The independent renderer implements a smaller feature set, described in the <a href="react.html">React guide</a>.</td>
 </tr>
 </tbody></table>
-</div><h2 id="compilation-and-execution">Compilation and execution</h2><p>The test suite passed 134 cases, including cross-backend numerical checks, packet validation, voxel meshing, invalid inputs, debugging and rollback. The documentation harness compiled and ran 43 Veyra listings in both debug and release configurations. All three landing-page tasks returned matching results in Veyra, Rust, C++, Go, TypeScript and Python.</p>
-<p>The independent atlas verifier recomputed 480 reference outputs and checked 25,200 measured batches, their medians and the paired Rust intervals. See <a href="performance.html">the method</a> and <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/bench/atlas/verify.py">the verification script</a>. Each demo&#39;s case study reports the time for a particular operation with and without Veyra optimisations. In this run the optimised median was lower in 18 of 23 workloads. The five slower workloads are included in <a href="../case/evidence.json">the evidence file</a>.</p>
-<p>The <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/typescript.json">TypeScript fixture corpus</a> contains 191 in-scope programs. The small checker agreed on acceptance and rejection with TypeScript 5.9.3 and 7.1.2 on this corpus. Seven additional examples exercise unsupported features. The comparison does not imply matching diagnostics or complete TypeScript semantics.</p>
+</div><h2 id="compilation-and-execution">Compilation and execution</h2><p>The test suite passed 925 cases, including cross-backend numerical checks, packet validation, voxel meshing, invalid inputs, debugging and rollback. The documentation harness compiled and ran 81 Veyra listings in both debug and release configurations. All ten <a href="https://github.com/veyra-lang/labs/tree/main/examples/tour">side-by-side programs</a> returned matching headline results in Veyra, Rust, C++, Go, TypeScript and Python. The checks compare answers rather than runtime. The neural network uses single precision in Veyra and several of the examples use double precision elsewhere. The shared result is the number of correct predictions.</p>
+<p>The independent atlas verifier recomputed 480 reference outputs and checked 120,960 measured batches, their medians and the paired intervals for Rust and the earlier compiler. See <a href="performance.html">the method</a> and <a href="https://github.com/veyra-lang/labs/blob/main/bench/atlas/verify.py">the verification script</a>. Each demo&#39;s case study reports the time for a particular operation with and without Veyra optimisations. In this run the optimised median was lower in 19 of 32 workloads. The 13 slower workloads are included in <a href="../case/evidence.json">the evidence file</a>.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/windows.json">Windows driver</a> passed 91 checks on each of ARM64 and x86-64 under Wine. Both tested binaries rebuilt the compiler from the initial C sources using LLVM-MinGW. These tests do not establish native Windows performance or validate installation on a physical Windows computer.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/tools/godot-test.mjs">Godot integration check</a> imported and exported seven projects under Godot 4.8 on macOS ARM64. One called a Veyra function from GDScript. The other six completed a game from a Studio recording. The <a href="../benchmarks/godot.html">separate timing study</a> covers eight operations, four input sets and 504 timed batches. Those results cover only the named calculations inside a release build.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/portability.json">Linux runs</a> used a fresh Alpine ARM64 guest on Apple Silicon. ARM64 ran directly in the guest and the x86-64 build ran there under QEMU user-mode emulation. Each standalone compiler rebuilt itself and the 120-task suite as byte-identical Wasm. Each set of native Linux executables checked 480 atlas outputs, a list of 100,000 integers, a mesh with 7,328 triangles, 2,568 digits of 1000 factorial and eleven saved games. The Linux tests were correctness checks with no timing claims.</p>
+<p>The <a href="compilation.html">compilation study</a> measured initial builds, unchanged builds and edits for three projects on two targets. The native Veyra executable had lower median build times than rustc in all 18 comparisons against a standard Rust build on this machine. Both reported browser interfaces use the same Veyra implementation. The experiment also checked 738 local outputs, 246,480 browser outputs and <a href="../benchmarks/compiler-corpus.json">the compilation corpus</a>. Read the <a href="../benchmarks/compilation.json">raw samples</a> before extrapolating to another project or computer.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/typescript.json">TypeScript fixture corpus</a> contains 448 in-scope programs. The small checker agreed on acceptance and rejection with TypeScript 5.9.3 and 7.1.2 on this corpus. Another 21 examples exercise unsupported features. The comparison does not imply matching diagnostics or complete TypeScript semantics.</p>
 <h2 id="browsers-and-devices">Browsers and devices</h2><p>The documentation, benchmark, workshop, motion and playground checks ran in Chromium 147 and WebKit 26.4. They included 1,440- and 390-pixel layouts, keyboard interaction, static workshop markup with scripting disabled and automated accessibility checks on the site pages in Chromium. The games and tools had separate interaction tests. The main flight test completed 24 gates in each engine.</p>
-<p>The <a href="../benchmarks/dom.html">keyed-list run</a> compares the original 0.1.1 renderer, the 0.1.2 JSX and fixed-template paths, production React DOM and two direct TypeScript variants. The harness verifies retained element identity and layout after every batch. Separate <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/tools/lib/dom-fixture.mjs">browser tests</a> covered parent and child effects, grouped keys, invalid updates, focus, selection, a Veyra score buffer and unmounting in Chromium, Firefox and WebKit.</p>
-<p>The <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/compute-chromium.json">WebGPU run</a> compared seven kernels against WebAssembly in Chromium on Metal. The largest absolute difference was about 0.000122. The largest error divided by the greater of one and the magnitude of the reference value was below 0.00000045. This WebKit instance had no WebGPU adapter. Its <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/compute-webkit.json">automatic fallback</a> selected Wasm and produced identical values on all five inputs.</p>
-<p>The <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/loopback.json">transport run</a> used 36 verified replies each for TCP, UDP, WebSocket and HTTP over the loopback interface. Chromium and WebKit each returned 32 ordered and 32 unordered packets through real RTC data channels using the test-only local relay. Direct peer negotiation timed out on this setup. MessageChannel is a separate in-page mode. See the <a href="network.html">network chapter</a> for reproduction.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/visitor.json">visitor run</a> covered 53 paths twice in Chromium, at 1,440 × 900 with a mouse and keyboard and 320 × 568 with emulated touch. It reached 14 game endings, checked 18 tools, played all six Studio projects and checked the workshop and networking paths. The 106 successful paths include 232 downloads. In-game assistance was allowed. It included route guidance in the maze, bridge hints and slower cues in Silk. Reproduce the run with <a href="https://github.com/veyra-lang/labs/blob/main/tools/jury-paths.mjs">the browser driver</a> and the <a href="https://github.com/veyra-lang/labs/blob/main/tools/jury-report.mjs">report checker</a>.</p>
+<p>A separate <a href="https://github.com/veyra-lang/labs/blob/main/tools/studio-stage-native-test.mjs">stage test</a> checked every tick of four stages, including one with an imported GLB and PNG. The 1,438 frames covered 23,084 object positions and 5,507 events. The Metal test saved twelve PNGs and four compact recordings. It rejected a truncated mesh and a recording with an incorrect final score.</p>
+<p>Three native Mac games, Five sparks, Prism Foundry room 9 and Tidepost, reached the same ending as the browser version. The <a href="https://github.com/veyra-lang/labs/blob/main/tools/studio-desktop-test.mjs">desktop test</a> checked 1,360,557 numbers across 1,124 frames, including drawing properties, visible events and hidden observations. The compact recordings returned to Chromium and WebKit through the editor&#39;s file picker. In all twelve combinations of game, browser and mouse or emulated touch, the saved inputs and final values matched. These tests cover the board data. The Mac and browser renderers can draw text and lighting differently.</p>
+<p>The <a href="../benchmarks/frames.html">game profiles</a> measure six recordings separately from the interactive editor. The native apps checked 30 final states across five passes, totalling 4,400 timing samples. A separate render produced 880 frame images. The videos contain only this picture sequence.</p>
+<p>The <a href="../benchmarks/game-drawing.json">separate draw comparison</a> alternated builds with and without retained art on the same recorded inputs. The median of per-tick median draw times fell from 12.04 to 7.25 ms for Tidepost, 9.42 to 1.73 ms for Prism Foundry and 1.28 to 0.16 ms for Five sparks. The peak retained image and shape data for these builds was 2,319,392, 2,356,480 and 1,018,880 bytes respectively. This is a tradeoff between memory and drawing time. A <a href="https://github.com/veyra-lang/labs/blob/main/tools/studio-paint-test.mjs">comparison of 622 renders</a> included fractional scaling, high resolution, reduced motion and rewind. The largest channel difference was 4 on a scale of 0 to 255.</p>
+<p>The <a href="studio-app.html#reproduce-the-editor-check">Mac editor test</a> opened a code draft after a process restart and built two games in an isolated WebKit profile. Each game replayed one recorded tick. The automated test supplied the output filenames and did not interact with Finder&#39;s save panel.</p>
+<p>The <a href="../benchmarks/dom.html">keyed-list run</a> compares Veyra JSX 0.1.3 and 0.2.0, fixed-template rows, production React DOM and two direct TypeScript variants. The separate <a href="https://github.com/veyra-lang/labs/blob/main/results/dom-editor-0.2.0.json">editor exercise</a> covers 55,296 changes of input, including checks that a neighbouring chart stays mounted. The harness verifies retained element identity and layout after every batch. Separate <a href="https://github.com/veyra-lang/labs/blob/main/tools/lib/dom-fixture.mjs">browser tests</a> covered parent and child effects, grouped keys, invalid updates, focus, selection, a Veyra score buffer and unmounting in Chromium, Firefox and WebKit.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/compute-chromium.json">WebGPU run</a> compared seven kernels against WebAssembly in Chromium on Metal. The largest absolute difference was about 0.000122. The largest error divided by the greater of one and the magnitude of the reference value was below 0.00000028. Each browser checked 601,232 output values and a separate update after linear memory growth. This WebKit instance had no WebGPU adapter. Its <a href="https://github.com/veyra-lang/labs/blob/main/results/compute-webkit.json">automatic fallback</a> selected Wasm and produced identical values on all seven inputs.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/loopback.json">transport run</a> used 36 verified replies each for TCP, UDP, WebSocket and HTTP over the loopback interface. Chromium and WebKit each returned 32 ordered and 32 unordered packets through real RTC data channels using the test-only local relay. Direct peer negotiation timed out on this setup. MessageChannel is a separate in-page mode. See the <a href="network.html">network chapter</a> for reproduction.</p>
 <p>These were desktop browser engines and emulated viewport sizes. They do not establish device battery use, touch behaviour on a physical phone, screen reader compatibility or frame rates on other GPUs.</p>
 <h2 id="memory-and-security">Memory and security</h2><ul>
-<li><a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/memory.json">Node memory measurements</a> cover ten stress workloads. The net change in the <code>arrayBuffers</code> counter after explicit garbage collection was zero in each. The largest positive resident memory delta was 1,245,184 bytes. Both observations are specific to this run.</li>
-<li>The <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/dom-memory.json">renderer reachability test</a> retained references to three closed lists of 65,536 rows and a stale state setter. After explicit collection, none of the three private Wasm buffers (1,966,080 bytes each) or the 4 MiB state value remained reachable through the weak references. This Node test uses a minimal host. It excludes shared small-list workspaces, DOM engine allocations and process memory.</li>
-<li><a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/native-memory.json">macOS leaks</a> reported zero leaked bytes at exit for 1,000 sequential instances. Each instance had 1,080,641 bytes of declared arrays. The program created, used, reset and freed every state.</li>
-<li><a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/sanitizers.json">Clang 21 instrumentation</a> covered 480 native reference outputs, both single- and double-precision column paths, recovery after traps and eight sample programs. AddressSanitizer and UndefinedBehaviorSanitizer reported no failures in those checks. The exit-time leak test ran separately.</li>
-<li>npm reported no known advisories for the development tree and a separate consumer installation at the time of the check. The package builder restricted the file list and disabled lifecycle scripts. Six local archives passed installation, import, declaration generation and build checks. The <a href="../downloads/veyra-0.1.3-manifest.json">release manifest</a> lists their exact contents and integrity data.</li>
+<li><a href="https://github.com/veyra-lang/labs/blob/main/results/memory.json">Node memory measurements</a> cover thirteen stress workloads. The net change in the <code>arrayBuffers</code> counter after explicit garbage collection was zero in each. The largest positive resident memory delta was 2,506,752 bytes. Both observations are specific to this run.</li>
+<li>The <a href="https://github.com/veyra-lang/labs/blob/main/results/dom-memory-0.2.0.json">renderer reachability test</a> held references to unmounted lists of 65,536 rows and old state dispatchers. It also checked a failed mount and cleanup that threw an error. After explicit collection, none of the three private Wasm buffers (1,966,080 bytes each) or the 4 MiB state value remained reachable through the weak references. For the additional container and payload pairs, the recorded test waited for three observations separated by at least 25 milliseconds. Earlier development runs sometimes kept references through the first observation. This Node test uses a minimal host. It excludes shared small-list workspaces, DOM engine allocations and process memory.</li>
+<li><a href="https://github.com/veyra-lang/labs/blob/main/results/native-memory.json">macOS leaks</a> reported zero leaked bytes at exit for 1,000 sequential instances. Each instance had 1,080,641 bytes of fixed arrays and two growable collections. The test checked that reset released the list and text buffers. It grew them again before freeing each instance.</li>
+<li><a href="https://github.com/veyra-lang/labs/blob/main/results/sanitizers.json">Clang 21 instrumentation</a> covered 480 native reference outputs, both single- and double-precision column paths, recovery after traps and twelve sample programs. AddressSanitizer and UndefinedBehaviorSanitizer reported no failures in those checks. The exit-time leak test ran separately.</li>
+<li>npm reported no known advisories for the development tree and a separate consumer installation at the time of the check. The package builder restricted the file list and disabled lifecycle scripts. Twelve local archives passed installation, import, declaration generation and build checks. Run <code>npm run build:kit</code> to inspect file lists and integrity data in <code>dist/npm/manifest.json</code>. A public release also requires a clean registry install.</li>
 </ul>
 <p>The review also corrected numerical stability at large logits, premature completion of sampled tests, state recovery after interrupted voxel loads, NodeNext declarations, stale network controls after pausing and the order of benchmark candidates. The <a href="security.html">security chapter</a> describes the remaining trust boundaries. These finite checks are not a guarantee of security, absence of leaks or future dependency safety.</p>
 
@@ -435,10 +835,18 @@
         </nav>
       </article>
       <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#try-a-claim">Try a claim</a><a href="#compilation-and-execution">Compilation and execution</a><a href="#browsers-and-devices">Browsers and devices</a><a href="#memory-and-security">Memory and security</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/verification.md">Read Markdown</a></aside>
-      </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+        <a href="../benchmarks/index.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Repeat a measurement</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/verification.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -480,4 +888,4 @@
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("AGFzbQEAAAABKQZgAX0BfWADfX19AX1gB399fX19fX0AYAN/f30AYAR/fX19AGACf30AAhcCBG1hdGgDY29zAAAEbWF0aANzaW4AAAMHBgEAAgMEBQUEAQEBAQYRAn0BQwAAAAALfQFDAAAAAAsHLwYGbWVtb3J5AgAFZGVwdGgDAARzaWRlAwEEcG9zZQAFBHRpbGUABgVvcmJpdAAHCrAQBjEBAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liIDIAOUQwAAQEBDAAAAQCADlJOUDwALOAECfSAAQwAAAACXQwAAgD+WIQFDAACAP0MAAIA/IAGTIgIgApRDAACAP0PNzDxAIAGUk5STDwALXQECfyAAQQJsIgdBCE8EQAALIAdBAnQgBSADEAAgAZQgAxABIAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgAxABIAGUIAMQACAClJIgBJSSOAIAC5IMBxB9AX8UfQN/An0CfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlBABlJKUIQggCSALlCEJCyAAQQNGBEAgA0O+n5o+kyAEQ39qvDyUk0OamRk/lRADIQwgB0MAAIA/IAyTQ01RpT+UkyEHIAggDJQhCCAJIAyUIQkLIABBBkYEQCADQ1yPQj4gBENvEgM9lJJD4XpUPyAEQwrXIz2UkhACIQ0gB0M1+g4/QwAAgD8gDZOUkyEHIAhDAACAP0NmZiZAQwAAgD8gDZMiJCAklJSSlCEIIAkgBUPbD8k/kxAAQwAA2EOUQwAAgD8gDZMiJSAllJSSIQkgCiAFQ9sPyT+TEAFDAADYQ5RDAACAPyANkyImICaUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyEOIAdDUHfWPkMAAIA/IA6TlJMhByAIIA6UIQggCkMAAIA/IA6TQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiEPQ7n85EBDAACAPyADkyInICeUlCEQIAcgEJIhB0MAAIA/IA+TQwAANEOUIRFDAACoQSAPlCARIAUgEJIQAJSSIQkgCiARQ4/C9T6UIAUgEJIQAZSSIQogCCAPlCEIIAUgEJIQASQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRIgB0MAAIA/IBKTQ60a5j+UkyEHIAggEpQhCAtBACETAkADQCATQQRODQECQCATISggKEEARgR9QwAAoMAFIChBAUYEfUMAAIDABSAoQQJGBH1DAABgQQVDAADgQAsLCyEUIBMhKSApQQBGBH1DAACgwAUgKUEBRgR9QwAAoMEFIClBAkYEfUMAAKjBBUMAAKDACwsLIRUgAEEARgRAIBMhKiAqQQBGBH1DAAAAAAUgKkEBRgR9Q83MzD0FICpBAkYEfUOPwnU+BUMK1yM+CwsLIRYgA0O4HoU9IASUkyAWk0P2KBw/lRADIRcgA0PNzMw9Q4cWWT0gBJSSQ/YoHD9DrkdhPSAElJIQAiEYIAUQACAUlCAFEAEgFZSTIRkgBRABIBSUIAUQACAVlJIhGkMAAAzEIBZDAABmRJSSIRtDAABowiAEQwAAWEKUkiATQQBGIBNBA0ZyBH1DAAAAQQVDAAAAwQuSIRwgE0ECbEECdCAbIitDAACoQUPNzJRAIBmUkiArkyAXlJI4AgAgE0ECbEEBakECdEMAAODBIBwiLEPNzJRAIBqUICyTIBiUkpJDAABwQUPbD0lAIBiUEAGUkzgCAAwBCyAAQQFGBEAgA0MK16M8Q4/C9T0gBJSSQ8P1KD9Dj8L1PSAElJIQAkOuR2E9Q9sPSUAgA0O4HgU/Q83MzD0gBJSSQ7pJTD9DzczMPSAElJIQApQQAZSSIR1DAACAPyAdkyABQQFGBH1D/CItwAVD/CItQAuUIR4gFUMAAKBAkiAeEAGUIR9DAACwQkMAALBCIB+TlSEgIBQgIJQhFCAVQwAAoECSIB4QAJQgIJRDAACgQCAdlJMhFSAeEAAkASAfJAAgEyAUIBUgBUMAAIA/IB2TQ2OCCj+Uk0PNzJRAQz0K1z5D4XoUPyAdlJKUQwAAqEEgHZRDAADgwRAEDAELIABBAkYEQCADQ4/C9T1DUrhePxACISEgEyEtIC1BAEYEfUMAAAAABSAtQQFGBH1DAAAQwQUgLUECRgR9Q83MmEEFQwAAAAALCwshIiATIS4gLkEARgR9QwAAAAAFIC5BAUYEfUMAAAzCBSAuQQJGBH1DAAAwwQVDAAAAAAsLCyEjICIiLyAUIC+TICGUkiEUICMiMCAVIDCTICGUkiEVCyATIBQgFSAHIAggCSAKEAQLIBNBAWohEwwACwsLsAEBA30gAEHPBWxBiQFqQdkAb7JDAACyQpUhBCABIARDFK7HPpRDhevRPiAEQwrXoz6UkhACIQVDAACAPyAFkyEGQQBBAnQgAiAGIAJDexSuP5QgBEMAAAA/k0MAAEpDlJKUkjgCAEEBQQJ0IAMgBkMAAJpCIARDAABLQ5SSlJMgBkPNzMw+lCADlJI4AgBBAkECdCAFOAIAQQNBAnQgBUPbD0lAlBABQwAA4ECUOAIAC54BAQV9IAFDAAAAAJdDAACAP5YhAkO5/ORAQwAAgD8gApMiBiAGlJQhAyAAskOSCgZAlCADkiEEQwAAgD8gAkPsUbg+Q8P1aD8QApNDAAA0Q5QhBUEAQQJ0QwAAqEEgAkPsUbg+Q8P1aD8QApQgBSAEEACUkjgCAEEBQQJ0QwAA4MFDj8L1PiAFlCAEEAGUkjgCAEECQQJ0IAQQATgCAAs=")</script></body></html>
+})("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")</script></body></html>

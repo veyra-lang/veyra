@@ -1,0 +1,78 @@
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <math.h>
+typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
+_Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
+#include <setjmp.h>
+typedef struct vy_state vy_state;
+typedef vy_state VState;
+struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
+_Alignas(16) I data0[4];
+#define a0 (ctx->data0)
+};
+static _Noreturn void stopped(VState *ctx,int n,int row,int col){
+ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+static _Noreturn void failed(VState *ctx,int n){
+if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
+#define stop(n) failed(ctx,n)
+static I checkedIndex(VState *ctx,I a,U n){if((U)a>=n)stop(1);return a;}
+static I quotient(VState *ctx,I a,I b){if(!b||(a==INT32_MIN&&b==-1))stop(2);return a/b;}
+static I remainderInt(VState *ctx,I a,I b){if(!b)stop(2);return b==-1?0:a%b;}
+#define indexOf(a,n) checkedIndex(ctx,a,n)
+#define divide(a,b) quotient(ctx,a,b)
+#define remain(a,b) remainderInt(ctx,a,b)
+#if defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
+static I toInt(D a){I x;__asm__("fcvtzs %w0,%d1":"=r"(x):"w"(a));return x;}
+#else
+static I toInt(D a){return isnan(a)?0:a>=2147483647.?INT32_MAX:a<=-2147483648.?INT32_MIN:(I)a;}
+#endif
+static I iabs(I a){return a<0?(I)(0u-(U)a):a;}
+static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}
+#ifndef __has_builtin
+#define __has_builtin(x) 0
+#endif
+#if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)
+static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}
+static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}
+#elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
+static D fLow(D a,D b){D c;__asm__("fmin %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static D fHigh(D a,D b){D c;__asm__("fmax %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+#else
+static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
+static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+#endif
+static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
+static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
+static I f0(VState *ctx,I v0);
+static I f0(VState *ctx,I v0){
+I v1;I v2;v2=0;v1=v2;
+I v3;I v4;I v5;v5=0;v3=v5;I v6;v6=4;v4=v6;for(;;){
+I v7;v7=v3>=v4;if(v7)break;
+{I v8;v8=0;I v9;v9=a0[v3];I v10;v10=(I)((U)v9-v0);I v11;v11=high(v8,v10);I v12;v12=(I)((U)v1+v11);v1=v12;
+}next1:;
+I v13;v13=1;I v14;v14=(I)((U)v3+v13);v3=v14;}
+
+return v1;
+stop(4);}
+static void releaseData(VState *ctx){
+}
+void vy_reset(VState *ctx){if(!ctx)return;releaseData(ctx);memset(ctx,0,sizeof(*ctx));
+}
+VState *vy_new(void){VState *ctx=calloc(1,sizeof *ctx);if(ctx)vy_reset(ctx);return ctx;}
+void vy_free(VState *ctx){if(ctx){releaseData(ctx);free(ctx);}}
+int vy_error_line(const VState *ctx){return ctx?ctx->line:0;}
+int vy_error_column(const VState *ctx){return ctx?ctx->column:0;}
+void *vy_buffer(VState *ctx,const char *name,size_t *bytes){
+if(bytes)*bytes=0;if(!ctx||!name)return NULL;
+if(!strcmp(name,"hits")){if(bytes)*bytes=sizeof(a0);return a0;}
+return NULL;}
+void *vy_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;
+return NULL;}
+int vy_call_apply(vy_state *ctx, int32_t v0, int32_t *out){
+if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
+if(!out)return 4;
+*out=f0(ctx,v0);return 0;}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042apply\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042apply\042,\042kind\042:\042native-direct-entry\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042hits\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:4,\042offset\042:0,\042bytes\042:16}],\042globals\042:[],\042footprint\042:{\042payload\042:16,\042alignment\042:0,\042pages\042:1,\042unused\042:65520,\042globals\042:0},\042functions\042:[{\042name\042:\042apply\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042armour\042,\042type\042:\042int\042}]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042apply\042,\042cName\042:\042vy_call_apply\042}]}}";}

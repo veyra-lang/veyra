@@ -1,0 +1,28 @@
+// Paraxial rays cross the axis 100 mm behind an ideal thin lens.
+buffer hits: double[33]
+
+view "Ray heights at the sensor in millimetres" = plot(hits)
+
+pub fn main(sensor: int = 89) -> double {
+    var sum = 0.0f64
+    for ray in 0..=32 {
+        let y = double(ray - 16)
+        let slope = -y / 100.0f64
+        let hit = y + slope * double(sensor)
+        hits[ray] = hit
+        sum += hit * hit
+    }
+    return sqrt(sum / 33.0f64)
+}
+
+test "the image plane minimises blur" {
+    assert main(100) < 1.0e-12
+    assert abs(main(90) - main(110)) < 1.0e-12
+}
+
+test "the outer rays swap sides at the focal plane" {
+    main(75)
+    assert hits[0] == -4.0f64 && hits[32] == 4.0f64
+    main(125)
+    assert hits[0] == 4.0f64 && hits[32] == -4.0f64
+}

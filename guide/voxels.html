@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Voxel worlds · Guide · Veyra</title><meta name="description" content="Create terrain, pick a block, merge faces and save a world."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/voxels.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Voxel worlds · Guide · Veyra"><meta property="og:description" content="Create terrain, pick a block, merge faces and save a world."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,7 +386,384 @@
     font-size: 12px;
   }
 }
-</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
@@ -382,31 +772,33 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" aria-current="page">Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="voxel-worlds">Voxel worlds</h1><p><a href="../d/islands/index.html">Skyloam</a> starts with a declaration of 160 × 80 × 160 cells and a material palette. This chapter builds a smaller world and follows a single edit from the palette to a renderable face.</p>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" aria-current="page">Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="voxel-worlds">Voxel worlds</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../d/islands/index.html" data-guide-demo aria-haspopup="dialog">Play Skyloam</a><a href="../d/islands/index.html?blast" data-guide-demo aria-haspopup="dialog">Shatter a world</a><a href="../studio/index.html#chart/en" data-guide-demo aria-haspopup="dialog">Draw a level</a></div><p><a href="../d/islands/index.html">Skyloam</a> starts with a declaration of 160 × 80 × 160 cells and a material palette. This chapter builds a smaller world and follows a single edit from the palette to a renderable face.</p>
 <h2 id="cut-a-tunnel">Cut a tunnel</h2><section class="listing" data-example="voxels-1">
-      <div class="snippet"><div class="snippet-top"><span>Veyra source · voxels-1.vey</span><a href="programs/voxels/voxels-1.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="world" data-context="Land · 32 × 16 × 32">world</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">32</span>, <span class="lit-value">16</span>, <span class="lit-value">32</span>] <span class="lit-keyword" data-v="chunk">chunk</span> <span class="lit-value">8</span> { air, rock, grass, copper }
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · voxels-1.vey</span><a href="programs/voxels/voxels-1.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="world" data-context="Land · 32 × 16 × 32">world</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">32</span>, <span class="lit-value">16</span>, <span class="lit-value">32</span>] <span class="lit-keyword" data-v="chunk">chunk</span> <span class="lit-value">8</span> { <span data-v="world.palette" data-context="Land.air · 0">air</span>, <span data-v="world.palette" data-context="Land.rock · 1">rock</span>, <span data-v="world.palette" data-context="Land.grass · 2">grass</span>, <span data-v="world.palette" data-context="Land.copper · 3">copper</span> }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
-    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.fill" data-context="Land · 32 × 16 × 32">fill</span>(<span class="lit-value">0</span>, <span class="lit-value">0</span>, <span class="lit-value">0</span>, <span class="lit-value">32</span>, <span class="lit-value">6</span>, <span class="lit-value">32</span>, <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.rock)
+    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.fill" data-context="Land · 32 × 16 × 32">fill</span>(<span class="lit-value">0</span>, <span class="lit-value">0</span>, <span class="lit-value">0</span>, <span class="lit-value">32</span>, <span class="lit-value">6</span>, <span class="lit-value">32</span>, <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.rock · 1">rock</span>)
     <span class="lit-keyword" data-v="for">for</span> x, z <span class="lit-keyword" data-v="in">in</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span> {
-        <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[x, <span class="lit-value">6</span>, z] = <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.grass
+        <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[x, <span class="lit-value">6</span>, z] = <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.grass · 2">grass</span>
     }
-    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.line" data-context="Land · 32 × 16 × 32">line</span>(<span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>, <span class="lit-value">31</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>, <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.air)
-    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.ball" data-context="Land · 32 × 16 × 32">ball</span>(<span class="lit-value">8</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>, <span class="lit-value">2</span>, <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.air)
-    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">8</span>, <span class="lit-value">2</span>, <span class="lit-value">10</span>] = <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.copper
+    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.line" data-context="Land · 32 × 16 × 32">line</span>(<span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>, <span class="lit-value">31</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>, <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.air · 0">air</span>)
+    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.ball" data-context="Land · 32 × 16 × 32">ball</span>(<span class="lit-value">8</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>, <span class="lit-value">2</span>, <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.air · 0">air</span>)
+    <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">8</span>, <span class="lit-value">2</span>, <span class="lit-value">10</span>] = <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.copper · 3">copper</span>
     <span class="lit-keyword" data-v="return">return</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span class="lit-call" data-v="world.top" data-context="Land · 32 × 16 × 32">top</span>(<span class="lit-value">8</span>, <span class="lit-value">10</span>)
 }
 
 <span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;tunnel and roof&quot;</span> {
     <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() == <span class="lit-value">6</span>
-    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">4</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>] == <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.air
-    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">8</span>, <span class="lit-value">2</span>, <span class="lit-value">10</span>] == <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.copper
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">4</span>, <span class="lit-value">3</span>, <span class="lit-value">10</span>] == <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.air · 0">air</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>[<span class="lit-value">8</span>, <span class="lit-value">2</span>, <span class="lit-value">10</span>] == <span data-v="world" data-context="Land · 32 × 16 × 32">Land</span>.<span data-v="world.palette" data-context="Land.copper · 3">copper</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/voxels/voxels-1.wasm" class="compiled-file" download>voxels-1.wasm</a><span>9,132 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/voxels/voxels-1.wasm" class="compiled-file" download>voxels-1.wasm</a><span>9,433 bytes</span></div>
+        
         
         <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;6&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 6</output></div>
+        <div class="run-output listing-view" hidden></div>
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>65,536 bytes of linear memory · 19 exported functions</p>
@@ -430,36 +822,27 @@ Land_pick(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real, reach: rea
 Land_mesh(chunk: int) → int
 main() → int</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 6b 0e 60 03 7f 7f 7f</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 9a 81 80 00 15 60 03</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/voxels/voxels-1.c">C source (.c)</a><a download href="programs/voxels/voxels-1.h">Header (.h)</a></div>
   </details>
       </div>
+      
     </section><p>Save the example as <code>tunnel.vey</code>. Each cell stores the index of a material in one byte. Material zero must be <code>air</code>. The top of the roof is at y = 6. The fill has an exclusive upper corner, while the line includes its last point.</p>
 <p>Use <code>for x,z in Land</code> for a height map. Use <code>for x,y,z in Land</code> to visit every cell. The x coordinate varies fastest. The linear cell index is <code>x + width * (z + depth * y)</code>.</p>
-<h2 id="pick-remove-and-place">Pick, remove and place</h2><section class="listing" data-example="voxels-2">
-      <div class="snippet"><div class="snippet-top"><span>Veyra source · voxels-2.vey</span><a href="programs/voxels/voxels-2.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="world" data-context="Pit · 16 × 16 × 16">world</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">16</span>, <span class="lit-value">16</span>, <span class="lit-value">16</span>] <span class="lit-keyword" data-v="chunk">chunk</span> <span class="lit-value">8</span> { air, stone, torch }
-
-<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
-    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">3</span>, <span class="lit-value">1</span>, <span class="lit-value">4</span>] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.stone
-    <span class="lit-keyword" data-v="let">let</span> material = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.pick" data-context="Pit · 16 × 16 × 16">pick</span>(<span class="lit-value">3.5</span>, <span class="lit-value">6.5</span>, <span class="lit-value">4.5</span>, <span class="lit-value">0.0</span>, -<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">8.0</span>)
-    <span class="lit-keyword" data-v="if">if</span> material == <span class="lit-value">0</span> {
-        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
-    }
-    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.hitX + <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.nx, <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.hitY + <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.ny, <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.hitZ + <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.nz] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.torch
-    <span class="lit-keyword" data-v="return">return</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.top" data-context="Pit · 16 × 16 × 16">top</span>(<span class="lit-value">3</span>, <span class="lit-value">4</span>)
-}
-
-<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;torch sits above the selected face&quot;</span> {
-    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() == <span class="lit-value">2</span>
-}</code></pre></div>
+<h2 id="pick-remove-and-place">Pick, remove and place</h2><p>Run the program. One torch lights the top of the centre stone. Click a different face to move it. Click the flame to put it out. The buttons work on a touch screen and with a keyboard.</p>
+<p><code>main()</code> returns the <strong>vertical coordinate of the torch</strong>. The centre stone sits at <code>(3, 1, 4)</code>. Its top face points up, so adding <code>(0, 1, 0)</code> places the torch at <code>(3, 2, 4)</code>. The value <code>2</code> is that second coordinate.</p>
+<section class="listing" data-example="voxels-2" id="place-a-torch">
+      
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/voxels/voxels-2.wasm" class="compiled-file" download>voxels-2.wasm</a><span>9,412 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/voxels/voxels-2.wasm" class="compiled-file" download>voxels-2.wasm</a><span>9,893 bytes</span></div>
         
-        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;2&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 2</output></div>
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;2&quot;}" type="button">Run main()</button><output aria-live="polite">Initial torch height y = 2</output></div>
+        <div class="run-output listing-view" hidden></div>
         <details class="artifact">
     <summary>Inside the generated module</summary>
-    <p>65,536 bytes of linear memory · 19 exported functions</p>
+    <p>65,536 bytes of linear memory · 21 exported functions</p>
     <pre tabindex="0">Pit_inside(x: int, y: int, z: int) → bool
 Pit_index(x: int, y: int, z: int) → int
 Pit_get(x: int, y: int, z: int) → int
@@ -478,44 +861,109 @@ Pit_overlaps(x0: real, y0: real, z0: real, x1: real, y1: real, z1: real) → boo
 Pit_noise(x: real, z: real, seed: int) → real
 Pit_pick(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real, reach: real) → int
 Pit_mesh(chunk: int) → int
+remove() → void
+place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) → int
 main() → int</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 6b 0e 60 03 7f 7f 7f</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 a7 81 80 00 17 60 03</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/voxels/voxels-2.c">C source (.c)</a><a download href="programs/voxels/voxels-2.h">Header (.h)</a></div>
   </details>
       </div>
-    </section><p><code>pick</code> walks cell boundaries along a ray. A hit returns a material and records <code>hitX</code>, <code>hitY</code>, <code>hitZ</code>, the outward normal <code>nx</code>, <code>ny</code>, <code>nz</code> and the hit distance. Put a block at the hit coordinate to replace it, or add the normal to place a neighbour. Starting inside a solid gives a zero normal. A zero direction or a miss returns zero. Traversal has an 8,192-step limit.</p>
-<h2 id="mesh-only-changed-chunks">Mesh only changed chunks</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {readFileSync} <span class="lit-keyword">from</span> <span class="lit-value">'node:fs'</span>
-<span class="lit-keyword">import</span> {load, voxelWorld, decodeFace} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · voxels-2.vey</span><a href="programs/voxels/voxels-2.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="world" data-context="Pit · 16 × 16 × 16">world</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">16</span>, <span class="lit-value">16</span>, <span class="lit-value">16</span>] <span class="lit-keyword" data-v="chunk">chunk</span> <span class="lit-value">8</span> { <span data-v="world.palette" data-context="Pit.air · 0">air</span>, <span data-v="world.palette" data-context="Pit.stone · 1">stone</span>, <span data-v="world.palette" data-context="Pit.torch · 2">torch</span>, <span data-v="world.palette" data-context="Pit.slate · 3">slate</span>, <span data-v="world.palette" data-context="Pit.ore · 4">ore</span> }
+
+<span class="lit-keyword" data-v="state" data-context="lit">state</span> <span data-v="state" data-context="lit">lit</span> = <span class="lit-value" data-v="false">false</span>
+<span class="lit-keyword" data-v="state" data-context="x">state</span> <span data-v="state" data-context="x">x</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="y">state</span> <span data-v="state" data-context="y">y</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="z">state</span> <span data-v="state" data-context="z">z</span> = <span class="lit-value">0</span>
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="remove() → void">fn</span> <span class="lit-call" data-v="fn" data-context="remove() → void">remove</span>() {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="lit">lit</span> {
+        <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span data-v="state" data-context="x">x</span>, <span data-v="state" data-context="y">y</span>, <span data-v="state" data-context="z">z</span>] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.air · 0">air</span>
+        <span data-v="state" data-context="lit">lit</span> = <span class="lit-value" data-v="false">false</span>
+    }
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) → int">fn</span> <span class="lit-call" data-v="fn" data-context="place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) → int">place</span>(ox: <span class="lit-type" data-v="real">real</span>, oy: <span class="lit-type" data-v="real">real</span>, oz: <span class="lit-type" data-v="real">real</span>, dx: <span class="lit-type" data-v="real">real</span>, dy: <span class="lit-type" data-v="real">real</span>, dz: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="let">let</span> hit = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.pick" data-context="Pit · 16 × 16 × 16">pick</span>(ox, oy, oz, dx, dy, dz, <span class="lit-value">8.0</span>)
+    <span class="lit-keyword" data-v="if">if</span> hit == <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.air · 0">air</span> || hit == <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span> {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> nextX = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.hitX" data-context="Pit · 16 × 16 × 16">hitX</span> + <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.nx" data-context="Pit · 16 × 16 × 16">nx</span>
+    <span class="lit-keyword" data-v="let">let</span> nextY = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.hitY" data-context="Pit · 16 × 16 × 16">hitY</span> + <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.ny" data-context="Pit · 16 × 16 × 16">ny</span>
+    <span class="lit-keyword" data-v="let">let</span> nextZ = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.hitZ" data-context="Pit · 16 × 16 × 16">hitZ</span> + <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.nz" data-context="Pit · 16 × 16 × 16">nz</span>
+    <span class="lit-keyword" data-v="if">if</span> !<span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.inside" data-context="Pit · 16 × 16 × 16">inside</span>(nextX, nextY, nextZ) || <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[nextX, nextY, nextZ] != <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.air · 0">air</span> {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-call" data-v="fn" data-context="remove() → void">remove</span>()
+    <span data-v="state" data-context="x">x</span> = nextX
+    <span data-v="state" data-context="y">y</span> = nextY
+    <span data-v="state" data-context="z">z</span> = nextZ
+    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span data-v="state" data-context="x">x</span>, <span data-v="state" data-context="y">y</span>, <span data-v="state" data-context="z">z</span>] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span>
+    <span data-v="state" data-context="lit">lit</span> = <span class="lit-value" data-v="true">true</span>
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="y">y</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-call" data-v="fn" data-context="remove() → void">remove</span>()
+    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.fill" data-context="Pit · 16 × 16 × 16">fill</span>(<span class="lit-value">1</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">6</span>, <span class="lit-value">1</span>, <span class="lit-value">7</span>, <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.slate · 3">slate</span>)
+    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.fill" data-context="Pit · 16 × 16 × 16">fill</span>(<span class="lit-value">1</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">2</span>, <span class="lit-value">3</span>, <span class="lit-value">3</span>, <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.stone · 1">stone</span>)
+    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.ore · 4">ore</span>
+    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">5</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.stone · 1">stone</span>
+    <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">3</span>, <span class="lit-value">1</span>, <span class="lit-value">4</span>] = <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.stone · 1">stone</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="fn" data-context="place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) → int">place</span>(<span class="lit-value">3.5</span>, <span class="lit-value">6.5</span>, <span class="lit-value">4.5</span>, <span class="lit-value">0.0</span>, -<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>)
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;move the torch from the top to the side&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() == <span class="lit-value">2</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">3</span>, <span class="lit-value">2</span>, <span class="lit-value">4</span>] == <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) → int">place</span>(<span class="lit-value">6.5</span>, <span class="lit-value">1.5</span>, <span class="lit-value">4.5</span>, -<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>) == <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">3</span>, <span class="lit-value">2</span>, <span class="lit-value">4</span>] == <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.air · 0">air</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-value">4</span>] == <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.count" data-context="Pit · 16 × 16 × 16">count</span>(<span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span>) == <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) → int">place</span>(<span class="lit-value">0.5</span>, <span class="lit-value">9.5</span>, <span class="lit-value">0.5</span>, <span class="lit-value">0.0</span>, <span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>) == -<span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>[<span class="lit-value">4</span>, <span class="lit-value">1</span>, <span class="lit-value">4</span>] == <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span>
+    <span class="lit-call" data-v="fn" data-context="remove() → void">remove</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span class="lit-call" data-v="world.count" data-context="Pit · 16 × 16 × 16">count</span>(<span data-v="world" data-context="Pit · 16 × 16 × 16">Pit</span>.<span data-v="world.palette" data-context="Pit.torch · 2">torch</span>) == <span class="lit-value">0</span>
+}</code></pre></div>
+    </section><p><code>pick</code> follows a ray from its starting point <code>(ox, oy, oz)</code> in direction <code>(dx, dy, dz)</code> for up to eight block widths. A hit records the cell, distance and outward face direction. A miss returns zero. Starting inside a solid gives a zero direction for the face. The placement check rejects both cases before touching the old torch. Traversal stops after at most 8,192 steps.</p>
+<p>The preview draws the wood, flame and light. The downloaded Veyra program owns the material IDs and the placement rules. The initial result describes <code>main()</code>. The position in the preview follows each later click.</p>
+<h2 id="mesh-only-changed-chunks">Mesh only changed chunks</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { readFileSync } <span class="lit-keyword">from</span> <span class="lit-value">'node:fs'</span>
+<span class="lit-keyword">import</span> { load, voxelWorld, decodeFace } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
 
 <span class="lit-keyword">const</span> vm = <span class="lit-call">load</span>(<span class="lit-call">readFileSync</span>(<span class="lit-value">'tunnel.vey'</span>, <span class="lit-value">'utf8'</span>))
 vm.<span class="lit-call">call</span>(<span class="lit-value">'main'</span>)
 <span class="lit-keyword">const</span> grid = <span class="lit-call">voxelWorld</span>(vm, <span class="lit-value">'Land'</span>)
 <span class="lit-keyword">const</span> meshes = <span class="lit-keyword">new</span> <span class="lit-call">Map</span>()
 <span class="lit-call">for</span> (<span class="lit-keyword">const</span> chunk <span class="lit-keyword">of</span> grid.<span class="lit-call">dirtyChunks</span>()) {
-    <span class="lit-keyword">const</span> faces = grid.<span class="lit-call">mesh</span>(chunk).<span class="lit-call">slice</span>()
-    meshes.<span class="lit-call">set</span>(chunk, {origin: grid.<span class="lit-call">origin</span>(chunk), faces})
-    <span class="lit-call">if</span> (faces.length) console.<span class="lit-call">log</span>(<span class="lit-call">decodeFace</span>(faces[<span class="lit-value">0</span>], faces[<span class="lit-value">1</span>]))
+  <span class="lit-keyword">const</span> faces = grid.<span class="lit-call">mesh</span>(chunk).<span class="lit-call">slice</span>()
+  meshes.<span class="lit-call">set</span>(chunk, { origin: grid.<span class="lit-call">origin</span>(chunk), faces })
+  <span class="lit-call">if</span> (faces.length) console.<span class="lit-call">log</span>(<span class="lit-call">decodeFace</span>(faces[<span class="lit-value">0</span>], faces[<span class="lit-value">1</span>]))
 }</code></pre></div><p>Each visible rectangle occupies two 32-bit words. <code>decodeFace</code> returns its local coordinates, direction, material, width and height. Add the chunk origin before drawing. The mesher groups adjacent visible faces only when their material agrees. It discards faces blocked by solid neighbours, including neighbours in another chunk.</p>
 <p><code>grid.mesh</code> returns a view into shared scratch storage. Copy it before the next mesh call or consume it immediately. A completed mesh clears that chunk&#39;s dirty bit. If metered execution stops halfway through a dirty chunk, refill the budget and try again. Treat the scratch buffer as incomplete until then. Write through <code>set</code> to preserve occupancy counts. If a trusted importer edits <code>grid.cells</code> directly, call <code>grid.rebuild()</code> before meshing.</p>
 <h2 id="send-a-face-to-a-renderer">Send a face to a renderer</h2><p>The six directions in order are +X, −X, +Y, −Y, +Z, −Z. Width extends along Z for an X face and X otherwise. Height extends along Z for a Y face and Y otherwise. The origin already includes the outward shift on a positive face.</p>
 <div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">function</span> <span class="lit-call">quad</span>(origin, words, offset = <span class="lit-value">0</span>) {
-    <span class="lit-keyword">const</span> {x, y, z, dir, width, height, id} =
-        <span class="lit-call">decodeFace</span>(words[offset], words[offset + <span class="lit-value">1</span>])
-    <span class="lit-keyword">const</span> axis = dir &gt;&gt; <span class="lit-value">1</span>
-    <span class="lit-keyword">const</span> positive = (dir &amp; <span class="lit-value">1</span>) === <span class="lit-value">0</span>
-    <span class="lit-keyword">const</span> corners = [[<span class="lit-value">0</span>, <span class="lit-value">0</span>], [width, <span class="lit-value">0</span>], [width, height], [<span class="lit-value">0</span>, height]]
-    <span class="lit-keyword">const</span> vertices = corners.<span class="lit-call">map</span>(([u, v]) =&gt; [
-        origin[<span class="lit-value">0</span>] + x + (axis === <span class="lit-value">0</span> ? <span class="lit-value">0</span> : u),
-        origin[<span class="lit-value">1</span>] + y + (axis === <span class="lit-value">1</span> ? <span class="lit-value">0</span> : v),
-        origin[<span class="lit-value">2</span>] + z + (axis === <span class="lit-value">0</span> ? u : axis === <span class="lit-value">1</span> ? v : <span class="lit-value">0</span>)
-    ])
-    <span class="lit-keyword">const</span> triangles = (axis === <span class="lit-value">2</span>) === positive
-        ? [<span class="lit-value">0</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">3</span>]
-        : [<span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">2</span>]
-    <span class="lit-keyword">return</span> {vertices, triangles, id}
-}</code></pre></div><p>The triangles wind counterclockwise when seen from outside. Advance by two words per face. Offset the triangle indices by four for each additional face when concatenating them into one mesh. <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/gallery/islands/scene.mjs">Skyloam&#39;s renderer</a> adds corner shading and GPU buffers.</p>
+  <span class="lit-keyword">const</span> { x, y, z, dir, width, height, id } = <span class="lit-call">decodeFace</span>(
+    words[offset],
+    words[offset + <span class="lit-value">1</span>],
+  )
+  <span class="lit-keyword">const</span> axis = dir &gt;&gt; <span class="lit-value">1</span>
+  <span class="lit-keyword">const</span> positive = (dir &amp; <span class="lit-value">1</span>) === <span class="lit-value">0</span>
+  <span class="lit-keyword">const</span> corners = [
+    [<span class="lit-value">0</span>, <span class="lit-value">0</span>],
+    [width, <span class="lit-value">0</span>],
+    [width, height],
+    [<span class="lit-value">0</span>, height],
+  ]
+  <span class="lit-keyword">const</span> vertices = corners.<span class="lit-call">map</span>(([u, v]) =&gt; [
+    origin[<span class="lit-value">0</span>] + x + (axis === <span class="lit-value">0</span> ? <span class="lit-value">0</span> : u),
+    origin[<span class="lit-value">1</span>] + y + (axis === <span class="lit-value">1</span> ? <span class="lit-value">0</span> : v),
+    origin[<span class="lit-value">2</span>] + z + (axis === <span class="lit-value">0</span> ? u : axis === <span class="lit-value">1</span> ? v : <span class="lit-value">0</span>),
+  ])
+  <span class="lit-keyword">const</span> triangles =
+    (axis === <span class="lit-value">2</span>) === positive ? [<span class="lit-value">0</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">3</span>] : [<span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">0</span>, <span class="lit-value">3</span>, <span class="lit-value">2</span>]
+  <span class="lit-keyword">return</span> { vertices, triangles, id }
+}</code></pre></div><p>The triangles wind counterclockwise when seen from outside. Advance by two words per face. Offset the triangle indices by four for each additional face when concatenating them into one mesh. <a href="https://github.com/veyra-lang/labs/blob/main/gallery/islands/scene.mjs">Skyloam&#39;s renderer</a> adds corner shading and GPU buffers.</p>
 <h2 id="a-practical-lookup-table">A practical lookup table</h2><div class="wide-table" tabindex="0"><table>
 <thead>
 <tr>
@@ -584,14 +1032,22 @@ console.<span class="lit-call">log</span>(grid.<span class="lit-call">get</span>
 
         <nav class="paging" aria-label="Continue reading">
           <a href="gpu.html"><small>Previous</small>WebGPU</a>
-          <a href="games.html"><small>Next</small>Simulation and replay</a>
+          <a href="bridge.html"><small>Next</small>Build a paper bridge</a>
         </nav>
       </article>
       <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#cut-a-tunnel">Cut a tunnel</a><a href="#pick-remove-and-place">Pick, remove and place</a><a href="#mesh-only-changed-chunks">Mesh only changed chunks</a><a href="#send-a-face-to-a-renderer">Send a face to a renderer</a><a href="#a-practical-lookup-table">A practical lookup table</a><a href="#saving-a-world">Saving a world</a><a href="#limits">Limits</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/voxels.md">Read Markdown</a></aside>
-      </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+        <a href="../d/islands/index.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Play Skyloam</a><a href="../d/islands/index.html?blast" class="try-chapter" data-guide-demo aria-haspopup="dialog">Shatter a world</a><a href="../studio/index.html#chart/en" class="try-chapter" data-guide-demo aria-haspopup="dialog">Draw a level</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/voxels.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -633,4 +1089,4 @@ console.<span class="lit-call">log</span>(grid.<span class="lit-call">get</span>
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("AGFzbQEAAAABKQZgAX0BfWADfX19AX1gB399fX19fX0AYAN/f30AYAR/fX19AGACf30AAhcCBG1hdGgDY29zAAAEbWF0aANzaW4AAAMHBgEAAgMEBQUEAQEBAQYRAn0BQwAAAAALfQFDAAAAAAsHLwYGbWVtb3J5AgAFZGVwdGgDAARzaWRlAwEEcG9zZQAFBHRpbGUABgVvcmJpdAAHCrAQBjEBAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liIDIAOUQwAAQEBDAAAAQCADlJOUDwALOAECfSAAQwAAAACXQwAAgD+WIQFDAACAP0MAAIA/IAGTIgIgApRDAACAP0PNzDxAIAGUk5STDwALXQECfyAAQQJsIgdBCE8EQAALIAdBAnQgBSADEAAgAZQgAxABIAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgAxABIAGUIAMQACAClJIgBJSSOAIAC5IMBxB9AX8UfQN/An0CfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlBABlJKUIQggCSALlCEJCyAAQQNGBEAgA0O+n5o+kyAEQ39qvDyUk0OamRk/lRADIQwgB0MAAIA/IAyTQ01RpT+UkyEHIAggDJQhCCAJIAyUIQkLIABBBkYEQCADQ1yPQj4gBENvEgM9lJJD4XpUPyAEQwrXIz2UkhACIQ0gB0M1+g4/QwAAgD8gDZOUkyEHIAhDAACAP0NmZiZAQwAAgD8gDZMiJCAklJSSlCEIIAkgBUPbD8k/kxAAQwAA2EOUQwAAgD8gDZMiJSAllJSSIQkgCiAFQ9sPyT+TEAFDAADYQ5RDAACAPyANkyImICaUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyEOIAdDUHfWPkMAAIA/IA6TlJMhByAIIA6UIQggCkMAAIA/IA6TQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiEPQ7n85EBDAACAPyADkyInICeUlCEQIAcgEJIhB0MAAIA/IA+TQwAANEOUIRFDAACoQSAPlCARIAUgEJIQAJSSIQkgCiARQ4/C9T6UIAUgEJIQAZSSIQogCCAPlCEIIAUgEJIQASQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRIgB0MAAIA/IBKTQ60a5j+UkyEHIAggEpQhCAtBACETAkADQCATQQRODQECQCATISggKEEARgR9QwAAoMAFIChBAUYEfUMAAIDABSAoQQJGBH1DAABgQQVDAADgQAsLCyEUIBMhKSApQQBGBH1DAACgwAUgKUEBRgR9QwAAoMEFIClBAkYEfUMAAKjBBUMAAKDACwsLIRUgAEEARgRAIBMhKiAqQQBGBH1DAAAAAAUgKkEBRgR9Q83MzD0FICpBAkYEfUOPwnU+BUMK1yM+CwsLIRYgA0O4HoU9IASUkyAWk0P2KBw/lRADIRcgA0PNzMw9Q4cWWT0gBJSSQ/YoHD9DrkdhPSAElJIQAiEYIAUQACAUlCAFEAEgFZSTIRkgBRABIBSUIAUQACAVlJIhGkMAAAzEIBZDAABmRJSSIRtDAABowiAEQwAAWEKUkiATQQBGIBNBA0ZyBH1DAAAAQQVDAAAAwQuSIRwgE0ECbEECdCAbIitDAACoQUPNzJRAIBmUkiArkyAXlJI4AgAgE0ECbEEBakECdEMAAODBIBwiLEPNzJRAIBqUICyTIBiUkpJDAABwQUPbD0lAIBiUEAGUkzgCAAwBCyAAQQFGBEAgA0MK16M8Q4/C9T0gBJSSQ8P1KD9Dj8L1PSAElJIQAkOuR2E9Q9sPSUAgA0O4HgU/Q83MzD0gBJSSQ7pJTD9DzczMPSAElJIQApQQAZSSIR1DAACAPyAdkyABQQFGBH1D/CItwAVD/CItQAuUIR4gFUMAAKBAkiAeEAGUIR9DAACwQkMAALBCIB+TlSEgIBQgIJQhFCAVQwAAoECSIB4QAJQgIJRDAACgQCAdlJMhFSAeEAAkASAfJAAgEyAUIBUgBUMAAIA/IB2TQ2OCCj+Uk0PNzJRAQz0K1z5D4XoUPyAdlJKUQwAAqEEgHZRDAADgwRAEDAELIABBAkYEQCADQ4/C9T1DUrhePxACISEgEyEtIC1BAEYEfUMAAAAABSAtQQFGBH1DAAAQwQUgLUECRgR9Q83MmEEFQwAAAAALCwshIiATIS4gLkEARgR9QwAAAAAFIC5BAUYEfUMAAAzCBSAuQQJGBH1DAAAwwQVDAAAAAAsLCyEjICIiLyAUIC+TICGUkiEUICMiMCAVIDCTICGUkiEVCyATIBQgFSAHIAggCSAKEAQLIBNBAWohEwwACwsLsAEBA30gAEHPBWxBiQFqQdkAb7JDAACyQpUhBCABIARDFK7HPpRDhevRPiAEQwrXoz6UkhACIQVDAACAPyAFkyEGQQBBAnQgAiAGIAJDexSuP5QgBEMAAAA/k0MAAEpDlJKUkjgCAEEBQQJ0IAMgBkMAAJpCIARDAABLQ5SSlJMgBkPNzMw+lCADlJI4AgBBAkECdCAFOAIAQQNBAnQgBUPbD0lAlBABQwAA4ECUOAIAC54BAQV9IAFDAAAAAJdDAACAP5YhAkO5/ORAQwAAgD8gApMiBiAGlJQhAyAAskOSCgZAlCADkiEEQwAAgD8gAkPsUbg+Q8P1aD8QApNDAAA0Q5QhBUEAQQJ0QwAAqEEgAkPsUbg+Q8P1aD8QApQgBSAEEACUkjgCAEEBQQJ0QwAA4MFDj8L1PiAFlCAEEAGUkjgCAEECQQJ0IAQQATgCAAs=")</script></body></html>
+})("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")</script></body></html>

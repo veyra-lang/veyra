@@ -1,0 +1,1200 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paper Bridge case study · Veyra</title><meta name="description" content="Fold paper beams, roll a toy mail train over five crossings and rewind a torn rail to find the first weak joint."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/case/bridge.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Paper Bridge case study · Veyra"><meta property="og:description" content="Fold paper beams, roll a toy mail train over five crossings and rewind a torn rail to find the first weak joint."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.case{padding:42px 0 75px}.trail{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:12px;margin-bottom:37px}.case .top{display:grid;grid-template-columns:42% 56%;gap:2%;align-items:center;margin-bottom:52px}.case .top img{width:100%;height:auto;border-radius:4px}.case .top h1{font-size:clamp(48px,5vw,81px)}.case .intro{max-width:38ch}.case .top .row{margin-top:22px;gap:23px}
+.case .numbers{display:grid;grid-template-columns:repeat(4,1fr);margin:38px 0;border-block:1px solid var(--hair);padding:24px 0;gap:23px}
+.numbers b{font:500 clamp(20px,2.2vw,34px)/1.2 var(--mono);display:block}.numbers small{font-size:14px;color:var(--sub)}
+.case .body{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8%}
+.case h2{font-size:clamp(27px,2.2vw,35px);margin:30px 0 14px}
+.case .body>section,.case aside{min-width:0}.case .focus .snippet{margin:18px 0}.case .focus pre{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}.case .focus .snippet a{color:inherit;text-decoration:underline}.case .body p{margin:0 0 17px;line-height:1.75;max-width:66ch}
+.case aside h2{font-size:26px}.bar{height:13px;margin:6px 0 20px;background:#d6d7cd}
+.bar i{display:block;background:var(--col);height:100%}
+.case .spread{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.project-map{display:grid;grid-template-columns:1.2fr 1fr;gap:6%;margin:24px 0}
+.project-map section{min-width:0}
+.project-map p,.case .source>p{margin:12px 0;max-width:76ch;line-height:1.65}
+.project-map ul{list-style:none;padding:0}
+.project-map li{display:flex;flex-direction:column;margin:0;padding:10px 0;border-bottom:1px solid var(--hair);gap:5px}
+.project-map a{font-size:15px;overflow-wrap:anywhere}
+.project-map li span{color:var(--sub);font-size:14px}
+@media(max-width:850px){.project-map{grid-template-columns:100%;gap:21px}}
+.case .source{margin-top:36px;border-top:1px solid var(--hair)}
+.case summary{font-weight:800;padding:11px 0}.case pre{max-height:58vh}
+.trial .test-answer{border-left:3px solid #34725e;padding-left:1em}.trial h3{margin:28px 0 12px;font-size:23px}
+.case .method{font-size:14px;border-block:1px solid var(--hair);padding-bottom:2px}.method[open]{padding-bottom:18px}
+.case .method a{color:var(--red)}.case .spread b{font:500 14px var(--mono)}.case .spread{gap:10px}
+.case .next{margin-top:50px;border-top:1px solid var(--hair);padding-top:27px}
+@media(max-width:850px){.case .top{grid-template-columns:1fr;gap:35px;margin-bottom:15px}.case .top .intro{max-width:55ch}.case .numbers{grid-template-columns:1fr 1fr}.case .body{grid-template-columns:1fr;gap:16px}.case{padding-top:24px}.trail{margin-bottom:26px}.case .top .row{gap:16px}.case .next{flex-wrap:wrap;gap:18px}}
+</style></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" aria-current="page">Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><article class="frame case">
+      <div class="trail"><a href="../index.html#gallery">Demos</a><span class="eyebrow sub">Physics puzzle / 32</span></div>
+      <section class="top"><div><h1>Paper Bridge</h1><p class="intro">Fold paper beams, roll a toy mail train over five crossings and rewind a torn rail to find the first weak joint.</p><div class="row"><a class="btn" href="../d/bridge/index.html">Play Paper Bridge</a><a href="../projects/bridge.zip" class="text-link" download>Get project · 917.8 KiB</a></div></div>
+      <a href="../d/bridge/index.html" aria-label="Launch Paper Bridge"><img width="1120" height="630" alt="Paper Bridge in a browser" src="../assets/bridge.jpg"></a></section>
+      <div class="numbers"><div><b>981</b><small>Veyra code lines</small></div><div><b>25,581 B</b><small>Wasm with metadata</small></div><div><b>35.3 KiB</b><small>Declared array data</small></div><div><b>64.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="body">
+        <section><section class="focus"><h2>Build a bridge that can break</h2><p>A rope can pull. A bar can also push. Give each joint a strain limit and it will survive a short jolt but break under sustained load.</p>
+      <div class="snippet"><div class="snippet-top"><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/sim.vey#L906-L912">Veyra · sim.vey · 906–912</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>beams {
+    <span class="lit-keyword" data-v="let">let</span> rope = beam[i].kind == RIBBON
+    <span class="lit-keyword" data-v="let">let</span> k = <span class="lit-call">p2Joint</span>(beam[i].a, beam[i].b, <span class="lit-value">0.0</span>,
+        rope ? <span class="lit-value">.00047</span> : <span class="lit-value">.00042</span>, rope ? P2_ROPE : P2_BAR)
+    <span class="lit-call">p2Limit</span>(k, rope ? <span class="lit-value">.026</span> : <span class="lit-value">.028</span>, <span class="lit-value">.019</span>, <span class="lit-value">3</span>)
+    beam[i].joint = k
+}</code></pre></div>
+      <p>Lower the delay from three steps to one and run the same train.</p></section><h2>Try it yourself</h2><p>At Mill Brook, send the train before building. Bend jumps to tick 19 and Tear to tick 135. Return to Build and connect F to B, C and D with folds. Run again. Open Plan to save an editable drawing and replay or a self-contained Veyra test.</p><h2>Why Veyra fits</h2><p>The same Veyra physics kernel can be loaded on its own or compiled with the game. Each wheel applies its load to the two ends of the moving rail beneath it. A fold can push or pull. A ribbon only pulls. The first bend and tear remain marked after rewinding.</p>
+          <h2>When to choose it</h2><p>A puzzle could compare a drawing with a solution. Here the last wheel must physically reach the far bank. One test crosses Gull Sound with five ribbons instead of the six shown in Hints. Separate tests check the contact impulse, the break delay and an exact replay of the damaged deck.</p><h2>Limits</h2><p>This is a toy model for games. Deformation and failure limits are fictional. Collision tests use discs and moving capsules at discrete substeps, so very fast objects can tunnel. Braces sit behind the train. Crossing strips connect only at shared points.</p>
+        </section>
+        <aside class="trial"><h2>Can this paper bridge carry the train?</h2>
+          <p>Join the three deck supports to the same point above the river. Send the loaded train across. Stop as soon as the engine reaches the far bank.</p>
+          <p class="test-answer"><strong>The train made it across in 483 simulation steps. The time below covers construction and the full crossing.</strong></p>
+          <h3>No clear speed difference</h3>
+          <p>We timed two builds of this Veyra program. The two times differ by 0.4%. This run does not show a reliable benefit from enabling the compiler optimisations for this task.</p>
+          <div class="spread"><span>With optimisations</span><b>1.41 ms</b></div><div aria-hidden="true" class="bar"><i style="--col:#51675b;width:100.00000000000001%"></i></div><div class="spread"><span>Without optimisations</span><b>1.40 ms</b></div><div aria-hidden="true" class="bar"><i style="--col:#807f75;width:99.60612486147552%"></i></div>
+          <p class="sub small">Shorter is faster. A millisecond (ms) is one thousandth of a second. This measures one calculation. Drawing the scene takes additional time.</p>
+          <details class="method"><summary>How we measured it</summary>
+          <p>Both builds use WebAssembly. The second disables compiler optimisation passes and single-instruction, multiple-data (SIMD) vector operations. The two builds produced identical results, stored variables and memory contents.</p>
+          <p>We alternated the order over 15 rounds on Apple M3 Pro running Node v25.9.0. Each round timed 1 run of the calculation per build. The bars show the median time per run. Compilation, file access and graphics are excluded.</p>
+          <p>We report a difference when the gap reaches 5% of the longer time and at least three quarters of the rounds agree. These two builds differ only in how they compile the same Veyra source. For comparisons between languages see the <a href="../benchmarks/index.html">120-task benchmark</a>.</p>
+          <p>The program reserves 1 memory page of 65,536 bytes each. This includes 60 bytes of padding between arrays and 29,280 unused bytes. The browser and renderer use separate memory.</p>
+          <div class="row"><a class="text-link" href="evidence.json" download>Measurements (.json)</a><a class="text-link" href="https://github.com/veyra-lang/labs/blob/main/tools/lib/demo-work.mjs">Test code</a></div>
+          </details>
+        </aside>
+      </div>
+      <section id="source" class="source"><h2>Build your own version</h2><p>Extract <a class="text-link" href="../projects/bridge.zip" download>the full project</a> and run <code>npm start</code> in its folder. Node.js 22.18 or newer can serve the included game or application without a package install.</p><div class="project-map"><section><h3>Files to start with</h3><ul><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/puzzle.vey"><code>gallery/bridge/puzzle.vey</code></a><span>Editable bridge plans and train rules</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/packages/engine/physics/physics.vey"><code>packages/engine/physics/physics.vey</code></a><span>Particles, joints and collisions</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/tools/bridge-source.mjs"><code>tools/bridge-source.mjs</code></a><span>Combine the simulation with the game</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/sim.vey"><code>gallery/bridge/sim.vey</code></a><span>Combined Veyra program</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/view.mjs"><code>gallery/bridge/view.mjs</code></a><span>Rendering, input and events</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/style.css"><code>gallery/bridge/style.css</code></a><span>Appearance and responsive layout</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/shell.html"><code>gallery/shell.html</code></a><span>Controls and source dialog</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/shell.mjs"><code>gallery/shell.mjs</code></a><span>WebAssembly loading and frame loop</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/paint.mjs"><code>gallery/paint.mjs</code></a><span>Drawing and file helpers</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/files.mjs"><code>gallery/bridge/files.mjs</code></a><span>Application module</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/station.mjs"><code>gallery/bridge/station.mjs</code></a><span>Application module</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/theatre.mjs"><code>gallery/bridge/theatre.mjs</code></a><span>Application module</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/train.mjs"><code>gallery/bridge/train.mjs</code></a><span>Application module</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/valley.mjs"><code>gallery/bridge/valley.mjs</code></a><span>Application module</span></li></ul></section><section><h3>A first change</h3><p>Edit the train load in gallery/bridge/puzzle.vey. Rebuild and compare the first joint to break. The contact solver lives in packages/engine/physics/physics.vey. Both npm test and npm run build regenerate sim.vey from those two sources.</p><p>p2Step predicts motion, projects links and contacts, then checks sustained strain. add charges for a strip. step drives the train and records the deck. seek reconstructs an earlier tick without erasing the trace.</p><p>Use <code>npm run task</code> to prepare a request for a coding assistant. Review the text locally before sharing it. After your edit, compare it with the original tests and rebuild.</p><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm run review
+npm <span class="lit-keyword">test</span>
+npm install
+npm run build
+npm start</code></pre></div><p class="small sub">The archive includes the matching Veyra compiler, a test input, the rendering host and any assets used by this project.</p></section></div><h2>Veyra source</h2><details><summary>gallery/bridge/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/labs/blob/main/gallery/bridge/sim.vey">GitHub</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Auto-generated by node tools/bridge-source.mjs.</span>
+<span class="lit-comment">// Veyra Engine · small 2D particle systems</span>
+<span class="lit-comment">// Position units are chosen by the game. Time is in seconds. Y points up.</span>
+<span class="lit-comment">// A zero mass fixes a point. A zero radius removes its collision shape.</span>
+<span class="lit-keyword" data-v="const" data-context="P2_PARTICLES">const</span> <span data-v="const" data-context="P2_PARTICLES">P2_PARTICLES</span> = <span class="lit-value">32</span>
+<span class="lit-keyword" data-v="const" data-context="P2_JOINTS">const</span> <span data-v="const" data-context="P2_JOINTS">P2_JOINTS</span> = <span class="lit-value">64</span>
+<span class="lit-keyword" data-v="const" data-context="P2_CONTACTS">const</span> <span data-v="const" data-context="P2_CONTACTS">P2_CONTACTS</span> = <span class="lit-value">48</span>
+<span class="lit-keyword" data-v="const" data-context="P2_BAR">const</span> <span data-v="const" data-context="P2_BAR">P2_BAR</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="const" data-context="P2_ROPE">const</span> <span data-v="const" data-context="P2_ROPE">P2_ROPE</span> = <span class="lit-value">1</span>
+<span class="lit-keyword" data-v="const" data-context="P2_STRUT">const</span> <span data-v="const" data-context="P2_STRUT">P2_STRUT</span> = <span class="lit-value">2</span>
+<span class="lit-keyword" data-v="const" data-context="P2_ALL">const</span> <span data-v="const" data-context="P2_ALL">P2_ALL</span> = <span class="lit-value">2147483647</span>
+<span class="lit-keyword" data-v="const" data-context="P2_EPS">const</span> <span data-v="const" data-context="P2_EPS">P2_EPS</span> = <span class="lit-value">.000001</span>
+
+<span class="lit-keyword" data-v="field" data-context="p2Point">field</span> <span data-v="field" data-context="p2Point">p2Point</span>[<span data-v="const" data-context="P2_PARTICLES">P2_PARTICLES</span>] {
+    <span data-v="field.column" data-context="p2Point.x · real">x</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.y · real">y</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.oldX · real">oldX</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.oldY · real">oldY</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Point.vx · real">vx</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.vy · real">vy</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.fx · real">fx</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.fy · real">fy</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Point.radius · real">radius</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.friction · real">friction</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Point.bounce · real">bounce</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Point.layer · int">layer</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Point.accepts · int">accepts</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Point.head · int">head</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Point.hits · int">hits</span>: <span class="lit-type" data-v="int">int</span>
+}
+
+<span class="lit-keyword" data-v="field" data-context="p2Link">field</span> <span data-v="field" data-context="p2Link">p2Link</span>[<span data-v="const" data-context="P2_JOINTS">P2_JOINTS</span>] {
+    <span data-v="field.column" data-context="p2Link.a · int">a</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Link.b · int">b</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Link.mode · int">mode</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Link.rest · real">rest</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.compliance · real">compliance</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Link.axisX · real">axisX</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.axisY · real">axisY</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.impulse · real">impulse</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.strain · real">strain</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.load · real">load</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Link.tension · real">tension</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.compression · real">compression</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.stress · real">stress</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.delay · int">delay</span>: <span class="lit-type" data-v="int">int</span>,
+    <span data-v="field.column" data-context="p2Link.excess · int">excess</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Link.brokenAt · int">brokenAt</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Link.active · bool">active</span>: <span class="lit-type" data-v="bool">bool</span>,
+    <span data-v="field.column" data-context="p2Link.radius · real">radius</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.friction · real">friction</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.bounce · real">bounce</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Link.layer · int">layer</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Link.accepts · int">accepts</span>: <span class="lit-type" data-v="int">int</span>
+}
+
+<span class="lit-comment">// One record per touching pair per tick. Contact with a circle has link -1.</span>
+<span class="lit-comment">// A segment contact interpolates point a to b by the coordinate along.</span>
+<span class="lit-keyword" data-v="field" data-context="p2Hit">field</span> <span data-v="field" data-context="p2Hit">p2Hit</span>[<span data-v="const" data-context="P2_CONTACTS">P2_CONTACTS</span>] {
+    <span data-v="field.column" data-context="p2Hit.point · int">point</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Hit.a · int">a</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Hit.b · int">b</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Hit.link · int">link</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Hit.along · real">along</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Hit.nx · real">nx</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Hit.ny · real">ny</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Hit.depth · real">depth</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Hit.closing · real">closing</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Hit.normal · real">normal</span>: <span class="lit-type" data-v="real">real</span>,
+    <span data-v="field.column" data-context="p2Hit.part · int">part</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Hit.next · int">next</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="p2Hit.incoming · real">incoming</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="p2Hit.correction · real">correction</span>: <span class="lit-type" data-v="real">real</span>
+}
+
+<span class="lit-keyword" data-v="buffer" data-context="p2Fracture">buffer</span> <span data-v="buffer" data-context="p2Fracture">p2Fracture</span>: <span class="lit-type" data-v="int">int</span>[<span data-v="const" data-context="P2_JOINTS">P2_JOINTS</span>]
+<span class="lit-keyword" data-v="buffer" data-context="p2Circles">buffer</span> <span data-v="buffer" data-context="p2Circles">p2Circles</span>: <span class="lit-type" data-v="int">int</span>[<span data-v="const" data-context="P2_PARTICLES">P2_PARTICLES</span>]
+<span class="lit-keyword" data-v="buffer" data-context="p2Capsules">buffer</span> <span data-v="buffer" data-context="p2Capsules">p2Capsules</span>: <span class="lit-type" data-v="int">int</span>[<span data-v="const" data-context="P2_JOINTS">P2_JOINTS</span>]
+
+<span class="lit-keyword" data-v="state" data-context="p2Points">state</span> <span data-v="state" data-context="p2Points">p2Points</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2Links">state</span> <span data-v="state" data-context="p2Links">p2Links</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2Hits">state</span> <span data-v="state" data-context="p2Hits">p2Hits</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2Breaks">state</span> <span data-v="state" data-context="p2Breaks">p2Breaks</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2Tick">state</span> <span data-v="state" data-context="p2Tick">p2Tick</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2Overflow">state</span> <span data-v="state" data-context="p2Overflow">p2Overflow</span> = <span class="lit-value" data-v="false">false</span>
+<span class="lit-keyword" data-v="state" data-context="p2CircleCount">state</span> <span data-v="state" data-context="p2CircleCount">p2CircleCount</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2CapsuleCount">state</span> <span data-v="state" data-context="p2CapsuleCount">p2CapsuleCount</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="p2Rate">state</span> <span data-v="state" data-context="p2Rate">p2Rate</span> = <span class="lit-value">120</span>
+<span class="lit-keyword" data-v="state" data-context="p2Parts">state</span> <span data-v="state" data-context="p2Parts">p2Parts</span> = <span class="lit-value">2</span>
+<span class="lit-keyword" data-v="state" data-context="p2Passes">state</span> <span data-v="state" data-context="p2Passes">p2Passes</span> = <span class="lit-value">8</span>
+<span class="lit-keyword" data-v="state" data-context="p2GX">state</span> <span data-v="state" data-context="p2GX">p2GX</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="p2GY">state</span> <span data-v="state" data-context="p2GY">p2GY</span> = -<span class="lit-value">9.81</span>
+<span class="lit-keyword" data-v="state" data-context="p2Drag">state</span> <span data-v="state" data-context="p2Drag">p2Drag</span> = <span class="lit-value">.08</span>
+
+<span class="lit-keyword" data-v="fn" data-context="p2Number(x: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(x: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> = <span class="lit-call" data-v="abs">abs</span>(x) &lt;= <span class="lit-value">100000.0</span>
+
+<span class="lit-keyword" data-v="fn" data-context="p2BodyOK(i: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2BodyOK(i: int) → bool">p2BodyOK</span>(i: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> = i &gt;= <span class="lit-value">0</span> &amp;&amp; i &lt; <span data-v="state" data-context="p2Points">p2Points</span>
+
+<span class="lit-keyword" data-v="fn" data-context="p2JointOK(i: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2JointOK(i: int) → bool">p2JointOK</span>(i: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> = i &gt;= <span class="lit-value">0</span> &amp;&amp; i &lt; <span data-v="state" data-context="p2Links">p2Links</span>
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Reset() → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Reset() → void">p2Reset</span>() {
+    <span data-v="state" data-context="p2Points">p2Points</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Links">p2Links</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Hits">p2Hits</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Breaks">p2Breaks</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Tick">p2Tick</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Overflow">p2Overflow</span> = <span class="lit-value" data-v="false">false</span>
+    <span data-v="state" data-context="p2CircleCount">p2CircleCount</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2CapsuleCount">p2CapsuleCount</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Rate">p2Rate</span> = <span class="lit-value">120</span>
+    <span data-v="state" data-context="p2Parts">p2Parts</span> = <span class="lit-value">2</span>
+    <span data-v="state" data-context="p2Passes">p2Passes</span> = <span class="lit-value">8</span>
+    <span data-v="state" data-context="p2GX">p2GX</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="p2GY">p2GY</span> = -<span class="lit-value">9.81</span>
+    <span data-v="state" data-context="p2Drag">p2Drag</span> = <span class="lit-value">.08</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Configure(hz: int, parts: int, passes: int, gx: real, gy: real, drag: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Configure(hz: int, parts: int, passes: int, gx: real, gy: real, drag: real) → bool">p2Configure</span>(hz: <span class="lit-type" data-v="int">int</span>, parts: <span class="lit-type" data-v="int">int</span>, passes: <span class="lit-type" data-v="int">int</span>,
+    gx: <span class="lit-type" data-v="real">real</span>, gy: <span class="lit-type" data-v="real">real</span>, drag: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> hz &lt; <span class="lit-value">30</span> || hz &gt; <span class="lit-value">1000</span> || parts &lt; <span class="lit-value">1</span> || parts &gt; <span class="lit-value">8</span> || passes &lt; <span class="lit-value">1</span> || passes &gt; <span class="lit-value">32</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(gx) || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(gy) || !(drag &gt;= <span class="lit-value">0.0</span> &amp;&amp; drag &lt;= <span class="lit-value">100.0</span>) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="state" data-context="p2Rate">p2Rate</span> = hz
+    <span data-v="state" data-context="p2Parts">p2Parts</span> = parts
+    <span data-v="state" data-context="p2Passes">p2Passes</span> = passes
+    <span data-v="state" data-context="p2GX">p2GX</span> = gx
+    <span data-v="state" data-context="p2GY">p2GY</span> = gy
+    <span data-v="state" data-context="p2Drag">p2Drag</span> = drag
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">fn</span> <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>, mass: <span class="lit-type" data-v="real">real</span>, radius: <span class="lit-type" data-v="real">real</span> = <span class="lit-value">0.0</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="p2Points">p2Points</span> &gt;= <span data-v="const" data-context="P2_PARTICLES">P2_PARTICLES</span> || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(x) || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(y) {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(radius) || radius &lt; <span class="lit-value">0.0</span> || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(mass) ||
+        (mass != <span class="lit-value">0.0</span> &amp;&amp; mass &lt; <span class="lit-value">.0001</span>) {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> i = <span data-v="state" data-context="p2Points">p2Points</span>
+    <span data-v="state" data-context="p2Points">p2Points</span> += <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span> = x
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span> = y
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span> = x
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span> = y
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fx · real">fx</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fy · real">fy</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span> = mass == <span class="lit-value">0.0</span> ? <span class="lit-value">0.0</span> : <span class="lit-value">1.0</span> / mass
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.radius · real">radius</span> = radius
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.friction · real">friction</span> = <span class="lit-value">.35</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.bounce · real">bounce</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.layer · int">layer</span> = <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.accepts · int">accepts</span> = <span data-v="const" data-context="P2_ALL">P2_ALL</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.head · int">head</span> = -<span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.hits · int">hits</span> = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="return">return</span> i
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2MaterialOK(friction: real, bounce: real, layer: int, accepts: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2MaterialOK(friction: real, bounce: real, layer: int, accepts: int) → bool">p2MaterialOK</span>(friction: <span class="lit-type" data-v="real">real</span>, bounce: <span class="lit-type" data-v="real">real</span>, layer: <span class="lit-type" data-v="int">int</span>, accepts: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="return">return</span> friction &gt;= <span class="lit-value">0.0</span> &amp;&amp; friction &lt;= <span class="lit-value">4.0</span> &amp;&amp; bounce &gt;= <span class="lit-value">0.0</span> &amp;&amp;
+        bounce &lt;= <span class="lit-value">1.0</span> &amp;&amp; layer &gt;= <span class="lit-value">0</span> &amp;&amp; accepts &gt;= <span class="lit-value">0</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Material(i: int, friction: real, bounce: real, layer: int, accepts: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Material(i: int, friction: real, bounce: real, layer: int, accepts: int) → bool">p2Material</span>(i: <span class="lit-type" data-v="int">int</span>, friction: <span class="lit-type" data-v="real">real</span>, bounce: <span class="lit-type" data-v="real">real</span>,
+    layer: <span class="lit-type" data-v="int">int</span>, accepts: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2BodyOK(i: int) → bool">p2BodyOK</span>(i) || !<span class="lit-call" data-v="fn" data-context="p2MaterialOK(friction: real, bounce: real, layer: int, accepts: int) → bool">p2MaterialOK</span>(friction, bounce, layer, accepts) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.friction · real">friction</span> = friction
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.bounce · real">bounce</span> = bounce
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.layer · int">layer</span> = layer
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.accepts · int">accepts</span> = accepts
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-comment">// A zero rest length measures the initial separation. A bar resists</span>
+<span class="lit-comment">// stretch and compression. A rope resists stretch, a strut compression.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Joint(a: int, b: int, rest: real, compliance: real, mode: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="p2Joint(a: int, b: int, rest: real, compliance: real, mode: int) → int">p2Joint</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, rest: <span class="lit-type" data-v="real">real</span> =
+        <span class="lit-value">0.0</span>, compliance: <span class="lit-type" data-v="real">real</span> = <span class="lit-value">0.0</span>, mode: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">0</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="p2Links">p2Links</span> &gt;= <span data-v="const" data-context="P2_JOINTS">P2_JOINTS</span> || !<span class="lit-call" data-v="fn" data-context="p2BodyOK(i: int) → bool">p2BodyOK</span>(a) || !<span class="lit-call" data-v="fn" data-context="p2BodyOK(i: int) → bool">p2BodyOK</span>(b) || a == b {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> mode &lt; <span data-v="const" data-context="P2_BAR">P2_BAR</span> || mode &gt; <span data-v="const" data-context="P2_STRUT">P2_STRUT</span> || !(compliance &gt;= <span class="lit-value">0.0</span> &amp;&amp; compliance &lt;= <span class="lit-value">100.0</span>) {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(rest) || rest &lt; <span class="lit-value">0.0</span> {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> x = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.x · real">x</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+    <span class="lit-keyword" data-v="let">let</span> y = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.y · real">y</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+    <span class="lit-keyword" data-v="let">let</span> d = <span class="lit-call" data-v="sqrt">sqrt</span>(x * x + y * y)
+    <span class="lit-keyword" data-v="let">let</span> target = rest == <span class="lit-value">0.0</span> ? d : rest
+    <span class="lit-keyword" data-v="if">if</span> target &lt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> i = <span data-v="state" data-context="p2Links">p2Links</span>
+    <span data-v="state" data-context="p2Links">p2Links</span> += <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.a · int">a</span> = a
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.b · int">b</span> = b
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.mode · int">mode</span> = mode
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.rest · real">rest</span> = target
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.compliance · real">compliance</span> = compliance
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.axisX · real">axisX</span> = d &gt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> ? x / d : <span class="lit-value">1.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.axisY · real">axisY</span> = d &gt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> ? y / d : <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.impulse · real">impulse</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.strain · real">strain</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.load · real">load</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.tension · real">tension</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.compression · real">compression</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.stress · real">stress</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.excess · int">excess</span> = <span class="lit-value">0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.delay · int">delay</span> = <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.brokenAt · int">brokenAt</span> = <span class="lit-value">0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> = <span class="lit-value" data-v="true">true</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.radius · real">radius</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.friction · real">friction</span> = <span class="lit-value">.35</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.bounce · real">bounce</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.layer · int">layer</span> = <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.accepts · int">accepts</span> = <span data-v="const" data-context="P2_ALL">P2_ALL</span>
+    <span class="lit-keyword" data-v="return">return</span> i
+}
+
+<span class="lit-comment">// Limits are positive fractions of rest length. Zero disables a limit.</span>
+<span class="lit-comment">// Count over-limit ticks, so changing the pass count does not change delay.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Limit(i: int, tension: real, compression: real, delay: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Limit(i: int, tension: real, compression: real, delay: int) → bool">p2Limit</span>(i: <span class="lit-type" data-v="int">int</span>, tension: <span class="lit-type" data-v="real">real</span>, compression: <span class="lit-type" data-v="real">real</span>, delay: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">1</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2JointOK(i: int) → bool">p2JointOK</span>(i) || delay &lt; <span class="lit-value">1</span> || delay &gt; <span class="lit-value">100000</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(tension) || tension &lt; <span class="lit-value">0.0</span> ||
+        !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(compression) || compression &lt; <span class="lit-value">0.0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.tension · real">tension</span> = tension
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.compression · real">compression</span> = compression
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.delay · int">delay</span> = delay
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.excess · int">excess</span> = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Surface(i: int, radius: real, friction: real, bounce: real, layer: int, accepts: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Surface(i: int, radius: real, friction: real, bounce: real, layer: int, accepts: int) → bool">p2Surface</span>(i: <span class="lit-type" data-v="int">int</span>, radius: <span class="lit-type" data-v="real">real</span>, friction: <span class="lit-type" data-v="real">real</span>,
+    bounce: <span class="lit-type" data-v="real">real</span>, layer: <span class="lit-type" data-v="int">int</span>, accepts: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2JointOK(i: int) → bool">p2JointOK</span>(i) || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(radius) || radius &lt; <span class="lit-value">0.0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2MaterialOK(friction: real, bounce: real, layer: int, accepts: int) → bool">p2MaterialOK</span>(friction, bounce, layer, accepts) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.radius · real">radius</span> = radius
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.friction · real">friction</span> = friction
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.bounce · real">bounce</span> = bounce
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.layer · int">layer</span> = layer
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.accepts · int">accepts</span> = accepts
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Cut(i: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Cut(i: int) → bool">p2Cut</span>(i: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2JointOK(i: int) → bool">p2JointOK</span>(i) || !<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> = <span class="lit-value" data-v="false">false</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Move(i: int, x: real, y: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Move(i: int, x: real, y: real) → bool">p2Move</span>(i: <span class="lit-type" data-v="int">int</span>, x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2BodyOK(i: int) → bool">p2BodyOK</span>(i) || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(x) || !<span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(y) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span> = x
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span> = y
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span> = x
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span> = y
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fx · real">fx</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fy · real">fy</span> = <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2CanPush(i: int, x: real, y: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2CanPush(i: int, x: real, y: real) → bool">p2CanPush</span>(i: <span class="lit-type" data-v="int">int</span>, x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> =
+    <span class="lit-call" data-v="fn" data-context="p2BodyOK(i: int) → bool">p2BodyOK</span>(i) &amp;&amp; <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span> &gt; <span class="lit-value">0.0</span> &amp;&amp; <span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(x) &amp;&amp; <span class="lit-call" data-v="fn" data-context="p2Number(x: real) → bool">p2Number</span>(y)
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Velocity(i: int, x: real, y: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Velocity(i: int, x: real, y: real) → bool">p2Velocity</span>(i: <span class="lit-type" data-v="int">int</span>, x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2CanPush(i: int, x: real, y: real) → bool">p2CanPush</span>(i, x, y) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> = x
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> = y
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Impulse(i: int, x: real, y: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Impulse(i: int, x: real, y: real) → bool">p2Impulse</span>(i: <span class="lit-type" data-v="int">int</span>, x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2CanPush(i: int, x: real, y: real) → bool">p2CanPush</span>(i, x, y) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> += x * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> += y * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Force(i: int, x: real, y: real) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="p2Force(i: int, x: real, y: real) → bool">p2Force</span>(i: <span class="lit-type" data-v="int">int</span>, x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="p2CanPush(i: int, x: real, y: real) → bool">p2CanPush</span>(i, x, y) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fx · real">fx</span> += x
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fy · real">fy</span> += y
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2Predict(h: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Predict(h: real) → void">p2Predict</span>(h: <span class="lit-type" data-v="real">real</span>) {
+    <span class="lit-keyword" data-v="let">let</span> drag = <span class="lit-value">1.0</span> / (<span class="lit-value">1.0</span> + <span data-v="state" data-context="p2Drag">p2Drag</span> * h)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Points">p2Points</span> {
+        <span class="lit-keyword" data-v="let">let</span> w = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+        <span class="lit-keyword" data-v="if">if</span> w == <span class="lit-value">0.0</span> {
+            <span class="lit-keyword" data-v="continue">continue</span>
+        }
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span> = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span> = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> = drag * (<span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> + h * (<span data-v="state" data-context="p2GX">p2GX</span> + w * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fx · real">fx</span>))
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> = drag * (<span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> + h * (<span data-v="state" data-context="p2GY">p2GY</span> + w * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fy · real">fy</span>))
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span> += h * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span> += h * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Links">p2Links</span> {
+        <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.impulse · real">impulse</span> = <span class="lit-value">0.0</span>
+    }
+}
+
+<span class="lit-comment">// Extended position-based distance constraint. The multiplier is shared</span>
+<span class="lit-comment">// by the iterations of one substep. Scale compliance by 1 / h².</span>
+<span class="lit-keyword" data-v="fn" data-context="p2Constrain(i: int, invH2: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Constrain(i: int, invH2: real) → void">p2Constrain</span>(i: <span class="lit-type" data-v="int">int</span>, invH2: <span class="lit-type" data-v="real">real</span>) {
+    <span class="lit-keyword" data-v="if">if</span> !<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> a = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.a · int">a</span>
+    <span class="lit-keyword" data-v="let">let</span> b = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.b · int">b</span>
+    <span class="lit-keyword" data-v="let">let</span> wa = <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> wb = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="if">if</span> wa + wb == <span class="lit-value">0.0</span> {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> dx = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.x · real">x</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+    <span class="lit-keyword" data-v="let">let</span> dy = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.y · real">y</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+    <span class="lit-keyword" data-v="let">let</span> d = <span class="lit-call" data-v="sqrt">sqrt</span>(dx * dx + dy * dy)
+    <span class="lit-keyword" data-v="let">let</span> nx = d &gt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> ? dx / d : <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.axisX · real">axisX</span>
+    <span class="lit-keyword" data-v="let">let</span> ny = d &gt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> ? dy / d : <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.axisY · real">axisY</span>
+    <span class="lit-keyword" data-v="let">let</span> alpha = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.compliance · real">compliance</span> * invH2
+    <span class="lit-keyword" data-v="let">let</span> old = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.impulse · real">impulse</span>
+    <span class="lit-keyword" data-v="let">let</span> next = old - (d - <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.rest · real">rest</span> + old * alpha) / (wa + wb + alpha)
+    <span class="lit-keyword" data-v="let">let</span> mode = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.mode · int">mode</span>
+    <span class="lit-keyword" data-v="let">let</span> limited = mode == <span data-v="const" data-context="P2_ROPE">P2_ROPE</span> ? <span class="lit-call" data-v="min">min</span>(<span class="lit-value">0.0</span>,
+        next) : mode == <span data-v="const" data-context="P2_STRUT">P2_STRUT</span> ? <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0.0</span>, next) : next
+    <span class="lit-keyword" data-v="let">let</span> delta = limited - old
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.impulse · real">impulse</span> = limited
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span> -= wa * delta * nx
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span> -= wa * delta * ny
+    <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.x · real">x</span> += wb * delta * nx
+    <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.y · real">y</span> += wb * delta * ny
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2Inspect(i: int, invH2: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Inspect(i: int, invH2: real) → void">p2Inspect</span>(i: <span class="lit-type" data-v="int">int</span>, invH2: <span class="lit-type" data-v="real">real</span>) {
+    <span class="lit-keyword" data-v="if">if</span> !<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> a = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.a · int">a</span>
+    <span class="lit-keyword" data-v="let">let</span> b = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.b · int">b</span>
+    <span class="lit-keyword" data-v="let">let</span> dx = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.x · real">x</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+    <span class="lit-keyword" data-v="let">let</span> dy = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.y · real">y</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+    <span class="lit-keyword" data-v="let">let</span> dist = <span class="lit-call" data-v="sqrt">sqrt</span>(dx * dx + dy * dy)
+    <span class="lit-keyword" data-v="let">let</span> strain = (dist - <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.rest · real">rest</span>) / <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.rest · real">rest</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.strain · real">strain</span> = strain
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.load · real">load</span> = -<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.impulse · real">impulse</span> * invH2
+    <span class="lit-keyword" data-v="let">let</span> t = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.tension · real">tension</span>
+    <span class="lit-keyword" data-v="let">let</span> c = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.compression · real">compression</span>
+    <span class="lit-keyword" data-v="let">let</span> tension = t &gt; <span class="lit-value">0.0</span> &amp;&amp; <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.mode · int">mode</span> != <span data-v="const" data-context="P2_STRUT">P2_STRUT</span> ? strain / t : <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="let">let</span> compression = c &gt; <span class="lit-value">0.0</span> &amp;&amp; <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.mode · int">mode</span> != <span data-v="const" data-context="P2_ROPE">P2_ROPE</span> ? -strain / c : <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.stress · real">stress</span> = <span class="lit-call" data-v="max">max</span>(<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.stress · real">stress</span>, <span class="lit-call" data-v="max">max</span>(tension, compression))
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2Damage(i: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Damage(i: int) → void">p2Damage</span>(i: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="if">if</span> !<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.excess · int">excess</span> = <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.stress · real">stress</span> &gt; <span class="lit-value">1.0</span> ? <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.excess · int">excess</span> + <span class="lit-value">1</span> : <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.excess · int">excess</span> &gt;= <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.delay · int">delay</span> {
+        <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> = <span class="lit-value" data-v="false">false</span>
+        <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.brokenAt · int">brokenAt</span> = <span data-v="state" data-context="p2Tick">p2Tick</span>
+        <span data-v="buffer" data-context="p2Fracture">p2Fracture</span>[<span data-v="state" data-context="p2Breaks">p2Breaks</span>] = i
+        <span data-v="state" data-context="p2Breaks">p2Breaks</span> += <span class="lit-value">1</span>
+    }
+}
+
+<span class="lit-comment">// Return a persistent slot for this pair during the tick. A full event</span>
+<span class="lit-comment">// table never disables the position solver. Its overflow flag tells the</span>
+<span class="lit-comment">// host to allocate more slots for complete friction and impact reports.</span>
+<span class="lit-keyword" data-v="fn" data-context="p2Remember(point: int, a: int, b: int, link: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="p2Remember(point: int, a: int, b: int, link: int) → int">p2Remember</span>(point: <span class="lit-type" data-v="int">int</span>, a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, link: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="var">var</span> id = <span data-v="field" data-context="p2Point">p2Point</span>[point].<span data-v="field.column" data-context="p2Point.head · int">head</span>
+    <span class="lit-keyword" data-v="while">while</span> id &gt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.a · int">a</span> == a &amp;&amp; <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.link · int">link</span> == link {
+            <span class="lit-keyword" data-v="return">return</span> id
+        }
+        id = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.next · int">next</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="p2Hits">p2Hits</span> &gt;= <span data-v="const" data-context="P2_CONTACTS">P2_CONTACTS</span> {
+        <span data-v="state" data-context="p2Overflow">p2Overflow</span> = <span class="lit-value" data-v="true">true</span>
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    id = <span data-v="state" data-context="p2Hits">p2Hits</span>
+    <span data-v="state" data-context="p2Hits">p2Hits</span> += <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.point · int">point</span> = point
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.a · int">a</span> = a
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.b · int">b</span> = b
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.link · int">link</span> = link
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.next · int">next</span> = <span data-v="field" data-context="p2Point">p2Point</span>[point].<span data-v="field.column" data-context="p2Point.head · int">head</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[point].<span data-v="field.column" data-context="p2Point.head · int">head</span> = id
+    <span data-v="field" data-context="p2Point">p2Point</span>[point].<span data-v="field.column" data-context="p2Point.hits · int">hits</span> += <span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.hits · int">hits</span> += <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="if">if</span> a != b {
+        <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.hits · int">hits</span> += <span class="lit-value">1</span>
+    }
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.part · int">part</span> = -<span class="lit-value">1</span>
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.depth · real">depth</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.closing · real">closing</span> = <span class="lit-value">0.0</span>
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.normal · real">normal</span> = <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="return">return</span> id
+}
+
+<span class="lit-comment">// Resolve a disc against a moving segment. The weights on its endpoints</span>
+<span class="lit-comment">// give the same total impulse as a single contact at the closest point.</span>
+<span class="lit-comment">// Passing a == b reduces the expression to a disc pair.</span>
+<span class="lit-keyword" data-v="fn" data-context="p2Project(i: int, a: int, b: int, link: int, radius: real, part: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Project(i: int, a: int, b: int, link: int, radius: real, part: int) → void">p2Project</span>(i: <span class="lit-type" data-v="int">int</span>, a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, link: <span class="lit-type" data-v="int">int</span>, radius: <span class="lit-type" data-v="real">real</span>, part: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="let">let</span> ux = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.x · real">x</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+    <span class="lit-keyword" data-v="let">let</span> uy = <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.y · real">y</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+    <span class="lit-keyword" data-v="let">let</span> px = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+    <span class="lit-keyword" data-v="let">let</span> py = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span> - <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+    <span class="lit-comment">// Reject disjoint bounding boxes before evaluating a projection.</span>
+    <span class="lit-keyword" data-v="let">let</span> span = radius + <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.radius · real">radius</span>
+    <span class="lit-keyword" data-v="let">let</span> r = span + <span data-v="const" data-context="P2_EPS">P2_EPS</span>
+    <span class="lit-keyword" data-v="if">if</span> px &lt; <span class="lit-call" data-v="min">min</span>(<span class="lit-value">0.0</span>, ux) - r || px &gt; <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0.0</span>, ux) + r {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> py &lt; <span class="lit-call" data-v="min">min</span>(<span class="lit-value">0.0</span>, uy) - r || py &gt; <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0.0</span>, uy) + r {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> size = ux * ux + uy * uy
+    <span class="lit-keyword" data-v="let">let</span> t = size &gt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> * <span data-v="const" data-context="P2_EPS">P2_EPS</span> ? <span class="lit-call" data-v="sat">sat</span>((px * ux + py * uy) / size) : <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="let">let</span> dx = px - ux * t
+    <span class="lit-keyword" data-v="let">let</span> dy = py - uy * t
+    <span class="lit-keyword" data-v="let">let</span> d2 = dx * dx + dy * dy
+    <span class="lit-keyword" data-v="if">if</span> d2 &gt;= span * span {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> h = <span class="lit-value">1.0</span> - t
+    <span class="lit-keyword" data-v="let">let</span> w = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> wa = h * <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> wb = t * <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> inverse = w + h * wa + t * wb
+    <span class="lit-keyword" data-v="if">if</span> inverse &lt;= <span class="lit-value">0.0</span> {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> d = <span class="lit-call" data-v="sqrt">sqrt</span>(d2)
+    <span class="lit-keyword" data-v="var">var</span> nx = dx
+    <span class="lit-keyword" data-v="var">var</span> ny = dy
+    <span class="lit-keyword" data-v="var">var</span> mag = d
+    <span class="lit-keyword" data-v="if">if</span> d &lt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> {
+        nx = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span> - <span class="lit-call" data-v="mix">mix</span>(<span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span>, <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span>, t)
+        ny = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span> - <span class="lit-call" data-v="mix">mix</span>(<span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span>, <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span>, t)
+        mag = <span class="lit-call" data-v="sqrt">sqrt</span>(nx * nx + ny * ny)
+        <span class="lit-keyword" data-v="if">if</span> mag &lt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> {
+            nx = -uy
+            ny = ux
+            mag = <span class="lit-call" data-v="sqrt">sqrt</span>(size)
+            <span class="lit-keyword" data-v="if">if</span> mag &lt; <span data-v="const" data-context="P2_EPS">P2_EPS</span> {
+                nx = <span class="lit-value">1.0</span>
+                ny = <span class="lit-value">0.0</span>
+                mag = <span class="lit-value">1.0</span>
+            }
+        }
+    }
+    nx /= mag
+    ny /= mag
+    <span class="lit-keyword" data-v="let">let</span> depth = span - d
+    <span class="lit-keyword" data-v="let">let</span> delta = depth / inverse
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span> += delta * w * nx
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span> += delta * w * ny
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.x · real">x</span> -= delta * wa * nx
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.y · real">y</span> -= delta * wa * ny
+    <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.x · real">x</span> -= delta * wb * nx
+    <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.y · real">y</span> -= delta * wb * ny
+    <span class="lit-keyword" data-v="let">let</span> id = <span class="lit-call" data-v="fn" data-context="p2Remember(point: int, a: int, b: int, link: int) → int">p2Remember</span>(i, a, b, link)
+    <span class="lit-keyword" data-v="if">if</span> id &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.part · int">part</span> != part {
+        <span class="lit-keyword" data-v="let">let</span> vx = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> - <span class="lit-call" data-v="mix">mix</span>(<span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>, <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>, t)
+        <span class="lit-keyword" data-v="let">let</span> vy = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> - <span class="lit-call" data-v="mix">mix</span>(<span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>, <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>, t)
+        <span class="lit-keyword" data-v="let">let</span> incoming = vx * nx + vy * ny
+        <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.part · int">part</span> = part
+        <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.incoming · real">incoming</span> = incoming
+        <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.closing · real">closing</span> = <span class="lit-call" data-v="max">max</span>(<span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.closing · real">closing</span>, -incoming)
+        <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.correction · real">correction</span> = <span class="lit-value">0.0</span>
+    }
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.nx · real">nx</span> = nx
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.ny · real">ny</span> = ny
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.along · real">along</span> = t
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.depth · real">depth</span> = <span class="lit-call" data-v="max">max</span>(<span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.depth · real">depth</span>, depth)
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.correction · real">correction</span> += delta
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2Collide(part: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Collide(part: int) → void">p2Collide</span>(part: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="for">for</span> k <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2CircleCount">p2CircleCount</span> {
+        <span class="lit-keyword" data-v="let">let</span> i = <span data-v="buffer" data-context="p2Circles">p2Circles</span>[k]
+        <span class="lit-keyword" data-v="let">let</span> layer = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.layer · int">layer</span>
+        <span class="lit-keyword" data-v="let">let</span> accepts = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.accepts · int">accepts</span>
+        <span class="lit-keyword" data-v="for">for</span> n <span class="lit-keyword" data-v="in">in</span> (k + <span class="lit-value">1</span>)<span data-v="..">..</span><span data-v="state" data-context="p2CircleCount">p2CircleCount</span> {
+            <span class="lit-keyword" data-v="let">let</span> j = <span data-v="buffer" data-context="p2Circles">p2Circles</span>[n]
+            <span class="lit-keyword" data-v="if">if</span> (accepts &amp; <span data-v="field" data-context="p2Point">p2Point</span>[j].<span data-v="field.column" data-context="p2Point.layer · int">layer</span>) == <span class="lit-value">0</span> || (layer &amp; <span data-v="field" data-context="p2Point">p2Point</span>[j].<span data-v="field.column" data-context="p2Point.accepts · int">accepts</span>) == <span class="lit-value">0</span> {
+                <span class="lit-keyword" data-v="continue">continue</span>
+            }
+            <span class="lit-call" data-v="fn" data-context="p2Project(i: int, a: int, b: int, link: int, radius: real, part: int) → void">p2Project</span>(i, j, j, -<span class="lit-value">1</span>, <span data-v="field" data-context="p2Point">p2Point</span>[j].<span data-v="field.column" data-context="p2Point.radius · real">radius</span>, part)
+        }
+        <span class="lit-keyword" data-v="for">for</span> n <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2CapsuleCount">p2CapsuleCount</span> {
+            <span class="lit-keyword" data-v="let">let</span> j = <span data-v="buffer" data-context="p2Capsules">p2Capsules</span>[n]
+            <span class="lit-keyword" data-v="if">if</span> (accepts &amp; <span data-v="field" data-context="p2Link">p2Link</span>[j].<span data-v="field.column" data-context="p2Link.layer · int">layer</span>) == <span class="lit-value">0</span> || (layer &amp; <span data-v="field" data-context="p2Link">p2Link</span>[j].<span data-v="field.column" data-context="p2Link.accepts · int">accepts</span>) == <span class="lit-value">0</span> {
+                <span class="lit-keyword" data-v="continue">continue</span>
+            }
+            <span class="lit-keyword" data-v="let">let</span> a = <span data-v="field" data-context="p2Link">p2Link</span>[j].<span data-v="field.column" data-context="p2Link.a · int">a</span>
+            <span class="lit-keyword" data-v="let">let</span> b = <span data-v="field" data-context="p2Link">p2Link</span>[j].<span data-v="field.column" data-context="p2Link.b · int">b</span>
+            <span class="lit-keyword" data-v="if">if</span> i == a || i == b {
+                <span class="lit-keyword" data-v="continue">continue</span>
+            }
+            <span class="lit-call" data-v="fn" data-context="p2Project(i: int, a: int, b: int, link: int, radius: real, part: int) → void">p2Project</span>(i, a, b, j, <span data-v="field" data-context="p2Link">p2Link</span>[j].<span data-v="field.column" data-context="p2Link.radius · real">radius</span>, part)
+        }
+    }
+}
+
+<span class="lit-comment">// The positional solve already changed relative normal velocity.</span>
+<span class="lit-comment">// Apply only the remaining restitution impulse. Cap the tangential</span>
+<span class="lit-comment">// impulse by friction times the total normal impulse.</span>
+<span class="lit-keyword" data-v="fn" data-context="p2Respond(id: int, invH: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Respond(id: int, invH: real) → void">p2Respond</span>(id: <span class="lit-type" data-v="int">int</span>, invH: <span class="lit-type" data-v="real">real</span>) {
+    <span class="lit-keyword" data-v="let">let</span> i = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.point · int">point</span>
+    <span class="lit-keyword" data-v="let">let</span> a = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.a · int">a</span>
+    <span class="lit-keyword" data-v="let">let</span> b = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.b · int">b</span>
+    <span class="lit-keyword" data-v="let">let</span> link = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.link · int">link</span>
+    <span class="lit-keyword" data-v="let">let</span> t = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.along · real">along</span>
+    <span class="lit-keyword" data-v="let">let</span> h = <span class="lit-value">1.0</span> - t
+    <span class="lit-keyword" data-v="let">let</span> nx = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.nx · real">nx</span>
+    <span class="lit-keyword" data-v="let">let</span> ny = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.ny · real">ny</span>
+    <span class="lit-keyword" data-v="let">let</span> vx = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> - <span class="lit-call" data-v="mix">mix</span>(<span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>, <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>, t)
+    <span class="lit-keyword" data-v="let">let</span> vy = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> - <span class="lit-call" data-v="mix">mix</span>(<span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>, <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>, t)
+    <span class="lit-keyword" data-v="let">let</span> w = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> wa = h * <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> wb = t * <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span>
+    <span class="lit-keyword" data-v="let">let</span> inverse = w + h * wa + t * wb
+    <span class="lit-keyword" data-v="let">let</span> surface = link &lt; <span class="lit-value">0</span> ? <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.friction · real">friction</span> : <span data-v="field" data-context="p2Link">p2Link</span>[link].<span data-v="field.column" data-context="p2Link.friction · real">friction</span>
+    <span class="lit-keyword" data-v="let">let</span> bounce = link &lt; <span class="lit-value">0</span> ? <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.bounce · real">bounce</span> : <span data-v="field" data-context="p2Link">p2Link</span>[link].<span data-v="field.column" data-context="p2Link.bounce · real">bounce</span>
+    <span class="lit-keyword" data-v="let">let</span> restitution = <span class="lit-call" data-v="max">max</span>(bounce, <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.bounce · real">bounce</span>)
+    <span class="lit-keyword" data-v="let">let</span> incoming = <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.incoming · real">incoming</span>
+    <span class="lit-keyword" data-v="let">let</span> desired = incoming &lt; -<span class="lit-value">.20</span> ? -restitution * incoming : <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0.0</span>, incoming)
+    <span class="lit-keyword" data-v="let">let</span> normal = (desired - vx * nx - vy * ny) / inverse
+    <span class="lit-keyword" data-v="let">let</span> total = <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0.0</span>, normal + <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.correction · real">correction</span> * invH)
+    <span class="lit-keyword" data-v="let">let</span> limit = <span class="lit-call" data-v="sqrt">sqrt</span>(surface * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.friction · real">friction</span>) * total
+    <span class="lit-keyword" data-v="let">let</span> tangent = <span class="lit-call" data-v="clamp">clamp</span>((vx * ny - vy * nx) / inverse, -limit, limit)
+    <span class="lit-keyword" data-v="let">let</span> jx = normal * nx - tangent * ny
+    <span class="lit-keyword" data-v="let">let</span> jy = normal * ny + tangent * nx
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> += jx * w
+    <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> += jy * w
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> -= jx * wa
+    <span data-v="field" data-context="p2Point">p2Point</span>[a].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> -= jy * wa
+    <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> -= jx * wb
+    <span data-v="field" data-context="p2Point">p2Point</span>[b].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> -= jy * wb
+    <span data-v="field" data-context="p2Hit">p2Hit</span>[id].<span data-v="field.column" data-context="p2Hit.normal · real">normal</span> += total
+}
+
+<span class="lit-keyword" data-v="fn" data-context="p2Begin() → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Begin() → void">p2Begin</span>() {
+    <span data-v="state" data-context="p2Tick">p2Tick</span> += <span class="lit-value">1</span>
+    <span data-v="state" data-context="p2Hits">p2Hits</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Breaks">p2Breaks</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2Overflow">p2Overflow</span> = <span class="lit-value" data-v="false">false</span>
+    <span data-v="state" data-context="p2CircleCount">p2CircleCount</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="p2CapsuleCount">p2CapsuleCount</span> = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Points">p2Points</span> {
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.head · int">head</span> = -<span class="lit-value">1</span>
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.hits · int">hits</span> = <span class="lit-value">0</span>
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.radius · real">radius</span> &gt; <span class="lit-value">0.0</span> &amp;&amp; <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.layer · int">layer</span> != <span class="lit-value">0</span> &amp;&amp; <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.accepts · int">accepts</span> != <span class="lit-value">0</span> {
+            <span data-v="buffer" data-context="p2Circles">p2Circles</span>[<span data-v="state" data-context="p2CircleCount">p2CircleCount</span>] = i
+            <span data-v="state" data-context="p2CircleCount">p2CircleCount</span> += <span class="lit-value">1</span>
+        }
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Links">p2Links</span> {
+        <span class="lit-keyword" data-v="if">if</span> !<span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> {
+            <span class="lit-keyword" data-v="continue">continue</span>
+        }
+        <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.stress · real">stress</span> = <span class="lit-value">0.0</span>
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.radius · real">radius</span> &gt; <span class="lit-value">0.0</span> &amp;&amp; <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.layer · int">layer</span> != <span class="lit-value">0</span> &amp;&amp; <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.accepts · int">accepts</span> != <span class="lit-value">0</span> {
+            <span data-v="buffer" data-context="p2Capsules">p2Capsules</span>[<span data-v="state" data-context="p2CapsuleCount">p2CapsuleCount</span>] = i
+            <span data-v="state" data-context="p2CapsuleCount">p2CapsuleCount</span> += <span class="lit-value">1</span>
+        }
+    }
+}
+
+<span class="lit-comment">// One call advances exactly 1 / p2Rate seconds. Forces persist across</span>
+<span class="lit-comment">// all substeps of the tick. Fracture reports survive until the next call.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="p2Step() → void">fn</span> <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>() {
+    <span class="lit-call" data-v="fn" data-context="p2Begin() → void">p2Begin</span>()
+    <span class="lit-keyword" data-v="let">let</span> invH = <span class="lit-type" data-v="real">real</span>(<span data-v="state" data-context="p2Rate">p2Rate</span> * <span data-v="state" data-context="p2Parts">p2Parts</span>)
+    <span class="lit-keyword" data-v="let">let</span> h = <span class="lit-value">1.0</span> / invH
+    <span class="lit-keyword" data-v="let">let</span> invH2 = invH * invH
+    <span class="lit-keyword" data-v="for">for</span> part <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Parts">p2Parts</span> {
+        <span class="lit-call" data-v="fn" data-context="p2Predict(h: real) → void">p2Predict</span>(h)
+        <span class="lit-keyword" data-v="for">for</span> pass <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Passes">p2Passes</span> {
+            <span class="lit-comment">// Alternating the traversal reduces bias towards one end of a chain.</span>
+            <span class="lit-keyword" data-v="let">let</span> forward = (pass + part + <span data-v="state" data-context="p2Tick">p2Tick</span>) % <span class="lit-value">2</span> == <span class="lit-value">0</span>
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Links">p2Links</span> {
+                <span class="lit-call" data-v="fn" data-context="p2Constrain(i: int, invH2: real) → void">p2Constrain</span>(forward ? j : <span data-v="state" data-context="p2Links">p2Links</span> - <span class="lit-value">1</span> - j, invH2)
+            }
+            <span class="lit-call" data-v="fn" data-context="p2Collide(part: int) → void">p2Collide</span>(part)
+        }
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Links">p2Links</span> {
+            <span class="lit-call" data-v="fn" data-context="p2Inspect(i: int, invH2: real) → void">p2Inspect</span>(i, invH2)
+        }
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Points">p2Points</span> {
+            <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.inverse · real">inverse</span> == <span class="lit-value">0.0</span> {
+                <span class="lit-keyword" data-v="continue">continue</span>
+            }
+            <span class="lit-comment">// Add only the solver's displacement to velocity. A free flight</span>
+            <span class="lit-comment">// keeps its input velocity without a second rounding per substep.</span>
+            <span class="lit-keyword" data-v="let">let</span> px = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldX · real">oldX</span> + h * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>
+            <span class="lit-keyword" data-v="let">let</span> py = <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.oldY · real">oldY</span> + h * <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>
+            <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> += invH * (<span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.x · real">x</span> - px)
+            <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> += invH * (<span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span> - py)
+        }
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Hits">p2Hits</span> {
+            <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Hit">p2Hit</span>[i].<span data-v="field.column" data-context="p2Hit.part · int">part</span> == part {
+                <span class="lit-call" data-v="fn" data-context="p2Respond(id: int, invH: real) → void">p2Respond</span>(i, invH)
+            }
+        }
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Links">p2Links</span> {
+        <span class="lit-call" data-v="fn" data-context="p2Damage(i: int) → void">p2Damage</span>(i)
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Points">p2Points</span> {
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fx · real">fx</span> = <span class="lit-value">0.0</span>
+        <span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.fy · real">fy</span> = <span class="lit-value">0.0</span>
+    }
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;a force persists for a tick and an anchor remains fixed&quot;</span> {
+    <span class="lit-call" data-v="fn" data-context="p2Reset() → void">p2Reset</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="p2Configure(hz: int, parts: int, passes: int, gx: real, gy: real, drag: real) → bool">p2Configure</span>(<span class="lit-value">120</span>, <span class="lit-value">4</span>, <span class="lit-value">6</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-keyword" data-v="let">let</span> pin = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(<span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-keyword" data-v="let">let</span> bob = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(<span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">2.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> !<span class="lit-call" data-v="fn" data-context="p2Force(i: int, x: real, y: real) → bool">p2Force</span>(pin, <span class="lit-value">0.0</span>, <span class="lit-value">24.0</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="p2Force(i: int, x: real, y: real) → bool">p2Force</span>(bob, <span class="lit-value">0.0</span>, <span class="lit-value">24.0</span>)
+    <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>()
+    <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="field" data-context="p2Point">p2Point</span>[pin].<span data-v="field.column" data-context="p2Point.y · real">y</span> == <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="abs">abs</span>(<span data-v="field" data-context="p2Point">p2Point</span>[bob].<span data-v="field.column" data-context="p2Point.vy · real">vy</span> - <span class="lit-value">.1</span>) &lt; <span class="lit-value">.00001</span>
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;a rope can go slack and breaks only after sustained stretch&quot;</span> {
+    <span class="lit-call" data-v="fn" data-context="p2Reset() → void">p2Reset</span>()
+    <span class="lit-keyword" data-v="let">let</span> a = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(<span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-keyword" data-v="let">let</span> b = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(<span class="lit-value">.5</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-keyword" data-v="let">let</span> joint = <span class="lit-call" data-v="fn" data-context="p2Joint(a: int, b: int, rest: real, compliance: real, mode: int) → int">p2Joint</span>(a, b, <span class="lit-value">1.0</span>, <span class="lit-value">0.0</span>, <span data-v="const" data-context="P2_ROPE">P2_ROPE</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="p2Limit(i: int, tension: real, compression: real, delay: int) → bool">p2Limit</span>(joint, <span class="lit-value">.1</span>, <span class="lit-value">.1</span>, <span class="lit-value">2</span>)
+    <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="field" data-context="p2Link">p2Link</span>[joint].<span data-v="field.column" data-context="p2Link.active · bool">active</span> &amp;&amp; <span data-v="field" data-context="p2Link">p2Link</span>[joint].<span data-v="field.column" data-context="p2Link.stress · real">stress</span> == <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="p2Move(i: int, x: real, y: real) → bool">p2Move</span>(b, <span class="lit-value">1.5</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="field" data-context="p2Link">p2Link</span>[joint].<span data-v="field.column" data-context="p2Link.active · bool">active</span>
+    <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> !<span data-v="field" data-context="p2Link">p2Link</span>[joint].<span data-v="field.column" data-context="p2Link.active · bool">active</span> &amp;&amp; <span data-v="state" data-context="p2Breaks">p2Breaks</span> == <span class="lit-value">1</span> &amp;&amp; <span data-v="buffer" data-context="p2Fracture">p2Fracture</span>[<span class="lit-value">0</span>] == joint
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="field" data-context="p2Link">p2Link</span>[joint].<span data-v="field.column" data-context="p2Link.brokenAt · int">brokenAt</span> == <span class="lit-value">3</span>
+}
+
+<span class="lit-comment">// Paper Bridge · fold, test, rewind</span>
+<span class="lit-comment">// The rules measure strain and wheel contact in an imaginary paper valley.</span>
+<span class="lit-comment">// This puzzle has no engineering units or safety interpretation.</span>
+<span class="lit-keyword" data-v="const" data-context="FOLD">const</span> <span data-v="const" data-context="FOLD">FOLD</span> = <span class="lit-value">1</span>
+<span class="lit-keyword" data-v="const" data-context="RIBBON">const</span> <span data-v="const" data-context="RIBBON">RIBBON</span> = <span class="lit-value">2</span>
+<span class="lit-keyword" data-v="const" data-context="FINAL_SITE">const</span> <span data-v="const" data-context="FINAL_SITE">FINAL_SITE</span> = <span class="lit-value">4</span>
+<span class="lit-keyword" data-v="const" data-context="MAX_TICKS">const</span> <span data-v="const" data-context="MAX_TICKS">MAX_TICKS</span> = <span class="lit-value">1200</span>
+<span class="lit-keyword" data-v="const" data-context="WHEEL">const</span> <span data-v="const" data-context="WHEEL">WHEEL</span> = <span class="lit-value">.155</span>
+<span class="lit-keyword" data-v="const" data-context="RAIL">const</span> <span data-v="const" data-context="RAIL">RAIL</span> = <span class="lit-value">.045</span>
+
+<span class="lit-keyword" data-v="field" data-context="peg · 16 slots">field</span> <span data-v="field" data-context="peg · 16 slots">peg</span>[<span class="lit-value">16</span>] { <span data-v="field.column" data-context="peg.x · real">x</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="peg.y · real">y</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="peg.fixed · bool">fixed</span>: <span class="lit-type" data-v="bool">bool</span>, <span data-v="field.column" data-context="peg.connected · bool">connected</span>: <span class="lit-type" data-v="bool">bool</span> }
+<span class="lit-keyword" data-v="field" data-context="beam · 32 slots">field</span> <span data-v="field" data-context="beam · 32 slots">beam</span>[<span class="lit-value">32</span>] { <span data-v="field.column" data-context="beam.a · int">a</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="beam.b · int">b</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="beam.kind · int">kind</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="beam.joint · int">joint</span>: <span class="lit-type" data-v="int">int</span> }
+<span class="lit-keyword" data-v="field" data-context="sketch · 32 slots">field</span> <span data-v="field" data-context="sketch · 32 slots">sketch</span>[<span class="lit-value">32</span>] { <span data-v="field.column" data-context="sketch.a · int">a</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="sketch.b · int">b</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="sketch.kind · int">kind</span>: <span class="lit-type" data-v="int">int</span> }
+<span class="lit-keyword" data-v="field" data-context="trace">field</span> <span data-v="field" data-context="trace">trace</span>[<span data-v="const" data-context="MAX_TICKS">MAX_TICKS</span> + <span class="lit-value">1</span>] { <span data-v="field.column" data-context="trace.sag · real">sag</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="trace.stress · real">stress</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="trace.x · real">x</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="trace.y · real">y</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="trace.stateCode · int">stateCode</span>: <span class="lit-type" data-v="int">int</span> }
+
+<span class="lit-keyword" data-v="buffer" data-context="axle · 4 slots">buffer</span> <span data-v="buffer" data-context="axle · 4 slots">axle</span>: <span class="lit-type" data-v="int">int</span>[<span class="lit-value">4</span>]
+
+<span class="lit-keyword" data-v="state" data-context="level">state</span> <span data-v="state" data-context="level">level</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="status">state</span> <span data-v="state" data-context="status">status</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="spans">state</span> <span data-v="state" data-context="spans">spans</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="cars">state</span> <span data-v="state" data-context="cars">cars</span> = <span class="lit-value">1</span>
+<span class="lit-keyword" data-v="state" data-context="nodes">state</span> <span data-v="state" data-context="nodes">nodes</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="beams">state</span> <span data-v="state" data-context="beams">beams</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="suggestions">state</span> <span data-v="state" data-context="suggestions">suggestions</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="paper">state</span> <span data-v="state" data-context="paper">paper</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="spent">state</span> <span data-v="state" data-context="spent">spent</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="reach">state</span> <span data-v="state" data-context="reach">reach</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="sag">state</span> <span data-v="state" data-context="sag">sag</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="strain">state</span> <span data-v="state" data-context="strain">strain</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="peakSag">state</span> <span data-v="state" data-context="peakSag">peakSag</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="recorded">state</span> <span data-v="state" data-context="recorded">recorded</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="firstBend">state</span> <span data-v="state" data-context="firstBend">firstBend</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="bendNode">state</span> <span data-v="state" data-context="bendNode">bendNode</span> = -<span class="lit-value">1</span>
+<span class="lit-keyword" data-v="state" data-context="firstBreak">state</span> <span data-v="state" data-context="firstBreak">firstBreak</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="breakJoint">state</span> <span data-v="state" data-context="breakJoint">breakJoint</span> = -<span class="lit-value">1</span>
+<span class="lit-keyword" data-v="state" data-context="failure">state</span> <span data-v="state" data-context="failure">failure</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="reason">state</span> <span data-v="state" data-context="reason">reason</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="speed">state</span> <span data-v="state" data-context="speed">speed</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="wheelMass">state</span> <span data-v="state" data-context="wheelMass">wheelMass</span> = <span class="lit-value">0.0</span>
+
+<span class="lit-keyword" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">fn</span> <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(x: <span class="lit-type" data-v="real">real</span>, y: <span class="lit-type" data-v="real">real</span>, fixed: <span class="lit-type" data-v="bool">bool</span>) {
+    <span data-v="field" data-context="peg · 16 slots">peg</span>[<span data-v="state" data-context="nodes">nodes</span>].<span data-v="field.column" data-context="peg.x · real">x</span> = x
+    <span data-v="field" data-context="peg · 16 slots">peg</span>[<span data-v="state" data-context="nodes">nodes</span>].<span data-v="field.column" data-context="peg.y · real">y</span> = y
+    <span data-v="field" data-context="peg · 16 slots">peg</span>[<span data-v="state" data-context="nodes">nodes</span>].<span data-v="field.column" data-context="peg.fixed · bool">fixed</span> = fixed
+    <span data-v="field" data-context="peg · 16 slots">peg</span>[<span data-v="state" data-context="nodes">nodes</span>].<span data-v="field.column" data-context="peg.connected · bool">connected</span> = <span class="lit-value" data-v="false">false</span>
+    <span data-v="state" data-context="nodes">nodes</span> += <span class="lit-value">1</span>
+}
+
+<span class="lit-keyword" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, kind: <span class="lit-type" data-v="int">int</span>) {
+    <span data-v="field" data-context="sketch · 32 slots">sketch</span>[<span data-v="state" data-context="suggestions">suggestions</span>].<span data-v="field.column" data-context="sketch.a · int">a</span> = a
+    <span data-v="field" data-context="sketch · 32 slots">sketch</span>[<span data-v="state" data-context="suggestions">suggestions</span>].<span data-v="field.column" data-context="sketch.b · int">b</span> = b
+    <span data-v="field" data-context="sketch · 32 slots">sketch</span>[<span data-v="state" data-context="suggestions">suggestions</span>].<span data-v="field.column" data-context="sketch.kind · int">kind</span> = kind
+    <span data-v="state" data-context="suggestions">suggestions</span> += <span class="lit-value">1</span>
+}
+
+<span class="lit-comment">// Each sketch is a possible design. It is never consulted by the solver.</span>
+<span class="lit-keyword" data-v="fn" data-context="truss() → void">fn</span> <span class="lit-call" data-v="fn" data-context="truss() → void">truss</span>() {
+    <span data-v="state" data-context="reach">reach</span> = <span class="lit-value">1.25</span>
+    <span data-v="state" data-context="paper">paper</span> = <span class="lit-value">5</span> * <span data-v="state" data-context="spans">spans</span> - <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="let">let</span> row = <span data-v="state" data-context="nodes">nodes</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="spans">spans</span> {
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-type" data-v="real">real</span>(i) + <span class="lit-value">.5</span>, -<span class="lit-value">.88</span>, <span class="lit-value" data-v="false">false</span>)
+        <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(i, row + i, <span data-v="const" data-context="FOLD">FOLD</span>)
+        <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(row + i, i + <span class="lit-value">1</span>, <span data-v="const" data-context="FOLD">FOLD</span>)
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="state" data-context="spans">spans</span> {
+        <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(row + i - <span class="lit-value">1</span>, row + i, <span data-v="const" data-context="RIBBON">RIBBON</span>)
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="clearTest() → void">fn</span> <span class="lit-call" data-v="fn" data-context="clearTest() → void">clearTest</span>() {
+    <span class="lit-call" data-v="fn" data-context="p2Reset() → void">p2Reset</span>()
+    <span data-v="state" data-context="recorded">recorded</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="firstBend">firstBend</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="firstBreak">firstBreak</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="bendNode">bendNode</span> = -<span class="lit-value">1</span>
+    <span data-v="state" data-context="breakJoint">breakJoint</span> = -<span class="lit-value">1</span>
+    <span data-v="state" data-context="reason">reason</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="failure">failure</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="peakSag">peakSag</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="sag">sag</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="strain">strain</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="status">status</span> = <span class="lit-value">0</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="init(site: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="init(site: int) → void">init</span>(site: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">0</span>) {
+    <span class="lit-call" data-v="fn" data-context="clearTest() → void">clearTest</span>()
+    <span data-v="state" data-context="level">level</span> = <span class="lit-call" data-v="clamp">clamp</span>(site, <span class="lit-value">0</span>, <span data-v="const" data-context="FINAL_SITE">FINAL_SITE</span>)
+    <span data-v="state" data-context="nodes">nodes</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="beams">beams</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="spent">spent</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="suggestions">suggestions</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="spans">spans</span> = <span data-v="state" data-context="level">level</span> == <span class="lit-value">0</span> || <span data-v="state" data-context="level">level</span> == <span class="lit-value">2</span> ? <span class="lit-value">4</span> : <span class="lit-value">6</span>
+    <span data-v="state" data-context="cars">cars</span> = <span data-v="state" data-context="level">level</span> &lt; <span class="lit-value">2</span> ? <span class="lit-value">1</span> : <span class="lit-value">2</span>
+    <span data-v="state" data-context="speed">speed</span> = <span class="lit-value">1.36</span>
+    <span data-v="state" data-context="wheelMass">wheelMass</span> = <span data-v="state" data-context="level">level</span> == <span class="lit-value">4</span> ? <span class="lit-value">.93</span> : <span class="lit-value">.78</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span><span data-v="state" data-context="spans">spans</span> {
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-type" data-v="real">real</span>(i), <span class="lit-value">0.0</span>, i == <span class="lit-value">0</span> || i == <span data-v="state" data-context="spans">spans</span>)
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="level">level</span> == <span class="lit-value">0</span> {
+        <span class="lit-comment">// A central pier takes compression.</span>
+        <span data-v="state" data-context="paper">paper</span> = <span class="lit-value">6</span>
+        <span data-v="state" data-context="reach">reach</span> = <span class="lit-value">1.6</span>
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-value">2.0</span>, -<span class="lit-value">1.1</span>, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span class="lit-value">4</span> {
+            <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(i, <span class="lit-value">5</span>, <span data-v="const" data-context="FOLD">FOLD</span>)
+        }
+    } <span class="lit-keyword" data-v="else">else</span> <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="level">level</span> == <span class="lit-value">1</span> {
+        <span class="lit-comment">// Hanging ribbons go behind the railway, leaving the water clear.</span>
+        <span data-v="state" data-context="paper">paper</span> = <span class="lit-value">6</span>
+        <span data-v="state" data-context="reach">reach</span> = <span class="lit-value">3.5</span>
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-value">0.0</span>, <span class="lit-value">1.57</span>, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-value">6.0</span>, <span class="lit-value">1.57</span>, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..=">..=</span><span class="lit-value">3</span> {
+            <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(i, <span class="lit-value">7</span>, <span data-v="const" data-context="RIBBON">RIBBON</span>)
+            <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(<span class="lit-value">6</span> - i, <span class="lit-value">8</span>, <span data-v="const" data-context="RIBBON">RIBBON</span>)
+        }
+    } <span class="lit-keyword" data-v="else">else</span> <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="level">level</span> == <span class="lit-value">3</span> {
+        <span data-v="state" data-context="paper">paper</span> = <span class="lit-value">7</span>
+        <span data-v="state" data-context="reach">reach</span> = <span class="lit-value">1.92</span>
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-value">1.0</span>, -<span class="lit-value">1.1</span>, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-value">5.0</span>, -<span class="lit-value">1.1</span>, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-call" data-v="fn" data-context="node(x: real, y: real, fixed: bool) → void">node</span>(<span class="lit-value">3.0</span>, <span class="lit-value">1.5</span>, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(<span class="lit-value">1</span>, <span class="lit-value">7</span>, <span data-v="const" data-context="FOLD">FOLD</span>)
+        <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(<span class="lit-value">5</span>, <span class="lit-value">8</span>, <span data-v="const" data-context="FOLD">FOLD</span>)
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">2</span><span data-v="..=">..=</span><span class="lit-value">4</span> {
+            <span class="lit-call" data-v="fn" data-context="suggest(a: int, b: int, kind: int) → void">suggest</span>(i, <span class="lit-value">9</span>, <span data-v="const" data-context="RIBBON">RIBBON</span>)
+        }
+    } <span class="lit-keyword" data-v="else">else</span> {
+        <span class="lit-call" data-v="fn" data-context="truss() → void">truss</span>()
+    }
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="cost(kind: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="cost(kind: int) → int">cost</span>(kind: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> = kind == <span data-v="const" data-context="FOLD">FOLD</span> ? <span class="lit-value">2</span> : <span class="lit-value">1</span>
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="find(a: int, b: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="find(a: int, b: int) → int">find</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="beams">beams</span> {
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.a · int">a</span> == a &amp;&amp; <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.b · int">b</span> == b || <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.a · int">a</span> == b &amp;&amp; <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.b · int">b</span> == a {
+            <span class="lit-keyword" data-v="return">return</span> i
+        }
+    }
+    <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+}
+
+<span class="lit-comment">// The same test drives the visible target dots and the saved blueprint.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="check(a: int, b: int, kind: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="check(a: int, b: int, kind: int) → int">check</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, kind: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="status">status</span> != <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> a &lt; <span class="lit-value">0</span> || b &lt; <span class="lit-value">0</span> || a &gt;= <span data-v="state" data-context="nodes">nodes</span> || b &gt;= <span data-v="state" data-context="nodes">nodes</span> || a == b {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">2</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> kind != <span data-v="const" data-context="FOLD">FOLD</span> &amp;&amp; kind != <span data-v="const" data-context="RIBBON">RIBBON</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">3</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span class="lit-call" data-v="fn" data-context="find(a: int, b: int) → int">find</span>(a, b) &gt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">4</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> a &lt;= <span data-v="state" data-context="spans">spans</span> &amp;&amp; b &lt;= <span data-v="state" data-context="spans">spans</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">5</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="peg · 16 slots">peg</span>[a].<span data-v="field.column" data-context="peg.fixed · bool">fixed</span> &amp;&amp; <span data-v="field" data-context="peg · 16 slots">peg</span>[b].<span data-v="field.column" data-context="peg.fixed · bool">fixed</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">6</span>
+    }
+    <span class="lit-keyword" data-v="let">let</span> distance = <span class="lit-call" data-v="sqr">sqr</span>(<span data-v="field" data-context="peg · 16 slots">peg</span>[a].<span data-v="field.column" data-context="peg.x · real">x</span> - <span data-v="field" data-context="peg · 16 slots">peg</span>[b].<span data-v="field.column" data-context="peg.x · real">x</span>) + <span class="lit-call" data-v="sqr">sqr</span>(<span data-v="field" data-context="peg · 16 slots">peg</span>[a].<span data-v="field.column" data-context="peg.y · real">y</span> - <span data-v="field" data-context="peg · 16 slots">peg</span>[b].<span data-v="field.column" data-context="peg.y · real">y</span>)
+    <span class="lit-keyword" data-v="if">if</span> distance &gt; <span class="lit-call" data-v="sqr">sqr</span>(<span data-v="state" data-context="reach">reach</span>) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">7</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="spent">spent</span> + <span class="lit-call" data-v="fn" data-context="cost(kind: int) → int">cost</span>(kind) &gt; <span data-v="state" data-context="paper">paper</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">8</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="beams">beams</span> &gt;= <span class="lit-value">32</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">9</span>
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">0</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="add(a: int, b: int, kind: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="add(a: int, b: int, kind: int) → bool">add</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, kind: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span class="lit-call" data-v="fn" data-context="check(a: int, b: int, kind: int) → int">check</span>(a, b, kind) != <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="field" data-context="beam · 32 slots">beam</span>[<span data-v="state" data-context="beams">beams</span>].<span data-v="field.column" data-context="beam.a · int">a</span> = a
+    <span data-v="field" data-context="beam · 32 slots">beam</span>[<span data-v="state" data-context="beams">beams</span>].<span data-v="field.column" data-context="beam.b · int">b</span> = b
+    <span data-v="field" data-context="beam · 32 slots">beam</span>[<span data-v="state" data-context="beams">beams</span>].<span data-v="field.column" data-context="beam.kind · int">kind</span> = kind
+    <span data-v="field" data-context="beam · 32 slots">beam</span>[<span data-v="state" data-context="beams">beams</span>].<span data-v="field.column" data-context="beam.joint · int">joint</span> = -<span class="lit-value">1</span>
+    <span data-v="state" data-context="beams">beams</span> += <span class="lit-value">1</span>
+    <span data-v="state" data-context="spent">spent</span> += <span class="lit-call" data-v="fn" data-context="cost(kind: int) → int">cost</span>(kind)
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="erase(i: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="erase(i: int) → bool">erase</span>(i: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="status">status</span> != <span class="lit-value">0</span> || i &lt; <span class="lit-value">0</span> || i &gt;= <span data-v="state" data-context="beams">beams</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span data-v="state" data-context="spent">spent</span> -= <span class="lit-call" data-v="fn" data-context="cost(kind: int) → int">cost</span>(<span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.kind · int">kind</span>)
+    <span data-v="state" data-context="beams">beams</span> -= <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> i<span data-v="..">..</span><span data-v="state" data-context="beams">beams</span> {
+        <span data-v="field" data-context="beam · 32 slots">beam</span>[j].<span data-v="field.column" data-context="beam.a · int">a</span> = <span data-v="field" data-context="beam · 32 slots">beam</span>[j + <span class="lit-value">1</span>].<span data-v="field.column" data-context="beam.a · int">a</span>
+        <span data-v="field" data-context="beam · 32 slots">beam</span>[j].<span data-v="field.column" data-context="beam.b · int">b</span> = <span data-v="field" data-context="beam · 32 slots">beam</span>[j + <span class="lit-value">1</span>].<span data-v="field.column" data-context="beam.b · int">b</span>
+        <span data-v="field" data-context="beam · 32 slots">beam</span>[j].<span data-v="field.column" data-context="beam.kind · int">kind</span> = <span data-v="field" data-context="beam · 32 slots">beam</span>[j + <span class="lit-value">1</span>].<span data-v="field.column" data-context="beam.kind · int">kind</span>
+        <span data-v="field" data-context="beam · 32 slots">beam</span>[j].<span data-v="field.column" data-context="beam.joint · int">joint</span> = -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="hint() → int">fn</span> <span class="lit-call" data-v="fn" data-context="hint() → int">hint</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="suggestions">suggestions</span> {
+        <span class="lit-keyword" data-v="let">let</span> placed = <span class="lit-call" data-v="fn" data-context="find(a: int, b: int) → int">find</span>(<span data-v="field" data-context="sketch · 32 slots">sketch</span>[i].<span data-v="field.column" data-context="sketch.a · int">a</span>, <span data-v="field" data-context="sketch · 32 slots">sketch</span>[i].<span data-v="field.column" data-context="sketch.b · int">b</span>)
+        <span class="lit-keyword" data-v="if">if</span> placed &lt; <span class="lit-value">0</span> || <span data-v="field" data-context="beam · 32 slots">beam</span>[placed].<span data-v="field.column" data-context="beam.kind · int">kind</span> != <span data-v="field" data-context="sketch · 32 slots">sketch</span>[i].<span data-v="field.column" data-context="sketch.kind · int">kind</span> {
+            <span class="lit-keyword" data-v="return">return</span> i
+        }
+    }
+    <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="edit() → void">fn</span> <span class="lit-call" data-v="fn" data-context="edit() → void">edit</span>() {
+    <span class="lit-call" data-v="fn" data-context="clearTest() → void">clearTest</span>()
+}
+
+<span class="lit-keyword" data-v="fn" data-context="track(a: int, b: int, dynamic: bool) → void">fn</span> <span class="lit-call" data-v="fn" data-context="track(a: int, b: int, dynamic: bool) → void">track</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, dynamic: <span class="lit-type" data-v="bool">bool</span>) {
+    <span class="lit-keyword" data-v="let">let</span> edge = <span class="lit-call" data-v="fn" data-context="p2Joint(a: int, b: int, rest: real, compliance: real, mode: int) → int">p2Joint</span>(a, b, <span class="lit-value">0.0</span>, dynamic ? <span class="lit-value">.00045</span> : <span class="lit-value">0.0</span>, <span data-v="const" data-context="P2_BAR">P2_BAR</span>)
+    <span class="lit-call" data-v="fn" data-context="p2Surface(i: int, radius: real, friction: real, bounce: real, layer: int, accepts: int) → bool">p2Surface</span>(edge, <span data-v="const" data-context="RAIL">RAIL</span>, <span class="lit-value">.035</span>, <span class="lit-value">0.0</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>)
+    <span class="lit-keyword" data-v="if">if</span> dynamic {
+        <span class="lit-call" data-v="fn" data-context="p2Limit(i: int, tension: real, compression: real, delay: int) → bool">p2Limit</span>(edge, <span class="lit-value">.016</span>, <span class="lit-value">.045</span>, <span class="lit-value">2</span>)
+    }
+}
+
+<span class="lit-comment">// Each carriage has two discs on a rigid axle. Only the rolling surfaces</span>
+<span class="lit-comment">// collide with the wheels. Braces and ribbons sit behind the train.</span>
+<span class="lit-keyword" data-v="fn" data-context="train() → void">fn</span> <span class="lit-call" data-v="fn" data-context="train() → void">train</span>() {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span class="lit-value">2</span> * <span data-v="state" data-context="cars">cars</span>) {
+        <span class="lit-keyword" data-v="let">let</span> x = -<span class="lit-value">.48</span> - <span class="lit-type" data-v="real">real</span>(i) * <span class="lit-value">.63</span>
+        <span class="lit-keyword" data-v="let">let</span> w = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(x, <span data-v="const" data-context="WHEEL">WHEEL</span> + <span data-v="const" data-context="RAIL">RAIL</span>, <span data-v="state" data-context="wheelMass">wheelMass</span>, <span data-v="const" data-context="WHEEL">WHEEL</span>)
+        <span data-v="buffer" data-context="axle · 4 slots">axle</span>[i] = w
+        <span class="lit-call" data-v="fn" data-context="p2Material(i: int, friction: real, bounce: real, layer: int, accepts: int) → bool">p2Material</span>(w, <span class="lit-value">.055</span>, <span class="lit-value">0.0</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>)
+        <span class="lit-call" data-v="fn" data-context="p2Velocity(i: int, x: real, y: real) → bool">p2Velocity</span>(w, <span data-v="state" data-context="speed">speed</span>, <span class="lit-value">0.0</span>)
+        <span class="lit-keyword" data-v="if">if</span> i &gt; <span class="lit-value">0</span> {
+            <span class="lit-call" data-v="fn" data-context="p2Joint(a: int, b: int, rest: real, compliance: real, mode: int) → int">p2Joint</span>(<span data-v="buffer" data-context="axle · 4 slots">axle</span>[i - <span class="lit-value">1</span>], w, <span class="lit-value">0.0</span>, i % <span class="lit-value">2</span> == <span class="lit-value">0</span> ? <span class="lit-value">.00008</span> : <span class="lit-value">0.0</span>, <span data-v="const" data-context="P2_BAR">P2_BAR</span>)
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="build() → void">fn</span> <span class="lit-call" data-v="fn" data-context="build() → void">build</span>() {
+    <span class="lit-call" data-v="fn" data-context="p2Reset() → void">p2Reset</span>()
+    <span class="lit-call" data-v="fn" data-context="p2Configure(hz: int, parts: int, passes: int, gx: real, gy: real, drag: real) → bool">p2Configure</span>(<span class="lit-value">120</span>, <span class="lit-value">2</span>, <span class="lit-value">9</span>, <span class="lit-value">0.0</span>, -<span class="lit-value">9.81</span>, <span class="lit-value">.65</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="nodes">nodes</span> {
+        <span data-v="field" data-context="peg · 16 slots">peg</span>[i].<span data-v="field.column" data-context="peg.connected · bool">connected</span> = i &lt;= <span data-v="state" data-context="spans">spans</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="beams">beams</span> {
+        <span data-v="field" data-context="peg · 16 slots">peg</span>[<span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.a · int">a</span>].<span data-v="field.column" data-context="peg.connected · bool">connected</span> = <span class="lit-value" data-v="true">true</span>
+        <span data-v="field" data-context="peg · 16 slots">peg</span>[<span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.b · int">b</span>].<span data-v="field.column" data-context="peg.connected · bool">connected</span> = <span class="lit-value" data-v="true">true</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="nodes">nodes</span> {
+        <span class="lit-keyword" data-v="let">let</span> fixed = <span data-v="field" data-context="peg · 16 slots">peg</span>[i].<span data-v="field.column" data-context="peg.fixed · bool">fixed</span> || !<span data-v="field" data-context="peg · 16 slots">peg</span>[i].<span data-v="field.column" data-context="peg.connected · bool">connected</span>
+        <span class="lit-keyword" data-v="let">let</span> mass = i &lt;= <span data-v="state" data-context="spans">spans</span> ? <span class="lit-value">.065</span> : <span class="lit-value">.042</span>
+        <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(<span data-v="field" data-context="peg · 16 slots">peg</span>[i].<span data-v="field.column" data-context="peg.x · real">x</span>, <span data-v="field" data-context="peg · 16 slots">peg</span>[i].<span data-v="field.column" data-context="peg.y · real">y</span>, fixed ? <span class="lit-value">0.0</span> : mass, <span class="lit-value">0.0</span>)
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="spans">spans</span> {
+        <span class="lit-call" data-v="fn" data-context="track(a: int, b: int, dynamic: bool) → void">track</span>(i, i + <span class="lit-value">1</span>, <span class="lit-value" data-v="true">true</span>)
+    }
+    <span class="lit-keyword" data-v="let">let</span> left = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(-<span class="lit-value">3.2</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-keyword" data-v="let">let</span> right = <span class="lit-call" data-v="fn" data-context="p2Particle(x: real, y: real, mass: real, radius: real) → int">p2Particle</span>(<span class="lit-type" data-v="real">real</span>(<span data-v="state" data-context="spans">spans</span>) + <span class="lit-value">3.2</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">0.0</span>)
+    <span class="lit-call" data-v="fn" data-context="track(a: int, b: int, dynamic: bool) → void">track</span>(left, <span class="lit-value">0</span>, <span class="lit-value" data-v="false">false</span>)
+    <span class="lit-call" data-v="fn" data-context="track(a: int, b: int, dynamic: bool) → void">track</span>(<span data-v="state" data-context="spans">spans</span>, right, <span class="lit-value" data-v="false">false</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="beams">beams</span> {
+        <span class="lit-keyword" data-v="let">let</span> rope = <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.kind · int">kind</span> == <span data-v="const" data-context="RIBBON">RIBBON</span>
+        <span class="lit-keyword" data-v="let">let</span> k = <span class="lit-call" data-v="fn" data-context="p2Joint(a: int, b: int, rest: real, compliance: real, mode: int) → int">p2Joint</span>(<span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.a · int">a</span>, <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.b · int">b</span>, <span class="lit-value">0.0</span>,
+            rope ? <span class="lit-value">.00047</span> : <span class="lit-value">.00042</span>, rope ? <span data-v="const" data-context="P2_ROPE">P2_ROPE</span> : <span data-v="const" data-context="P2_BAR">P2_BAR</span>)
+        <span class="lit-call" data-v="fn" data-context="p2Limit(i: int, tension: real, compression: real, delay: int) → bool">p2Limit</span>(k, rope ? <span class="lit-value">.026</span> : <span class="lit-value">.028</span>, <span class="lit-value">.019</span>, <span class="lit-value">3</span>)
+        <span data-v="field" data-context="beam · 32 slots">beam</span>[i].<span data-v="field.column" data-context="beam.joint · int">joint</span> = k
+    }
+    <span class="lit-call" data-v="fn" data-context="train() → void">train</span>()
+    <span data-v="state" data-context="status">status</span> = <span class="lit-value">1</span>
+    <span data-v="state" data-context="failure">failure</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="reason">reason</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="peakSag">peakSag</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="sag">sag</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="strain">strain</span> = <span class="lit-value">0.0</span>
+}
+
+<span class="lit-keyword" data-v="fn" data-context="record() → void">fn</span> <span class="lit-call" data-v="fn" data-context="record() → void">record</span>() {
+    <span class="lit-keyword" data-v="let">let</span> k = <span data-v="state" data-context="p2Tick">p2Tick</span>
+    <span data-v="field" data-context="trace">trace</span>[k].<span data-v="field.column" data-context="trace.sag · real">sag</span> = <span data-v="state" data-context="sag">sag</span>
+    <span data-v="field" data-context="trace">trace</span>[k].<span data-v="field.column" data-context="trace.stress · real">stress</span> = <span data-v="state" data-context="strain">strain</span>
+    <span data-v="field" data-context="trace">trace</span>[k].<span data-v="field.column" data-context="trace.x · real">x</span> = <span data-v="field" data-context="p2Point">p2Point</span>[<span data-v="buffer" data-context="axle · 4 slots">axle</span>[<span class="lit-value">0</span>]].<span data-v="field.column" data-context="p2Point.x · real">x</span>
+    <span data-v="field" data-context="trace">trace</span>[k].<span data-v="field.column" data-context="trace.y · real">y</span> = <span data-v="field" data-context="p2Point">p2Point</span>[<span data-v="buffer" data-context="axle · 4 slots">axle</span>[<span class="lit-value">0</span>]].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+    <span data-v="field" data-context="trace">trace</span>[k].<span data-v="field.column" data-context="trace.stateCode · int">stateCode</span> = <span data-v="state" data-context="status">status</span>
+    <span data-v="state" data-context="recorded">recorded</span> = k
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="launch() → bool">fn</span> <span class="lit-call" data-v="fn" data-context="launch() → bool">launch</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="status">status</span> != <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-call" data-v="fn" data-context="clearTest() → void">clearTest</span>()
+    <span class="lit-call" data-v="fn" data-context="build() → void">build</span>()
+    <span class="lit-call" data-v="fn" data-context="record() → void">record</span>()
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="fn" data-context="fail(code: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="fail(code: int) → void">fail</span>(code: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="failure">failure</span> == <span class="lit-value">0</span> {
+        <span data-v="state" data-context="failure">failure</span> = <span data-v="state" data-context="p2Tick">p2Tick</span>
+        <span data-v="state" data-context="reason">reason</span> = code
+    }
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="step() → int">fn</span> <span class="lit-call" data-v="fn" data-context="step() → int">step</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="status">status</span> != <span class="lit-value">1</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="status">status</span>
+    }
+    <span class="lit-comment">// A bounded motor drives the lead axle while it is on a rail.</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">2</span> {
+        <span class="lit-keyword" data-v="let">let</span> w = <span data-v="buffer" data-context="axle · 4 slots">axle</span>[i]
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Point">p2Point</span>[w].<span data-v="field.column" data-context="p2Point.hits · int">hits</span> &gt; <span class="lit-value">0</span> &amp;&amp; <span data-v="state" data-context="failure">failure</span> == <span class="lit-value">0</span> {
+            <span class="lit-keyword" data-v="let">let</span> change = <span class="lit-call" data-v="clamp">clamp</span>(<span data-v="state" data-context="speed">speed</span> - <span data-v="field" data-context="p2Point">p2Point</span>[w].<span data-v="field.column" data-context="p2Point.vx · real">vx</span>, -<span class="lit-value">.09</span>, <span class="lit-value">.09</span>)
+            <span class="lit-call" data-v="fn" data-context="p2Velocity(i: int, x: real, y: real) → bool">p2Velocity</span>(w, <span data-v="field" data-context="p2Point">p2Point</span>[w].<span data-v="field.column" data-context="p2Point.vx · real">vx</span> + change, <span data-v="field" data-context="p2Point">p2Point</span>[w].<span data-v="field.column" data-context="p2Point.vy · real">vy</span>)
+        }
+    }
+    <span class="lit-call" data-v="fn" data-context="p2Step() → void">p2Step</span>()
+    <span data-v="state" data-context="sag">sag</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="strain">strain</span> = <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="var">var</span> low = -<span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="state" data-context="spans">spans</span> {
+        <span class="lit-keyword" data-v="let">let</span> d = -<span data-v="field" data-context="p2Point">p2Point</span>[i].<span data-v="field.column" data-context="p2Point.y · real">y</span>
+        <span class="lit-keyword" data-v="if">if</span> d &gt; <span data-v="state" data-context="sag">sag</span> {
+            <span data-v="state" data-context="sag">sag</span> = d
+            low = i
+        }
+    }
+    <span data-v="state" data-context="peakSag">peakSag</span> = <span class="lit-call" data-v="max">max</span>(<span data-v="state" data-context="peakSag">peakSag</span>, <span data-v="state" data-context="sag">sag</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Links">p2Links</span> {
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.active · bool">active</span> || <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.brokenAt · int">brokenAt</span> == <span data-v="state" data-context="p2Tick">p2Tick</span> {
+            <span data-v="state" data-context="strain">strain</span> = <span class="lit-call" data-v="max">max</span>(<span data-v="state" data-context="strain">strain</span>, <span data-v="field" data-context="p2Link">p2Link</span>[i].<span data-v="field.column" data-context="p2Link.stress · real">stress</span>)
+        }
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="sag">sag</span> &gt;= <span class="lit-value">.12</span> &amp;&amp; <span data-v="state" data-context="firstBend">firstBend</span> == <span class="lit-value">0</span> {
+        <span data-v="state" data-context="firstBend">firstBend</span> = <span data-v="state" data-context="p2Tick">p2Tick</span>
+        <span data-v="state" data-context="bendNode">bendNode</span> = low
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="p2Breaks">p2Breaks</span> {
+        <span class="lit-keyword" data-v="let">let</span> k = <span data-v="buffer" data-context="p2Fracture">p2Fracture</span>[i]
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="firstBreak">firstBreak</span> == <span class="lit-value">0</span> {
+            <span data-v="state" data-context="firstBreak">firstBreak</span> = <span data-v="state" data-context="p2Tick">p2Tick</span>
+            <span data-v="state" data-context="breakJoint">breakJoint</span> = k
+        }
+        <span class="lit-keyword" data-v="if">if</span> k &lt; <span data-v="state" data-context="spans">spans</span> {
+            <span class="lit-call" data-v="fn" data-context="fail(code: int) → void">fail</span>(<span class="lit-value">1</span>)
+        }
+    }
+    <span class="lit-keyword" data-v="var">var</span> fallen = <span class="lit-value" data-v="false">false</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="state" data-context="cars">cars</span> * <span class="lit-value">2</span>) {
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Point">p2Point</span>[<span data-v="buffer" data-context="axle · 4 slots">axle</span>[i]].<span data-v="field.column" data-context="p2Point.y · real">y</span> &lt; -<span class="lit-value">.55</span> {
+            fallen = <span class="lit-value" data-v="true">true</span>
+        }
+    }
+    <span class="lit-keyword" data-v="if">if</span> fallen {
+        <span class="lit-call" data-v="fn" data-context="fail(code: int) → void">fail</span>(<span class="lit-value">2</span>)
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="p2Tick">p2Tick</span> &gt;= <span data-v="const" data-context="MAX_TICKS">MAX_TICKS</span> {
+        <span class="lit-call" data-v="fn" data-context="fail(code: int) → void">fail</span>(<span class="lit-value">3</span>)
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="failure">failure</span> != <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="p2Tick">p2Tick</span> &gt;= <span data-v="state" data-context="failure">failure</span> + <span class="lit-value">55</span> || <span data-v="state" data-context="p2Tick">p2Tick</span> == <span data-v="const" data-context="MAX_TICKS">MAX_TICKS</span> {
+            <span data-v="state" data-context="status">status</span> = <span class="lit-value">2</span>
+        }
+    } <span class="lit-keyword" data-v="else">else</span> {
+        <span class="lit-keyword" data-v="let">let</span> last = <span data-v="buffer" data-context="axle · 4 slots">axle</span>[<span class="lit-value">2</span> * <span data-v="state" data-context="cars">cars</span> - <span class="lit-value">1</span>]
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="p2Point">p2Point</span>[last].<span data-v="field.column" data-context="p2Point.x · real">x</span> &gt;= <span class="lit-type" data-v="real">real</span>(<span data-v="state" data-context="spans">spans</span>) + <span class="lit-value">.33</span> &amp;&amp; <span data-v="field" data-context="p2Point">p2Point</span>[last].<span data-v="field.column" data-context="p2Point.y · real">y</span> &gt; <span class="lit-value">0.0</span> {
+            <span data-v="state" data-context="status">status</span> = <span class="lit-value">3</span>
+        }
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="p2Tick">p2Tick</span> &gt; <span data-v="state" data-context="recorded">recorded</span> {
+        <span class="lit-call" data-v="fn" data-context="record() → void">record</span>()
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="status">status</span>
+}
+
+<span class="lit-comment">// Replay the same deterministic construction when going backwards. The</span>
+<span class="lit-comment">// known future trace and its first recorded events remain available.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="seek(tick: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="seek(tick: int) → bool">seek</span>(tick: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="status">status</span> == <span class="lit-value">0</span> || tick &lt; <span class="lit-value">0</span> || tick &gt; <span data-v="state" data-context="recorded">recorded</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> tick &lt; <span data-v="state" data-context="p2Tick">p2Tick</span> {
+        <span class="lit-call" data-v="fn" data-context="build() → void">build</span>()
+    }
+    <span class="lit-keyword" data-v="while">while</span> <span data-v="state" data-context="p2Tick">p2Tick</span> &lt; tick &amp;&amp; <span data-v="state" data-context="status">status</span> == <span class="lit-value">1</span> {
+        <span class="lit-call" data-v="fn" data-context="step() → int">step</span>()
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="p2Tick">p2Tick</span> == tick
+}
+
+<span class="lit-comment">// TickLoop input. A zero advances the train, 1 starts, 2 returns to the</span>
+<span class="lit-comment">// drawing. Commands 10..14 choose a site. Other edits pack two peg IDs.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="command(a: int, b: int, kind: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="command(a: int, b: int, kind: int) → int">command</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>, kind: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> = <span class="lit-value">100</span> + kind * <span class="lit-value">256</span> + a * <span class="lit-value">16</span> + b
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="start() → void">fn</span> <span class="lit-call" data-v="fn" data-context="start() → void">start</span>() {
+    <span class="lit-call" data-v="fn" data-context="init(site: int) → void">init</span>(<span class="lit-value">0</span>)
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="advance(input: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="advance(input: int) → int">advance</span>(input: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="if">if</span> input == <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="fn" data-context="step() → int">step</span>()
+    }
+    <span class="lit-keyword" data-v="if">if</span> input == <span class="lit-value">1</span> {
+        <span class="lit-call" data-v="fn" data-context="launch() → bool">launch</span>()
+    }
+    <span class="lit-keyword" data-v="if">if</span> input == <span class="lit-value">2</span> {
+        <span class="lit-call" data-v="fn" data-context="edit() → void">edit</span>()
+    }
+    <span class="lit-keyword" data-v="if">if</span> input == <span class="lit-value">3</span> {
+        <span class="lit-call" data-v="fn" data-context="erase(i: int) → bool">erase</span>(<span data-v="state" data-context="beams">beams</span> - <span class="lit-value">1</span>)
+    }
+    <span class="lit-keyword" data-v="if">if</span> input &gt;= <span class="lit-value">10</span> &amp;&amp; input &lt;= <span class="lit-value">14</span> {
+        <span class="lit-call" data-v="fn" data-context="init(site: int) → void">init</span>(input - <span class="lit-value">10</span>)
+    }
+    <span class="lit-keyword" data-v="if">if</span> input &gt;= <span class="lit-value">100</span> {
+        <span class="lit-keyword" data-v="let">let</span> key = input - <span class="lit-value">100</span>
+        <span class="lit-call" data-v="fn" data-context="add(a: int, b: int, kind: int) → bool">add</span>(key / <span class="lit-value">16</span> % <span class="lit-value">16</span>, key % <span class="lit-value">16</span>, key / <span class="lit-value">256</span>)
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="status">status</span>
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;the first broken rail can be inspected before adding supports&quot;</span> {
+    <span class="lit-call" data-v="fn" data-context="init(site: int) → void">init</span>(<span class="lit-value">0</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="launch() → bool">launch</span>()
+    <span class="lit-keyword" data-v="repeat">repeat</span> <span class="lit-value">360</span> {
+        <span class="lit-call" data-v="fn" data-context="step() → int">step</span>()
+    }
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="status">status</span> == <span class="lit-value">2</span> &amp;&amp; <span data-v="state" data-context="firstBend">firstBend</span> &gt; <span class="lit-value">0</span> &amp;&amp; <span data-v="state" data-context="firstBreak">firstBreak</span> &gt; <span data-v="state" data-context="firstBend">firstBend</span>
+    <span class="lit-keyword" data-v="let">let</span> broken = <span data-v="state" data-context="breakJoint">breakJoint</span>
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="seek(tick: int) → bool">seek</span>(<span data-v="state" data-context="firstBreak">firstBreak</span> - <span class="lit-value">1</span>) &amp;&amp; <span data-v="field" data-context="p2Link">p2Link</span>[broken].<span data-v="field.column" data-context="p2Link.active · bool">active</span>
+    <span class="lit-call" data-v="fn" data-context="step() → int">step</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> !<span data-v="field" data-context="p2Link">p2Link</span>[broken].<span data-v="field.column" data-context="p2Link.active · bool">active</span> &amp;&amp; <span data-v="state" data-context="p2Tick">p2Tick</span> == <span data-v="state" data-context="firstBreak">firstBreak</span>
+    <span class="lit-call" data-v="fn" data-context="edit() → void">edit</span>()
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="add(a: int, b: int, kind: int) → bool">add</span>(<span class="lit-value">1</span>, <span class="lit-value">5</span>, <span data-v="const" data-context="FOLD">FOLD</span>) &amp;&amp; <span class="lit-call" data-v="fn" data-context="add(a: int, b: int, kind: int) → bool">add</span>(<span class="lit-value">2</span>, <span class="lit-value">5</span>, <span data-v="const" data-context="FOLD">FOLD</span>) &amp;&amp; <span class="lit-call" data-v="fn" data-context="add(a: int, b: int, kind: int) → bool">add</span>(<span class="lit-value">3</span>, <span class="lit-value">5</span>, <span data-v="const" data-context="FOLD">FOLD</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="launch() → bool">launch</span>()
+    <span class="lit-keyword" data-v="repeat">repeat</span> <span class="lit-value">600</span> {
+        <span class="lit-call" data-v="fn" data-context="step() → int">step</span>()
+    }
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="status">status</span> == <span class="lit-value">3</span> &amp;&amp; <span data-v="state" data-context="firstBreak">firstBreak</span> == <span class="lit-value">0</span>
+}</code></pre></div></details></section>
+      <div class="next spread"><a href="../index.html#gallery">All demos</a><a href="play.html">Next · Skyline Rush</a></div>
+    </article></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>

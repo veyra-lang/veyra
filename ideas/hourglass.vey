@@ -1,0 +1,40 @@
+// One grain can enter the neck per tick. Reverse gravity halfway.
+mask grains[128]
+
+pub fn main(turn: int = 52) -> int {
+    for y in 0..128 {
+        grains[y] = y < 48
+    }
+    for tick in 0..96 {
+        if tick < turn {
+            for j in 1..128 {
+                let y = 127 - j
+                if grains[y] && !grains[y + 1] {
+                    grains[y] = false
+                    grains[y + 1] = true
+                }
+            }
+        } else {
+            for y in 1..128 {
+                if grains[y] && !grains[y - 1] {
+                    grains[y] = false
+                    grains[y - 1] = true
+                }
+            }
+        }
+    }
+    var fallen = 0
+    for y in grains {
+        if y >= 64 {
+            fallen += 1
+        }
+    }
+    return fallen
+}
+
+test "turns never lose grains" {
+    assert main(0) == 0
+    assert count(grains) == 48
+    assert main(96) == 48
+    assert count(grains) == 48
+}

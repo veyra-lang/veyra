@@ -1,0 +1,23 @@
+// Average the phases of two crowds through sine coupling.
+buffer gap: real[49]
+
+view "Phase gap in radians" = plot(gap)
+
+pub fn main(coupling: int = 12) -> real {
+    var a = 0.0
+    var b = 2.4
+    gap[0] = b - a
+    for tick in 1..=48 {
+        let change = real(coupling) * 0.001 * sin(b - a)
+        a, b = a + change, b - change
+        gap[tick] = b - a
+    }
+    return (1.0 + cos(b - a)) * 0.5
+}
+
+test "positive coupling closes the phase gap" {
+    assert main(0) < 0.2
+    assert gap[0] == gap[48]
+    assert main(60) > 0.99
+    assert gap[48] < gap[1]
+}

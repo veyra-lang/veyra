@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>React and JSX · Guide · Veyra</title><meta name="description" content="State bindings, virtual lists, accessible charts and keyed DOM updates."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/react.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="React and JSX · Guide · Veyra"><meta property="og:description" content="State bindings, virtual lists, accessible charts and keyed DOM updates."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,7 +386,384 @@
     font-size: 12px;
   }
 }
-</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
@@ -382,68 +772,210 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" aria-current="page">React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="react-and-the-independent-renderer">React and the independent renderer</h1><p>There are two ways to put Veyra behind a user interface. Keep React DOM for an existing application, including server rendering and hydration. Or try the smaller Veyra DOM renderer in an isolated client root. They use different hooks.</p>
-<h2 id="subscribe-to-a-scalar">Subscribe to a scalar</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install https:<span class="lit-comment">//veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-react-0.1.3.tgz react react-dom</span></code></pre></div><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {load} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
-<span class="lit-keyword">import</span> {createStore, useVeyra} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" aria-current="page">React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="react-and-the-independent-renderer">React and the independent renderer</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../workshop/renderer.html" data-guide-demo aria-haspopup="dialog">Try the renderer</a></div><p>An existing React app can use Veyra for computation and keep React DOM for rendering. The independent Veyra DOM renderer can also produce HTML on the server and attach event handlers to it in the browser. Each renderer owns a separate container and has its own hooks.</p>
+<h2 id="subscribe-to-a-scalar">Subscribe to a scalar</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/veyra@<span class="lit-value">0.2</span>.<span class="lit-value">0</span> @veyra-lang/react@<span class="lit-value">0.2</span>.<span class="lit-value">0</span> react react-dom</code></pre></div><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { load } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<span class="lit-keyword">import</span> { createStore, useVeyra } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
 
 <span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">makeCounter</span>() {
-    <span class="lit-keyword">return</span> <span class="lit-call">createStore</span>(<span class="lit-call">load</span>(
-        <span class="lit-value">'state clicks=0 pub fn add(n:int){ clicks+=n }'</span>
-    ))
+  <span class="lit-keyword">return</span> <span class="lit-call">createStore</span>(
+    <span class="lit-call">load</span>(
+      <span class="lit-value">`state clicks = 0
+
+pub fn add(n: int) {
+    clicks += n
+}`</span>,
+    ),
+  )
 }
 
-<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">Counter</span>({store}: {store: ReturnType&lt;typeof makeCounter&gt;}) {
-    <span class="lit-keyword">const</span> n = <span class="lit-call">useVeyra</span>(store, vm =&gt;
-        <span class="lit-call">Number</span>((vm.exports.clicks <span class="lit-keyword">as</span> WebAssembly.Global).value)
-    )
-    <span class="lit-keyword">return</span> &lt;button onClick={() =&gt; store.<span class="lit-call">call</span>(<span class="lit-value">'add'</span>, <span class="lit-value">1</span>)}&gt;{n}&lt;/button&gt;
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">Counter</span>({ store }: { store: ReturnType&lt;typeof makeCounter&gt; }) {
+  <span class="lit-keyword">const</span> n = <span class="lit-call">useVeyra</span>(store, vm =&gt;
+    <span class="lit-call">Number</span>((vm.exports.clicks <span class="lit-keyword">as</span> WebAssembly.Global).value),
+  )
+  <span class="lit-keyword">return</span> &lt;button onClick={() =&gt; store.<span class="lit-call">call</span>(<span class="lit-value">'add'</span>, <span class="lit-value">1</span>)}&gt;{n}&lt;/button&gt;
 }</code></pre></div><p>Construct the store once per independent tree. For a server, give each request its own state. The first client snapshot must match the server snapshot. The binding uses <a href="https://react.dev/reference/react/useSyncExternalStore">useSyncExternalStore</a> and React&#39;s ordinary <a href="https://react.dev/reference/react-dom/client/hydrateRoot">hydration path</a>.</p>
+<p>When a browser store can receive data before hydration, pass a third argument to <code>useVeyra</code>. For example, <code>useVeyra(store, readCount, () =&gt; initialCount)</code> uses the request&#39;s initial count on the server and during hydration. Afterwards the subscription reads the current store. The optional snapshot function must return the same value that was rendered into the server response.</p>
 <p>Return a scalar or a cached immutable result from a selector. A fresh array on every read is unstable. A mutable typed array returned by reference can change without React detecting a different identity. Use a scalar version as the snapshot and read the view in a drawing effect when needed.</p>
 <p><code>store.call</code> notifies subscribers even if a call traps after a partial write. <code>store.batch</code> coalesces notifications. It does not roll back failed operations. Call <code>store.notify()</code> after direct buffer edits.</p>
-<h2 id="display-many-rows">Display many rows</h2><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {VirtualList} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
+<h2 id="display-many-rows">Display many rows</h2><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { VirtualList } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
 
 <span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">Jobs</span>() {
-    <span class="lit-keyword">return</span> &lt;VirtualList
-        count={<span class="lit-value">100000</span>}
-        label=<span class="lit-value">&quot;Jobs&quot;</span>
-        estimate={<span class="lit-value">36</span>}
-        height={<span class="lit-value">360</span>}
-        overscan={<span class="lit-value">4</span>}
-        renderItem={(i, selected) =&gt;
-            &lt;span&gt;{i + <span class="lit-value">1</span>} {selected ? <span class="lit-value">'selected'</span> : <span class="lit-value">''</span>}&lt;/span&gt;}
+  <span class="lit-call">return</span> (
+    &lt;VirtualList
+      count={<span class="lit-value">100000</span>}
+      label=<span class="lit-value">&quot;Jobs&quot;</span>
+      estimate={<span class="lit-value">36</span>}
+      height={<span class="lit-value">360</span>}
+      overscan={<span class="lit-value">4</span>}
+      renderItem={(i, selected) =&gt; (
+        &lt;span&gt;
+          {i + <span class="lit-value">1</span>} {selected ? <span class="lit-value">'selected'</span> : <span class="lit-value">''</span>}
+        &lt;/span&gt;
+      )}
     /&gt;
+  )
 }</code></pre></div><p>A Fenwick tree stores row heights. A prefix sum finds the offset of a given row. The inverse lookup finds the row at a scroll position. Both take logarithmic time after construction. <code>rowLayout(n, height).measure(i, h, anchor)</code> returns the offset correction needed to keep the anchor at the same position.</p>
 <p>The component exposes a single-select listbox. Arrow keys, Page Up, Page Down, Home and End move the active descendant. Only visible rows, overscan and the active item exist in the DOM. Follow the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/listbox/">WAI-ARIA listbox guidance</a> and keep interactive controls outside individual options. A complex data grid needs different semantics.</p>
-<h2 id="use-canvas-for-points">Use Canvas for points</h2><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {PointCloud} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
+<p>For a list with different row heights, pass a stable <code>rowHeight(index)</code> function. Page Up and Page Down use measured offsets. A million tall rows can exceed the browser&#39;s maximum box height, so the component caps native scrollbar travel at 8,000,000 pixels. It maps the scrollbar back to a logical offset and keeps visible row heights unchanged. The keyboard can select an exact row even when several rows share one physical scrollbar position. Overscan and the active descendant stay in document order.</p>
+<h2 id="use-canvas-for-points">Use Canvas for points</h2><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { PointCloud } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
 
 <span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">Trace</span>() {
-    <span class="lit-keyword">return</span> &lt;PointCloud
-        label=<span class="lit-value">&quot;Frame time&quot;</span>
-        description=<span class="lit-value">&quot;A single spike at the second sample.&quot;</span>
-        domain={[<span class="lit-value">0</span>, <span class="lit-value">4</span>, <span class="lit-value">0</span>, <span class="lit-value">200</span>]}
-        x={[<span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">3</span>]}
-        y={[<span class="lit-value">16</span>, <span class="lit-value">173</span>, <span class="lit-value">17</span>]}
-        pageSize={<span class="lit-value">10</span>}
+  <span class="lit-call">return</span> (
+    &lt;PointCloud
+      label=<span class="lit-value">&quot;Frame time&quot;</span>
+      description=<span class="lit-value">&quot;A single spike at the second sample.&quot;</span>
+      domain={[<span class="lit-value">0</span>, <span class="lit-value">4</span>, <span class="lit-value">0</span>, <span class="lit-value">200</span>]}
+      x={[<span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">3</span>]}
+      y={[<span class="lit-value">16</span>, <span class="lit-value">173</span>, <span class="lit-value">17</span>]}
+      pageSize={<span class="lit-value">10</span>}
     /&gt;
+  )
 }</code></pre></div><p>The server emits a figure, caption, status and the first table page. A client effect draws visible points using a device-pixel-aware backing buffer. The decorative canvas is hidden from the accessibility tree. The table supports paging and selection by keyboard.</p>
 <p>The layout copies the coordinates into a Wasm buffer. Pass new arrays when points change. If a simulation mutates its existing arrays, pass a changing <code>version</code> such as a frame number so the canvas and the table use the same snapshot. A React render still needs to be scheduled. Keep the coordinate values within the finite Float32 range.</p>
-<p>A canvas bitmap has no inherent document structure. The <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/canvas">Canvas reference</a> explains the accessibility implications. Provide a real description of the result. For pages that need search indexing, put the essential content in server HTML and link to stable paginated URLs. The component does not make every hidden point or virtualised row discoverable by search engines. See <a href="https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics">Google&#39;s JavaScript SEO guidance</a>.</p>
-<h2 id="a-client-root-without-react-dom">A client root without React DOM</h2><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">/** @jsxImportSource @veyra-lang/react */</span>
-<span class="lit-keyword">import</span> {createRoot, useState} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+<p>The numbered buttons in the data table support Arrow Up, Arrow Down, Page Up, Page Down, Home and End. Selection moves a separate marker over the canvas. The drawing runs again when its data, domain, dimensions or colour changes. The table and marker read the same coordinates from the snapshot returned by <code>pointLayout</code>. Call <code>layout.at(i)</code> to read one pair.</p>
+<p>For an indexable series, render the requested page on the server and generate persistent links. This example uses one-based public URLs and a zero-based component page.</p>
+<div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { PointCloud } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react'</span>
 
-<span class="lit-keyword">function</span> <span class="lit-call">Counter</span>({label}: {label: <span class="lit-type">string</span>}) {
-    <span class="lit-keyword">const</span> [n, inc] = <span class="lit-call">useState</span>(<span class="lit-value">0</span>)
-    <span class="lit-keyword">return</span> &lt;button onClick={() =&gt; <span class="lit-call">inc</span>(x =&gt; x + <span class="lit-value">1</span>)}&gt;{label} {n}&lt;/button&gt;
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">Samples</span>({ page }: { page: <span class="lit-type">number</span> }) {
+  <span class="lit-call">return</span> (
+    &lt;PointCloud
+      label=<span class="lit-value">&quot;Signal strength&quot;</span>
+      description=<span class="lit-value">&quot;Six readings in acquisition order.&quot;</span>
+      x={[<span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">3</span>, <span class="lit-value">4</span>, <span class="lit-value">5</span>, <span class="lit-value">6</span>]}
+      y={[<span class="lit-value">2</span>, <span class="lit-value">6</span>, <span class="lit-value">8</span>, <span class="lit-value">11</span>, <span class="lit-value">9</span>, <span class="lit-value">7</span>]}
+      domain={[<span class="lit-value">1</span>, <span class="lit-value">6</span>, <span class="lit-value">0</span>, <span class="lit-value">12</span>]}
+      pageSize={<span class="lit-value">2</span>}
+      initialPage={page - <span class="lit-value">1</span>}
+      tableOpen
+      pageHref={index =&gt; <span class="lit-value">'/samples/'</span> + (index + <span class="lit-value">1</span>)}
+    /&gt;
+  )
+}</code></pre></div><p>Serve each linked URL with the corresponding HTML and the same props for hydration. On page two the table already contains readings three and four, with real links to pages one and three. Without <code>pageHref</code>, the paging controls change the client view in place.</p>
+<p>A canvas bitmap has no inherent document structure. The <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/canvas">Canvas reference</a> explains the accessibility implications. Provide a real description of the result. For pages that need search indexing, put the essential content in server HTML and link to stable paginated URLs. The component does not make every hidden point or virtualised row discoverable by search engines. See <a href="https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics">Google&#39;s JavaScript SEO guidance</a>.</p>
+<h2 id="mount-an-independent-jsx-tree">Mount an independent JSX tree</h2><div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">/** @jsxImportSource @veyra-lang/react */</span>
+<span class="lit-keyword">import</span> { createRoot, useState } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+
+<span class="lit-keyword">function</span> <span class="lit-call">Counter</span>({ label }: { label: <span class="lit-type">string</span> }) {
+  <span class="lit-keyword">const</span> [n, inc] = <span class="lit-call">useState</span>(<span class="lit-value">0</span>)
+  <span class="lit-call">return</span> (
+    &lt;button onClick={() =&gt; <span class="lit-call">inc</span>(x =&gt; x + <span class="lit-value">1</span>)}&gt;
+      {label} {n}
+    &lt;/button&gt;
+  )
 }
 
 <span class="lit-keyword">const</span> root = <span class="lit-call">createRoot</span>(document.<span class="lit-call">getElementById</span>(<span class="lit-value">'sample'</span>)!)
-root.<span class="lit-call">render</span>([<span class="lit-value">'a'</span>,<span class="lit-value">'b'</span>,<span class="lit-value">'c'</span>].<span class="lit-call">map</span>(key =&gt; &lt;Counter key={key} label={key} /&gt;))
-root.<span class="lit-call">render</span>([<span class="lit-value">'c'</span>,<span class="lit-value">'a'</span>,<span class="lit-value">'b'</span>].<span class="lit-call">map</span>(key =&gt; &lt;Counter key={key} label={key} /&gt;))
+root.<span class="lit-call">render</span>([<span class="lit-value">'a'</span>, <span class="lit-value">'b'</span>, <span class="lit-value">'c'</span>].<span class="lit-call">map</span>(key =&gt; &lt;Counter key={key} label={key} /&gt;))
+root.<span class="lit-call">render</span>([<span class="lit-value">'c'</span>, <span class="lit-value">'a'</span>, <span class="lit-value">'b'</span>].<span class="lit-call">map</span>(key =&gt; &lt;Counter key={key} label={key} /&gt;))
 console.<span class="lit-call">log</span>(root.stats.moves) <span class="lit-comment">// 1</span></code></pre></div><p>The host maps keys to previous positions. A Veyra kernel computes the longest increasing subsequence. Existing nodes in that sequence stay put and the others move in reverse destination order. A retained key of the same type keeps its component state. Stable keys matter for <a href="https://react.dev/learn/preserving-and-resetting-state">state identity</a>.</p>
-<p>This independent renderer supports basic HTML, SVG, refs, function components with one root, state, reducers, memoisation, callbacks and effects. It has no React context, concurrent scheduling, Suspense, portals, server components or hydration. Use React DOM for these requirements. Do not mix the two hook implementations inside a component.</p>
+<p>This independent renderer supports basic HTML, inline SVG, refs, function components with one root, state, reducers, memoisation, callbacks and effects. The same renderer supplies context, client portals, HTML output and hydration. Use React DOM for concurrent scheduling, Suspense, streaming, React Server Components and libraries that use React hooks. Do not mix the two hook implementations inside a component.</p>
 <p>A keyed fragment can group siblings without adding an HTML wrapper. Keys are local to their group. When you move the group, the children keep their own state. Refs attach before layout effects run, and child effects run before parent effects. Duplicate keys in a plain JSX subtree are rejected before it changes the host. A component can still throw during a commit. If updates already began, the renderer discards that tree so a later valid render can start cleanly.</p>
-<h2 id="a-score-list-backed-by-veyra">A score list backed by Veyra</h2><p>Use <code>createRows</code> from <code>@veyra-lang/react@0.1.3</code> when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.</p>
+<h3 id="state-and-events">State and events</h3><p>A setter or reducer dispatch schedules its component for the next microtask. If both an ancestor and its descendant changed, one visit from the ancestor covers them both. Unrelated branches keep their state and skip rendering. An explicit <code>root.render</code> processes the supplied tree and consumes pending state. Treat props as immutable and put calculations that depend on state inside the component that owns it.</p>
+<p>Use <code>onInput</code> for text edits, <code>onChange</code> for the native change event, <code>onDoubleClick</code> for a double click and a <code>Capture</code> suffix for capture listeners. These are native events. The TypeScript declarations infer the target element through <code>event.currentTarget</code>. An uncontrolled input keeps its live value during a keyed move. For a controlled input, supply the updated value on each render.</p>
+<p>A callback ref may return a cleanup function. When the ref is detached the renderer calls that cleanup or, if none was returned, calls the ref with <code>null</code>. Unmounting releases pending branches and event handlers. A throwing cleanup still allows sibling disposal before its error propagates. Dispatchers retained after disposal are inert.</p>
+<h2 id="keep-a-name-typed-before-startup">Keep a name typed before startup</h2><p>Hydration attaches a program to the elements the reader already sees. In the <a href="../workshop/renderer.html">workshop</a>, type a route into the field before pressing <strong>Connect field</strong>. The boarding pass picks up your text. Type a second time and the pass updates immediately. <strong>Reset field</strong> returns this part of the page to plain HTML.</p>
+<p>This example uses the independent renderer throughout. Put the component in <code>ticket.tsx</code> and enable the automatic JSX transform in your TypeScript build with <code>&quot;jsx&quot;: &quot;react-jsx&quot;</code>. The file selects the Veyra JSX runtime with a pragma.</p>
+<div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">/** @jsxImportSource @veyra-lang/react */</span>
+<span class="lit-comment">// ticket.tsx</span>
+<span class="lit-keyword">import</span> {
+  hydrateRoot,
+  renderToString,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+
+<span class="lit-keyword">function</span> <span class="lit-call">Ticket</span>({ initial }: { initial: <span class="lit-type">string</span> }) {
+  <span class="lit-keyword">const</span> id = <span class="lit-call">useId</span>()
+  <span class="lit-keyword">const</span> <span class="lit-keyword">field</span> = useRef&lt;HTMLInputElement&gt;(null)
+  <span class="lit-keyword">const</span> [name, setName] = <span class="lit-call">useState</span>(initial)
+
+  <span class="lit-call">useLayoutEffect</span>(() =&gt; {
+    <span class="lit-call">if</span> (<span class="lit-keyword">field</span>.current) <span class="lit-call">setName</span>(<span class="lit-keyword">field</span>.current.value)
+  }, [])
+
+  <span class="lit-call">return</span> (
+    &lt;section&gt;
+      &lt;label htmlFor={id}&gt;Route name&lt;/label&gt;
+      &lt;input
+        id={id}
+        ref={<span class="lit-keyword">field</span>}
+        value={name}
+        onInput={event =&gt; <span class="lit-call">setName</span>(event.currentTarget.value)}
+      /&gt;
+      &lt;output htmlFor={id}&gt;{name}&lt;/output&gt;
+    &lt;/section&gt;
+  )
+}
+
+<span class="lit-keyword">const</span> options = { identifierPrefix: <span class="lit-value">'route-'</span> }
+
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">ticketHTML</span>(initial: <span class="lit-type">string</span>) {
+  <span class="lit-keyword">return</span> <span class="lit-call">renderToString</span>(&lt;Ticket initial={initial} /&gt;, options)
+}
+
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">attachTicket</span>(host: Element, initial: <span class="lit-type">string</span>) {
+  <span class="lit-keyword">return</span> <span class="lit-call">hydrateRoot</span>(host, &lt;Ticket initial={initial} /&gt;, options)
+}</code></pre></div><p>On the server, use the same initial value for the HTML and the public snapshot sent to the browser. The following example makes a fragment for an application with a trusted page template.</p>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// server.ts</span>
+<span class="lit-keyword">import</span> { serializeData } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+<span class="lit-keyword">import</span> { ticketHTML } <span class="lit-keyword">from</span> <span class="lit-value">'./ticket.js'</span>
+
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">fragment</span>(initial: <span class="lit-type">string</span>) {
+  <span class="lit-keyword">const</span> content = <span class="lit-call">ticketHTML</span>(initial)
+  <span class="lit-keyword">const</span> data = <span class="lit-call">serializeData</span>({ initial })
+  <span class="lit-keyword">return</span> <span class="lit-value">`&lt;div id=&quot;ticket&quot;&gt;${content}&lt;/div&gt;
+&lt;script id=&quot;route-data&quot; type=&quot;application/json&quot;&gt;${data}&lt;/script&gt;`</span>
+}</code></pre></div><p>For example, send <code>fragment(&#39;North loop&#39;)</code> and load your browser bundle after those elements. Both the label and the route are in the initial response. A search engine or a reader with scripting disabled can see them.</p>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// browser.ts</span>
+<span class="lit-keyword">import</span> { attachTicket } <span class="lit-keyword">from</span> <span class="lit-value">'./ticket.js'</span>
+
+<span class="lit-keyword">const</span> data = JSON.<span class="lit-call">parse</span>(document.<span class="lit-call">getElementById</span>(<span class="lit-value">'route-data'</span>)!.textContent!)
+<span class="lit-call">if</span> (typeof data?.initial !== <span class="lit-value">'string'</span>) throw <span class="lit-call">Error</span>(<span class="lit-value">'Expected a route name'</span>)
+<span class="lit-keyword">const</span> root = <span class="lit-call">attachTicket</span>(document.<span class="lit-call">getElementById</span>(<span class="lit-value">'ticket'</span>)!, data.initial)
+console.<span class="lit-call">log</span>(root.hydration.reused, root.hydration.preserved)</code></pre></div><p>The browser starts from the original server props. A reader might already have typed, selected an option or changed a checkbox. Hydration reuses matching fields and leaves those edits in place. The layout effect copies the current input into component state before another render can reapply the controlled value. Later edits use the native input event. An uncontrolled input can use <code>defaultValue</code> instead. A multiple select takes an array of values. Avoid setting both a controlled value and a default on one control.</p>
+<p>No events from before hydration are replayed. A corrected subtree can replace a control. The renderer does not copy text into a different field or a different form. It can preserve the original node when matching controls have changed order. Always give controls stable names, IDs and types. Call <code>root.unmount()</code> to dispose of the view.</p>
+<h3 id="requests-and-diagnostics">Requests and diagnostics</h3><p><code>renderToString</code> is synchronous. Each call creates a fresh hook tree. It never mounts refs or runs effects. Use request-local application data and create a fresh Veyra store for each independent request. A module-level store is still shared, even when the renderer isolates hook state.</p>
+<p><code>useId()</code> supplies stable label and control IDs in a matching render order. Set the same <code>identifierPrefix</code> on server and client and use a distinct prefix for each root on the page. Prefixes accept up to 80 ASCII letters, digits, hyphens and underscores.</p>
+<p>Pass <code>onRecoverableError(error, issue)</code> to <code>hydrateRoot</code> to learn about server and client differences. Only a category and child positions are included. Inspect the returned root&#39;s <code>hydration</code> report for elements reused, moved, created and removed, text and attribute repairs, preserved controls and the total mismatch count. The first 20 issues are available in <code>issues</code> and through the callback. Adjacent text expressions can share one browser text node. The renderer splits that node at expression boundaries while attaching to it. <code>root.stats</code> reports the latest update separately.</p>
+<p>Validation runs before attaching listeners. A malformed component tree, duplicate keys or a rejected attribute abort the initial pass. Valid trees with differing server content can be repaired in place. Fix the source of the mismatch. Neither renderer can make nondeterministic server and browser data identical. A pre-existing document must be trusted, since any active markup in it may run before a client library starts.</p>
+<h3 id="data-and-html-boundaries">Data and HTML boundaries</h3><p>Supply element names, attribute names, styles and handlers from trusted application code. Put user text in JSX text positions. The renderer escapes text and attributes, rejects raw HTML and requires functions for events. It supports a restricted set of HTML and inline SVG elements. Use an explicit <code>tbody</code> with tables and keep text-only controls simple. Active tags, custom elements, inline script text, frame sources, <code>srcSet</code> and attribute strings for events are outside the subset.</p>
+<p>Use relative URLs or explicit HTTP or HTTPS addresses. An ordinary anchor can also use <code>mailto:</code> and <code>tel:</code>. SVG <code>use</code> references stay local to a fragment. Protocol-relative paths, control characters, backslashes, data URLs and executable schemes are rejected. CSS comes from an object with simple values. External resource functions and declaration separators are rejected. Check destination hosts and application permissions separately. The <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">OWASP guidance on output contexts</a> explains why escaping alone cannot establish a trusted destination.</p>
+<p><code>serializeData</code> escapes HTML delimiters and line separators for the text of an inert JSON block. Parse the text with <code>JSON.parse</code> and validate its shape. Use ordinary JSON values. Cycles, undefined values, functions, BigInt and non-finite numbers raise an error. Every byte sent to a browser can be read by its recipient. Keep credentials and other private data off the page. Nonempty file and password defaults are rejected during server rendering and hydration.</p>
+<h3 id="context-and-portals">Context and portals</h3><p><code>createContext(defaultValue)</code> returns a provider. Pass the value through <code>&lt;Theme value={theme}&gt;</code> or <code>&lt;Theme.Provider value={theme}&gt;</code>. A descendant reads the nearest provider with <code>useContext(Theme)</code>. As with other components in this renderer, a provider takes one root child. Wrap siblings in a semantic container.</p>
+<div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">/** @jsxImportSource @veyra-lang/react */</span>
+<span class="lit-comment">// notice.tsx</span>
+<span class="lit-keyword">import</span> {
+  createContext,
+  createPortal,
+  useContext,
+  useLayoutEffect,
+  useState,
+} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+
+<span class="lit-keyword">const</span> Theme = <span class="lit-call">createContext</span>(<span class="lit-value">'plain'</span>)
+<span class="lit-keyword">function</span> <span class="lit-call">Notice</span>() {
+  <span class="lit-keyword">const</span> theme = <span class="lit-call">useContext</span>(Theme)
+  <span class="lit-keyword">const</span> [target, setTarget] = useState&lt;HTMLElement | null&gt;(null)
+  <span class="lit-call">useLayoutEffect</span>(() =&gt; <span class="lit-call">setTarget</span>(document.<span class="lit-call">getElementById</span>(<span class="lit-value">'notices'</span>)), [])
+  <span class="lit-keyword">return</span> target ? <span class="lit-call">createPortal</span>(&lt;p className={theme}&gt;Ready&lt;/p&gt;, target) : null
+}
+
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">Page</span>() {
+  <span class="lit-call">return</span> (
+    &lt;Theme.Provider value=<span class="lit-value">&quot;calm&quot;</span>&gt;
+      &lt;Notice /&gt;
+    &lt;/Theme.Provider&gt;
+  )
+}</code></pre></div><p>The initial render returns null. Place a separate <code>&lt;aside id=&quot;notices&quot;&gt;</code> in the same document outside the controlled container. The effect mounts the notice there after hydration. It keeps its component context. Changing the target remounts the portal&#39;s children. Unmounting removes the owned range and preserves unrelated target content.</p>
+<p>As with <a href="https://react.dev/reference/react-dom/createPortal">React portals</a>, registered handlers on logical parents can receive a child&#39;s click across the portal. The renderer listens for those events on the destination. It follows the original event for the target, cancellation and propagation, and supplies a temporary view with the current logical handler&#39;s <code>currentTarget</code> and phase. A listener added directly with <code>addEventListener</code> still follows the physical DOM. The renderer does not emulate React&#39;s synthetic event plugins or invent a bubbling phase for a native event that never bubbles.</p>
+<h3 id="what-the-checks-cover">What the checks cover</h3><p>Run <code>node tools/react-ssr-test.mjs</code> to compare the same application with the installed React DOM server and client APIs in Chromium, WebKit and Firefox. The test compares server headings, links, labels, fields and SVG, checks node identity, initial edits, subsequent keyboard input, state after a reorder, focus, effects and a set of automated accessibility rules. It also checks a 4,099-item server list, nested portals, capture and cancellation, listener cleanup and local mismatch repair.</p>
+<p><code>node tools/react-package-test.mjs --browser</code> packs a local consumer with an empty npm cache, type-checks these examples with both pinned TypeScript versions and runs the field example in Chromium. <code>node --expose-gc tools/react-ssr-memory.mjs --browser</code> checks whether old dispatchers or unmounted roots keep selected inputs alive after forced collection. This is a reachability check for those objects. It does not measure total process memory.</p>
+<p>The event lifetime check holds a click from each portal and one from an ordinary DOM listener. In Chromium, keeping the event also kept the physical destination reachable in both cases. After dropping the event references, all tracked destinations were released. For a history or undo stack, capture the value you need in the handler and let the event go.</p>
+<p>Two differences appeared with React 19.3.1 in the tested scenarios. An edit made before attaching a textarea with a nonempty <code>defaultValue</code> survived in Veyra DOM. React restored the default in that field. In a separate test the server sent a different heading. Veyra repaired the heading and kept the adjacent input. React replaced the input while recovering. These observations apply to the tested versions and trees. See the React references for <a href="https://react.dev/reference/react-dom/server/renderToString">rendering to a string</a>, <a href="https://react.dev/reference/react-dom/client/hydrateRoot">hydration</a> and <a href="https://react.dev/reference/react/useId">IDs</a>.</p>
+<h2 id="a-score-list-backed-by-veyra">A score list backed by Veyra</h2><p>Use <code>createRows</code> from <code>@veyra-lang/react@0.2.0</code> when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.</p>
 <section class="listing" data-example="react-1">
       <div class="snippet"><div class="snippet-top"><span>Veyra source · scores.vey</span><a href="programs/react/scores.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// scores.vey</span>
 <span class="lit-keyword" data-v="buffer" data-context="player · 3 slots">buffer</span> <span data-v="buffer" data-context="player · 3 slots">player</span>: <span class="lit-type" data-v="int">int</span>[<span class="lit-value">3</span>]
@@ -468,29 +1000,32 @@ console.<span class="lit-call">log</span>(root.stats.moves) <span class="lit-com
     <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="score · 3 slots">score</span>[<span class="lit-value">1</span>] == <span class="lit-value">785</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/react/scores.wasm" class="compiled-file" download>scores.wasm</a><span>678 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/react/scores.wasm" class="compiled-file" download>scores.wasm</a><span>680 bytes</span></div>
+        
         
         <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
+        
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>65,536 bytes of linear memory · 2 exported functions</p>
     <pre tabindex="0">start() → void
 bonus() → void</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 04 01 60 00 00 03 03</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 87 80 80 00 02 60 00</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/react/scores.c">C source (.c)</a><a download href="programs/react/scores.h">Header (.h)</a></div>
   </details>
       </div>
+      
     </section><p>Place <code>&lt;ol id=&quot;scores&quot; aria-label=&quot;Player scores&quot;&gt;&lt;/ol&gt;</code> in the page. Compile <code>scores.vey</code> with <code>npx veyra build scores.vey -o scores.wasm</code> and serve the files from the same origin.</p>
-<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {instantiate} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
-<span class="lit-keyword">import</span> {createRows} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { instantiate } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<span class="lit-keyword">import</span> { createRows } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/react/dom'</span>
 
 <span class="lit-keyword">const</span> source = <span class="lit-keyword">await</span> <span class="lit-call">fetch</span>(<span class="lit-value">'./scores.wasm'</span>)
 <span class="lit-keyword">const</span> vm = <span class="lit-call">instantiate</span>(<span class="lit-keyword">new</span> <span class="lit-type">Uint8Array</span>(<span class="lit-keyword">await</span> source.<span class="lit-call">arrayBuffer</span>()))
 <span class="lit-keyword">const</span> scores = <span class="lit-call">createRows</span>(document.querySelector&lt;HTMLOListElement&gt;(<span class="lit-value">'#scores'</span>)!, {
-    tag: <span class="lit-value">'li'</span>,
-    keyAttribute: <span class="lit-value">'data-player'</span>
+  tag: <span class="lit-value">'li'</span>,
+  keyAttribute: <span class="lit-value">'data-player'</span>,
 })
 
 vm.<span class="lit-call">call</span>(<span class="lit-value">'start'</span>)
@@ -501,13 +1036,19 @@ scores.<span class="lit-call">columns</span>(player, score)
 vm.<span class="lit-call">call</span>(<span class="lit-value">'bonus'</span>)
 scores.<span class="lit-call">write</span>([<span class="lit-value">1</span>], score.<span class="lit-call">subarray</span>(<span class="lit-value">1</span>, <span class="lit-value">2</span>))</code></pre></div><p>Use <code>columns</code> for a complete snapshot, including a change in rank. It copies the values before returning, so Veyra can reuse both buffers. Pass up to 1,048,576 distinct signed 32-bit keys. <code>write</code> takes zero-based positions in the <strong>current order</strong>. A player ID may be unrelated to its current position. Call <code>scores.unmount()</code> when the owning view goes away.</p>
 <p>For object records, use the same component with two selectors.</p>
-<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> players = createRows&lt;{id: <span class="lit-type">number</span>, name: <span class="lit-type">string</span>}&gt;(host, {
-    tag: <span class="lit-value">'li'</span>,
-    key: player =&gt; player.id,
-    <span class="lit-keyword">text</span>: player =&gt; player.name
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> players = createRows&lt;{ id: <span class="lit-type">number</span>; name: <span class="lit-type">string</span> }&gt;(host, {
+  tag: <span class="lit-value">'li'</span>,
+  key: player =&gt; player.id,
+  <span class="lit-keyword">text</span>: player =&gt; player.name,
 })
-players.<span class="lit-call">render</span>([{id: <span class="lit-value">5</span>, name: <span class="lit-value">'Willow'</span>}, {id: <span class="lit-value">7</span>, name: <span class="lit-value">'Pine'</span>}])
-players.<span class="lit-call">render</span>([{id: <span class="lit-value">7</span>, name: <span class="lit-value">'Pine'</span>}, {id: <span class="lit-value">5</span>, name: <span class="lit-value">'Willow'</span>}])</code></pre></div><p>Every record still has a real HTML element. A full update visits every record, even when only one label changed. Use <code>write</code> for known edits and a virtualised view for very large data sets. For rich components choose the JSX renderer. For server output and hydration use React DOM.</p>
+players.<span class="lit-call">render</span>([
+  { id: <span class="lit-value">5</span>, name: <span class="lit-value">'Willow'</span> },
+  { id: <span class="lit-value">7</span>, name: <span class="lit-value">'Pine'</span> },
+])
+players.<span class="lit-call">render</span>([
+  { id: <span class="lit-value">7</span>, name: <span class="lit-value">'Pine'</span> },
+  { id: <span class="lit-value">5</span>, name: <span class="lit-value">'Willow'</span> },
+])</code></pre></div><p>Every record still has a real HTML element. A full update visits every record, even when only one label changed. Use <code>write</code> for known edits and a virtualised view for very large data sets. For rich components choose the JSX renderer. For server output and hydration use React DOM.</p>
 <p>Integer-key matching uses a bounded probe table in WebAssembly and falls back to a host map after 32 probes. The planner finds an increasing subsequence of old positions in destination order. Moving the remaining elements preserves the maximum number of existing positions. The browser moves existing elements atomically when possible. The fallback uses <code>insertBefore</code> and restores the active control and input selection. Focus events can still fire on this path.</p>
 <h2 id="what-to-measure">What to measure</h2><p>An algorithm can avoid scanning a million rows on one edit. It cannot remove the browser&#39;s costs for layout, painting and assistive technology. Measure the same inputs and visible result in production builds. Include startup, transfer and keyboard interactions. A React render measurement alone excludes part of the <a href="https://react.dev/learn/render-and-commit">render and commit cycle</a>.</p>
 <p>The <a href="../benchmarks/dom.html">keyed-list measurements</a> compare nine updates with React DOM and a direct TypeScript implementation in Chromium and WebKit. Inspect moves and time separately. An update with fewer moves can still lose if planning or layout dominates.</p>
@@ -518,11 +1059,19 @@ players.<span class="lit-call">render</span>([{id: <span class="lit-value">7</sp
           <a href="tools.html"><small>Next</small>Ten ready-made tools</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#subscribe-to-a-scalar">Subscribe to a scalar</a><a href="#display-many-rows">Display many rows</a><a href="#use-canvas-for-points">Use Canvas for points</a><a href="#a-client-root-without-react-dom">A client root without React DOM</a><a href="#a-score-list-backed-by-veyra">A score list backed by Veyra</a><a href="#what-to-measure">What to measure</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/react.md">Read Markdown</a></aside>
-      </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#subscribe-to-a-scalar">Subscribe to a scalar</a><a href="#display-many-rows">Display many rows</a><a href="#use-canvas-for-points">Use Canvas for points</a><a href="#mount-an-independent-jsx-tree">Mount an independent JSX tree</a><a href="#keep-a-name-typed-before-startup">Keep a name typed before startup</a><a href="#a-score-list-backed-by-veyra">A score list backed by Veyra</a><a href="#what-to-measure">What to measure</a></nav>
+        <a href="../workshop/renderer.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Try the renderer</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/react.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -564,4 +1113,4 @@ players.<span class="lit-call">render</span>([{id: <span class="lit-value">7</sp
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

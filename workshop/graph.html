@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dependency map · Veyra</title><meta name="description" content="Introduce a circular import. Inspect the cycle and see which downstream modules an edit could affect."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/workshop/graph.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
-<meta property="og:title" content="Dependency map · Veyra"><meta property="og:description" content="Introduce a circular import. Inspect the cycle and see which downstream modules an edit could affect."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dependency map · Veyra</title><meta name="description" content="Remove the cycle. Select a module to see which others depend on it."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/workshop/graph.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Dependency map · Veyra"><meta property="og:description" content="Remove the cycle. Select a module to see which others depend on it."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.workshop {
   display: grid;
   grid-template-columns: 215px minmax(0, 1fr);
@@ -85,12 +85,6 @@
   min-width: 0;
   font: 500 13px var(--mono);
   color: var(--sub);
-}
-#sample input[type='file'] {
-  font: 600 13px Manrope;
-  max-width: 100%;
-  padding: 5px 0;
-  color: var(--ink);
 }
 #sample input[type='search'],
 #sample select {
@@ -460,6 +454,728 @@ meter {
     padding-right: 4px;
   }
 }
+
+/* The same controls work with keyboard, mouse and touch. */
+#sample > div,
+#sample .duet > div,
+#sample .sheet-demo > div {
+  min-width: 0;
+}
+#sample input[type='search'],
+#sample select,
+#sample button {
+  min-height: 44px;
+}
+#sample input,
+#sample select,
+#sample .tool-upload,
+#sample .control > * {
+  max-width: 100%;
+}
+#sample .control {
+  gap: 12px 19px;
+}
+#sample .control .slider {
+  flex: 1 1 245px;
+  min-width: 190px;
+}
+#sample .slider input {
+  min-height: 32px;
+  accent-color: var(--red);
+}
+#sample .slider b {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#sample .measure {
+  min-width: 0;
+  max-width: 100%;
+}
+#sample .measure strong {
+  overflow-wrap: anywhere;
+}
+#sample .btn {
+  padding-inline: 16px;
+}
+#sample .tool-kicker {
+  color: var(--sub);
+  font: 500 13px/1.5 var(--mono);
+}
+#sample .live-note,
+#sample .tool-error {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 18px 0 0;
+  padding: 12px 15px;
+  background: #e9f1e5;
+  color: #1d472f;
+  border-left: 3px solid #347055;
+  overflow-wrap: anywhere;
+}
+#sample .tool-error {
+  background: #fff0e9;
+  color: #922b13;
+  border-color: var(--red);
+}
+#sample .words-query {
+  flex: 1 1 200px;
+}
+#sample .tool-upload {
+  flex: 1 1 165px;
+}
+#sample .tool-upload small {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+#sample .file-picker {
+  position: relative;
+  overflow: hidden;
+  align-self: flex-start;
+  font-family: Manrope, sans-serif;
+  max-width: 100%;
+  cursor: pointer;
+}
+#sample .file-picker input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+#sample .file-picker:focus-within {
+  outline: 2px solid #00669a;
+  outline-offset: 3px;
+}
+#sample summary {
+  padding-block: 9px;
+}
+#sample .sheet-demo h2 {
+  margin-bottom: 5px;
+}
+#sample .quote-calc {
+  border-radius: 5px;
+  line-height: 1.5;
+}
+#sample .trace-plot {
+  cursor: zoom-in;
+  min-height: 120px;
+}
+#sample .trace-plot text {
+  font: 500 14px var(--mono);
+  fill: #555850;
+}
+#sample .graph-scroll {
+  overflow: auto;
+  padding: 4px;
+}
+#sample .module-node {
+  cursor: pointer;
+}
+#sample .module-node:hover rect,
+#sample .module-node:focus-visible rect {
+  stroke: #00669a;
+  stroke-width: 4;
+}
+#sample .feature-compare {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  border-block: 1px solid var(--hair);
+  padding: 16px 0;
+  margin-top: 20px;
+}
+#sample .feature-compare > div {
+  display: grid;
+  gap: 4px;
+}
+#sample .feature-compare small {
+  color: var(--sub);
+}
+#sample .feature-compare strong {
+  font: 500 14px/1.6 var(--mono);
+}
+#sample .ranked meter {
+  height: 14px;
+  accent-color: #287150;
+}
+#sample .ranked > div {
+  margin-bottom: 12px;
+}
+#sample .word-choice {
+  padding-inline: 14px;
+  min-height: 38px;
+}
+#sample mark {
+  background: #fbe2a5;
+  color: inherit;
+  border-radius: 3px;
+}
+#sample .open-demo {
+  display: inline-block;
+  font-size: 13px;
+  color: var(--red);
+  margin-left: 12px;
+  white-space: nowrap;
+}
+#sample .tablewrap table {
+  font-variant-numeric: tabular-nums;
+}
+#sample .changes {
+  font-size: 13px;
+}
+#sample .changes b {
+  font: inherit;
+  color: currentColor;
+  opacity: 0.82;
+  user-select: none;
+}
+#sample .changes small {
+  font: 500 10px var(--mono);
+  border: 1px solid currentColor;
+  padding: 0 3px;
+  border-radius: 3px;
+  margin-left: 10px;
+}
+#sample .changes span {
+  min-height: 24px;
+}
+#sample .sprite {
+  border-radius: 6px;
+  border: 1px solid var(--hair);
+}
+#sample .sprite-view {
+  margin: auto;
+  position: relative;
+  max-width: 100%;
+}
+#sample .sprite-view canvas {
+  cursor: crosshair;
+  width: 100%;
+}
+#sample .sprite-view i {
+  position: absolute;
+  box-shadow:
+    0 0 0 1px white,
+    0 0 0 3px #145c88;
+  pointer-events: none;
+}
+#sample .profile-location {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  max-width: 34ch;
+}
+#sample .profile-location small {
+  color: var(--sub);
+  font: 500 11px/1.5 var(--mono);
+}
+#sample .more-time {
+  color: var(--red);
+}
+#sample .less-time {
+  color: #236747;
+}
+#sample #key-result {
+  display: block;
+  margin: 8px 0 26px;
+  font: 500 13px/1.5 var(--mono);
+}
+#sample figure details button {
+  padding: 3px 12px;
+  color: var(--red);
+  font-weight: 800;
+  border: 1px solid var(--hair);
+  border-radius: 5px;
+}
+#sample figure details button[aria-pressed='true'] {
+  background: #254f3d;
+  border-color: #254f3d;
+  color: #fff;
+}
+#sample figure details tr:has([aria-pressed='true']) {
+  background: #e9f1e5;
+}
+#sample figure details button:disabled {
+  color: var(--sub);
+  opacity: 0.7;
+}
+#sample figure details > button {
+  margin-right: 8px;
+}
+#sample .chart-heading {
+  margin-top: 32px;
+  border-top: 1px solid var(--hair);
+  padding-top: 28px;
+}
+#sample .tag {
+  min-height: 48px;
+}
+@media (max-width: 760px) {
+  #sample .feature-compare {
+    grid-template-columns: 1fr 1fr;
+  }
+  #sample .control {
+    gap: 9px 13px;
+  }
+  #sample .control .slider {
+    flex-basis: 100%;
+  }
+  #sample .measure {
+    flex: 1 1 110px;
+  }
+}
+@media (max-width: 520px) {
+  #sample {
+    padding: 16px 14px;
+  }
+  #sample .btn {
+    font-size: 13px;
+    padding-inline: 12px;
+    white-space: normal;
+  }
+  #sample .quote {
+    padding-inline: 12px;
+  }
+  #sample .slider {
+    grid-template-columns: auto 1fr 42px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  #sample .changes {
+    font-size: 12px;
+  }
+  #sample .changes b {
+    font-size: 11px;
+  }
+  #sample .control > label:not(.slider) {
+    flex: 1 1 145px;
+  }
+  #sample .results li {
+    gap: 9px;
+    font-size: 14px;
+  }
+  #sample .tag {
+    padding: 6px 1px;
+    font-size: 12px;
+    letter-spacing: -0.03em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #sample .tags {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+  #sample .tablewrap {
+    overflow-x: auto;
+  }
+  #sample .tablewrap th {
+    min-width: 68px;
+  }
+}
+#sample select {
+  height: 44px;
+}
+#sample .results li > code {
+  flex: none;
+  white-space: nowrap;
+}
+#sample .results li > span {
+  flex: 1;
+  min-width: 0;
+}
+#sample .word-choice {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#sample .ranked meter {
+  display: block;
+  overflow: hidden;
+  border-radius: 3px;
+  appearance: none;
+  background: #e8ebe4;
+  height: 10px;
+  margin-top: 5px;
+}
+#sample .ranked meter::-webkit-meter-bar {
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+#sample .ranked meter::-webkit-meter-optimum-value {
+  background: #347456;
+}
+#sample .ranked meter::-moz-meter-bar {
+  background: #347456;
+}
+#tool-picker {
+  display: none;
+}
+@media (max-width: 960px) {
+  .workshop .index {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .workshop .index h2 {
+    margin: 0;
+  }
+  .workshop .index nav {
+    display: none;
+  }
+  #tool-picker {
+    display: block;
+    min-width: 0;
+    max-width: 70%;
+    height: 44px;
+  }
+}
+
+#sample .btn:disabled {
+  color: #666860;
+  background: #f0efe8;
+  border-color: #d7d6cf;
+  opacity: 1;
+}
+#sample .tool-upload {
+  min-width: 0;
+}
+#sample .tool-upload small {
+  color: var(--ink);
+}
+#sample .control:has(.tool-upload) {
+  align-items: flex-start;
+}
+#sample[data-view='diff'] .control:has(.tool-upload) {
+  align-items: flex-end;
+}
+#sample .changes span {
+  padding-inline: 4px;
+}
+#sample .changes b {
+  opacity: 1;
+}
+#sample .profile-location b,
+#sample .profile-location small {
+  overflow-wrap: anywhere;
+}
+#sample .slider input {
+  height: 36px;
+  cursor: pointer;
+}
+@media (forced-colors: none) {
+  #sample .slider input::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--red) var(--position), #c8c9bf var(--position));
+    height: 5px;
+    border-radius: 3px;
+  }
+  #sample .slider input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 19px;
+    height: 19px;
+    border: 2px solid #fffef9;
+    box-shadow: 0 0 0 1px var(--red);
+    border-radius: 50%;
+    background: var(--red);
+    margin-top: -7px;
+  }
+  @supports selector(input::-webkit-slider-thumb) {
+    #sample .slider input {
+      appearance: none;
+      background: none;
+      border: 0;
+      padding: 0;
+    }
+  }
+}
+@media (max-width: 640px) {
+  #sample[data-view='join'] .duet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+  }
+  #sample[data-view='join'] .duet textarea {
+    padding: 8px;
+  }
+  #sample[data-view='graph'] .control:first-child > button {
+    flex: 1 1 100%;
+  }
+  #sample .feature-compare strong {
+    font-size: 13px;
+  }
+  #sample .tool-upload .file-picker {
+    width: 100%;
+  }
+  .tool-results summary {
+    padding-block: 8px;
+  }
+  #sample .ranked .spread {
+    font-size: 15px;
+  }
+}
+@media (max-width: 520px) {
+  #sample[data-view='atlas'] .control .tool-upload {
+    flex-basis: 100%;
+  }
+  #sample[data-view='atlas'] .control:has(.tool-upload) {
+    gap: 9px;
+  }
+  #sample[data-view='atlas'] .control:has(.tool-upload) .btn {
+    padding-inline: 9px;
+  }
+  #sample[data-view='profile'] .tablewrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  #sample[data-view='profile'] tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--hair);
+  }
+  #sample[data-view='profile'] tbody td {
+    border: 0;
+    text-align: left;
+    padding: 3px 0;
+    overflow-wrap: anywhere;
+  }
+  #sample[data-view='profile'] tbody td:first-child {
+    grid-column: 1/-1;
+    font-size: 15px;
+  }
+  #sample[data-view='profile'] .profile-location {
+    max-width: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  #sample[data-view='profile'] tbody td:not(:first-child)::before {
+    content: attr(data-head);
+    display: block;
+    font-size: 11px;
+    color: var(--sub);
+    margin-bottom: 3px;
+  }
+}
+
+/* The station board is live at startup. The adjacent input intentionally
+   keeps its original HTML until its reader chooses to connect it. */
+#sample .queue-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(338px, 100%), 1fr));
+  gap: clamp(23px, 3vw, 46px);
+}
+.queue-tools section {
+  container-type: inline-size;
+  min-width: 0;
+}
+#sample .queue-tools h2 {
+  margin-bottom: 7px;
+  letter-spacing: -0.03em;
+}
+#sample .queue-tools p {
+  margin-bottom: 18px;
+  max-width: 42ch;
+  font-size: 15px;
+  color: var(--sub);
+  line-height: 1.55;
+}
+#sample .queue-tools .tags {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 1.9cqi, 10px);
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+#sample .queue-tools .tag {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  padding: 15px 0 11px;
+  font: 700 clamp(19px, 6.6cqi, 29px)/1 var(--mono);
+  text-align: center;
+  color: #733716;
+  background: #fae3c9;
+  border: 1px solid #d5af8c;
+  border-radius: 6px;
+  box-shadow: inset 0 4px #d37a40;
+}
+#sample .queue-tools .tag b {
+  padding-top: 10px;
+  font: 500 clamp(15px, 4.6cqi, 19px)/1 var(--mono);
+  border-top: 1px dashed #b97d51;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#sample .queue-tools .tag[data-used='true'] {
+  background: #175544;
+  color: white;
+  border-color: #174c3e;
+  box-shadow: inset 0 4px #64bfa2;
+}
+#sample .queue-tools .tag[data-used='true'] b {
+  border-color: #77ad9d;
+}
+#sample .queue-tools [data-moved] .tag {
+  outline: 2px solid #bc480e;
+  outline-offset: 2px;
+}
+#sample .queue-tools button:focus-visible,
+#sample .queue-tools .tag:focus-visible {
+  outline: 3px solid #234f89;
+  outline-offset: 3px;
+}
+#sample .queue-tools .btn {
+  transition: none;
+}
+#sample .queue-tools .tag:enabled:hover {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+#sample .tag-dot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.key-actions,
+.ticket-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+#sample .queue-tools .key-actions button,
+#sample .queue-tools .ticket-actions button {
+  min-height: 44px;
+  line-height: 1.25;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+#sample .queue-tools button.key-action {
+  padding-inline: 1px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#sample #key-result {
+  display: block;
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+  font: 500 13px/1.6 var(--mono);
+  color: #38554b;
+}
+#sample .ticket-layout {
+  display: grid;
+  gap: 14px;
+}
+#sample .ticket-demo label {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+#sample .ticket-demo input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  background: #fff;
+  border: 1px solid #858b82;
+  font: 500 16px/1.4 var(--mono);
+  color: var(--ink);
+  border-radius: 5px;
+}
+#sample .ticket-preview {
+  background: #e9eee6;
+  color: #345343;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 12px 19% 13px 15px;
+  position: relative;
+  border-radius: 5px;
+  min-height: 82px;
+}
+#sample .ticket-preview::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  bottom: 14px;
+  width: 10%;
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 1px,
+    transparent 1px 3px,
+    currentColor 3px 6px,
+    transparent 6px 7px,
+    currentColor 7px 9px,
+    transparent 9px 12px
+  );
+}
+#sample [data-live] .ticket-preview {
+  background: #123d34;
+  color: #e3fcdf;
+}
+#sample .ticket-preview span {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#sample .ticket-preview output {
+  display: block;
+  margin: 0;
+  font-size: clamp(19px, 5.6cqi, 25px);
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  line-height: 1.21;
+  overflow-wrap: anywhere;
+}
+#sample .ticket-actions {
+  margin-top: 14px;
+}
+#ticket-note {
+  flex: 1 1 11em;
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+@container (max-width:335px) {
+  #sample .queue-tools .key-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 10px;
+  }
+  #sample .queue-tools #shift {
+    grid-column: 1/-1;
+    justify-content: center;
+  }
+  #sample .queue-tools .ticket-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 390px) {
+  .workshop .readout:has(.queue-tools) h1 {
+    font-size: clamp(28px, 8.5vw, 36px);
+  }
+  .workshop .readout:has(.queue-tools) .lead {
+    font-size: 15px;
+  }
+}
 </style><script defer src="app.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
@@ -467,20 +1183,32 @@ meter {
 <nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" aria-current="page">Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
 </div></header>
 <main id="content"><div class="frame workshop">
-    <aside class="index"><h2>Workshop</h2><nav aria-label="Tools"><a href="index.html" ><span class="num">01</span>Formula engine</a><a href="series.html" ><span class="num">02</span>Peak finder</a><a href="graph.html" aria-current="page"><span class="num">03</span>Dependency map</a><a href="vectors.html" ><span class="num">04</span>Vector search</a><a href="text.html" ><span class="num">05</span>Local search</a><a href="join.html" ><span class="num">06</span>Join audit</a><a href="diff.html" ><span class="num">07</span>Line diff</a><a href="atlas.html" ><span class="num">08</span>Sprite packer</a><a href="rig.html" ><span class="num">09</span>Pose blending</a><a href="profile.html" ><span class="num">10</span>Profile comparison</a><a href="renderer.html" ><span class="num">UI</span>React and the DOM</a></nav></aside>
-    <article class="readout"><h1>Dependency map</h1><p class="lead">Introduce a circular import. Inspect the cycle and see which downstream modules an edit could affect.</p>
-    <div id="sample" data-view="graph"><div><div class="row control"><label>Changed module<select><option value="0">Input</option><option value="1" selected="">Codec</option><option value="2">Clock</option><option value="3">Terrain</option><option value="4">Camera</option><option value="5">Physics</option><option value="6">World</option><option value="7">Render</option><option value="8">Game</option></select></label><button type="button" class="btn secondary">Remove cycle</button><div class="measure"><small>Cyclic modules</small><strong>2</strong></div><div class="measure"><small>Downstream</small><strong>4</strong></div></div><svg viewBox="0 0 861 324" aria-hidden="true"><g><path d="M127 51C177 51 136 51 181 51" fill="none" stroke="#939b89" stroke-width="2"></path><path d="M181 51l-8 -5v10Z" fill="#939b89"></path></g><g><path d="M127 51C177 51 136 267 181 267" fill="none" stroke="#939b89" stroke-width="2"></path><path d="M181 267l-8 -5v10Z" fill="#939b89"></path></g><g><path d="M127 159C177 159 136 159 181 159" fill="none" stroke="#276c4d" stroke-width="2"></path><path d="M181 159l-8 -5v10Z" fill="#276c4d"></path></g><g><path d="M127 267C177 267 136 267 181 267" fill="none" stroke="#939b89" stroke-width="2"></path><path d="M181 267l-8 -5v10Z" fill="#939b89"></path></g><g><path d="M295 159C345 159 320 197 365 197" fill="none" stroke="#276c4d" stroke-width="2"></path><path d="M365 197l-8 -5v10Z" fill="#276c4d"></path></g><g><path d="M295 51C345 51 495 106 540 106" fill="none" stroke="#939b89" stroke-width="2"></path><path d="M540 106l-8 -5v10Z" fill="#939b89"></path></g><g><path d="M295 267C345 267 320 197 365 197" fill="none" stroke="#939b89" stroke-width="2"></path><path d="M365 197l-8 -5v10Z" fill="#939b89"></path></g><g><path d="M479 197C529 197 495 106 540 106" fill="none" stroke="#276c4d" stroke-width="2"></path><path d="M540 106l-8 -5v10Z" fill="#276c4d"></path></g><g><path d="M654 106C704 106 689 106 734 106" fill="none" stroke="#276c4d" stroke-width="2"></path><path d="M734 106l-8 -5v10Z" fill="#276c4d"></path></g><g><path d="M540 106C490 204 524 204 479 197" fill="none" stroke="#bb3616" stroke-width="2"></path><path d="M479 197l8 -5v10Z" fill="#bb3616"></path></g><g><rect x="13" y="30" width="114" height="42" rx="4" fill="#e4e6dc" stroke="#e4e6dc" stroke-width="3"></rect><text x="70" y="57" text-anchor="middle" fill="#1d2821" font-size="16">Input</text></g><g><rect x="13" y="138" width="114" height="42" rx="4" fill="#1d2821" stroke="#1d2821" stroke-width="3"></rect><text x="70" y="165" text-anchor="middle" fill="white" font-size="16">Codec</text></g><g><rect x="13" y="246" width="114" height="42" rx="4" fill="#e4e6dc" stroke="#e4e6dc" stroke-width="3"></rect><text x="70" y="273" text-anchor="middle" fill="#1d2821" font-size="16">Clock</text></g><g><rect x="181" y="138" width="114" height="42" rx="4" fill="#276c4d" stroke="#276c4d" stroke-width="3"></rect><text x="238" y="165" text-anchor="middle" fill="white" font-size="16">Terrain</text></g><g><rect x="181" y="30" width="114" height="42" rx="4" fill="#e4e6dc" stroke="#e4e6dc" stroke-width="3"></rect><text x="238" y="57" text-anchor="middle" fill="#1d2821" font-size="16">Camera</text></g><g><rect x="181" y="246" width="114" height="42" rx="4" fill="#e4e6dc" stroke="#e4e6dc" stroke-width="3"></rect><text x="238" y="273" text-anchor="middle" fill="#1d2821" font-size="16">Physics</text></g><g><rect x="365" y="176" width="114" height="42" rx="4" fill="#276c4d" stroke="#bb3616" stroke-width="3"></rect><text x="422" y="203" text-anchor="middle" fill="white" font-size="16">World</text></g><g><rect x="540" y="85" width="114" height="42" rx="4" fill="#276c4d" stroke="#bb3616" stroke-width="3"></rect><text x="597" y="112" text-anchor="middle" fill="white" font-size="16">Render</text></g><g><rect x="734" y="85" width="114" height="42" rx="4" fill="#276c4d" stroke="#276c4d" stroke-width="3"></rect><text x="791" y="112" text-anchor="middle" fill="white" font-size="16">Game</text></g></svg><div role="status">After an edit to Codec, revisit Terrain, World, Render, Game. World and Render form a cycle.</div></div></div>
-    <p class="reading">Each row is a packed reachability set. Mutual reachability defines a component. The drawing groups nodes by upstream count. This layout favours a stable order over crossing minimisation. It accepts up to 512 modules. </p>
+    <aside class="index"><h2>Workshop</h2><select id="tool-picker" aria-label="Workshop tool"><option value="index.html" >Formula engine</option><option value="series.html" >Peak finder</option><option value="graph.html" selected>Dependency map</option><option value="vectors.html" >Vector search</option><option value="text.html" >Local search</option><option value="join.html" >Join audit</option><option value="diff.html" >Line diff</option><option value="atlas.html" >Sprite packer</option><option value="rig.html" >Pose blending</option><option value="profile.html" >Profile comparison</option><option value="renderer.html" >React and the DOM</option></select><nav aria-label="Tools"><a href="index.html" ><span class="num">01</span>Formula engine</a><a href="series.html" ><span class="num">02</span>Peak finder</a><a href="graph.html" aria-current="page"><span class="num">03</span>Dependency map</a><a href="vectors.html" ><span class="num">04</span>Vector search</a><a href="text.html" ><span class="num">05</span>Local search</a><a href="join.html" ><span class="num">06</span>Join audit</a><a href="diff.html" ><span class="num">07</span>Line diff</a><a href="atlas.html" ><span class="num">08</span>Sprite packer</a><a href="rig.html" ><span class="num">09</span>Pose blending</a><a href="profile.html" ><span class="num">10</span>Profile comparison</a><a href="renderer.html" ><span class="num">UI</span>React and the DOM</a></nav></aside>
+    <article class="readout"><h1>Dependency map</h1><p class="lead">Remove the cycle. Select a module to see which others depend on it.</p>
+    <div id="sample" data-view="graph"><div><div class="row control"><label>Changed module<select aria-label="Changed module"><option value="0">Input</option><option value="1" selected="">Codec</option><option value="2">Clock</option><option value="3">Terrain</option><option value="4">Camera</option><option value="5">Physics</option><option value="6">World</option><option value="7">Render</option><option value="8">Game</option></select></label><button type="button" class="btn">Remove cycle</button><div class="measure" data-metric="Cyclic modules"><small>Cyclic modules</small><strong>2</strong></div><div class="measure" data-metric="Downstream"><small>Downstream</small><strong>4</strong></div></div><div class="graph-scroll" role="region" aria-label="Module graph" tabindex="0"><svg viewBox="0 0 894 314" style="min-width:679.44px;max-width:1028.1px;margin:0 auto" aria-label="Select a changed module" role="group"><defs><marker id="arrow-0" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5"><path d="M0 0L6 3.5L0 7Z" fill="#1d2821"></path></marker><marker id="arrow-1" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5"><path d="M0 0L6 3.5L0 7Z" fill="#24694b"></path></marker><marker id="arrow-2" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5"><path d="M0 0L6 3.5L0 7Z" fill="#b63314"></path></marker><marker id="arrow-3" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5"><path d="M0 0L6 3.5L0 7Z" fill="#8a9484"></path></marker></defs><text x="107" y="23" text-anchor="middle" fill="#5f615a" font-size="14">0 upstream</text><text x="277" y="23" text-anchor="middle" fill="#5f615a" font-size="14">1 upstream</text><text x="447" y="23" text-anchor="middle" fill="#5f615a" font-size="14">2 upstream</text><text x="617" y="23" text-anchor="middle" fill="#5f615a" font-size="14">6 upstream</text><text x="787" y="23" text-anchor="middle" fill="#5f615a" font-size="14">8 upstream</text><path d="M169 112.5 C192 112.5 192 221.33333333333334 215 221.33333333333334" stroke="#8a9484" stroke-width="1.9" fill="none" marker-end="url(#arrow-3)"></path><path d="M169 98.5 C191 98.5 187 158 205 158 L349 158 C367 158 363 168 385 168" stroke="#8a9484" stroke-width="1.9" fill="none" marker-end="url(#arrow-3)"></path><path d="M169 175 C192 175 192 128.66666666666669 215 128.66666666666669" stroke="#24694b" stroke-width="1.9" fill="none" marker-end="url(#arrow-1)"></path><path d="M169 244.5 C191 244.5 187 192 205 192 L349 192 C367 192 363 182 385 182" stroke="#8a9484" stroke-width="1.9" fill="none" marker-end="url(#arrow-3)"></path><path d="M339 128.66666666666669 C361 128.66666666666669 357 126 375 126 L519 126 C537 126 533 121.66666666666669 555 121.66666666666669" stroke="#24694b" stroke-width="1.9" fill="none" marker-end="url(#arrow-1)"></path><path d="M339 221.33333333333334 C361 221.33333333333334 357 222 375 222 L519 222 C537 222 533 221.33333333333334 555 221.33333333333334" stroke="#8a9484" stroke-width="1.9" fill="none" marker-end="url(#arrow-3)"></path><path d="M509 175 C532 175 532 135.66666666666669 555 135.66666666666669" stroke="#8a9484" stroke-width="1.9" fill="none" marker-end="url(#arrow-3)"></path><path d="M625 151.66666666666669 L625 198.33333333333334" stroke="#b63314" stroke-width="1.9" fill="none" marker-end="url(#arrow-2)"></path><path d="M679 221.33333333333334 C702 221.33333333333334 702 175 725 175" stroke="#24694b" stroke-width="1.9" fill="none" marker-end="url(#arrow-1)"></path><path d="M609 198.33333333333334 L609 151.66666666666669" stroke="#b63314" stroke-width="1.9" fill="none" marker-end="url(#arrow-2)"></path><g role="button" tabindex="0" aria-label="Input, select module" aria-pressed="false" data-level="0" data-order="0" class="module-node"><title>Input · 0 upstream</title><rect x="47" y="84.5" width="120" height="42" rx="5" fill="#e5e9df" stroke="transparent" stroke-width="3"></rect><text x="107" y="110.5" text-anchor="middle" fill="#1d2821" font-size="15">Input</text></g><g role="button" tabindex="0" aria-label="Codec, select module" aria-pressed="true" data-level="0" data-order="1" class="module-node"><title>Codec · 0 upstream</title><rect x="47" y="154" width="120" height="42" rx="5" fill="#1d2821" stroke="transparent" stroke-width="3"></rect><text x="107" y="180" text-anchor="middle" fill="white" font-size="15">Codec</text></g><g role="button" tabindex="0" aria-label="Clock, select module" aria-pressed="false" data-level="0" data-order="2" class="module-node"><title>Clock · 0 upstream</title><rect x="47" y="223.5" width="120" height="42" rx="5" fill="#e5e9df" stroke="transparent" stroke-width="3"></rect><text x="107" y="249.5" text-anchor="middle" fill="#1d2821" font-size="15">Clock</text></g><g role="button" tabindex="0" aria-label="Terrain, select module" aria-pressed="false" data-level="1" data-order="0" class="module-node"><title>Terrain · 1 upstream</title><rect x="217" y="107.66666666666669" width="120" height="42" rx="5" fill="#24694b" stroke="transparent" stroke-width="3"></rect><text x="277" y="133.66666666666669" text-anchor="middle" fill="white" font-size="15">Terrain</text></g><g role="button" tabindex="0" aria-label="Camera, select module" aria-pressed="false" data-level="1" data-order="1" class="module-node"><title>Camera · 1 upstream</title><rect x="217" y="200.33333333333334" width="120" height="42" rx="5" fill="#e5e9df" stroke="transparent" stroke-width="3"></rect><text x="277" y="226.33333333333334" text-anchor="middle" fill="#1d2821" font-size="15">Camera</text></g><g role="button" tabindex="0" aria-label="Physics, select module" aria-pressed="false" data-level="2" data-order="0" class="module-node"><title>Physics · 2 upstream</title><rect x="387" y="154" width="120" height="42" rx="5" fill="#e5e9df" stroke="transparent" stroke-width="3"></rect><text x="447" y="180" text-anchor="middle" fill="#1d2821" font-size="15">Physics</text></g><g role="button" tabindex="0" aria-label="World, select module" aria-pressed="false" data-level="6" data-order="0" class="module-node"><title>World · 6 upstream</title><rect x="557" y="107.66666666666669" width="120" height="42" rx="5" fill="#24694b" stroke="#b63314" stroke-width="3"></rect><text x="617" y="133.66666666666669" text-anchor="middle" fill="white" font-size="15">World</text></g><g role="button" tabindex="0" aria-label="Render, select module" aria-pressed="false" data-level="6" data-order="1" class="module-node"><title>Render · 6 upstream</title><rect x="557" y="200.33333333333334" width="120" height="42" rx="5" fill="#24694b" stroke="#b63314" stroke-width="3"></rect><text x="617" y="226.33333333333334" text-anchor="middle" fill="white" font-size="15">Render</text></g><g role="button" tabindex="0" aria-label="Game, select module" aria-pressed="false" data-level="8" data-order="0" class="module-node"><title>Game · 8 upstream</title><rect x="727" y="154" width="120" height="42" rx="5" fill="#24694b" stroke="transparent" stroke-width="3"></rect><text x="787" y="180" text-anchor="middle" fill="white" font-size="15">Game</text></g></svg></div><p class="live-note" role="status">After an edit to Codec, revisit Terrain, World, Render, Game. Cycles · World ↔ Render.</p><p class="explain">An arrow points from a requirement to its consumer. Upstream counts exclude modules in the same group. Red links can lead back to their starting point.</p><div class="row control"><button type="button" class="btn secondary">Save graph JSON</button></div><details><summary>Map your own imports</summary><label>One link per line, requirement -&gt; consumer<textarea rows="7" spellCheck="false" aria-label="One link per line, requirement -&gt; consumer" maxLength="32000">Input -&gt; Camera
+Input -&gt; Physics
+Codec -&gt; Terrain
+Clock -&gt; Physics
+Terrain -&gt; World
+Camera -&gt; Render
+Physics -&gt; World
+World -&gt; Render
+Render -&gt; Game
+Render -&gt; World</textarea></label><div class="row control"><button type="button" class="btn">Apply links</button><button type="button" class="btn secondary">Restore demo links</button></div></details></div></div>
+    <p class="reading">The Veyra kernel groups modules that can reach one another. It computes a column and an offset for each module. This editor shows up to 24 labels and 60 links. The package accepts up to 512 modules. </p>
+    <p class="small"><a href="../guide/tools.html#graphs">Try the step-by-step exercise</a> · <a href="../projects/workshop.zip" download>Get all workshop projects</a></p>
     <section class="tool-results">
-    <h2>Measured cost</h2>
-    <p>Build reachability and a layout for 240 nodes and 702 edges.</p>
-    <table><thead><tr><th scope="col">Median</th><th scope="col">Veyra</th><th scope="col">TypeScript</th></tr></thead>
-    <tbody><tr><th scope="row">Operation</th><td>257.0 µs<i style="width:92.63%" aria-hidden="true"></i></td><td>277.4 µs<i style="width:100.00%" aria-hidden="true"></i></td></tr></tbody></table>
-    <p class="note">Each row has its own scale. This operation used a 64.0 KiB Wasm memory. Host allocations and browser rendering are outside that figure.</p>
+    <h2>No clear winner</h2>
+    <p>Build reachability and a layout for 240 nodes and 702 edges. The gap was small or the lead changed between rounds.</p>
+    <table><thead><tr><th scope="col">Median time</th><th scope="col">Veyra</th><th scope="col">TypeScript</th></tr></thead>
+    <tbody><tr><th scope="row">Operation</th><td>271.7 µs<i style="width:96.36%" aria-hidden="true"></i></td><td>281.9 µs<i style="width:100.00%" aria-hidden="true"></i></td></tr></tbody></table>
+    
+    <p class="note">Shorter is faster. 1,000 microseconds (µs) make one millisecond. The Veyra module reserved 64.0 KiB of linear memory. This excludes the host and the browser.</p>
     <details><summary>Inputs and verification</summary>
       <p>Both versions use packed rows. TypeScript increments an array of per-level offsets. Veyra counts preceding nodes in the same level.</p><p><strong>Checked before and after timing</strong><br>Each node, component, level and all 57,600 reachability answers.</p>
-      <p>We timed the public package API and an independent TypeScript function on identical data. Both ran in Node v25.9.0 on Apple M3 Pro. Order alternated across 21 rounds with 32 calls per batch. Module loading and the page interface are outside the timer.</p>
-      <p><a href="../benchmarks/workshop.json" download>Ten reports (.json)</a> · <a href="https://github.com/veyra-lang/labs/tree/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/bench/workshop">Read both tests</a></p>
+      <p>We timed the public package API of Veyra 0.2.0 and an independent TypeScript function on identical data. Both ran in Node v25.9.0 on Apple M3 Pro. Order alternated across 21 rounds. Each operation batch had 32 calls. Module loading and the page interface are outside the timer.</p>
+      <p>We name a leader only if the median difference is at least 5% of the longer time and at least three quarters of the paired rounds agree. The multiplier divides the longer median by the shorter one.</p>
+      <p><a href="../benchmarks/workshop.json" download>All ten measurements (.json)</a> · <a href="https://github.com/veyra-lang/labs/tree/main/bench/workshop">Read both tests</a></p>
     </details>
   </section>
     <div class="code">
@@ -491,31 +1219,31 @@ g.<span class="lit-call">affected</span>(<span class="lit-value">0</span>) <span
 g.<span class="lit-call">path</span>(<span class="lit-value">2</span>, <span class="lit-value">0</span>)  <span class="lit-comment">// false</span></code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>Veyra source · graph.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Packed transitive closure. Nodes are in the same component if</span>
 <span class="lit-comment">// and only if each can reach the other.</span>
-<span class="lit-keyword" data-v="const">const</span> CAP = <span class="lit-value">64</span>
-<span class="lit-keyword" data-v="const">const</span> WORDS = CAP / <span class="lit-value">32</span>
+<span class="lit-keyword" data-v="const" data-context="CAP">const</span> <span data-v="const" data-context="CAP">CAP</span> = <span class="lit-value">64</span>
+<span class="lit-keyword" data-v="const" data-context="WORDS">const</span> <span data-v="const" data-context="WORDS">WORDS</span> = <span data-v="const" data-context="CAP">CAP</span> / <span class="lit-value">32</span>
 
-<span class="lit-keyword" data-v="buffer">buffer</span> bits: <span class="lit-type" data-v="int">int</span>[CAP * WORDS]
+<span class="lit-keyword" data-v="buffer" data-context="bits">buffer</span> <span data-v="buffer" data-context="bits">bits</span>: <span class="lit-type" data-v="int">int</span>[<span data-v="const" data-context="CAP">CAP</span> * <span data-v="const" data-context="WORDS">WORDS</span>]
 
-<span class="lit-keyword" data-v="field">field</span> node[CAP] { component: <span class="lit-type" data-v="int">int</span>, level: <span class="lit-type" data-v="int">int</span>, offset: <span class="lit-type" data-v="int">int</span>, cyclic: <span class="lit-type" data-v="bool">bool</span> }
+<span class="lit-keyword" data-v="field" data-context="node">field</span> <span data-v="field" data-context="node">node</span>[<span data-v="const" data-context="CAP">CAP</span>] { <span data-v="field.column" data-context="node.component · int">component</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="node.level · int">level</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="node.offset · int">offset</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="field.column" data-context="node.cyclic · bool">cyclic</span>: <span class="lit-type" data-v="bool">bool</span> }
 
-<span class="lit-keyword" data-v="state">state</span> components = <span class="lit-value">0</span>
-<span class="lit-keyword" data-v="state">state</span> levels = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="components">state</span> <span data-v="state" data-context="components">components</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="levels">state</span> <span data-v="state" data-context="levels">levels</span> = <span class="lit-value">0</span>
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="link(a: int, b: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="link(a: int, b: int) → void">link</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>) {
-    bits[a * WORDS + (b &gt;&gt; <span class="lit-value">5</span>)] |= <span class="lit-value">1</span> &lt;&lt; (b &amp; <span class="lit-value">31</span>)
+    <span data-v="buffer" data-context="bits">bits</span>[a * <span data-v="const" data-context="WORDS">WORDS</span> + (b &gt;&gt; <span class="lit-value">5</span>)] |= <span class="lit-value">1</span> &lt;&lt; (b &amp; <span class="lit-value">31</span>)
 }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="path(a: int, b: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="path(a: int, b: int) → bool">path</span>(a: <span class="lit-type" data-v="int">int</span>, b: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> =
-    (bits[a * WORDS + (b &gt;&gt; <span class="lit-value">5</span>)] &amp; (<span class="lit-value">1</span> &lt;&lt; (b &amp; <span class="lit-value">31</span>))) != <span class="lit-value">0</span>
+    (<span data-v="buffer" data-context="bits">bits</span>[a * <span data-v="const" data-context="WORDS">WORDS</span> + (b &gt;&gt; <span class="lit-value">5</span>)] &amp; (<span class="lit-value">1</span> &lt;&lt; (b &amp; <span class="lit-value">31</span>))) != <span class="lit-value">0</span>
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="layout(n: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="layout(n: int) → void">layout</span>(n: <span class="lit-type" data-v="int">int</span>) {
-    components = <span class="lit-value">0</span>
-    levels = <span class="lit-value">0</span>
+    <span data-v="state" data-context="components">components</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="levels">levels</span> = <span class="lit-value">0</span>
     <span class="lit-keyword" data-v="for">for</span> k <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>n {
         <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>n {
             <span class="lit-keyword" data-v="if">if</span> <span class="lit-call" data-v="fn" data-context="path(a: int, b: int) → bool">path</span>(i, k) {
-                <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>WORDS {
-                    bits[i * WORDS + j] |= bits[k * WORDS + j]
+                <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="WORDS">WORDS</span> {
+                    <span data-v="buffer" data-context="bits">bits</span>[i * <span data-v="const" data-context="WORDS">WORDS</span> + j] |= <span data-v="buffer" data-context="bits">bits</span>[k * <span data-v="const" data-context="WORDS">WORDS</span> + j]
                 }
             }
         }
@@ -529,37 +1257,37 @@ g.<span class="lit-call">path</span>(<span class="lit-value">2</span>, <span cla
             }
             <span class="lit-keyword" data-v="if">if</span> <span class="lit-call" data-v="fn" data-context="path(a: int, b: int) → bool">path</span>(i, j) {
                 <span class="lit-keyword" data-v="if">if</span> j &lt; i &amp;&amp; parent &lt; <span class="lit-value">0</span> {
-                    parent = node[j].component
+                    parent = <span data-v="field" data-context="node">node</span>[j].<span data-v="field.column" data-context="node.component · int">component</span>
                 }
             } <span class="lit-keyword" data-v="else">else</span> {
                 depth += <span class="lit-value">1</span>
             }
         }
         <span class="lit-keyword" data-v="if">if</span> parent &lt; <span class="lit-value">0</span> {
-            parent = components
-            components += <span class="lit-value">1</span>
+            parent = <span data-v="state" data-context="components">components</span>
+            <span data-v="state" data-context="components">components</span> += <span class="lit-value">1</span>
         }
-        node[i].component = parent
-        node[i].cyclic = <span class="lit-call" data-v="fn" data-context="path(a: int, b: int) → bool">path</span>(i, i)
-        node[i].level = depth
+        <span data-v="field" data-context="node">node</span>[i].<span data-v="field.column" data-context="node.component · int">component</span> = parent
+        <span data-v="field" data-context="node">node</span>[i].<span data-v="field.column" data-context="node.cyclic · bool">cyclic</span> = <span class="lit-call" data-v="fn" data-context="path(a: int, b: int) → bool">path</span>(i, i)
+        <span data-v="field" data-context="node">node</span>[i].<span data-v="field.column" data-context="node.level · int">level</span> = depth
         <span class="lit-keyword" data-v="var">var</span> prior = <span class="lit-value">0</span>
         <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>i {
-            <span class="lit-keyword" data-v="if">if</span> node[j].level == depth {
+            <span class="lit-keyword" data-v="if">if</span> <span data-v="field" data-context="node">node</span>[j].<span data-v="field.column" data-context="node.level · int">level</span> == depth {
                 prior += <span class="lit-value">1</span>
             }
         }
-        node[i].offset = prior
-        levels = <span class="lit-call" data-v="max">max</span>(levels, depth + <span class="lit-value">1</span>)
+        <span data-v="field" data-context="node">node</span>[i].<span data-v="field.column" data-context="node.offset · int">offset</span> = prior
+        <span data-v="state" data-context="levels">levels</span> = <span class="lit-call" data-v="max">max</span>(<span data-v="state" data-context="levels">levels</span>, depth + <span class="lit-value">1</span>)
     }
 }</code></pre></div></details>
-      <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install https:<span class="lit-comment">//veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-tools-0.1.3.tgz</span></code></pre></div>
-      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/labs/tree/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/packages/tools">Package sources</a> · <a href="../downloads/veyra-0.1.3-packages.zip">npm archives (.zip)</a></p></details>
+      <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools@<span class="lit-value">0.2</span>.<span class="lit-value">0</span></code></pre></div>
+      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/labs/tree/main/packages/tools">Package sources</a> · <a href="../install/index.html#tools">Choose npm packages</a></p></details>
     </div>
     <div class="journey"><a href="../guide/react.html">React integration</a><a href="vectors.html">Vector search</a></div>
     <p class="small sub" style="margin-top:25px"><a href="THIRD_PARTY.txt">Third-party notices</a></p>
     </article></div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -601,4 +1329,4 @@ g.<span class="lit-call">path</span>(<span class="lit-value">2</span>, <span cla
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

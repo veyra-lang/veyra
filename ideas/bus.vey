@@ -1,0 +1,32 @@
+// Board the first bus that leaves after a two-minute transfer.
+buffer departures: int[64]
+buffer checked: byte[64]
+
+view "Departure slots examined" = bars(checked)
+
+pub fn main(arrival: int = 33) -> int {
+    for i in 0..64 {
+        departures[i] = 5 + i * 7
+        checked[i] = 0
+    }
+    var left = 0
+    var right = 64
+    while left < right {
+        let mid = (left + right) / 2
+        checked[mid] = 1
+        if departures[mid] < arrival + 2 {
+            left = mid + 1
+        }
+        else {
+            right = mid
+        }
+    }
+    return left == 64 ? -1 : departures[left] - arrival
+}
+
+test "just enough time to change" {
+    assert main(3) == 2
+    assert checked[0] == 1 && checked[32] == 1
+    assert main(4) == 8
+    assert main(500) == -1
+}

@@ -1,0 +1,30 @@
+// Each 1 moves the runner one step. The gates are six ticks apart.
+buffer buttons = [1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0]
+buffer trace: real[buttons.len]
+
+view "Position by tick" = plot(trace)
+
+pub fn main(rescue: bool = false) -> int {
+    var steps = 0
+    var firstMiss = 0
+    for i in 0..buttons.len {
+        let tick = i + 1
+        steps += rescue && tick == 12 ? 1 : buttons[i]
+        trace[i] = real(steps)
+        if tick == 6 && steps < 5 {
+            firstMiss = tick
+        }
+        if tick == 12 && steps < 8 && firstMiss == 0 {
+            firstMiss = tick
+        }
+    }
+    return firstMiss
+}
+
+test "repeat the recorded miss" {
+    assert main() == 12
+}
+
+test "one extra press at tick 12 wins" {
+    assert main(true) == 0
+}

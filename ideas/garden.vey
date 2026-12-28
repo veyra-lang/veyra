@@ -1,0 +1,35 @@
+// Swap the growth rule while keeping ages in one field.
+field plant[128] { age: int, buds: int }
+
+view "Buds after both seasons" = heatmap(plant.buds, 16, 8)
+
+pub fn grow(season: int) {
+    each p in plant {
+        p.age += 1
+        if (p.age + p.index) % season == 0 {
+            p.buds += 1
+        }
+    }
+}
+
+pub fn main(interval: int = 4) -> int {
+    guard interval > 0 else {
+        return -1
+    }
+    repeat 12 {
+        grow(6)
+    }
+    repeat 12 {
+        grow(interval)
+    }
+    var buds = 0
+    each p in plant {
+        buds += p.buds
+    }
+    return buds
+}
+
+test "changing the rule keeps old buds" {
+    assert main(3) == 768
+    assert plant[0].age == 24
+}

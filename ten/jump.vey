@@ -1,0 +1,51 @@
+// A platform ends at step 18. The next one starts at step 36.
+// Move both button edges independently. A held button adds a small lift.
+buffer results: real[9 * 9]
+
+view "Safe jumps" = heatmap(results, 9, 9)
+
+pub fn clears(press: int, release: int) -> bool {
+    if press > 18 || press >= release {
+        return false
+    }
+    var y = 0
+    var v = 0
+    for t in 0..=36 {
+        if t < press {
+            continue
+        }
+        if t == press {
+            v = 18
+        }
+        if t < release && v > 0 {
+            v += 1
+        }
+        v -= 2
+        y += v
+        if t > 18 && y < 0 {
+            return false
+        }
+    }
+    return true
+}
+
+pub fn main(start: int = 16) -> int {
+    var wins = 0
+    for row in 0..9 {
+        for col in 0..9 {
+            let press = start + col - 4
+            let release = start + 5 + row - 4
+            let won = clears(press, release)
+            results[row * 9 + col] = real(won)
+            wins += int(won)
+        }
+    }
+    return wins
+}
+
+test "a short tap can miss the edge" {
+    assert !clears(16, 17)
+    assert clears(16, 23)
+    assert !clears(19, 26)
+    assert main() > 0 && main() < 81
+}

@@ -1,0 +1,1053 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RPC and video meetings · Guide · Veyra</title><meta name="description" content="Host a room inside a browser tab or run three services on a local socket."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/relay.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="RPC and video meetings · Guide · Veyra"><meta property="og:description" content="Host a room inside a browser tab or run three services on a local socket."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.book {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 165px;
+  gap: clamp(29px, 4.2vw, 77px);
+  position: relative;
+  padding: 42px 0 95px;
+}
+.book .side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d1c5 transparent;
+}
+.book #search-docs {
+  width: 100%;
+  margin-bottom: 20px;
+  min-height: 39px;
+}
+.book nav {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.book .side h2,
+.book .onpage h2 {
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+  color: var(--sub);
+  text-transform: uppercase;
+  margin: 24px 0 8px;
+}
+.book .side h2:first-child,
+.book .onpage h2:first-child {
+  margin-top: 0;
+}
+.book .side a {
+  font-weight: 600;
+  display: block;
+  padding: 4px 0;
+}
+.book .side [aria-current='page'] {
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: #ec704c;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+#matches {
+  gap: 12px;
+}
+#matches small {
+  font-size: 11px;
+  display: block;
+  color: var(--sub);
+}
+.book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  position: sticky;
+  top: 26px;
+  align-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+.book .onpage a {
+  font-weight: 600;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+.book .onpage a:hover {
+  color: var(--red);
+}
+.book .onpage .edit {
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+  margin-top: 24px;
+  font-weight: 800;
+  display: block;
+}
+#open-docs {
+  display: none;
+}
+.prose {
+  min-width: 0;
+  max-width: 83ch;
+  overflow-wrap: anywhere;
+  line-height: 1.79;
+}
+.prose h1 {
+  font-size: clamp(38px, 4vw, 65px);
+  margin-bottom: 21px;
+}
+.prose h1 + p,
+.prose .guide-demos + p {
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.63;
+  color: #484c44;
+}
+.prose h2 {
+  font-size: clamp(27px, 2.1vw, 36px);
+  margin: 46px 0 18px;
+  line-height: 1.18;
+}
+.prose h3 {
+  margin: 28px 0 12px;
+  font-size: 22px;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 16px 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  padding-left: 7px;
+  margin: 6px 0;
+}
+.prose p a,
+.prose td a,
+.prose li a {
+  color: var(--red);
+}
+.prose .snippet {
+  margin: 22px 0;
+}
+.prose .snippet pre {
+  font-size: 13.5px;
+  line-height: 1.66;
+}
+.prose .snippet-top button {
+  margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
+}
+.prose .snippet-top a {
+  color: #ffc19a;
+  margin-left: 10px;
+}
+.prose .snippet-top {
+  justify-content: flex-start;
+}
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 23px 0 29px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.prose thead {
+  background: #e8e7dd;
+}
+.prose th,
+.prose td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+}
+.prose td:first-child {
+  min-width: 95px;
+}
+.prose code {
+  font-size: 0.87em;
+}
+.prose pre code {
+  font: inherit;
+}
+.book .paging {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-top: 58px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+}
+.paging small {
+  display: block;
+  color: var(--sub);
+}
+.paging a:last-child {
+  text-align: right;
+  margin-left: auto;
+}
+@media (min-width: 1650px) {
+  .book {
+    grid-template-columns: 235px minmax(0, 1fr) 180px;
+  }
+}
+@media (max-width: 1160px) {
+  .book {
+    grid-template-columns: 191px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
+    display: none;
+  }
+  .prose {
+    max-width: 100%;
+  }
+}
+@media (max-width: 850px) {
+  .book {
+    display: block;
+    padding-top: 16px;
+  }
+  .book .side {
+    position: static;
+    padding-right: 0;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 26px;
+  }
+  .book .searchbar {
+    display: flex;
+    gap: 17px;
+    align-items: center;
+  }
+  #open-docs {
+    display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .book #search-docs {
+    margin-bottom: 0;
+  }
+  .book .side:not(.expanded) .directory {
+    display: none;
+  }
+  .book .directory {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .prose table {
+    font-size: 13px;
+  }
+  .prose .wide-table {
+    overflow: auto;
+    max-width: 100%;
+  }
+  .prose th,
+  .prose td {
+    min-width: 133px;
+  }
+  .prose .snippet pre {
+    font-size: 12px;
+  }
+  .prose {
+    font-size: 15px;
+  }
+  .book .paging {
+    gap: 20px;
+  }
+  .prose h2 {
+    margin-top: 38px;
+  }
+}
+.prose .listing {
+  margin: 24px 0 32px;
+}
+.prose .listing .snippet {
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose .listing .snippet-top {
+  gap: 0 10px;
+  flex-wrap: wrap;
+}
+.prose .listing .snippet-top a {
+  margin-left: auto;
+}
+.prose .listing .snippet-top button {
+  margin-left: 0;
+}
+.prose .build-product {
+  background: #eeeee3;
+  padding: 17px 22px 14px;
+  border: 1px solid #d6d6c7;
+  border-radius: 0 0 7px 7px;
+  font-size: 14px;
+}
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.file-line + .file-line {
+  margin-top: 11px;
+}
+.file-line b {
+  font-size: 14px;
+}
+.file-line .compiled-file,
+.artifact a {
+  font: 500 13px/1.65 var(--mono);
+  color: #144f3e;
+  text-decoration-color: #8fa89b;
+}
+.file-line span {
+  color: var(--sub);
+  font: 500 12px var(--mono);
+}
+.file-line output {
+  line-height: 1.55;
+  font: 500 13px/1.6 var(--mono);
+  color: #174939;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.file-line output.different {
+  color: var(--red);
+}
+.file-line button {
+  font: 800 13px/1.4 Manrope;
+  padding: 8px 13px;
+  border-radius: 3px;
+  background: #1a2a21;
+  color: #fff9dd;
+}
+.file-line button:hover {
+  background: #34473c;
+}
+.file-line button:disabled {
+  opacity: 0.68;
+}
+.prose .artifact {
+  border-top: 1px solid #d6d6c7;
+  margin-top: 13px;
+  padding-top: 9px;
+}
+.prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
+  font-size: 13px;
+  color: #44483f;
+}
+.prose .build-product p {
+  margin: 8px 0 10px;
+}
+.prose .artifact pre {
+  overflow: auto;
+  font-size: 13px;
+  max-height: 17em;
+}
+.prose .artifact samp {
+  color: #2e584e;
+}
+@media (max-width: 540px) {
+  .prose .listing .snippet-top {
+    gap: 0 6px;
+    font-size: 11px;
+  }
+  .prose .build-product {
+    padding: 14px;
+  }
+  .prose .listing .snippet-top a {
+    font-size: 11px;
+  }
+  .file-line {
+    gap: 7px 13px;
+  }
+  .file-line output {
+    font-size: 12px;
+  }
+}
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" aria-current="page">Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><div class="frame book">
+      <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
+        <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" aria-current="page">RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="remote-calls-and-meetings">Remote calls and meetings</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../rpc/index.html" data-guide-demo aria-haspopup="dialog">Test RPC</a><a href="../meet/index.html" data-guide-demo aria-haspopup="dialog">Create a room</a></div><p><a href="../rpc/index.html">Signal Lab</a> and <a href="../meet/index.html">Veyra Rooms</a> are self-contained pages. Open them from the website or serve them from your own machine. Each page has an English and a Russian interface. Both ship with precompiled WebAssembly and embedded fonts.</p>
+<h2 id="make-a-call-without-a-camera">Make a call without a camera</h2><ol>
+<li>Open Veyra Rooms, enter a display name and choose <strong>Start meeting</strong>. The first tab starts a dedicated worker with the Veyra room program.</li>
+<li>Select <strong>Invite</strong>, then <strong>Open a tab</strong>. Use another display name in the new tab. Pick a different landscape with the arrow buttons and choose <strong>Request to join</strong>.</li>
+<li>Return to the first tab. In <strong>People</strong>, approve the guest with the check mark. Until approval, the guest sees neither the roster nor room messages.</li>
+<li>Choose <strong>Postcard</strong> in either tab. The browser sends the animated canvas through an actual WebRTC video track. The drawing requires no camera permission. Open <strong>Chat</strong> or raise a hand to test the other participant’s view.</li>
+<li>The host can lock new requests, deny a request, revoke microphone access, restore that permission or remove someone. Restoring permission leaves the microphone off. <strong>Leave</strong> exits one guest. The host confirms <strong>End for all</strong> to close the room.</li>
+</ol>
+<p>If the media connection fails, use <strong>Retry</strong>. In the tab and server modes, the roster and chat continue over the control connection. The test postcard also needs a working media connection to reach another participant.</p>
+<h3 id="choose-an-invitation">Choose an invitation</h3><div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Where the room program runs</th>
+<th>How a guest joins</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Browser tab</td>
+<td>WebAssembly inside the host’s dedicated worker</td>
+<td>A link in the same browser profile and storage partition</td>
+</tr>
+<tr>
+<td>Direct invitation</td>
+<td>The same worker</td>
+<td>Exchange a private link and reply over a separate channel</td>
+</tr>
+<tr>
+<td>Server</td>
+<td>One WebAssembly instance per room in the Node.js process</td>
+<td>A link on the operator’s HTTPS site, or on loopback on the same device</td>
+</tr>
+</tbody></table>
+</div><p>A tab link uses <a href="https://developer.mozilla.org/en-US/docs/Web/API/Broadcast_Channel_API">BroadcastChannel</a>. It cannot span profiles or devices. Treat the whole origin as trusted. A same-origin script with access to the channel names may observe local traffic.</p>
+<p>For a <strong>direct invitation</strong>, the host chooses <strong>Invite → Create invitation</strong> and privately shares the generated link. The guest opens it, enters a display name, chooses <strong>Prepare reply</strong> and privately returns the code. The host pastes the reply and selects <strong>Connect</strong>, then approves the guest in <strong>People</strong>. The invitation is single-use, expires after three minutes and requires the host to keep its dialog open. The exchange carries connection information. Do not publish it. The direct link uses an ordered RTCDataChannel for room messages. A broken direct link needs a fresh exchange.</p>
+<p>For a <strong>server invitation</strong>, use the server mode on a page served by the CLI below. The host sends one link and approves each guest. The Node process carries membership, chat and WebRTC negotiation. Media still travels directly between peers. An HTTPS server alone does not solve all peer connectivity problems.</p>
+<h3 id="media-and-recovery">Media and recovery</h3><p>The browser opens the selected device only after a participant presses a control. The <a href="https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia">microphone and camera</a> require browser permission and a secure context. <a href="https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia">Screen capture</a> requires a user gesture and a new choice each time. The screen track is video only. Use <strong>Play meeting audio</strong> if browser playback policy blocks an incoming track.</p>
+<p>A pair of admitted participants can maintain one media connection with separate microphone, camera and screen tracks. The page uses <a href="https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpSender/replaceTrack">replaceTrack</a> when a source changes. The room grants one presentation at a time. A six-person mesh can involve fifteen pairwise connections. It is intended for small calls and needs sufficient upload capacity.</p>
+<p>The shipped pages configure no public STUN or TURN service. Direct connections may fail across networks or even within one browser. An operator can supply its own ICE configuration in <code>web/relay/meet/rtc.mjs</code> and rebuild. Keep long-lived credentials out of page bundles. The test-only loopback TURN fixture described below is separate.</p>
+<p>A disconnected participant keeps a seat for 30 seconds after the authority detects the disconnect. A silent connection expires after 45 seconds. The client tries to restore its control connection and keeps capture off during recovery. On browser reload, use <strong>Return to meeting</strong>. A short-lived seat ticket is associated with that tab’s history entry, separate from the shared URL. A server keeps its roster while the host reconnects. A restarted browser worker starts with a fresh access list. Other tabs must request admission again. Reloading or restarting a server erases its in-memory rooms.</p>
+<p>Display names are self-selected. Access controls apply to this application’s room messages and cooperative clients. They do not authenticate a person, prevent local recording or control an independently established media connection. Chat is visible to the authority and to admitted recipients. The page retains at most 100 messages in memory and clears them on exit. Use a trusted origin, an authenticated gateway and your own operating controls before considering sensitive conversations.</p>
+<h2 id="run-a-separate-local-server">Run a separate local server</h2><p>Use Node.js 22.18 or newer. In your project folder install <code>@veyra-lang/relay</code>, then run its command in that same folder. The package includes the compiled kernels and both pages. Installation also needs its only runtime dependency, <code>ws</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/relay@<span class="lit-value">0.2</span>.<span class="lit-value">0</span>
+npx --offline veyra-relay serve --port <span class="lit-value">4178</span></code></pre></div><p>The <code>--offline</code> option on <code>npx</code> prevents fetching a command from the registry.</p>
+<p>If you are developing the relay from a source checkout with the project dependencies installed, these commands run the development version from the repository root.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>node web/relay/build.mjs
+node packages/relay/cli.mjs serve --port <span class="lit-value">4178</span></code></pre></div><p>Open <code>http://127.0.0.1:4178/meet/</code> for meetings and <code>http://127.0.0.1:4178/rpc/</code> for signal processing. Use the exact printed origin. The server checks the HTTP host and WebSocket origin. A local address on a second device refers to that second device. Stop the process with Ctrl+C. Port zero requests a free port.</p>
+<p>The CLI binds to 127.0.0.1 by default. To expose this preview to a trusted group on different devices, put an authenticated HTTPS reverse proxy in front of it. Pick an origin you control. Forward HTTP and WebSocket upgrades, preserve the original Host and Origin headers, and protect all routes including WebSockets. The backend accepts one exact HTTPS origin without a trailing slash. The example uses a reserved placeholder domain.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx --offline veyra-relay serve --port <span class="lit-value">4178</span> --origin https:<span class="lit-comment">//meet.example.org</span></code></pre></div><p>A minimal <a href="https://caddyserver.com/docs/caddyfile/directives/reverse_proxy">Caddy reverse proxy</a> route behind your access gateway looks like this.</p>
+<div class="snippet"><div class="snippet-top"><span>Reference text</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>meet.example.org {
+    reverse_proxy <span class="lit-value">127.0</span>.<span class="lit-value">0.1</span>:<span class="lit-value">4178</span>
+}</code></pre></div><p>Open <code>https://meet.example.org/meet/</code> on the configured site. Choose <strong>On the server</strong> and create a meeting. A guest can open the shared link on another device. Set up DNS, TLS and authentication separately. The preview has no user accounts or durable database.</p>
+<h3 id="docker">Docker</h3><p>Place this Dockerfile in an empty directory. Building the image resolves the <code>ws</code> dependency with npm.</p>
+<div class="snippet"><div class="snippet-top"><span>Dockerfile · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>FROM node:<span class="lit-value">24</span>-alpine
+WORKDIR /app
+
+RUN npm install --ignore-scripts --omit=dev --no-fund --no-audit @veyra-lang/relay@<span class="lit-value">0.2</span>.<span class="lit-value">0</span>
+USER node
+ENTRYPOINT [<span class="lit-value">&quot;./node_modules/.bin/veyra-relay&quot;</span>, <span class="lit-value">&quot;serve&quot;</span>, <span class="lit-value">&quot;--container&quot;</span>, <span class="lit-value">&quot;--port&quot;</span>, <span class="lit-value">&quot;4178&quot;</span>]</code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>docker build -t veyra-relay .
+docker run --rm --publish <span class="lit-value">127.0</span>.<span class="lit-value">0.1</span>:<span class="lit-value">4178</span>:<span class="lit-value">4178</span> veyra-relay</code></pre></div><p>The <code>--container</code> switch listens on all interfaces <em>inside</em> the container. Keep the host-side <a href="https://docs.docker.com/engine/network/port-publishing/">published port</a> on loopback and use a current Docker release. With an HTTPS proxy, append <code>--origin https://meet.example.org</code> after the image name. Use the same URLs as in the direct Node.js setup.</p>
+<h3 id="embed-the-server">Embed the server</h3><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { startServer } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/relay/server'</span>
+
+<span class="lit-keyword">const</span> server = <span class="lit-keyword">await</span> <span class="lit-call">startServer</span>({ port: <span class="lit-value">0</span>, roomLimit: <span class="lit-value">8</span>, clientLimit: <span class="lit-value">32</span> })
+console.<span class="lit-call">log</span>(server.origin + <span class="lit-value">'/meet/'</span>)
+process.<span class="lit-call">once</span>(<span class="lit-value">'SIGINT'</span>, () =&gt; <span class="lit-type">void</span> server.<span class="lit-call">close</span>())</code></pre></div><p>The defaults allow 32 rooms and 128 simultaneous WebSocket clients across both applications. Meeting signaling rejects messages above 64 KiB and limits each connection to 80 messages and 1 MiB per one-second window. A separate 256 KiB output limit drops a stalled signaling connection. The server serves only the two built-in pages and their WebSocket endpoints.</p>
+<h2 id="use-the-rpc-library">Use the RPC library</h2><p>The RPC layer carries request/reply calls over a reliable ordered WebSocket, RTCDataChannel or MessagePort. Give each direction its own client/server pair if both sides must initiate requests. Use one fresh pair per transport session.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { createClient, serve } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/relay'</span>
+
+<span class="lit-keyword">const</span> { port1, port2 } = <span class="lit-keyword">new</span> <span class="lit-call">MessageChannel</span>()
+<span class="lit-keyword">const</span> server = <span class="lit-call">serve</span>(port1)
+<span class="lit-keyword">const</span> client = <span class="lit-call">createClient</span>(port2)
+try {
+  <span class="lit-keyword">const</span> reply = <span class="lit-keyword">await</span> client.<span class="lit-call">call</span>(<span class="lit-value">1</span>, <span class="lit-type">Uint8Array</span>.<span class="lit-call">of</span>(<span class="lit-value">10</span>, <span class="lit-value">20</span>, <span class="lit-value">30</span>, <span class="lit-value">40</span>), {
+    count: <span class="lit-value">2</span>,
+    timeout: <span class="lit-value">1000</span>,
+    retries: <span class="lit-value">1</span>,
+    retryAfter: <span class="lit-value">80</span>,
+  })
+  <span class="lit-keyword">const</span> rows = <span class="lit-keyword">new</span> <span class="lit-call">DataView</span>(
+    reply.data.<span class="lit-keyword">buffer</span>,
+    reply.data.byteOffset,
+    reply.data.length,
+  )
+  console.<span class="lit-call">log</span>(rows.<span class="lit-call">getInt32</span>(<span class="lit-value">0</span>, <span class="lit-keyword">true</span>), rows.<span class="lit-call">getInt32</span>(<span class="lit-value">4</span>, <span class="lit-keyword">true</span>)) <span class="lit-comment">// 30 70</span>
+} finally {
+  client.<span class="lit-call">close</span>()
+  server.<span class="lit-call">close</span>()
+  port1.<span class="lit-call">close</span>()
+  port2.<span class="lit-call">close</span>()
+}</code></pre></div><p>Each call carries one or more equal-width records. The library infers the input width from the data length and count. The default service runs three independent copies of <a href="https://github.com/veyra-lang/labs/blob/main/packages/relay/kernels/signals.vey">signals.vey</a> as needed. Service 1 sums unsigned byte samples. Service 2 returns the range from minimum to maximum. Service 3 counts rising crossings through 128. Each result is one little-endian 32-bit integer per record.</p>
+<p>A custom handler receives the complete batch and returns bytes synchronously or in a promise. Keep the result count unchanged. Use the handler’s abort signal to stop work that outlives a request. For example, replace the server declaration above with this handler for service 7.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { RelayError, serve } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/relay'</span>
+
+<span class="lit-keyword">const</span> server = <span class="lit-call">serve</span>(
+  port1,
+  ({ service, data, signal }) =&gt; {
+    <span class="lit-call">if</span> (service !== <span class="lit-value">7</span>) throw <span class="lit-keyword">new</span> <span class="lit-call">RelayError</span>(<span class="lit-value">'unavailable'</span>)
+    signal.<span class="lit-call">throwIfAborted</span>()
+    <span class="lit-keyword">return</span> data.<span class="lit-call">map</span>(value =&gt; Math.<span class="lit-call">min</span>(<span class="lit-value">255</span>, value + <span class="lit-value">1</span>))
+  },
+  { maxInFlight: <span class="lit-value">16</span>, replayLimit: <span class="lit-value">64</span> },
+)</code></pre></div><p>On the client, call <code>client.call(7, bytes, {count, signal})</code>. Aborting the signal rejects the pending call and attempts to send a cancellation. A synchronous handler that has already started can finish before cancellation arrives. Cancellation cannot undo committed side effects. An unresolved asynchronous handler occupies its server slot until it settles, including after cancellation.</p>
+<div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Scope</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>maxInFlight</code></td>
+<td>32</td>
+<td>Per endpoint, 1–256 calls</td>
+</tr>
+<tr>
+<td><code>maxBuffered</code></td>
+<td>262,144</td>
+<td>Per transport write queue in bytes, checked before each send</td>
+</tr>
+<tr>
+<td><code>replayLimit</code></td>
+<td>128</td>
+<td>Completed calls kept by one server binding</td>
+</tr>
+<tr>
+<td><code>replayBytes</code></td>
+<td>2,097,152</td>
+<td>Combined cached request and response frame bytes</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>5,000</td>
+<td>Local milliseconds per call, 1–120,000</td>
+</tr>
+<tr>
+<td><code>retries</code></td>
+<td>0</td>
+<td>At most three retries on the same connection</td>
+</tr>
+<tr>
+<td><code>retryAfter</code></td>
+<td>100</td>
+<td>Milliseconds to the first retry, then twice the interval</td>
+</tr>
+</tbody></table>
+</div><p>The client refuses excess work with <code>RelayError(&#39;busy&#39;)</code> instead of growing an application queue. The transport’s <a href="https://developer.mozilla.org/en-US/docs/Web/API/RTCDataChannel/bufferedAmount">buffered amount</a> limits WebSocket and RTC writes. A MessagePort exposes no equivalent byte count. Its cooperative sender uses the outstanding-call window. Closing a binding removes its listeners. The application owns the underlying transport.</p>
+<p>Retries resend the identical request with the same sequence. While the handler runs, duplicates do not dispatch it again. A cached reply can be replayed. A changed request using the same sequence or a replay after eviction receives a duplicate error. Sequences only increase within a session. Open a new connection before exhausting 2,147,483,647 sequence numbers. No replay state survives reconnects or process restarts. A business operation that must survive those events needs its own durable idempotency key.</p>
+<p>The client checks an absolute local deadline. The server starts its own timeout when it receives the first request. The two clocks never have to agree. Different arrival times and a stalled event loop can still allow server work to finish after the caller has timed out. Use <code>client.stats</code>, <code>server.stats</code>, <code>client.pending</code>, <code>server.active</code> and <code>server.cachedBytes</code> to inspect the binding.</p>
+<h2 id="wire-layout">Wire layout</h2><p>A VY1 header with packet number 73 occupies 24 bytes. An ordered transport message carries precisely one header followed by its records. See <a href="https://github.com/veyra-lang/labs/blob/main/packages/relay/kernels/relay.vey">relay.vey</a> for framing, length checks and retry timing.</p>
+<div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Bytes</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>VY1 prefix</td>
+<td>6</td>
+<td>Signature, format version, packet ID, header length</td>
+</tr>
+<tr>
+<td>Operation</td>
+<td>1</td>
+<td>Call 1, result 2, failure 3, cancel 4</td>
+</tr>
+<tr>
+<td>Service</td>
+<td>1</td>
+<td>Application method number, 1–255</td>
+</tr>
+<tr>
+<td>Sequence</td>
+<td>4</td>
+<td>Positive increasing signed integer per connection</td>
+</tr>
+<tr>
+<td>Budget</td>
+<td>4</td>
+<td>Call timeout in milliseconds, error code for a failure, zero otherwise</td>
+</tr>
+<tr>
+<td>Count</td>
+<td>4</td>
+<td>Number of rows, 1–1,024</td>
+</tr>
+<tr>
+<td>Width</td>
+<td>4</td>
+<td>Bytes in one row</td>
+</tr>
+</tbody></table>
+</div><p>All multibyte values use little-endian order. A failure or cancellation has zero count and width. A frame accepts at most 32 KiB of data. A result has the original count. Its width may change. Error values in increasing order from 1 through 8 are <code>busy</code>, <code>timeout</code>, <code>cancelled</code>, <code>unavailable</code>, <code>handler</code>, <code>duplicate</code>, <code>invalid</code> and <code>closed</code>.</p>
+<p>With <code>{format: &#39;json&#39;}</code> on both endpoints, the same fields travel as a JSON object with a version field and a Base64 data string. This is one explicit JSON representation of binary records. Results need not generalize to other JSON schemas. Neither encoding authenticates the peer.</p>
+<h2 id="what-runs-in-veyra">What runs in Veyra</h2><p>The compiler emits plain WebAssembly. <code>web/relay/kernels.mjs</code> compiles the three modules, runs their embedded tests and writes compact reusable JavaScript loaders. The transport host handles browser permissions, WebSockets, timers and media. Veyra determines frame validity, retry times, deadline comparisons, write capacity, signal calculations and room access.</p>
+<p><a href="https://github.com/veyra-lang/labs/blob/main/packages/relay/kernels/room.vey">room.vey</a> owns sixteen slots, up to six seats and ten waiting requests. Admission, removal, locking, presentation ownership, media permissions, chat rate, signaling targets, liveness and grace windows are evaluated by that instance. A host slot is fixed at creation. The JavaScript adapter binds transport identities to slots and retains display names and seat tickets.</p>
+<p>The package exports <code>createRoom({send, now})</code> for direct use. Call <code>room.host(peer, name)</code> once from a trusted path, <code>room.join(peer, name)</code> for a new guest and <code>room.receive(peer, message)</code> for subsequent commands. Always obtain <code>peer</code> from the transport. Call <code>room.disconnect(peer)</code> on loss, <code>room.resume(newPeer, ticket)</code> for a returning participant, <code>room.tick()</code> periodically and <code>room.close()</code> on shutdown. The send callback receives a peer and a typed event. Treat the welcome ticket as private.</p>
+<h2 id="repeat-the-measurements">Repeat the measurements</h2><p>Run these commands in the same project folder where you <a href="#run-a-separate-local-server">installed the relay</a>.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx --offline veyra-relay-<span class="lit-keyword">test</span> --quick
+npx --offline veyra-relay-<span class="lit-keyword">test</span> --json &gt; local-relay.json</code></pre></div><p>The tester has no target URL option. It creates three Node worker threads and three temporary WebSocket servers bound to 127.0.0.1. Each client uses a persistent connection during one trial with at most eight outstanding calls. Compression is off. Both formats use the same services, input generator, validation and transport. Five trials per profile alternate the format order. The short smoke run uses one trial.</p>
+<p>The timer starts just before encoding a request and stops after decoding its reply. The whole-run throughput includes checking every returned value against an independent JavaScript implementation. Connection setup, warm-up, sample generation and percentile sorting are outside the timing window. The report uses nearest-rank percentiles per batch and the median for each metric across trials. Bytes include application requests and replies, excluding WebSocket framing and network overhead.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/relay.json">recorded report</a> covers four profiles. The 64 × 32-byte case sends 2,048 input bytes per call. In that case the binary format measured about 78,705 calls per second, or 5.04 million checked records per second. Its median trial p95 and p99 were 564 and 836 microseconds per call. The JSON representation measured about 62,079 calls per second. These are local results on one computer. Single-record calls, larger records, real networks and different hosts have different costs. The page labels recorded references separately from live results. Browser timer resolution can round short intervals to zero.</p>
+<p>To rebuild and test in a source checkout, use the commands below.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>node web/relay/build.mjs
+node --<span class="lit-keyword">test</span> tests/relay.<span class="lit-keyword">test</span>.mjs
+node bench/relay/run.mjs
+node tools/relay-<span class="lit-keyword">test</span>.mjs --no-rtc
+node tools/meeting-<span class="lit-keyword">test</span>.mjs --no-rtc
+node tools/meeting-<span class="lit-keyword">test</span>.mjs --only=restore --no-rtc</code></pre></div><p>The browser tests use Playwright Core with installed browser binaries. For real WebRTC tests, build the <a href="https://github.com/veyra-lang/labs/blob/main/tools/rtc/main.go">loopback-only Pion fixture</a>. The fixture receives a test credential for one run and only accepts loopback destinations.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>mkdir -p .<span class="lit-call">tmp</span>
+(cd tools/rtc &amp;&amp; go build -o ../../.tmp/loopback-turn .)
+node tools/relay-<span class="lit-keyword">test</span>.mjs
+node tools/relay-<span class="lit-keyword">test</span>.mjs --webkit
+node tools/meeting-<span class="lit-keyword">test</span>.mjs
+node tools/meeting-<span class="lit-keyword">test</span>.mjs --webkit</code></pre></div><p>The recorded Chromium and WebKit runs used synthetic canvas cameras, a silent audio source and a generated display track. They exercised local admission, direct exchange between isolated browser contexts, three participants over WebSocket signaling, host return, mute enforcement, screen presentation and cleanup. No physical camera, microphone, mobile device or public relay was tested. The Docker and public HTTPS recipes describe deployment steps and were not part of those browser runs.</p>
+
+        <nav class="paging" aria-label="Continue reading">
+          <a href="draw.html"><small>Previous</small>Train a diagram editor</a>
+          <a href="capabilities.html"><small>Next</small>Adoption checklist</a>
+        </nav>
+      </article>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#make-a-call-without-a-camera">Make a call without a camera</a><a href="#run-a-separate-local-server">Run a separate local server</a><a href="#use-the-rpc-library">Use the RPC library</a><a href="#wire-layout">Wire layout</a><a href="#what-runs-in-veyra">What runs in Veyra</a><a href="#repeat-the-measurements">Repeat the measurements</a></nav>
+        <a href="../rpc/index.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Test RPC</a><a href="../meet/index.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Create a room</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/relay.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>

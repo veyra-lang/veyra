@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Native programs · Guide · Veyra</title><meta name="description" content="Build a standalone executable or call the C interface."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/native.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Native programs · Guide · Veyra"><meta property="og:description" content="Build a standalone executable or call the C interface."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,6 +386,281 @@
     font-size: 12px;
   }
 }
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
 </style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
@@ -382,35 +670,42 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" aria-current="page">Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="native-executables-and-libraries">Native executables and libraries</h1><p>The native backend uses the checked program before Wasm emission. It emits C11, invokes a local compiler and links a system executable. The finished program has no dependency on a WebAssembly engine, Node.js or a running Veyra compiler. It can still depend on the platform C and math libraries.</p>
-<h2 id="a-command-with-arguments">A command with arguments</h2><p>Save <code>total.vey</code>.</p>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" aria-current="page">Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="native-executables-and-libraries">Native executables and libraries</h1><p>The Veyra compiler checks a source program and writes C11. A local C compiler turns that file into an executable or a library. The finished program has no dependency on a WebAssembly engine, Node.js or a running Veyra compiler. It can still depend on the platform C and math libraries.</p>
+<h2 id="a-command-with-arguments">A command with arguments</h2><p>From a checkout, use <code>make verify</code> to build <code>./build/veyra</code> with Make and a C11 toolchain. All standalone examples in this chapter work without Node.js. Save the following file as <code>total.vey</code>.</p>
 <section class="listing" data-example="native-1">
       <div class="snippet"><div class="snippet-top"><span>Veyra source · total.vey</span><a href="programs/native/total.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="total(price: double, units: int) → double">fn</span> <span class="lit-call" data-v="fn" data-context="total(price: double, units: int) → double">total</span>(price: <span class="lit-type" data-v="double">double</span>, units: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">3</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> =
     price * <span class="lit-type" data-v="double">double</span>(units)
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → double">fn</span> <span class="lit-call" data-v="fn" data-context="main() → double">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> = <span class="lit-call" data-v="fn" data-context="total(price: double, units: int) → double">total</span>(<span class="lit-value">7.5</span>)</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/native/total.wasm" class="compiled-file" download>total.wasm</a><span>525 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/native/total.wasm" class="compiled-file" download>total.wasm</a><span>522 bytes</span></div>
+        
         
         <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;double&quot;,&quot;expected&quot;:&quot;22.5&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 22.5</output></div>
+        <div class="run-output listing-view" hidden></div>
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>No linear memory · 2 exported functions</p>
     <pre tabindex="0">total(price: double, units: int) → double
 main() → double</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 0b 02 60 02 7c 7f 01</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 8b 80 80 00 02 60 02</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/native/total.c">C source (.c)</a><a download href="programs/native/total.h">Header (.h)</a></div>
   </details>
       </div>
-    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra build total.vey --native --entry total -o invoice
+      
+    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>./build/veyra build total.vey --native --entry total -o invoice
 ./invoice <span class="lit-value">7.5</span>
 ./invoice <span class="lit-value">7.5</span> <span class="lit-value">4</span>
-npx veyra build total.vey --c -o total.c</code></pre></div><p>The executable prints <code>22.5</code> and <code>30</code>. Inputs are positional. Pass a number, <code>true</code> or <code>false</code> according to the entry signature. A void function has no printed return value. Invalid arguments produce an error.</p>
-<p>Install Clang or a compatible GCC toolchain. The builder looks up <code>cc</code> and <code>ar</code>. Set <code>CC</code> or <code>AR</code> to an executable path to choose another tool. The current driver expects Unix-style compiler flags. The release measurements use macOS arm64. Windows and cross-compilation are unverified.</p>
-<h2 id="embed-the-library">Embed the library</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra build total.vey --lib -o prices.a</code></pre></div><p>The result contains <code>prices.a</code> and <code>prices.h</code>. Save the following host as <code>invoice.c</code>.</p>
+./build/veyra build total.vey --c -o total.c</code></pre></div><p>The executable prints <code>22.5</code> and <code>30</code>. Inputs are positional. Pass a number, <code>true</code> or <code>false</code> according to the entry signature. A void function has no printed return value. Invalid arguments produce an error.</p>
+<h2 id="choose-a-host-toolchain">Choose a host toolchain</h2><p>Install Clang or a compatible GCC toolchain. On macOS and Linux the <a href="compilation.html">standalone compiler</a> looks for <code>cc</code> when linking a program. Static libraries also require <code>ar</code>. Use <code>--c</code> to generate C without invoking either tool. For a quick local check, <code>./build/veyra run total.vey total 7.5 4</code> builds a temporary executable and prints <code>30</code>.</p>
+<p>The <a href="compilation.html#experimental-windows-host">experimental Windows host</a> takes <code>--cc</code> with the path to a MinGW-w64 compiler and <code>--ar</code> with the path to its archiver. Windows ARM64 compiler and program checks ran through Wine 12 with LLVM-MinGW Clang 23. Running on physical Windows hardware remains unverified. Build for the operating system and processor where you will run the program.</p>
+<p>If your project already uses npm, replace <code>./build/veyra build</code> with <code>npx veyra build</code> in the native examples. The package uses the same Veyra compiler in WebAssembly and accepts <code>CC</code> and <code>AR</code> as tool paths. For a portable program without local native tools, install the package and try the following commands.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra build total.vey -o invoice.wasm
+npx veyra run invoice.wasm total <span class="lit-value">7.5</span> <span class="lit-value">4</span></code></pre></div><p>These two commands require the installed Veyra package and Node.js. They print the output file size and then <code>30</code>. The WebAssembly file is useful across operating systems. It keeps the parameter types and defaults unless you pass <code>--strip</code>.</p>
+<h2 id="embed-the-library">Embed the library</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>./build/veyra build total.vey --lib -o prices.a</code></pre></div><p>The result contains <code>prices.a</code> and <code>prices.h</code>. Save the following host as <code>invoice.c</code>.</p>
 <div class="snippet"><div class="snippet-top"><span>C · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">#include &quot;prices.h&quot;</span>
 <span class="lit-comment">#include &lt;stdio.h&gt;</span>
 
@@ -423,7 +718,7 @@ npx veyra build total.vey --c -o total.c</code></pre></div><p>The executable pri
     <span class="lit-call">vy_free</span>(<span class="lit-keyword">state</span>);
     <span class="lit-keyword">return</span> status;
 }</code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>cc -std=c11 invoice.c prices.a -lm -o client
-./client</code></pre></div><p>The host prints <code>30.00</code>. Every public function takes a state pointer first. The caller passes all arguments, including any with a Veyra default. Functions with a result take a final output pointer. The wrapper returns a status code.</p>
+./client</code></pre></div><p>The host prints <code>30.00</code>. Every public function takes a state pointer first. The caller passes all arguments, including any with a Veyra default. Functions with a result take a final output pointer. The wrapper writes the result only on success and returns a status code. The C header is also usable from C++.</p>
 <div class="wide-table" tabindex="0"><table>
 <thead>
 <tr>
@@ -437,7 +732,7 @@ npx veyra build total.vey --c -o total.c</code></pre></div><p>The executable pri
 </tr>
 <tr>
 <td>1</td>
-<td>Invalid index</td>
+<td>Invalid index or row range</td>
 </tr>
 <tr>
 <td>2</td>
@@ -459,24 +754,94 @@ npx veyra build total.vey --c -o total.c</code></pre></div><p>The executable pri
 <td>6</td>
 <td>Collection capacity, empty access or out-of-range position. Call <code>vy_error_line(state)</code> and <code>vy_error_column(state)</code> for the location.</td>
 </tr>
+<tr>
+<td>7</td>
+<td>Empty random range, including a die with fewer than one side</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Decimal integer capacity exceeded or a zero divisor</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Recursive call limit reached in a build with a work budget (<code>V3008</code>)</td>
+</tr>
 </tbody></table>
-</div><p>A metered native library starts every public <code>vy_call_*</code> with its original budget. Internal calls share that budget. A metered Wasm instance keeps the remaining balance across calls. Set <code>vm.exports.$fuel.value</code> before the next operation to replenish it. Neither interface automatically reverses the effects of earlier statements when a trap occurs.</p>
+</div><p>Statuses 7, 8 and 9 also carry the source line and column. Read them before the next exported call, which clears the saved location. A zero means the location is unavailable. With several files these coordinates refer to the combined source. There are two line breaks and a semicolon between units.</p>
+<p>A metered native library starts every public <code>vy_call_*</code> with its original budget. Internal calls share that budget. A metered Wasm instance keeps the remaining balance across calls. Set <code>vm.exports.$fuel.value</code> before the next operation to replenish it. Neither interface automatically reverses the effects of earlier statements when a trap occurs.</p>
+<h2 id="recursion-and-the-work-budget">Recursion and the work budget</h2><p>A recursive function calls itself, directly or through other functions. A recursive walk through nested rooms can still need thousands of unfinished calls even when the work budget allows every one of them.</p>
+<p>A positive <code>--budget</code> also limits recursive calls in native executables and libraries. Save this example as <code>rooms.vey</code>.</p>
+<section class="listing" data-example="native-2">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · native-2.vey</span><a href="programs/native/native-2.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main(rooms: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="main(rooms: int) → int">main</span>(rooms: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">12</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="if">if</span> rooms &lt;= <span class="lit-value">0</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">0</span>
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value">1</span> + <span class="lit-call" data-v="fn" data-context="main(rooms: int) → int">main</span>(rooms - <span class="lit-value">1</span>)
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/native/native-2.wasm" class="compiled-file" download>native-2.wasm</a><span>420 bytes</span></div>
+        
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[12],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;12&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 12</output></div>
+        <div class="run-output listing-view" hidden></div>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>No linear memory · 1 exported function</p>
+    <pre tabindex="0">main(rooms: int) → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 86 80 80 00 01 60 01</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/native/native-2.c">C source (.c)</a><a download href="programs/native/native-2.h">Header (.h)</a></div>
+  </details>
+      </div>
+      
+    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>./build/veyra build rooms.vey --native --budget <span class="lit-value">10000</span> -o rooms
+./rooms <span class="lit-value">12</span>
+./rooms <span class="lit-value">256</span></code></pre></div><p>The first run prints <code>12</code>. The second would need 257 active calls, including the final call with zero rooms. It stops with <code>V3008</code> at the function name. A library returns status 9 and leaves the output argument untouched. The state can accept another call. Changes made before the error remain visible. Use a loop and a separate list of pending rooms for deeper walks.</p>
+<p>Only functions in a cycle spend the shared recursion allowance. It holds up to 256 simultaneous activations. Large bodies can reach the limit earlier. The compiler counts local variables, parameters, generated temporaries and inline data. Returning normally releases each charge, so more than 256 total calls can succeed. An aborted call releases the outstanding charges. The ordinary work budget pays for a call first, so an exhausted balance still returns status 3.</p>
+<p>This is a limit on active calls. The actual byte size of a stack frame depends on the platform and C compiler. A long nonrecursive chain, unusually large functions or a thread with little stack space can still exhaust the host stack. Both the standalone command and the package add this guard to metered native code. Unmetered native code has no recursion guard. WebAssembly relies on its runtime for stack limits. See <a href="security.html">running untrusted programs</a>.</p>
+<p>The native library compiler also recognizes simple public functions like <code>pub fn cost(gain: int, armour: int) -&gt; int = max(0, gain - armour)</code>. When it can prove that the body has no further charges or traps, it skips the external recovery point. This appears as <code>native-scalar-entry</code> in the native optimization list. Every call still pays its entry charge. Calling this same function from another function can exhaust their shared budget.</p>
 <h2 id="storage-ownership">Storage ownership</h2><p><code>vy_new</code> allocates a separate state block. <code>vy_reset</code> restores the initial state. <code>vy_free</code> releases the block and invalidates pointers into it.</p>
 <p><code>vy_buffer(state, &quot;point.x&quot;, &amp;bytes)</code> returns the start of a named column and reports its byte count. <code>vy_global(state, &quot;elapsed&quot;)</code> returns a scalar address. Missing names return a null pointer. Match the declared type and extent. The C caller is responsible for pointer lifetime, bounds and synchronisation.</p>
-<p>Use separate instances for concurrent simulations. Do not call into a single state concurrently. This version exposes one generated symbol family per library. Two independent generated archives with the same public ABI cannot simply be linked into one host without symbol isolation.</p>
-<h2 id="floating-point-policy">Floating-point policy</h2><p>Native builds use <code>-O3 -ffp-contract=off -fno-math-errno</code>. Integer wrapping uses unsigned operations where necessary. Eligible loops can use vector extensions on Clang and GCC. Check numerical tolerances for platform transcendental functions. Identical low bits across every math library are not guaranteed.</p>
-<p>The JavaScript API <code>compileC(source, {library: true})</code> from <code>@veyra-lang/veyra/native</code> returns <code>code</code>, <code>header</code> and <code>manifest</code> for an external build system. Only build trusted source outside the browser worker.</p>
+<p>A growable collection can start with a null buffer and zero capacity. Its allocation offset and capacity counters are private. A reserve, push or append can move the allocation. Reacquire its pointer and byte count after each operation that can grow storage. <code>vy_reset</code> releases these allocations as well.</p>
+<p>Use separate instances for concurrent simulations. Do not call into a single state concurrently.</p>
+<p><code>vy_manifest()</code> returns an immutable JSON description. <code>library.functions</code> lists the original Veyra names and exact public C symbols. Use that table to look up Unicode names. <code>compute[i].range.cName</code> identifies a kernel wrapper for a consecutive range of rows. Its arguments begin with the state, the first row and the exclusive end row, followed by any kernel arguments. An invalid range returns status 1 before the first write.</p>
+<p>Use <code>--threads 4</code> on an unmetered native executable to let four CPU threads share eligible kernels. For a standalone C source build on POSIX, pass <code>-pthread</code> when linking threaded code. A host embedding <code>--lib</code> controls when to call its own instances.</p>
+<h2 id="link-independent-libraries">Link independent libraries</h2><p>Suppose a game has two separately compiled systems that both export <code>tick</code>. By default the archives would both define <code>vy_call_tick</code>, <code>vy_new</code> and the other public names. Give each library a distinct prefix to use both from one host. To try it with the module above, build two independent versions of the same price calculator.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>./build/veyra build total.vey --lib --prefix shop -o shop.a
+./build/veyra build total.vey --lib --prefix market -o market.a</code></pre></div><p>Save this as <code>stores.c</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>C · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">#include &quot;shop.h&quot;</span>
+<span class="lit-comment">#include &quot;market.h&quot;</span>
+<span class="lit-comment">#include &lt;stdio.h&gt;</span>
+
+<span class="lit-type">int</span> <span class="lit-call">main</span>(<span class="lit-type">void</span>) {
+    shop_state *a = <span class="lit-call">shop_new</span>();
+    market_state *b = <span class="lit-call">market_new</span>();
+    <span class="lit-type">double</span> x = <span class="lit-value">0</span>, y = <span class="lit-value">0</span>;
+    <span class="lit-type">int</span> failed = !a || !b ||
+        <span class="lit-call">shop_call_total</span>(a, <span class="lit-value">7.5</span>, <span class="lit-value">4</span>, &amp;x) ||
+        <span class="lit-call">market_call_total</span>(b, <span class="lit-value">5.0</span>, <span class="lit-value">3</span>, &amp;y);
+    <span class="lit-call">if</span> (!failed) <span class="lit-call">printf</span>(<span class="lit-value">&quot;%.2f + %.2f\n&quot;</span>, x, y);
+    <span class="lit-call">shop_free</span>(a);
+    <span class="lit-call">market_free</span>(b);
+    <span class="lit-keyword">return</span> failed;
+}</code></pre></div><p>Build with <code>cc -std=c11 stores.c shop.a market.a -lm -o stores</code>. Running <code>./stores</code> prints <code>30.00 + 15.00</code>. Each header has its own include guard and state type. A borrowed buffer is now accessed with <code>shop_buffer</code> or <code>market_buffer</code>. The string passed as the buffer name stays the same as in Veyra.</p>
+<p>The prefix begins with an ASCII letter and has a maximum length of 128 characters. Use letters and digits, with optional single underscores between words. Omit the trailing underscore. Choose short names that keep all generated symbols distinct from one another and from the rest of the host. The equivalent JavaScript option is <code>compileC(source, {library: true, prefix: &#39;shop&#39;})</code>. Without it the library retains the existing <code>vy_*</code> names. The option applies only to libraries. Use <code>--with</code> when several source files should share one state.</p>
+<p>Choose a dedicated output pair. The driver stages the header and the archive before replacing either file. If the second replacement fails, it attempts to restore the previous header. A crash or a second filesystem error can interrupt this recovery. The two file names cannot be updated in one atomic operation.</p>
+<h2 id="floating-point-policy">Floating-point policy</h2><p>Native builds use <code>-O3 -ffp-contract=off -fno-math-errno</code> by default. With <a href="cli.html"><code>--size</code></a> the toolchain uses <code>-Os</code> while keeping the same floating-point flags. The standalone command also has <code>--balanced</code> for <code>-O2</code> and <code>--debug</code> for <code>-O0 -g</code>. Integer wrapping uses unsigned operations where necessary. Clang or GCC may vectorise eligible loops. Check numerical tolerances for platform transcendental functions. Identical low bits across every math library are not guaranteed.</p>
+<p>The JavaScript API <code>compileC(source, {library: true})</code> from <code>@veyra-lang/veyra/native</code> returns <code>code</code>, <code>header</code> and <code>manifest</code> for an external build system. The <code>header</code> string is empty for an executable. The API works in a browser or Node.js. It generates source and leaves file writing and linking to your build system. Only build trusted source outside an isolated worker.</p>
 
         <nav class="paging" aria-label="Continue reading">
           <a href="wasm.html"><small>Previous</small>WebAssembly</a>
           <a href="gpu.html"><small>Next</small>WebGPU</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#a-command-with-arguments">A command with arguments</a><a href="#embed-the-library">Embed the library</a><a href="#storage-ownership">Storage ownership</a><a href="#floating-point-policy">Floating-point policy</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/native.md">Read Markdown</a></aside>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#a-command-with-arguments">A command with arguments</a><a href="#choose-a-host-toolchain">Choose a host toolchain</a><a href="#embed-the-library">Embed the library</a><a href="#recursion-and-the-work-budget">Recursion and the work budget</a><a href="#storage-ownership">Storage ownership</a><a href="#link-independent-libraries">Link independent libraries</a><a href="#floating-point-policy">Floating-point policy</a></nav>
+        
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/native.md">Read Markdown</a></aside>
       </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -518,4 +883,4 @@ npx veyra build total.vey --c -o total.c</code></pre></div><p>The executable pri
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

@@ -1,0 +1,40 @@
+// A shock travels along a chain of springs. Record every fourth sample.
+buffer height: real[48]
+buffer speed: real[48]
+buffer history: real[48 * 40]
+buffer peak: real[40]
+
+view "The wave over time" = heatmap(history, 48, 40)
+view "Largest displacement" = plot(peak)
+
+pub fn main(damping: real = 0.98) -> real {
+    for i in 0..48 {
+        height[i] = i == 10 ? 1.0 : 0.0
+        speed[i] = 0.0
+    }
+    for tick in 0..40 {
+        repeat 4 {
+            for i in 1..47 {
+                let pull = height[i - 1] + height[i + 1] - 2.0 * height[i]
+                speed[i] = damping * (speed[i] + 0.18 * pull)
+            }
+            for i in 1..47 {
+                height[i] += speed[i]
+            }
+        }
+        var high = 0.0
+        for i in 0..48 {
+            history[tick * 48 + i] = height[i]
+            high = max(high, abs(height[i]))
+        }
+        peak[tick] = high
+    }
+    return peak[39]
+}
+
+test "friction changes the final amplitude" {
+    let damped = main(0.98)
+    assert damped < main(1.0)
+    assert height[0] == 0.0
+    assert height[47] == 0.0
+}

@@ -1,0 +1,20 @@
+// Compare the previous and current slice of an overhanging miniature.
+mask bed[1024]
+mask layer[1024]
+mask floating[1024]
+
+pub fn main(overhang: int = 5) -> int {
+    for k in 0..1024 {
+        let x = k % 32
+        let y = k / 32
+        bed[k] = x < 16 && y < 16
+        layer[k] = x >= overhang && x < 16 + overhang && y < 16
+    }
+    floating = layer & !bed
+    return count(floating)
+}
+
+test "each shifted column uncovers sixteen cells" {
+    assert main(0) == 0
+    assert main(5) == 80
+}

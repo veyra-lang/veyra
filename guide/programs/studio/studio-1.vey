@@ -1,0 +1,684 @@
+// Veyra Engine · a fixed-step controller and hierarchical scene.
+// Positions are metres. Positive Y points up. Floors use their top face
+// as the origin. Other nodes use the middle of the bottom face.
+const CAPACITY = 32
+const DT = 1.0 / 120.0
+const BODY_RADIUS = 0.29
+const BODY_HEIGHT = 1.07
+const EPS = 0.0002
+
+const GROUP = 0
+const PLAYER = 1
+const FLOOR = 2
+const LIGHT = 3
+const PORTAL = 4
+const HAZARD = 5
+const PAD = 6
+const FLAG = 7
+const SWITCH = 8
+const DOOR = 9
+const TREE = 10
+const GRASS = 11
+const WALL = 12
+const DECOR = 13
+
+const JUMPED = 1
+const LANDED = 2
+const COLLECTED = 3
+const RESPAWNED = 4
+const LAUNCHED = 5
+const SAVED = 6
+const OPENED = 7
+const FINISHED = 8
+const LOCKED = 9
+
+field item[CAPACITY] {
+    kind: int, parent: int, channel: int,
+    localX: real, localY: real, localZ: real,
+    x: real, y: real, z: real, shiftX: real, rise: real, shiftZ: real,
+    width: real, height: real, depth: real,
+    axis: int, travel: real, duration: real, phase: real, force: real,
+    enabled: bool, active: bool
+}
+
+buffer solids: int[CAPACITY]
+buffer sensors: int[CAPACITY]
+buffer animated: int[CAPACITY]
+buffer gates: bool[16]
+
+field messages[32] { kind: int, node: int, at: int }
+
+state nodeCount = 0
+state solidCount = 0
+state sensorCount = 0
+state movingCount = 0
+state messageCount = 0
+state tick = 0
+state sideView = false
+state gravity = 22.0
+state speed = 5.4
+state jumpSpeed = 8.8
+state fallLimit = -5.0
+state playerId = -1
+state home = -1
+state homeDeck = -1
+state waitingForRoom = false
+state playerX = 0.0
+state playerY = 0.0
+state playerZ = 0.0
+state vx = 0.0
+state vy = 0.0
+state vz = 0.0
+state axisX = 0.0
+state axisZ = 0.0
+state grounded = false
+state ride = -1
+state coyote = 0
+state pendingJump = 0
+state held = false
+state shield = 0
+state jumps = 0
+state falls = 0
+state lights = 0
+state required = 0
+state score = 0
+state won = false
+state closed = false
+
+fn solid(kind: int) -> bool = kind == FLOOR || kind == DOOR || kind == WALL
+
+fn sensor(kind: int) -> bool = kind >= LIGHT && kind <= SWITCH
+
+fn transform(i: int) {
+    let parent = item[i].parent
+    var x = item[i].localX
+    var y = item[i].localY
+    var z = item[i].localZ
+    if parent >= 0 {
+        x += item[parent].x
+        y += item[parent].y
+        z += item[parent].z
+    }
+    if item[i].axis > 0 && item[i].axis < 4 {
+        let t = real(tick) * DT / item[i].duration + item[i].phase
+        let delta = item[i].travel * sin(t * 6.28318530718)
+        if item[i].axis == 1 {
+            x += delta
+        }
+        if item[i].axis == 2 {
+            y += delta
+        }
+        if item[i].axis == 3 {
+            z += delta
+        }
+    }
+    item[i].x = x
+    item[i].y = y
+    item[i].z = z
+    if item[i].axis == 4 {
+        followPath(i, tick)
+    }
+}
+
+fn place(kind: int, parent: int, channel: int,
+    x: real, y: real, z: real, w: real, h: real, d: real,
+    axis: int, travel: real, duration: real, phase: real, moving: bool) {
+    let i = nodeCount
+    assert i < CAPACITY && parent < i
+    item[i].kind = kind
+    item[i].parent = parent
+    item[i].channel = channel
+    item[i].localX = x
+    item[i].localY = y
+    item[i].localZ = z
+    item[i].width = w
+    item[i].height = h
+    item[i].depth = d
+    item[i].shiftX = 0.0
+    item[i].rise = 0.0
+    item[i].shiftZ = 0.0
+    item[i].enabled = true
+    item[i].force = 13.0
+    item[i].active = false
+    item[i].axis = axis
+    item[i].travel = travel
+    item[i].duration = duration
+    item[i].phase = phase
+    transform(i)
+    if kind == PLAYER {
+        playerId = i
+    }
+    if kind == LIGHT {
+        required += 1
+    }
+    if solid(kind) {
+        solids[solidCount] = i
+        solidCount += 1
+    }
+    if sensor(kind) {
+        sensors[sensorCount] = i
+        sensorCount += 1
+    }
+    if moving {
+        animated[movingCount] = i
+        movingCount += 1
+    }
+    nodeCount += 1
+}
+
+fn send(kind: int, node: int) {
+    let p = messageCount & 31
+    messages[p].at = tick
+    messages[p].kind = kind
+    messages[p].node = node
+    messageCount += 1
+    visualEvent(kind, node)
+    onEvent(kind, node)
+}
+
+pub fn open(channel: int) {
+    gates[channel] = true
+    for k in 0..solidCount {
+        let i = solids[k]
+        if item[i].kind == DOOR && item[i].channel == channel {
+            item[i].enabled = false
+        }
+    }
+}
+
+fn returnHome() {
+    playerX = item[home].x
+    playerY = item[home].y
+    playerZ = item[home].z
+    vx = 0.0
+    vy = 0.0
+    vz = 0.0
+    grounded = false
+    ride = -1
+    pendingJump = 0
+    coyote = 0
+}
+
+// A checkpoint can be on a moving platform. Remember its support so a
+// moving floor cannot materialise inside the player on a later respawn.
+fn rememberSupport() {
+    homeDeck = -1
+    for k in 0..solidCount {
+        let i = solids[k]
+        if item[i].enabled && abs(item[home].y - top(i)) < EPS &&
+            abs(item[home].x - item[i].x) < reachX(i) - EPS &&
+            (sideView || abs(item[home].z - item[i].z) < reachZ(i) - EPS) {
+            homeDeck = i
+            return
+        }
+    }
+}
+
+fn respawn() {
+    returnHome()
+    if homeDeck >= 0 && item[homeDeck].enabled && closeX(homeDeck) && closeZ(homeDeck) {
+        playerY = top(homeDeck)
+    }
+    for k in 0..solidCount {
+        let i = solids[k]
+        if closeX(i) && closeZ(i) && solidAt(i) {
+            waitingForRoom = true
+            item[playerId].enabled = false
+            playerY = fallLimit - 2.0
+            return
+        }
+    }
+    waitingForRoom = false
+    item[playerId].enabled = true
+    shield = 45
+    send(RESPAWNED, home)
+}
+
+fn lose() {
+    falls += 1
+    respawn()
+}
+
+pub fn start() {
+    nodeCount = 0
+    solidCount = 0
+    sensorCount = 0
+    movingCount = 0
+    playerId = -1
+    tick = 0
+    messageCount = 0
+    score = 0
+    lights = 0
+    required = 0
+    shield = 0
+    jumps = 0
+    falls = 0
+    held = false
+    won = false
+    closed = false
+    axisX = 0.0
+    axisZ = 0.0
+    for i in 0..16 {
+        gates[i] = false
+    }
+    buildLevel()
+    assert playerId >= 0
+    home = playerId
+    waitingForRoom = false
+    rememberSupport()
+    returnHome()
+    onStart()
+}
+
+fn top(i: int) -> real =
+    item[i].y + (item[i].kind == FLOOR ? 0.0 : item[i].height)
+
+fn solidAt(i: int) -> bool =
+    item[i].enabled && playerY < top(i) - EPS &&
+    playerY + BODY_HEIGHT > top(i) - item[i].height + EPS
+
+fn reachX(i: int) -> real = item[i].width * 0.5 + BODY_RADIUS
+
+fn reachZ(i: int) -> real = item[i].depth * 0.5 + BODY_RADIUS
+
+fn closeX(i: int) -> bool = abs(playerX - item[i].x) < reachX(i) - EPS
+
+fn closeZ(i: int) -> bool = sideView || abs(playerZ - item[i].z) < reachZ(i) - EPS
+
+// Sweep the axes in X, Z, Y order. Test each side against the face at
+// the start of the tick, then clamp to the face at the end. Use the
+// nearest face on both sides so the result is independent of node order.
+// If the two faces leave no room for a body, the player is crushed.
+fn wasSolidAt(i: int) -> bool =
+    item[i].enabled && playerY < top(i) - item[i].rise - EPS &&
+    playerY + BODY_HEIGHT > top(i) - item[i].rise - item[i].height + EPS
+
+fn oldCloseZ(i: int) -> bool =
+    sideView || abs(playerZ - (item[i].z - item[i].shiftZ)) < reachZ(i) - EPS
+
+fn moveX(distance: real) -> bool {
+    var low = -1000000000.0
+    var high = 1000000000.0
+    for k in 0..solidCount {
+        let i = solids[k]
+        if !oldCloseZ(i) || !wasSolidAt(i) {
+            continue
+        }
+        let target = item[i].x
+        let old = target - item[i].shiftX
+        let extent = reachX(i)
+        if playerX <= old - extent + EPS {
+            high = min(high, target - extent)
+        } else if playerX >= old + extent - EPS {
+            low = max(low, target + extent)
+        }
+    }
+    guard low <= high + EPS else {
+        return false
+    }
+    let goal = playerX + distance
+    playerX = min(high, max(low, goal))
+    if playerX != goal {
+        vx = 0.0
+    }
+    return true
+}
+
+fn moveZ(distance: real) -> bool {
+    var low = -1000000000.0
+    var high = 1000000000.0
+    for k in 0..solidCount {
+        let i = solids[k]
+        if !closeX(i) || !wasSolidAt(i) {
+            continue
+        }
+        let target = item[i].z
+        let old = target - item[i].shiftZ
+        let extent = reachZ(i)
+        if playerZ <= old - extent + EPS {
+            high = min(high, target - extent)
+        } else if playerZ >= old + extent - EPS {
+            low = max(low, target + extent)
+        }
+    }
+    guard low <= high + EPS else {
+        return false
+    }
+    let goal = playerZ + distance
+    playerZ = min(high, max(low, goal))
+    if playerZ != goal {
+        vz = 0.0
+    }
+    return true
+}
+
+fn moveY(distance: real) -> bool {
+    let wasGrounded = grounded
+    grounded = false
+    ride = -1
+    var low = -1000000000.0
+    var high = 1000000000.0
+    var support = -1
+    for k in 0..solidCount {
+        let i = solids[k]
+        if !item[i].enabled || !closeX(i) || !closeZ(i) {
+            continue
+        }
+        let upper = top(i)
+        let lower = upper - item[i].height
+        if playerY >= upper - item[i].rise - EPS {
+            if upper > low {
+                low = upper
+                support = i
+            }
+        } else if playerY + BODY_HEIGHT <= lower - item[i].rise + EPS {
+            high = min(high, lower - BODY_HEIGHT)
+        }
+    }
+    guard low <= high + EPS else {
+        return false
+    }
+    let goal = playerY + distance
+    playerY = min(high, max(low, goal))
+    if support >= 0 && goal <= low + EPS {
+        playerY = low
+        ride = support
+        grounded = true
+        vy = 0.0
+        coyote = 12
+        if !wasGrounded {
+            send(LANDED, ride)
+        }
+    } else if goal >= high - EPS {
+        vy = 0.0
+    }
+    return true
+}
+
+fn touches(i: int) -> bool =
+    closeX(i) && closeZ(i) &&
+    playerY + BODY_HEIGHT >= item[i].y - 0.06 &&
+    playerY <= item[i].y + item[i].height + EPS
+
+fn interact() {
+    var blocked = false
+    var portal = -1
+    for k in 0..sensorCount {
+        let i = sensors[k]
+        if !item[i].enabled || !touches(i) {
+            continue
+        }
+        let kind = item[i].kind
+        if kind == LIGHT {
+            item[i].enabled = false
+            lights += 1
+            send(COLLECTED, i)
+        } else if kind == PORTAL {
+            portal = i
+        } else if kind == HAZARD && shield == 0 {
+            lose()
+            return
+        } else if kind == PAD && vy <= 0.0 && playerY >= item[i].y - 0.08 {
+            vy = max(jumpSpeed, item[i].force)
+            grounded = false
+            coyote = 0
+            ride = -1
+            send(LAUNCHED, i)
+        } else if kind == FLAG && home != i {
+            home = i
+            rememberSupport()
+            send(SAVED, i)
+        } else if kind == SWITCH && !item[i].active {
+            item[i].active = true
+            open(item[i].channel)
+            send(OPENED, i)
+        }
+    }
+    if portal >= 0 {
+        if lights >= required {
+            won = true
+            send(FINISHED, portal)
+        } else {
+            blocked = true
+            if !closed {
+                send(LOCKED, portal)
+            }
+        }
+    }
+    closed = blocked
+}
+
+// Buttons are left, right, forward, back and jump in bits 0 through 4.
+// The same integer drives keyboard, touch, recordings and native tests.
+pub fn advance(buttons: int) {
+    if won {
+        return
+    }
+    tick += 1
+    if shield > 0 {
+        shield -= 1
+    }
+    if coyote > 0 {
+        coyote -= 1
+    }
+    if pendingJump > 0 {
+        pendingJump -= 1
+    }
+    let pressed = (buttons & 16) != 0
+    if pressed && !held {
+        pendingJump = 14
+    }
+    held = pressed
+    axisX = real(((buttons >> 1) & 1) - (buttons & 1))
+    axisZ = sideView ? 0.0 : real(((buttons >> 3) & 1) - ((buttons >> 2) & 1))
+    if axisX != 0.0 && axisZ != 0.0 {
+        axisX *= 0.70710678
+        axisZ *= 0.70710678
+    }
+    var dx = 0.0
+    var dy = 0.0
+    var dz = 0.0
+    for j in 0..movingCount {
+        let i = animated[j]
+        let x = item[i].x
+        let y = item[i].y
+        let z = item[i].z
+        transform(i)
+        item[i].shiftX = item[i].x - x
+        item[i].rise = item[i].y - y
+        item[i].shiftZ = item[i].z - z
+        if ride == i && item[i].enabled {
+            dx = item[i].shiftX
+            dy = item[i].rise
+            dz = item[i].shiftZ
+        }
+    }
+    if waitingForRoom {
+        respawn()
+        return
+    }
+    let blend = grounded ? 0.21 : 0.105
+    vx += (speed * axisX - vx) * blend
+    vz += (speed * axisZ - vz) * blend
+    if pendingJump > 0 && coyote > 0 {
+        vy = jumpSpeed
+        grounded = false
+        jumps += 1
+        pendingJump = 0
+        coyote = 0
+        send(JUMPED, playerId)
+    }
+    onStep()
+    if (vx != 0.0 || movingCount > 0) && !moveX(vx * DT + dx) {
+        lose()
+        return
+    }
+    if !sideView && (vz != 0.0 || movingCount > 0) && !moveZ(vz * DT + dz) {
+        lose()
+        return
+    }
+    vy = max(-40.0, vy - gravity * DT)
+    if !moveY(vy * DT + dy) || playerY < fallLimit {
+        lose()
+    } else {
+        interact()
+    }
+}
+
+pub fn hold(buttons: int, frames: int) {
+    repeat frames {
+        advance(buttons)
+    }
+}
+
+// Current object slots. Use the names in rules, never copy the numbers.
+const OBJ_first = 6 // first
+
+fn buildLevel() {
+    sideView = false
+    gravity = 22.0
+    speed = 5.4
+    jumpSpeed = 8.8
+    fallLimit = -6.0
+    // pilot
+    place(PLAYER, -1, 0,
+          -8.0, 0.0, 0.0, 0.58, 1.07, 0.58,
+          0, 1.8, 4.0, 0.0, false)
+    // grove
+    place(GROUP, -1, 0,
+          -6.5, 0.0, 0.0, 1.0, 1.0, 1.0,
+          0, 1.8, 4.0, 0.0, false)
+    // west
+    place(FLOOR, 1, 0,
+          0.0, 0.0, 0.0, 7.0, 2.6, 5.0,
+          0, 1.8, 4.0, 0.0, false)
+    // apricot
+    place(TREE, 1, 0,
+          -2.4, 0.0, -1.69, 2.5, 3.85, 1.9,
+          0, 1.8, 4.0, 0.0, false)
+    // cypress
+    place(TREE, 1, 0,
+          0.75, 0.0, -1.71, 1.55, 3.2, 1.9,
+          0, 1.8, 4.0, 0.0, false)
+    // grove-grass
+    place(GRASS, 1, 0,
+          -1.6, 0.0, 1.67, 0.8, 0.56, 0.8,
+          0, 1.8, 4.0, 0.0, false)
+    // first
+    place(LIGHT, 1, 0,
+          0.9, 0.26, 0.0, 0.56, 1.0, 0.56,
+          0, 1.8, 4.0, 0.0, false)
+    // sign
+    place(DECOR, 1, 0,
+          2.55, 0.0, 1.4, 0.8, 1.2, 0.8,
+          0, 1.8, 4.0, 0.0, false)
+    // quay
+    place(GROUP, -1, 0,
+          1.25, 0.4, 0.0, 1.0, 1.0, 1.0,
+          0, 1.8, 4.0, 0.0, false)
+    // middle
+    place(FLOOR, 8, 0,
+          0.0, 0.0, 0.0, 5.0, 2.35, 4.0,
+          0, 1.8, 4.0, 0.0, false)
+    // save
+    place(FLAG, 8, 0,
+          -1.62, 0.0, -0.55, 1.0, 1.45, 1.0,
+          0, 1.8, 4.0, 0.0, false)
+    // second
+    place(LIGHT, 8, 0,
+          0.0, 0.28, 0.0, 0.56, 1.0, 0.56,
+          0, 1.8, 4.0, 0.0, false)
+    // launch
+    place(PAD, 8, 0,
+          1.78, 0.0, 0.0, 1.0, 0.18, 2.4,
+          0, 1.8, 4.0, 0.0, false)
+    item[12].force = 11.2
+    // quay-grass
+    place(GRASS, 8, 0,
+          -0.65, 0.0, 1.54, 0.8, 0.56, 0.8,
+          0, 1.8, 4.0, 0.0, false)
+    // tower
+    place(GROUP, -1, 0,
+          7.9, 1.35, 0.0, 1.0, 1.0, 1.0,
+          0, 1.8, 4.0, 0.0, false)
+    // east
+    place(FLOOR, 14, 0,
+          0.0, 0.0, 0.0, 5.6, 3.6, 5.5,
+          0, 1.8, 4.0, 0.0, false)
+    // third
+    place(LIGHT, 14, 0,
+          -0.25, 0.29, 0.0, 0.56, 1.0, 0.56,
+          0, 1.8, 4.0, 0.0, false)
+    // exit
+    place(PORTAL, 14, 0,
+          1.4, 0.0, 0.0, 1.55, 2.2, 1.15,
+          0, 1.8, 4.0, 0.0, false)
+    // maple
+    place(TREE, 14, 0,
+          0.35, 0.0, -1.92, 2.4, 3.6, 1.9,
+          0, 1.8, 4.0, 0.0, false)
+    // poplar
+    place(TREE, 14, 0,
+          -1.7, 0.0, -1.83, 1.6, 2.95, 1.9,
+          0, 1.8, 4.0, 0.0, false)
+    // hill-grass
+    place(GRASS, 14, 0,
+          1.72, 0.0, 2.1, 0.8, 0.56, 0.8,
+          0, 1.8, 4.0, 0.0, false)
+    // mast
+    place(DECOR, 14, 0,
+          -1.52, 0.0, 2.1, 0.8, 1.2, 0.8,
+          0, 1.8, 4.0, 0.0, false)
+}
+
+fn visualEvent(event: int, object: int) {
+    if event == FINISHED {
+        score += 200
+    }
+}
+
+fn followPath(i: int, frame: int) {
+
+}
+
+// All game rules run in Veyra. Change a rule and apply it mid-jump.
+fn onStart() {
+    score = 0
+}
+
+fn onStep() {
+    // Let go of Jump to land sooner.
+    if !held && vy > 0.0 && vy < jumpSpeed {
+        vy *= 0.975
+    }
+}
+
+fn onEvent(event: int, object: int) {
+    if event == COLLECTED {
+        score += 100
+        if object == OBJ_first {
+            score += 37
+        }
+    }
+    if event == RESPAWNED {
+        score = max(0, score - 10)
+    }
+}
+
+// Hold Right for 45 ticks and record the score after each tick.
+buffer pointsByTick: int[46]
+view "Score by tick" = plot(pointsByTick)
+
+pub fn main() -> int {
+    start()
+    pointsByTick[0] = score
+    for i in 1..46 {
+        advance(2)
+        pointsByTick[i] = score
+    }
+    return score
+}
+
+test "first light" {
+    assert main() == 137
+}

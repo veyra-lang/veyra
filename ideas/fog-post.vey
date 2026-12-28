@@ -1,0 +1,26 @@
+// Return displaced dots to their original print positions.
+field dots[2048] { offset: real, velocity: real }
+
+view "Displacement and velocity" = scatter(dots.offset, dots.velocity)
+
+pub fn main(ticks: int = 20) -> real {
+    each dot in dots {
+        dot.offset = real(dot.index % 31 - 15)
+        dot.velocity = 0.0
+    }
+    repeat ticks {
+        each dot in dots {
+            dot.velocity = (dot.velocity - 0.032 * dot.offset) * 0.82
+            dot.offset += dot.velocity
+        }
+    }
+    var error = 0.0
+    each dot in dots {
+        error += abs(dot.offset)
+    }
+    return error / 2048.0
+}
+
+test "the print reforms" {
+    assert main(70) < 0.02
+}

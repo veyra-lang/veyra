@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WebAssembly · Guide · Veyra</title><meta name="description" content="Instantiate a module, call a function and share memory with JavaScript."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/wasm.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="WebAssembly · Guide · Veyra"><meta property="og:description" content="Instantiate a module, call a function and share memory with JavaScript."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,7 +386,384 @@
     font-size: 12px;
   }
 }
-</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
@@ -382,42 +772,45 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" aria-current="page">WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="webassembly-and-javascript">WebAssembly and JavaScript</h1><p>Use a compiled module when a browser or Node application owns the input and the display. Compiling, instantiating and calling are separate operations. Compile once per source revision. Create one instance per independent simulation.</p>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" aria-current="page">WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="webassembly-and-javascript">WebAssembly and JavaScript</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../lab/index.html#lift/build" data-guide-demo aria-haspopup="dialog">Build a module</a></div><p>Use a compiled module when a browser or Node application owns the input and the display. Compiling, instantiating and calling are separate operations. Compile once per source revision. Create one instance per independent simulation.</p>
 <h2 id="a-module-with-two-columns">A module with two columns</h2><section class="listing" data-example="wasm-1">
-      <div class="snippet"><div class="snippet-top"><span>Veyra source · points.vey</span><a href="programs/wasm/points.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="field" data-context="point · 1,024 slots">field</span> <span data-v="field" data-context="point · 1,024 slots">point</span>[<span class="lit-value">1024</span>] { x: <span class="lit-type" data-v="real">real</span>, velocity: <span class="lit-type" data-v="real">real</span> }
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · points.vey</span><a href="programs/wasm/points.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="field" data-context="point · 1,024 slots">field</span> <span data-v="field" data-context="point · 1,024 slots">point</span>[<span class="lit-value">1024</span>] { <span data-v="field.column" data-context="point.x · real">x</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="field.column" data-context="point.velocity · real">velocity</span>: <span class="lit-type" data-v="real">real</span> }
 
-<span class="lit-keyword" data-v="state">state</span> elapsed = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="elapsed">state</span> <span data-v="state" data-context="elapsed">elapsed</span> = <span class="lit-value">0.0</span>
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="advance(dt: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="advance(dt: real) → void">advance</span>(dt: <span class="lit-type" data-v="real">real</span> = <span class="lit-value" data-v="ms">125ms</span>) {
     <span class="lit-keyword" data-v="each">each</span> p <span class="lit-keyword" data-v="in">in</span> <span data-v="field" data-context="point · 1,024 slots">point</span> {
-        p.x += p.velocity * dt
+        p.<span data-v="field.column" data-context="point.x · real">x</span> += p.<span data-v="field.column" data-context="point.velocity · real">velocity</span> * dt
     }
-    elapsed += dt
+    <span data-v="state" data-context="elapsed">elapsed</span> += dt
 }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → real">fn</span> <span class="lit-call" data-v="fn" data-context="main() → real">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="real">real</span> {
-    <span data-v="field" data-context="point · 1,024 slots">point</span>[<span class="lit-value">0</span>].velocity = <span class="lit-value">16.0</span>
+    <span data-v="field" data-context="point · 1,024 slots">point</span>[<span class="lit-value">0</span>].<span data-v="field.column" data-context="point.velocity · real">velocity</span> = <span class="lit-value">16.0</span>
     <span class="lit-call" data-v="fn" data-context="advance(dt: real) → void">advance</span>()
-    <span class="lit-keyword" data-v="return">return</span> <span data-v="field" data-context="point · 1,024 slots">point</span>[<span class="lit-value">0</span>].x
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="field" data-context="point · 1,024 slots">point</span>[<span class="lit-value">0</span>].<span data-v="field.column" data-context="point.x · real">x</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/wasm/points.wasm" class="compiled-file" download>points.wasm</a><span>930 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/wasm/points.wasm" class="compiled-file" download>points.wasm</a><span>1,056 bytes</span></div>
+        
         
         <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;real&quot;,&quot;expected&quot;:&quot;2&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 2</output></div>
+        <div class="run-output listing-view" hidden></div>
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>65,536 bytes of linear memory · 2 exported functions</p>
     <pre tabindex="0">advance(dt: real) → void
 main() → real</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 09 02 60 01 7d 00 60</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 89 80 80 00 02 60 01</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/wasm/points.c">C source (.c)</a><a download href="programs/wasm/points.h">Header (.h)</a></div>
   </details>
       </div>
+      
     </section><p>Save the source as <code>points.vey</code> and build it with <code>npx veyra build points.vey -o points.wasm</code>. A typical browser entry bundled with Vite looks like this.</p>
-<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {instantiate} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { instantiate } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
 
 <span class="lit-keyword">const</span> response = <span class="lit-keyword">await</span> <span class="lit-call">fetch</span>(<span class="lit-keyword">new</span> <span class="lit-call">URL</span>(<span class="lit-value">'./points.wasm'</span>, <span class="lit-keyword">import</span>.meta.url))
 <span class="lit-call">if</span> (!response.ok) throw <span class="lit-call">Error</span>(<span class="lit-value">'Could not load points.wasm'</span>)
@@ -429,27 +822,28 @@ one.arrays[<span class="lit-value">'point.velocity'</span>].<span class="lit-cal
 one.<span class="lit-call">call</span>(<span class="lit-value">'advance'</span>)
 console.<span class="lit-call">log</span>(one.arrays[<span class="lit-value">'point.x'</span>][<span class="lit-value">0</span>]) <span class="lit-comment">// 2</span>
 console.<span class="lit-call">log</span>(two.arrays[<span class="lit-value">'point.x'</span>][<span class="lit-value">0</span>]) <span class="lit-comment">// 0</span></code></pre></div><p>The views point directly at linear memory. Writing a view changes what Veyra reads. Take <code>.slice()</code> when you need an independent copy. Keep the instance alive for as long as its state is needed. A retained view keeps its buffer reachable.</p>
-<h2 id="compile-from-source">Compile from source</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {compile, instantiate, load} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<h2 id="compile-from-source">Compile from source</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { compile, instantiate, load } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
 
 <span class="lit-keyword">const</span> source = <span class="lit-value">'pub fn square(x: int) -&gt; int = x * x'</span>
-<span class="lit-keyword">const</span> artifact = <span class="lit-call">compile</span>(source, {maxBytes: <span class="lit-value">262144</span>})
+<span class="lit-keyword">const</span> artifact = <span class="lit-call">compile</span>(source, { maxBytes: <span class="lit-value">262144</span> })
 console.<span class="lit-call">log</span>(artifact.manifest.footprint)
 <span class="lit-keyword">const</span> vm = <span class="lit-call">instantiate</span>(artifact)
 console.<span class="lit-call">log</span>(vm.<span class="lit-call">call</span>(<span class="lit-value">'square'</span>, <span class="lit-value">9</span>)) <span class="lit-comment">// 81</span>
 console.<span class="lit-call">log</span>(<span class="lit-call">load</span>(source).<span class="lit-call">call</span>(<span class="lit-value">'square'</span>, <span class="lit-value">4</span>)) <span class="lit-comment">// 16</span></code></pre></div><p><code>compile</code> returns bytes and a manifest. <code>load</code> combines compilation and instantiation. <code>instantiate</code> accepts an artifact, trusted module or byte sequence. Passing the artifact itself retains metadata even when the binary has been stripped.</p>
-<p><code>vm.call</code> resolves default arguments and converts a declared boolean return to JavaScript <code>true</code> or <code>false</code>. For a known hot path, <code>vm.exports.advance(0.125)</code> calls the raw function. Supply all parameters. The raw ABI uses numeric booleans. A mutable global is a <code>WebAssembly.Global</code> with a <code>value</code> property.</p>
+<p><code>vm.call</code> resolves default arguments and converts a declared boolean return to JavaScript <code>true</code> or <code>false</code>. Pass a number or a boolean for each required argument. Omitting an optional argument or passing <code>undefined</code> selects its default. If you instantiate stripped bytes, <code>vm.call</code> checks the parameter count and requires every value explicitly. In the example above use <code>one.call(&#39;advance&#39;, 0.125)</code>. The stripped file lacks defaults and boolean result types. Keep the metadata by omitting <code>--strip</code> in the regular CLI or passing <code>--metadata</code> to <code>veyrac build</code>.</p>
+<p>For a known hot path, <code>vm.exports.advance(0.125)</code> calls the raw function. Supply all parameters. The raw ABI uses numeric booleans. A mutable global is a <code>WebAssembly.Global</code> with a <code>value</code> property.</p>
 <h2 id="without-the-package-at-runtime">Without the package at runtime</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> response = <span class="lit-keyword">await</span> <span class="lit-call">fetch</span>(<span class="lit-value">'./points.wasm'</span>)
 <span class="lit-call">if</span> (!response.ok) throw <span class="lit-call">Error</span>(<span class="lit-value">'Missing module'</span>)
-<span class="lit-keyword">const</span> {instance} = <span class="lit-keyword">await</span> WebAssembly.<span class="lit-call">instantiate</span>(
-    <span class="lit-keyword">await</span> response.<span class="lit-call">arrayBuffer</span>(), {math: Math}
-)
+<span class="lit-keyword">const</span> { instance } = <span class="lit-keyword">await</span> WebAssembly.<span class="lit-call">instantiate</span>(<span class="lit-keyword">await</span> response.<span class="lit-call">arrayBuffer</span>(), {
+  math: Math,
+})
 console.<span class="lit-call">log</span>(instance.exports.<span class="lit-call">main</span>()) <span class="lit-comment">// 2</span></code></pre></div><p>The output uses ordinary Wasm. Some numerical functions import from the <code>math</code> namespace. Read <code>WebAssembly.Module.imports(module)</code> before instantiating bytes. Debug modules also use the Veyra debug callbacks.</p>
-<h2 id="budget-and-lifetime">Budget and lifetime</h2><p>An instance containing arrays declares equal minimum and maximum memory sizes. <code>memory.grow(1)</code> cannot add another page. The compiler option <code>maxBytes</code> applies to the array layout before rounding to pages. It does not bound the host process.</p>
-<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> vm = <span class="lit-call">load</span>(<span class="lit-value">'pub fn spin() { while true {} }'</span>, {fuel: <span class="lit-value">500</span>})
+<h2 id="budget-and-lifetime">Budget and lifetime</h2><p>With fixed storage the minimum and maximum page counts are equal. A <a href="collections.html#grow-on-demand">growing list or text</a> opts into a separate tail region. It can allocate additional pages up to the ceiling shown in <code>manifest.growth</code>. The compiler option <code>maxBytes</code> applies to the largest layout before rounding to pages. It does not bound the host process. After any call that could grow a collection, read the current view from <code>vm.arrays</code> again. A memory grow can detach the old buffer. A neighbouring region can also move within the same buffer.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> vm = <span class="lit-call">load</span>(<span class="lit-value">'pub fn spin() { while true {} }'</span>, { fuel: <span class="lit-value">500</span> })
 try {
-    vm.<span class="lit-call">call</span>(<span class="lit-value">'spin'</span>)
+  vm.<span class="lit-call">call</span>(<span class="lit-value">'spin'</span>)
 } <span class="lit-call">catch</span> (error) {
-    console.<span class="lit-call">log</span>(error instanceof WebAssembly.RuntimeError)
+  console.<span class="lit-call">log</span>(error instanceof WebAssembly.RuntimeError)
 }</code></pre></div><p>Reset <code>vm.exports.$fuel.value</code> yourself before another metered call. A trap can leave earlier writes in memory. Use <a href="games.html">LiveModule</a> for rollback around a host call. For editable programs, combine an execution budget with an isolated worker and a wall-clock timeout.</p>
 <p>The <a href="https://webassembly.github.io/spec/core/exec/index.html">WebAssembly execution specification</a> defines the underlying machine. See <a href="https://developer.mozilla.org/en-US/docs/WebAssembly/Guides/Concepts">MDN&#39;s module and instance guide</a> for the browser API.</p>
 
@@ -459,10 +853,18 @@ try {
         </nav>
       </article>
       <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#a-module-with-two-columns">A module with two columns</a><a href="#compile-from-source">Compile from source</a><a href="#without-the-package-at-runtime">Without the package at runtime</a><a href="#budget-and-lifetime">Budget and lifetime</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/wasm.md">Read Markdown</a></aside>
-      </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+        <a href="../lab/index.html#lift/build" class="try-chapter" data-guide-demo aria-haspopup="dialog">Build a module</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/wasm.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -504,4 +906,4 @@ try {
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

@@ -1,0 +1,685 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verse Lab case study · Veyra</title><meta name="description" content="Train a tiny transformer from scratch, follow attention through a sentence and check it on unseen text."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/case/verse.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Verse Lab case study · Veyra"><meta property="og:description" content="Train a tiny transformer from scratch, follow attention through a sentence and check it on unseen text."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.case{padding:42px 0 75px}.trail{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:12px;margin-bottom:37px}.case .top{display:grid;grid-template-columns:42% 56%;gap:2%;align-items:center;margin-bottom:52px}.case .top img{width:100%;height:auto;border-radius:4px}.case .top h1{font-size:clamp(48px,5vw,81px)}.case .intro{max-width:38ch}.case .top .row{margin-top:22px;gap:23px}
+.case .numbers{display:grid;grid-template-columns:repeat(4,1fr);margin:38px 0;border-block:1px solid var(--hair);padding:24px 0;gap:23px}
+.numbers b{font:500 clamp(20px,2.2vw,34px)/1.2 var(--mono);display:block}.numbers small{font-size:14px;color:var(--sub)}
+.case .body{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8%}
+.case h2{font-size:clamp(27px,2.2vw,35px);margin:30px 0 14px}
+.case .body>section,.case aside{min-width:0}.case .focus .snippet{margin:18px 0}.case .focus pre{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}.case .focus .snippet a{color:inherit;text-decoration:underline}.case .body p{margin:0 0 17px;line-height:1.75;max-width:66ch}
+.case aside h2{font-size:26px}.bar{height:13px;margin:6px 0 20px;background:#d6d7cd}
+.bar i{display:block;background:var(--col);height:100%}
+.case .spread{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.project-map{display:grid;grid-template-columns:1.2fr 1fr;gap:6%;margin:24px 0}
+.project-map section{min-width:0}
+.project-map p,.case .source>p{margin:12px 0;max-width:76ch;line-height:1.65}
+.project-map ul{list-style:none;padding:0}
+.project-map li{display:flex;flex-direction:column;margin:0;padding:10px 0;border-bottom:1px solid var(--hair);gap:5px}
+.project-map a{font-size:15px;overflow-wrap:anywhere}
+.project-map li span{color:var(--sub);font-size:14px}
+@media(max-width:850px){.project-map{grid-template-columns:100%;gap:21px}}
+.case .source{margin-top:36px;border-top:1px solid var(--hair)}
+.case summary{font-weight:800;padding:11px 0}.case pre{max-height:58vh}
+.trial .test-answer{border-left:3px solid #34725e;padding-left:1em}.trial h3{margin:28px 0 12px;font-size:23px}
+.case .method{font-size:14px;border-block:1px solid var(--hair);padding-bottom:2px}.method[open]{padding-bottom:18px}
+.case .method a{color:var(--red)}.case .spread b{font:500 14px var(--mono)}.case .spread{gap:10px}
+.case .next{margin-top:50px;border-top:1px solid var(--hair);padding-top:27px}
+@media(max-width:850px){.case .top{grid-template-columns:1fr;gap:35px;margin-bottom:15px}.case .top .intro{max-width:55ch}.case .numbers{grid-template-columns:1fr 1fr}.case .body{grid-template-columns:1fr;gap:16px}.case{padding-top:24px}.trail{margin-bottom:26px}.case .top .row{gap:16px}.case .next{flex-wrap:wrap;gap:18px}}
+</style></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" aria-current="page">Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><article class="frame case">
+      <div class="trail"><a href="../index.html#gallery">Demos</a><span class="eyebrow sub">Tiny transformer / 31</span></div>
+      <section class="top"><div><h1>Verse Lab</h1><p class="intro">Train a tiny transformer from scratch, follow attention through a sentence and check it on unseen text.</p><div class="row"><a class="btn" href="../d/verse/index.html">Open Verse Lab</a><a href="../projects/verse.zip" class="text-link" download>Get project · 861.0 KiB</a></div></div>
+      <a href="../d/verse/index.html" aria-label="Launch Verse Lab"><img width="1120" height="630" alt="Verse Lab in a browser" src="../assets/verse.jpg"></a></section>
+      <div class="numbers"><div><b>528</b><small>Veyra code lines</small></div><div><b>11,927 B</b><small>Wasm with metadata</small></div><div><b>508.7 KiB</b><small>Declared array data</small></div><div><b>512.0 KiB</b><small>Fixed linear memory</small></div></div>
+      <div class="body">
+        <section><section class="focus"><h2>Learn to predict the next letter</h2><p>Pick a span of text. objective computes the error and gradients for both attention heads. update changes the weights. A separate passage stays out of training.</p>
+      <div class="snippet"><div class="snippet-top"><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/sim.vey#L408-L413">Veyra · sim.vey · 408–413</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="repeat">repeat</span> count {
+    shuffle = <span class="lit-call">advance</span>(shuffle)
+    <span class="lit-keyword" data-v="let">let</span> start = <span class="lit-type" data-v="int">int</span>(<span class="lit-call">unit</span>(shuffle) * <span class="lit-type" data-v="double">double</span>(trainEnd - T))
+    loss = <span class="lit-call">objective</span>(start, <span class="lit-value" data-v="true">true</span>)
+    <span class="lit-call">update</span>(rate)
+}</code></pre></div>
+      <p>Halve the learning rate. Compare error on the held-out text after 100 steps.</p></section><h2>Try it yourself</h2><p>Train on the included lines, pause and select a row in Attention. Compare both heads, then switch to Gradient. Save a checkpoint and a sample. Resume on the same text and try a different temperature.</p><h2>Why Veyra fits</h2><p>Veyra computes both attention heads, the feed-forward block, the loss and all gradients. The editor reads weights, attention and derivatives from one local model. A checkpoint keeps the optimiser moments and random stream needed to continue the run.</p>
+          <h2>When to choose it</h2><p>A tensor library can train much larger models on an accelerator. This small, explicit implementation lets you inspect a single query, compare its gradient to a finite difference and inspect the exact state used for the next update.</p><h2>Limits</h2><p>The context is sixteen symbols. The bundled corpus is small and deliberately regular. A lower loss on its held-out suffix does not show general language understanding. The checkpoint may carry information about its training text.</p>
+        </section>
+        <aside class="trial"><h2>How well does the model predict unseen characters?</h2>
+          <p>Train for twelve updates, then calculate mean next-character loss on a separate suffix. Lower loss means the model gave the correct characters more probability.</p>
+          <p class="test-answer"><strong>On this fixed input the model lost 0.78846 nats per character. This is a correctness check, separate from the elapsed time.</strong></p>
+          <h3>No clear speed difference</h3>
+          <p>We timed two builds of this Veyra program. The two times differ by 1.7%. This run does not show a reliable benefit from enabling the compiler optimisations for this task.</p>
+          <div class="spread"><span>With optimisations</span><b>2.65 ms</b></div><div aria-hidden="true" class="bar"><i style="--col:#51675b;width:98.30770440519844%"></i></div><div class="spread"><span>Without optimisations</span><b>2.70 ms</b></div><div aria-hidden="true" class="bar"><i style="--col:#807f75;width:100.00000000000001%"></i></div>
+          <p class="sub small">Shorter is faster. A millisecond (ms) is one thousandth of a second. This measures one calculation. Drawing the scene takes additional time.</p>
+          <details class="method"><summary>How we measured it</summary>
+          <p>Both builds use WebAssembly. The second disables compiler optimisation passes and single-instruction, multiple-data (SIMD) vector operations. The two builds produced identical results, stored variables and memory contents.</p>
+          <p>We alternated the order over 15 rounds on Apple M3 Pro running Node v25.9.0. Each round timed 1 run of the calculation per build. The bars show the median time per run. Compilation, file access and graphics are excluded.</p>
+          <p>We report a difference when the gap reaches 5% of the longer time and at least three quarters of the rounds agree. These two builds differ only in how they compile the same Veyra source. For comparisons between languages see the <a href="../benchmarks/index.html">120-task benchmark</a>.</p>
+          <p>The program reserves 8 memory pages of 65,536 bytes each. This includes 15 bytes of padding between arrays and 3,408 unused bytes. The browser and renderer use separate memory.</p>
+          <div class="row"><a class="text-link" href="evidence.json" download>Measurements (.json)</a><a class="text-link" href="https://github.com/veyra-lang/labs/blob/main/tools/lib/demo-work.mjs">Test code</a></div>
+          </details>
+        </aside>
+      </div>
+      <section id="source" class="source"><h2>Build your own version</h2><p>Extract <a class="text-link" href="../projects/verse.zip" download>the full project</a> and run <code>npm start</code> in its folder. Node.js 22.18 or newer can serve the included game or application without a package install.</p><div class="project-map"><section><h3>Files to start with</h3><ul><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/sim.vey"><code>gallery/verse/sim.vey</code></a><span>backward · from the next symbol to a weight</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/view.mjs"><code>gallery/verse/view.mjs</code></a><span>Rendering, input and events</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/style.css"><code>gallery/verse/style.css</code></a><span>Appearance and responsive layout</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/shell.html"><code>gallery/shell.html</code></a><span>Controls and source dialog</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/shell.mjs"><code>gallery/shell.mjs</code></a><span>WebAssembly loading and frame loop</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/paint.mjs"><code>gallery/paint.mjs</code></a><span>Drawing and file helpers</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/charts.mjs"><code>gallery/verse/charts.mjs</code></a><span>Application module</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/corpus.mjs"><code>gallery/verse/corpus.mjs</code></a><span>Application module</span></li><li><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/screen.mjs"><code>gallery/verse/screen.mjs</code></a><span>Application module</span></li></ul></section><section><h3>A first change</h3><p>Change the learning rate in the controls. Restart with the same seed and compare loss on the held-out suffix.</p><p>Use <code>npm run task</code> to prepare a request for a coding assistant. Review the text locally before sharing it. After your edit, compare it with the original tests and rebuild.</p><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm run review
+npm <span class="lit-keyword">test</span>
+npm install
+npm run build
+npm start</code></pre></div><p class="small sub">The archive includes the matching Veyra compiler, a test input, the rendering host and any assets used by this project.</p></section></div><h2>Veyra source</h2><details><summary>gallery/verse/sim.vey</summary><div class="snippet"><div class="snippet-top"><span>Veyra</span><a href="https://github.com/veyra-lang/labs/blob/main/gallery/verse/sim.vey">GitHub</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// One causal transformer block over a small Unicode vocabulary.</span>
+<span class="lit-comment">// Float64 weights make a central difference check useful even for the</span>
+<span class="lit-comment">// weakest paths through query and key projections.</span>
+<span class="lit-keyword" data-v="const" data-context="T">const</span> <span data-v="const" data-context="T">T</span> = <span class="lit-value">16</span>
+<span class="lit-keyword" data-v="const" data-context="D">const</span> <span data-v="const" data-context="D">D</span> = <span class="lit-value">24</span>
+<span class="lit-keyword" data-v="const" data-context="HEADS">const</span> <span data-v="const" data-context="HEADS">HEADS</span> = <span class="lit-value">2</span>
+<span class="lit-keyword" data-v="const" data-context="K">const</span> <span data-v="const" data-context="K">K</span> = <span data-v="const" data-context="D">D</span> / <span data-v="const" data-context="HEADS">HEADS</span>
+<span class="lit-keyword" data-v="const" data-context="F">const</span> <span data-v="const" data-context="F">F</span> = <span class="lit-value">48</span>
+<span class="lit-keyword" data-v="const" data-context="V">const</span> <span data-v="const" data-context="V">V</span> = <span class="lit-value">128</span>
+<span class="lit-keyword" data-v="const" data-context="TD">const</span> <span data-v="const" data-context="TD">TD</span> = <span data-v="const" data-context="T">T</span> * <span data-v="const" data-context="D">D</span>
+
+<span class="lit-comment">// Flat parameter array. Matrices are row-major [output, input].</span>
+<span class="lit-keyword" data-v="const" data-context="TOKEN">const</span> <span data-v="const" data-context="TOKEN">TOKEN</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="const" data-context="POSITION">const</span> <span data-v="const" data-context="POSITION">POSITION</span> = <span data-v="const" data-context="TOKEN">TOKEN</span> + <span data-v="const" data-context="V">V</span> * <span data-v="const" data-context="D">D</span>
+<span class="lit-keyword" data-v="const" data-context="QUERY">const</span> <span data-v="const" data-context="QUERY">QUERY</span> = <span data-v="const" data-context="POSITION">POSITION</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="KEY">const</span> <span data-v="const" data-context="KEY">KEY</span> = <span data-v="const" data-context="QUERY">QUERY</span> + <span data-v="const" data-context="D">D</span> * <span data-v="const" data-context="D">D</span>
+<span class="lit-keyword" data-v="const" data-context="VALUE">const</span> <span data-v="const" data-context="VALUE">VALUE</span> = <span data-v="const" data-context="KEY">KEY</span> + <span data-v="const" data-context="D">D</span> * <span data-v="const" data-context="D">D</span>
+<span class="lit-keyword" data-v="const" data-context="OUTPUT">const</span> <span data-v="const" data-context="OUTPUT">OUTPUT</span> = <span data-v="const" data-context="VALUE">VALUE</span> + <span data-v="const" data-context="D">D</span> * <span data-v="const" data-context="D">D</span>
+<span class="lit-keyword" data-v="const" data-context="EXPAND">const</span> <span data-v="const" data-context="EXPAND">EXPAND</span> = <span data-v="const" data-context="OUTPUT">OUTPUT</span> + <span data-v="const" data-context="D">D</span> * <span data-v="const" data-context="D">D</span>
+<span class="lit-keyword" data-v="const" data-context="CONTRACT">const</span> <span data-v="const" data-context="CONTRACT">CONTRACT</span> = <span data-v="const" data-context="EXPAND">EXPAND</span> + <span data-v="const" data-context="F">F</span> * <span data-v="const" data-context="D">D</span>
+<span class="lit-keyword" data-v="const" data-context="READ">const</span> <span data-v="const" data-context="READ">READ</span> = <span data-v="const" data-context="CONTRACT">CONTRACT</span> + <span data-v="const" data-context="D">D</span> * <span data-v="const" data-context="F">F</span>
+<span class="lit-keyword" data-v="const" data-context="PARAMS">const</span> <span data-v="const" data-context="PARAMS">PARAMS</span> = <span data-v="const" data-context="READ">READ</span> + <span data-v="const" data-context="V">V</span> * <span data-v="const" data-context="D">D</span>
+
+<span class="lit-comment">// Activations share a layout with their derivatives.</span>
+<span class="lit-keyword" data-v="const" data-context="INPUT">const</span> <span data-v="const" data-context="INPUT">INPUT</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="const" data-context="NORM1">const</span> <span data-v="const" data-context="NORM1">NORM1</span> = <span data-v="const" data-context="INPUT">INPUT</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="Q">const</span> <span data-v="const" data-context="Q">Q</span> = <span data-v="const" data-context="NORM1">NORM1</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="KEYS">const</span> <span data-v="const" data-context="KEYS">KEYS</span> = <span data-v="const" data-context="Q">Q</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="VAL">const</span> <span data-v="const" data-context="VAL">VAL</span> = <span data-v="const" data-context="KEYS">KEYS</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="MIXED">const</span> <span data-v="const" data-context="MIXED">MIXED</span> = <span data-v="const" data-context="VAL">VAL</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="LAYER">const</span> <span data-v="const" data-context="LAYER">LAYER</span> = <span data-v="const" data-context="MIXED">MIXED</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="NORM2">const</span> <span data-v="const" data-context="NORM2">NORM2</span> = <span data-v="const" data-context="LAYER">LAYER</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="HIDDEN">const</span> <span data-v="const" data-context="HIDDEN">HIDDEN</span> = <span data-v="const" data-context="NORM2">NORM2</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="FINAL">const</span> <span data-v="const" data-context="FINAL">FINAL</span> = <span data-v="const" data-context="HIDDEN">HIDDEN</span> + <span data-v="const" data-context="T">T</span> * <span data-v="const" data-context="F">F</span>
+<span class="lit-keyword" data-v="const" data-context="NORM3">const</span> <span data-v="const" data-context="NORM3">NORM3</span> = <span data-v="const" data-context="FINAL">FINAL</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="LOGITS">const</span> <span data-v="const" data-context="LOGITS">LOGITS</span> = <span data-v="const" data-context="NORM3">NORM3</span> + <span data-v="const" data-context="TD">TD</span>
+<span class="lit-keyword" data-v="const" data-context="SPACE">const</span> <span data-v="const" data-context="SPACE">SPACE</span> = <span data-v="const" data-context="LOGITS">LOGITS</span> + <span data-v="const" data-context="T">T</span> * <span data-v="const" data-context="V">V</span>
+
+<span class="lit-keyword" data-v="buffer" data-context="corpus · 32,768 slots">buffer</span> <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>: <span class="lit-type" data-v="byte">byte</span>[<span class="lit-value">32768</span>]
+<span class="lit-keyword" data-v="buffer" data-context="tokens">buffer</span> <span data-v="buffer" data-context="tokens">tokens</span>: <span class="lit-type" data-v="byte">byte</span>[<span data-v="const" data-context="T">T</span> + <span class="lit-value">1</span>]
+<span class="lit-keyword" data-v="buffer" data-context="prompt">buffer</span> <span data-v="buffer" data-context="prompt">prompt</span>: <span class="lit-type" data-v="byte">byte</span>[<span data-v="const" data-context="T">T</span>]
+<span class="lit-keyword" data-v="buffer" data-context="generated · 256 slots">buffer</span> <span data-v="buffer" data-context="generated · 256 slots">generated</span>: <span class="lit-type" data-v="byte">byte</span>[<span class="lit-value">256</span>]
+
+<span class="lit-keyword" data-v="buffer" data-context="weights">buffer</span> <span data-v="buffer" data-context="weights">weights</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="PARAMS">PARAMS</span>]
+<span class="lit-keyword" data-v="buffer" data-context="gradient">buffer</span> <span data-v="buffer" data-context="gradient">gradient</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="PARAMS">PARAMS</span>]
+<span class="lit-keyword" data-v="buffer" data-context="firstMoment">buffer</span> <span data-v="buffer" data-context="firstMoment">firstMoment</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="PARAMS">PARAMS</span>]
+<span class="lit-keyword" data-v="buffer" data-context="secondMoment">buffer</span> <span data-v="buffer" data-context="secondMoment">secondMoment</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="PARAMS">PARAMS</span>]
+
+<span class="lit-keyword" data-v="buffer" data-context="act">buffer</span> <span data-v="buffer" data-context="act">act</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="SPACE">SPACE</span>]
+<span class="lit-keyword" data-v="buffer" data-context="deriv">buffer</span> <span data-v="buffer" data-context="deriv">deriv</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="SPACE">SPACE</span>]
+<span class="lit-keyword" data-v="buffer" data-context="inverse">buffer</span> <span data-v="buffer" data-context="inverse">inverse</span>: <span class="lit-type" data-v="double">double</span>[<span class="lit-value">3</span> * <span data-v="const" data-context="T">T</span>]
+<span class="lit-keyword" data-v="buffer" data-context="alignment">buffer</span> <span data-v="buffer" data-context="alignment">alignment</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="HEADS">HEADS</span> * <span data-v="const" data-context="T">T</span> * <span data-v="const" data-context="T">T</span>]
+<span class="lit-keyword" data-v="buffer" data-context="attentionGrad">buffer</span> <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="HEADS">HEADS</span> * <span data-v="const" data-context="T">T</span> * <span data-v="const" data-context="T">T</span>]
+<span class="lit-keyword" data-v="buffer" data-context="probabilities">buffer</span> <span data-v="buffer" data-context="probabilities">probabilities</span>: <span class="lit-type" data-v="double">double</span>[<span data-v="const" data-context="T">T</span> * <span data-v="const" data-context="V">V</span>]
+
+<span class="lit-keyword" data-v="state" data-context="trainEnd">state</span> <span data-v="state" data-context="trainEnd">trainEnd</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="total">state</span> <span data-v="state" data-context="total">total</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="vocabulary">state</span> <span data-v="state" data-context="vocabulary">vocabulary</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="parameters">state</span> <span data-v="state" data-context="parameters">parameters</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="seen">state</span> <span data-v="state" data-context="seen">seen</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="step">state</span> <span data-v="state" data-context="step">step</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="shuffle">state</span> <span data-v="state" data-context="shuffle">shuffle</span> = <span class="lit-value">1</span>
+<span class="lit-keyword" data-v="state" data-context="windowStart">state</span> <span data-v="state" data-context="windowStart">windowStart</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="power1">state</span> <span data-v="state" data-context="power1">power1</span>: <span class="lit-type" data-v="double">double</span> = <span class="lit-value">1.0</span>
+<span class="lit-keyword" data-v="state" data-context="power2">state</span> <span data-v="state" data-context="power2">power2</span>: <span class="lit-type" data-v="double">double</span> = <span class="lit-value">1.0</span>
+<span class="lit-keyword" data-v="state" data-context="loss">state</span> <span data-v="state" data-context="loss">loss</span>: <span class="lit-type" data-v="double">double</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="norm">state</span> <span data-v="state" data-context="norm">norm</span>: <span class="lit-type" data-v="double">double</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="measured">state</span> <span data-v="state" data-context="measured">measured</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="hits">state</span> <span data-v="state" data-context="hits">hits</span> = <span class="lit-value">0</span>
+<span class="lit-keyword" data-v="state" data-context="unknown">state</span> <span data-v="state" data-context="unknown">unknown</span> = <span class="lit-value">0</span>
+
+<span class="lit-keyword" data-v="fn" data-context="advance(seed: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="advance(seed: int) → int">advance</span>(seed: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="let">let</span> a = seed ^ (seed &lt;&lt; <span class="lit-value">13</span>)
+    <span class="lit-keyword" data-v="let">let</span> b = a ^ (a &gt;&gt;&gt; <span class="lit-value">17</span>)
+    <span class="lit-keyword" data-v="return">return</span> b ^ (b &lt;&lt; <span class="lit-value">5</span>)
+}
+
+<span class="lit-keyword" data-v="fn" data-context="unit(seed: int) → double">fn</span> <span class="lit-call" data-v="fn" data-context="unit(seed: int) → double">unit</span>(seed: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> = <span class="lit-type" data-v="double">double</span>(seed &gt;&gt;&gt; <span class="lit-value">8</span>) / <span class="lit-value">16777216.0</span>
+
+<span class="lit-keyword" data-v="fn" data-context="active(i: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="active(i: int) → bool">active</span>(i: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> =
+    i &lt; <span data-v="state" data-context="vocabulary">vocabulary</span> * <span data-v="const" data-context="D">D</span> || (i &gt;= <span data-v="const" data-context="POSITION">POSITION</span> &amp;&amp; i &lt; <span data-v="const" data-context="READ">READ</span> + <span data-v="state" data-context="vocabulary">vocabulary</span> * <span data-v="const" data-context="D">D</span>)
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="init(split: int, length: int, classes: int, seed: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="init(split: int, length: int, classes: int, seed: int) → void">init</span>(split: <span class="lit-type" data-v="int">int</span>, length: <span class="lit-type" data-v="int">int</span>, classes: <span class="lit-type" data-v="int">int</span>, seed: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="assert">assert</span> classes &gt;= <span class="lit-value">3</span> &amp;&amp; classes &lt;= <span data-v="const" data-context="V">V</span> &amp;&amp; seed &gt; <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="assert">assert</span> split &gt;= <span data-v="const" data-context="T">T</span> + <span class="lit-value">1</span> &amp;&amp; length &gt;= split + <span data-v="const" data-context="T">T</span> + <span class="lit-value">1</span> &amp;&amp; length &lt;= <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>.<span data-v="len" data-context="corpus · 32,768 slots">len</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>length {
+        <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[i] &lt; classes
+        <span class="lit-keyword" data-v="if">if</span> i &lt; split {
+            <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[i] &gt; <span class="lit-value">0</span>
+        }
+    }
+    <span data-v="state" data-context="trainEnd">trainEnd</span> = split
+    <span data-v="state" data-context="total">total</span> = length
+    <span data-v="state" data-context="vocabulary">vocabulary</span> = classes
+    <span data-v="state" data-context="parameters">parameters</span> = <span data-v="const" data-context="PARAMS">PARAMS</span> - <span class="lit-value">2</span> * <span data-v="const" data-context="D">D</span> * (<span data-v="const" data-context="V">V</span> - classes)
+    <span data-v="state" data-context="seen">seen</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="step">step</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="windowStart">windowStart</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="loss">loss</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="norm">norm</span> = <span class="lit-value">0.0</span>
+    <span data-v="state" data-context="power1">power1</span> = <span class="lit-value">1.0</span>
+    <span data-v="state" data-context="power2">power2</span> = <span class="lit-value">1.0</span>
+    <span data-v="state" data-context="shuffle">shuffle</span> = <span class="lit-call" data-v="fn" data-context="advance(seed: int) → int">advance</span>(seed ^ -<span class="lit-value">127649</span>)
+    <span class="lit-keyword" data-v="var">var</span> stateSeed = <span class="lit-call" data-v="fn" data-context="advance(seed: int) → int">advance</span>(seed)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="PARAMS">PARAMS</span> {
+        stateSeed = <span class="lit-call" data-v="fn" data-context="advance(seed: int) → int">advance</span>(stateSeed)
+        <span class="lit-keyword" data-v="let">let</span> strength = i &gt;= <span data-v="const" data-context="POSITION">POSITION</span> &amp;&amp; i &lt; <span data-v="const" data-context="QUERY">QUERY</span> ? <span class="lit-value" data-v="f64">.065f64</span> : <span class="lit-value" data-v="f64">.238f64</span>
+        <span data-v="buffer" data-context="weights">weights</span>[i] = <span class="lit-call" data-v="fn" data-context="active(i: int) → bool">active</span>(i) ? (<span class="lit-call" data-v="fn" data-context="unit(seed: int) → double">unit</span>(stateSeed) * <span class="lit-value">2.0</span> - <span class="lit-value">1.0</span>) * strength : <span class="lit-value">.0</span>
+        <span data-v="buffer" data-context="gradient">gradient</span>[i] = <span class="lit-value">.0</span>
+        <span data-v="buffer" data-context="firstMoment">firstMoment</span>[i] = <span class="lit-value">.0</span>
+        <span data-v="buffer" data-context="secondMoment">secondMoment</span>[i] = <span class="lit-value">.0</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="buffer" data-context="alignment">alignment</span>.<span data-v="len" data-context="alignment">len</span> {
+        <span data-v="buffer" data-context="alignment">alignment</span>[i] = <span class="lit-value">.0</span>
+        <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[i] = <span class="lit-value">.0</span>
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(src: <span class="lit-type" data-v="int">int</span>, dst: <span class="lit-type" data-v="int">int</span>, weight: <span class="lit-type" data-v="int">int</span>, inputs: <span class="lit-type" data-v="int">int</span>, outputs: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> start = src + t * inputs
+        <span class="lit-keyword" data-v="for">for</span> row <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>outputs {
+            <span class="lit-keyword" data-v="let">let</span> at = weight + row * inputs
+            <span class="lit-keyword" data-v="var">var</span> value = <span class="lit-value" data-v="f64">.0f64</span>
+            <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>inputs {
+                value += <span data-v="buffer" data-context="weights">weights</span>[at + i] * <span data-v="buffer" data-context="act">act</span>[start + i]
+            }
+            <span data-v="buffer" data-context="act">act</span>[dst + t * outputs + row] = value
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(src: <span class="lit-type" data-v="int">int</span>, dst: <span class="lit-type" data-v="int">int</span>, weight: <span class="lit-type" data-v="int">int</span>, inputs: <span class="lit-type" data-v="int">int</span>, outputs: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> start = src + t * inputs
+        <span class="lit-keyword" data-v="for">for</span> row <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>outputs {
+            <span class="lit-keyword" data-v="let">let</span> at = weight + row * inputs
+            <span class="lit-keyword" data-v="let">let</span> d = <span data-v="buffer" data-context="deriv">deriv</span>[dst + t * outputs + row]
+            <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>inputs {
+                <span data-v="buffer" data-context="gradient">gradient</span>[at + i] += d * <span data-v="buffer" data-context="act">act</span>[start + i]
+                <span data-v="buffer" data-context="deriv">deriv</span>[start + i] += d * <span data-v="buffer" data-context="weights">weights</span>[at + i]
+            }
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="rms(src: int, dst: int, stage: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="rms(src: int, dst: int, stage: int) → void">rms</span>(src: <span class="lit-type" data-v="int">int</span>, dst: <span class="lit-type" data-v="int">int</span>, stage: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> offset = t * <span data-v="const" data-context="D">D</span>
+        <span class="lit-keyword" data-v="var">var</span> energy = <span class="lit-value" data-v="f64">.0f64</span>
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="D">D</span> {
+            energy += <span class="lit-call" data-v="sqr">sqr</span>(<span data-v="buffer" data-context="act">act</span>[src + offset + i])
+        }
+        <span class="lit-keyword" data-v="let">let</span> scale = <span class="lit-value">1.0</span> / <span class="lit-call" data-v="sqrt">sqrt</span>(<span class="lit-value">.00001</span> + energy / <span class="lit-type" data-v="double">double</span>(<span data-v="const" data-context="D">D</span>))
+        <span data-v="buffer" data-context="inverse">inverse</span>[stage * <span data-v="const" data-context="T">T</span> + t] = scale
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="D">D</span> {
+            <span data-v="buffer" data-context="act">act</span>[dst + offset + i] = <span data-v="buffer" data-context="act">act</span>[src + offset + i] * scale
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="rmsGrad(src: int, dst: int, stage: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="rmsGrad(src: int, dst: int, stage: int) → void">rmsGrad</span>(src: <span class="lit-type" data-v="int">int</span>, dst: <span class="lit-type" data-v="int">int</span>, stage: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> offset = t * <span data-v="const" data-context="D">D</span>
+        <span class="lit-keyword" data-v="let">let</span> scale = <span data-v="buffer" data-context="inverse">inverse</span>[stage * <span data-v="const" data-context="T">T</span> + t]
+        <span class="lit-keyword" data-v="var">var</span> projection = <span class="lit-value" data-v="f64">.0f64</span>
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="D">D</span> {
+            <span class="lit-keyword" data-v="let">let</span> index = dst + offset + i
+            projection += <span data-v="buffer" data-context="deriv">deriv</span>[index] * <span data-v="buffer" data-context="act">act</span>[index]
+        }
+        projection /= <span class="lit-type" data-v="double">double</span>(<span data-v="const" data-context="D">D</span>)
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="D">D</span> {
+            <span class="lit-keyword" data-v="let">let</span> index = dst + offset + i
+            <span data-v="buffer" data-context="deriv">deriv</span>[src + offset + i] += scale * (<span data-v="buffer" data-context="deriv">deriv</span>[index] - <span data-v="buffer" data-context="act">act</span>[index] * projection)
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="attend() → void">fn</span> <span class="lit-call" data-v="fn" data-context="attend() → void">attend</span>() {
+    <span class="lit-keyword" data-v="let">let</span> scale = <span class="lit-value">1.0</span> / <span class="lit-call" data-v="sqrt">sqrt</span>(<span class="lit-type" data-v="double">double</span>(<span data-v="const" data-context="K">K</span>))
+    <span class="lit-keyword" data-v="for">for</span> head <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="HEADS">HEADS</span> {
+        <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+            <span class="lit-keyword" data-v="let">let</span> row = (head * <span data-v="const" data-context="T">T</span> + t) * <span data-v="const" data-context="T">T</span>
+            <span class="lit-keyword" data-v="let">let</span> src = t * <span data-v="const" data-context="D">D</span> + head * <span data-v="const" data-context="K">K</span>
+            <span class="lit-keyword" data-v="var">var</span> top = -<span class="lit-value" data-v="f64">1.0e100f64</span>
+            <span class="lit-comment">// No score or weight is ever computed for a future token.</span>
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span>t {
+                <span class="lit-keyword" data-v="let">let</span> key = j * <span data-v="const" data-context="D">D</span> + head * <span data-v="const" data-context="K">K</span>
+                <span class="lit-keyword" data-v="var">var</span> score = <span class="lit-value" data-v="f64">.0f64</span>
+                <span class="lit-keyword" data-v="for">for</span> d <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="K">K</span> {
+                    score += <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="Q">Q</span> + src + d] * <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="KEYS">KEYS</span> + key + d]
+                }
+                score *= scale
+                <span data-v="buffer" data-context="alignment">alignment</span>[row + j] = score
+                top = <span class="lit-call" data-v="max">max</span>(top, score)
+            }
+            <span class="lit-keyword" data-v="var">var</span> sum = <span class="lit-value" data-v="f64">.0f64</span>
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span>t {
+                <span class="lit-keyword" data-v="let">let</span> p = <span class="lit-call" data-v="exp">exp</span>(<span data-v="buffer" data-context="alignment">alignment</span>[row + j] - top)
+                <span data-v="buffer" data-context="alignment">alignment</span>[row + j] = p
+                sum += p
+            }
+            <span class="lit-keyword" data-v="for">for</span> d <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="K">K</span> {
+                <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="MIXED">MIXED</span> + src + d] = <span class="lit-value">0.0</span>
+            }
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span>t {
+                <span class="lit-keyword" data-v="let">let</span> p = <span data-v="buffer" data-context="alignment">alignment</span>[row + j] / sum
+                <span data-v="buffer" data-context="alignment">alignment</span>[row + j] = p
+                <span class="lit-keyword" data-v="let">let</span> value = <span data-v="const" data-context="VAL">VAL</span> + j * <span data-v="const" data-context="D">D</span> + head * <span data-v="const" data-context="K">K</span>
+                <span class="lit-keyword" data-v="for">for</span> d <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="K">K</span> {
+                    <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="MIXED">MIXED</span> + src + d] += p * <span data-v="buffer" data-context="act">act</span>[value + d]
+                }
+            }
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="attendGrad() → void">fn</span> <span class="lit-call" data-v="fn" data-context="attendGrad() → void">attendGrad</span>() {
+    <span class="lit-keyword" data-v="let">let</span> scale = <span class="lit-value">1.0</span> / <span class="lit-call" data-v="sqrt">sqrt</span>(<span class="lit-type" data-v="double">double</span>(<span data-v="const" data-context="K">K</span>))
+    <span class="lit-keyword" data-v="for">for</span> head <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="HEADS">HEADS</span> {
+        <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+            <span class="lit-keyword" data-v="let">let</span> row = (head * <span data-v="const" data-context="T">T</span> + t) * <span data-v="const" data-context="T">T</span>
+            <span class="lit-keyword" data-v="let">let</span> src = t * <span data-v="const" data-context="D">D</span> + head * <span data-v="const" data-context="K">K</span>
+            <span class="lit-keyword" data-v="var">var</span> mean = <span class="lit-value" data-v="f64">.0f64</span>
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span>t {
+                <span class="lit-keyword" data-v="let">let</span> index = j * <span data-v="const" data-context="D">D</span> + head * <span data-v="const" data-context="K">K</span>
+                <span class="lit-keyword" data-v="let">let</span> p = <span data-v="buffer" data-context="alignment">alignment</span>[row + j]
+                <span class="lit-keyword" data-v="var">var</span> dotValue = <span class="lit-value" data-v="f64">.0f64</span>
+                <span class="lit-keyword" data-v="for">for</span> d <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="K">K</span> {
+                    <span class="lit-keyword" data-v="let">let</span> upstream = <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="MIXED">MIXED</span> + src + d]
+                    dotValue += upstream * <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="VAL">VAL</span> + index + d]
+                    <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="VAL">VAL</span> + index + d] += p * upstream
+                }
+                <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[row + j] = dotValue
+                mean += p * dotValue
+            }
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span>t {
+                <span class="lit-keyword" data-v="let">let</span> index = j * <span data-v="const" data-context="D">D</span> + head * <span data-v="const" data-context="K">K</span>
+                <span class="lit-comment">// The full softmax Jacobian projected onto the upstream row.</span>
+                <span class="lit-keyword" data-v="let">let</span> ds = <span data-v="buffer" data-context="alignment">alignment</span>[row + j] * (<span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[row + j] - mean)
+                <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[row + j] = ds
+                <span class="lit-keyword" data-v="for">for</span> d <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="K">K</span> {
+                    <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="Q">Q</span> + src + d] += ds * scale * <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="KEYS">KEYS</span> + index + d]
+                    <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="KEYS">KEYS</span> + index + d] += ds * scale * <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="Q">Q</span> + src + d]
+                }
+            }
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="forward() → void">fn</span> <span class="lit-call" data-v="fn" data-context="forward() → void">forward</span>() {
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> term = <span data-v="const" data-context="TOKEN">TOKEN</span> + <span data-v="buffer" data-context="tokens">tokens</span>[t] * <span data-v="const" data-context="D">D</span>
+        <span class="lit-keyword" data-v="for">for</span> d <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="D">D</span> {
+            <span class="lit-keyword" data-v="let">let</span> at = t * <span data-v="const" data-context="D">D</span> + d
+            <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="INPUT">INPUT</span> + at] = <span data-v="buffer" data-context="weights">weights</span>[term + d] + <span data-v="buffer" data-context="weights">weights</span>[<span data-v="const" data-context="POSITION">POSITION</span> + at]
+        }
+    }
+    <span class="lit-call" data-v="fn" data-context="rms(src: int, dst: int, stage: int) → void">rms</span>(<span data-v="const" data-context="INPUT">INPUT</span>, <span data-v="const" data-context="NORM1">NORM1</span>, <span class="lit-value">0</span>)
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="NORM1">NORM1</span>, <span data-v="const" data-context="Q">Q</span>, <span data-v="const" data-context="QUERY">QUERY</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="NORM1">NORM1</span>, <span data-v="const" data-context="KEYS">KEYS</span>, <span data-v="const" data-context="KEY">KEY</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="NORM1">NORM1</span>, <span data-v="const" data-context="VAL">VAL</span>, <span data-v="const" data-context="VALUE">VALUE</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="attend() → void">attend</span>()
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="MIXED">MIXED</span>, <span data-v="const" data-context="LAYER">LAYER</span>, <span data-v="const" data-context="OUTPUT">OUTPUT</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="state" data-context="seen">seen</span> * <span data-v="const" data-context="D">D</span>) {
+        <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LAYER">LAYER</span> + i] += <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="INPUT">INPUT</span> + i]
+    }
+    <span class="lit-call" data-v="fn" data-context="rms(src: int, dst: int, stage: int) → void">rms</span>(<span data-v="const" data-context="LAYER">LAYER</span>, <span data-v="const" data-context="NORM2">NORM2</span>, <span class="lit-value">1</span>)
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="NORM2">NORM2</span>, <span data-v="const" data-context="HIDDEN">HIDDEN</span>, <span data-v="const" data-context="EXPAND">EXPAND</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="F">F</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="state" data-context="seen">seen</span> * <span data-v="const" data-context="F">F</span>) {
+        <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="HIDDEN">HIDDEN</span> + i] = <span class="lit-call" data-v="tanh">tanh</span>(<span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="HIDDEN">HIDDEN</span> + i])
+    }
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="HIDDEN">HIDDEN</span>, <span data-v="const" data-context="FINAL">FINAL</span>, <span data-v="const" data-context="CONTRACT">CONTRACT</span>, <span data-v="const" data-context="F">F</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="state" data-context="seen">seen</span> * <span data-v="const" data-context="D">D</span>) {
+        <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="FINAL">FINAL</span> + i] += <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LAYER">LAYER</span> + i]
+    }
+    <span class="lit-call" data-v="fn" data-context="rms(src: int, dst: int, stage: int) → void">rms</span>(<span data-v="const" data-context="FINAL">FINAL</span>, <span data-v="const" data-context="NORM3">NORM3</span>, <span class="lit-value">2</span>)
+    <span class="lit-call" data-v="fn" data-context="dense(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">dense</span>(<span data-v="const" data-context="NORM3">NORM3</span>, <span data-v="const" data-context="LOGITS">LOGITS</span>, <span data-v="const" data-context="READ">READ</span>, <span data-v="const" data-context="D">D</span>, <span data-v="state" data-context="vocabulary">vocabulary</span>)
+}
+
+<span class="lit-keyword" data-v="fn" data-context="objectiveData() → double">fn</span> <span class="lit-call" data-v="fn" data-context="objectiveData() → double">objectiveData</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> {
+    <span class="lit-keyword" data-v="var">var</span> totalLoss = <span class="lit-value" data-v="f64">0.0f64</span>
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> row = t * <span data-v="state" data-context="vocabulary">vocabulary</span>
+        <span class="lit-keyword" data-v="let">let</span> target = <span data-v="buffer" data-context="tokens">tokens</span>[t + <span class="lit-value">1</span>]
+        <span class="lit-keyword" data-v="var">var</span> winner = <span class="lit-value">0</span>
+        <span class="lit-keyword" data-v="var">var</span> top = <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + row]
+        <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span class="lit-keyword" data-v="let">let</span> value = <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + row + j]
+            <span class="lit-keyword" data-v="if">if</span> value &gt; top {
+                top = value
+                winner = j
+            }
+        }
+        <span class="lit-keyword" data-v="if">if</span> winner == target {
+            <span data-v="state" data-context="hits">hits</span> += <span class="lit-value">1</span>
+        }
+        <span class="lit-keyword" data-v="if">if</span> target == <span class="lit-value">0</span> {
+            <span data-v="state" data-context="unknown">unknown</span> += <span class="lit-value">1</span>
+        }
+        <span class="lit-keyword" data-v="var">var</span> sum = <span class="lit-value" data-v="f64">.0f64</span>
+        <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span class="lit-keyword" data-v="let">let</span> p = <span class="lit-call" data-v="exp">exp</span>(<span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + row + j] - top)
+            <span data-v="buffer" data-context="probabilities">probabilities</span>[row + j] = p
+            sum += p
+        }
+        <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span data-v="buffer" data-context="probabilities">probabilities</span>[row + j] /= sum
+        }
+        totalLoss += top + <span class="lit-call" data-v="log">log</span>(sum) - <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + row + target]
+    }
+    <span class="lit-keyword" data-v="return">return</span> totalLoss / <span class="lit-type" data-v="double">double</span>(<span data-v="state" data-context="seen">seen</span>)
+}
+
+<span class="lit-keyword" data-v="fn" data-context="backward() → void">fn</span> <span class="lit-call" data-v="fn" data-context="backward() → void">backward</span>() {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="PARAMS">PARAMS</span> {
+        <span data-v="buffer" data-context="gradient">gradient</span>[i] = <span class="lit-value">0.0</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="SPACE">SPACE</span> {
+        <span data-v="buffer" data-context="deriv">deriv</span>[i] = <span class="lit-value">0.0</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> row = t * <span data-v="state" data-context="vocabulary">vocabulary</span>
+        <span class="lit-keyword" data-v="let">let</span> target = <span data-v="buffer" data-context="tokens">tokens</span>[t + <span class="lit-value">1</span>]
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + row + i] =
+                (<span data-v="buffer" data-context="probabilities">probabilities</span>[row + i] - <span class="lit-type" data-v="double">double</span>(<span class="lit-type" data-v="int">int</span>(i == target))) / <span class="lit-type" data-v="double">double</span>(<span data-v="state" data-context="seen">seen</span>)
+        }
+    }
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="NORM3">NORM3</span>, <span data-v="const" data-context="LOGITS">LOGITS</span>, <span data-v="const" data-context="READ">READ</span>, <span data-v="const" data-context="D">D</span>, <span data-v="state" data-context="vocabulary">vocabulary</span>)
+    <span class="lit-call" data-v="fn" data-context="rmsGrad(src: int, dst: int, stage: int) → void">rmsGrad</span>(<span data-v="const" data-context="FINAL">FINAL</span>, <span data-v="const" data-context="NORM3">NORM3</span>, <span class="lit-value">2</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="const" data-context="D">D</span> * <span data-v="state" data-context="seen">seen</span>) {
+        <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="LAYER">LAYER</span> + i] = <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="FINAL">FINAL</span> + i]
+    }
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="HIDDEN">HIDDEN</span>, <span data-v="const" data-context="FINAL">FINAL</span>, <span data-v="const" data-context="CONTRACT">CONTRACT</span>, <span data-v="const" data-context="F">F</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="const" data-context="F">F</span> * <span data-v="state" data-context="seen">seen</span>) {
+        <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="HIDDEN">HIDDEN</span> + i] *= <span class="lit-value">1.0</span> - <span class="lit-call" data-v="sqr">sqr</span>(<span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="HIDDEN">HIDDEN</span> + i])
+    }
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="NORM2">NORM2</span>, <span data-v="const" data-context="HIDDEN">HIDDEN</span>, <span data-v="const" data-context="EXPAND">EXPAND</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="F">F</span>)
+    <span class="lit-call" data-v="fn" data-context="rmsGrad(src: int, dst: int, stage: int) → void">rmsGrad</span>(<span data-v="const" data-context="LAYER">LAYER</span>, <span data-v="const" data-context="NORM2">NORM2</span>, <span class="lit-value">1</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>(<span data-v="const" data-context="D">D</span> * <span data-v="state" data-context="seen">seen</span>) {
+        <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="INPUT">INPUT</span> + i] = <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="LAYER">LAYER</span> + i]
+    }
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="MIXED">MIXED</span>, <span data-v="const" data-context="LAYER">LAYER</span>, <span data-v="const" data-context="OUTPUT">OUTPUT</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="attendGrad() → void">attendGrad</span>()
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="NORM1">NORM1</span>, <span data-v="const" data-context="Q">Q</span>, <span data-v="const" data-context="QUERY">QUERY</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="NORM1">NORM1</span>, <span data-v="const" data-context="KEYS">KEYS</span>, <span data-v="const" data-context="KEY">KEY</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="denseGrad(src: int, dst: int, weight: int, inputs: int, outputs: int) → void">denseGrad</span>(<span data-v="const" data-context="NORM1">NORM1</span>, <span data-v="const" data-context="VAL">VAL</span>, <span data-v="const" data-context="VALUE">VALUE</span>, <span data-v="const" data-context="D">D</span>, <span data-v="const" data-context="D">D</span>)
+    <span class="lit-call" data-v="fn" data-context="rmsGrad(src: int, dst: int, stage: int) → void">rmsGrad</span>(<span data-v="const" data-context="INPUT">INPUT</span>, <span data-v="const" data-context="NORM1">NORM1</span>, <span class="lit-value">0</span>)
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> offset = <span data-v="buffer" data-context="tokens">tokens</span>[t] * <span data-v="const" data-context="D">D</span>
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="D">D</span> {
+            <span class="lit-keyword" data-v="let">let</span> at = t * <span data-v="const" data-context="D">D</span> + i
+            <span data-v="buffer" data-context="gradient">gradient</span>[<span data-v="const" data-context="TOKEN">TOKEN</span> + offset + i] += <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="INPUT">INPUT</span> + at]
+            <span data-v="buffer" data-context="gradient">gradient</span>[<span data-v="const" data-context="POSITION">POSITION</span> + at] += <span data-v="buffer" data-context="deriv">deriv</span>[<span data-v="const" data-context="INPUT">INPUT</span> + at]
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="fn" data-context="windowAt(start: int, n: int, gradients: bool) → double">fn</span> <span class="lit-call" data-v="fn" data-context="windowAt(start: int, n: int, gradients: bool) → double">windowAt</span>(start: <span class="lit-type" data-v="int">int</span>, n: <span class="lit-type" data-v="int">int</span>, gradients: <span class="lit-type" data-v="bool">bool</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> {
+    <span data-v="state" data-context="seen">seen</span> = n
+    <span data-v="state" data-context="windowStart">windowStart</span> = start
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..=">..=</span>n {
+        <span data-v="buffer" data-context="tokens">tokens</span>[i] = <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[start + i]
+    }
+    <span class="lit-call" data-v="fn" data-context="forward() → void">forward</span>()
+    <span class="lit-keyword" data-v="let">let</span> value = <span class="lit-call" data-v="fn" data-context="objectiveData() → double">objectiveData</span>()
+    <span class="lit-keyword" data-v="if">if</span> gradients {
+        <span class="lit-call" data-v="fn" data-context="backward() → void">backward</span>()
+    }
+    <span class="lit-keyword" data-v="return">return</span> value
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="objective(start: int, gradients: bool) → double">fn</span> <span class="lit-call" data-v="fn" data-context="objective(start: int, gradients: bool) → double">objective</span>(start: <span class="lit-type" data-v="int">int</span>, gradients: <span class="lit-type" data-v="bool">bool</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> start &gt;= <span class="lit-value">0</span> &amp;&amp; start &lt; <span data-v="state" data-context="total">total</span> - <span data-v="const" data-context="T">T</span>
+    <span data-v="state" data-context="hits">hits</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="unknown">unknown</span> = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="fn" data-context="windowAt(start: int, n: int, gradients: bool) → double">windowAt</span>(start, <span data-v="const" data-context="T">T</span>, gradients)
+}
+
+<span class="lit-keyword" data-v="fn" data-context="update(rate: double) → void">fn</span> <span class="lit-call" data-v="fn" data-context="update(rate: double) → void">update</span>(rate: <span class="lit-type" data-v="double">double</span>) {
+    <span class="lit-keyword" data-v="var">var</span> energy = <span class="lit-value" data-v="f64">.0f64</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="PARAMS">PARAMS</span> {
+        energy += <span class="lit-call" data-v="sqr">sqr</span>(<span data-v="buffer" data-context="gradient">gradient</span>[i])
+    }
+    <span data-v="state" data-context="norm">norm</span> = <span class="lit-call" data-v="sqrt">sqrt</span>(energy)
+    <span class="lit-keyword" data-v="let">let</span> factor = <span class="lit-value">1.0</span> / <span class="lit-call" data-v="max">max</span>(<span class="lit-value">1.0</span>, <span data-v="state" data-context="norm">norm</span>)
+    <span data-v="state" data-context="power1">power1</span> *= <span class="lit-value">.9</span>
+    <span data-v="state" data-context="power2">power2</span> *= <span class="lit-value">.99</span>
+    <span class="lit-keyword" data-v="let">let</span> m = <span class="lit-value">1.0</span> / (<span class="lit-value">1.0</span> - <span data-v="state" data-context="power1">power1</span>)
+    <span class="lit-keyword" data-v="let">let</span> v = <span class="lit-value">1.0</span> / (<span class="lit-value">1.0</span> - <span data-v="state" data-context="power2">power2</span>)
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="PARAMS">PARAMS</span> {
+        <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="active(i: int) → bool">active</span>(i) {
+            <span class="lit-keyword" data-v="continue">continue</span>
+        }
+        <span class="lit-keyword" data-v="let">let</span> g = <span data-v="buffer" data-context="gradient">gradient</span>[i] * factor
+        <span data-v="buffer" data-context="firstMoment">firstMoment</span>[i] = <span class="lit-value">.9</span> * <span data-v="buffer" data-context="firstMoment">firstMoment</span>[i] + <span class="lit-value">.1</span> * g
+        <span data-v="buffer" data-context="secondMoment">secondMoment</span>[i] = <span class="lit-value">.99</span> * <span data-v="buffer" data-context="secondMoment">secondMoment</span>[i] + <span class="lit-value">.01</span> * g * g
+        <span class="lit-keyword" data-v="let">let</span> adjusted = <span class="lit-call" data-v="sqrt">sqrt</span>(<span data-v="buffer" data-context="secondMoment">secondMoment</span>[i] * v) + <span class="lit-value">1.0e-8</span>
+        <span data-v="buffer" data-context="weights">weights</span>[i] -= rate * <span data-v="buffer" data-context="firstMoment">firstMoment</span>[i] * m / adjusted
+    }
+    <span data-v="state" data-context="step">step</span> += <span class="lit-value">1</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="train(count: int, rate: double) → double">fn</span> <span class="lit-call" data-v="fn" data-context="train(count: int, rate: double) → double">train</span>(count: <span class="lit-type" data-v="int">int</span>, rate: <span class="lit-type" data-v="double">double</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="trainEnd">trainEnd</span> &gt;= <span data-v="const" data-context="T">T</span> + <span class="lit-value">1</span> &amp;&amp; count &gt;= <span class="lit-value">1</span> &amp;&amp; count &lt;= <span class="lit-value">4096</span>
+    <span class="lit-keyword" data-v="assert">assert</span> rate &gt;= <span class="lit-value">.00001</span> &amp;&amp; rate &lt;= <span class="lit-value">.05</span>
+    <span class="lit-keyword" data-v="repeat">repeat</span> count {
+        <span data-v="state" data-context="shuffle">shuffle</span> = <span class="lit-call" data-v="fn" data-context="advance(seed: int) → int">advance</span>(<span data-v="state" data-context="shuffle">shuffle</span>)
+        <span class="lit-keyword" data-v="let">let</span> start = <span class="lit-type" data-v="int">int</span>(<span class="lit-call" data-v="fn" data-context="unit(seed: int) → double">unit</span>(<span data-v="state" data-context="shuffle">shuffle</span>) * <span class="lit-type" data-v="double">double</span>(<span data-v="state" data-context="trainEnd">trainEnd</span> - <span data-v="const" data-context="T">T</span>))
+        <span data-v="state" data-context="loss">loss</span> = <span class="lit-call" data-v="fn" data-context="objective(start: int, gradients: bool) → double">objective</span>(start, <span class="lit-value" data-v="true">true</span>)
+        <span class="lit-call" data-v="fn" data-context="update(rate: double) → void">update</span>(rate)
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="loss">loss</span>
+}
+
+<span class="lit-comment">// Use at most 32 non-overlapping windows, spread through one partition.</span>
+<span class="lit-comment">// Evaluation never draws a training window or advances the training RNG.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="evaluate(heldOut: bool) → double">fn</span> <span class="lit-call" data-v="fn" data-context="evaluate(heldOut: bool) → double">evaluate</span>(heldOut: <span class="lit-type" data-v="bool">bool</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> {
+    <span class="lit-keyword" data-v="let">let</span> first = heldOut ? <span data-v="state" data-context="trainEnd">trainEnd</span> : <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="let">let</span> length = (heldOut ? <span data-v="state" data-context="total">total</span> - <span data-v="state" data-context="trainEnd">trainEnd</span> : <span data-v="state" data-context="trainEnd">trainEnd</span>) - <span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="assert">assert</span> length &gt;= <span data-v="const" data-context="T">T</span>
+    <span class="lit-keyword" data-v="let">let</span> count = <span class="lit-call" data-v="min">min</span>(<span class="lit-value">32</span>, length / <span data-v="const" data-context="T">T</span>)
+    <span data-v="state" data-context="measured">measured</span> = count * <span data-v="const" data-context="T">T</span>
+    <span data-v="state" data-context="hits">hits</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="unknown">unknown</span> = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="var">var</span> value = <span class="lit-value" data-v="f64">.0f64</span>
+    <span class="lit-keyword" data-v="for">for</span> k <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>count {
+        <span class="lit-keyword" data-v="let">let</span> offset = count &gt; <span class="lit-value">1</span> ? k * (length - <span data-v="const" data-context="T">T</span>) / (count - <span class="lit-value">1</span>) : <span class="lit-value">0</span>
+        value += <span class="lit-call" data-v="fn" data-context="windowAt(start: int, n: int, gradients: bool) → double">windowAt</span>(first + offset, <span data-v="const" data-context="T">T</span>, <span class="lit-value" data-v="false">false</span>)
+    }
+    <span class="lit-keyword" data-v="return">return</span> value / <span class="lit-type" data-v="double">double</span>(count)
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="generate(length: int, count: int, temperature: double, seed: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="generate(length: int, count: int, temperature: double, seed: int) → void">generate</span>(length: <span class="lit-type" data-v="int">int</span>, count: <span class="lit-type" data-v="int">int</span>, temperature: <span class="lit-type" data-v="double">double</span>, seed: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="vocabulary">vocabulary</span> &gt;= <span class="lit-value">3</span> &amp;&amp; length &gt;= <span class="lit-value">1</span> &amp;&amp; length &lt;= <span data-v="const" data-context="T">T</span>
+    <span class="lit-keyword" data-v="assert">assert</span> count &gt; <span class="lit-value">0</span> &amp;&amp; count &lt;= <span data-v="buffer" data-context="generated · 256 slots">generated</span>.<span data-v="len" data-context="generated · 256 slots">len</span> &amp;&amp; temperature &gt; <span class="lit-value">.0</span> &amp;&amp; temperature &lt;= <span class="lit-value">2.0</span>
+    <span class="lit-keyword" data-v="assert">assert</span> seed &gt; <span class="lit-value">0</span>
+    <span data-v="state" data-context="seen">seen</span> = length
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>length {
+        <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="prompt">prompt</span>[i] &lt; <span data-v="state" data-context="vocabulary">vocabulary</span>
+        <span data-v="buffer" data-context="tokens">tokens</span>[i] = <span data-v="buffer" data-context="prompt">prompt</span>[i]
+    }
+    <span class="lit-keyword" data-v="var">var</span> random = seed
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>count {
+        <span class="lit-call" data-v="fn" data-context="forward() → void">forward</span>()
+        <span class="lit-keyword" data-v="let">let</span> row = <span data-v="const" data-context="LOGITS">LOGITS</span> + (<span data-v="state" data-context="seen">seen</span> - <span class="lit-value">1</span>) * <span data-v="state" data-context="vocabulary">vocabulary</span>
+        <span class="lit-keyword" data-v="var">var</span> top = <span data-v="buffer" data-context="act">act</span>[row + <span class="lit-value">1</span>]
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">2</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            top = <span class="lit-call" data-v="max">max</span>(top, <span data-v="buffer" data-context="act">act</span>[row + i])
+        }
+        <span class="lit-keyword" data-v="var">var</span> sum = <span class="lit-value" data-v="f64">.0f64</span>
+        <span class="lit-comment">// Index zero is reserved for an unknown character in held-out text.</span>
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span class="lit-keyword" data-v="let">let</span> p = <span class="lit-call" data-v="exp">exp</span>((<span data-v="buffer" data-context="act">act</span>[row + i] - top) / temperature)
+            <span data-v="buffer" data-context="probabilities">probabilities</span>[i] = p
+            sum += p
+        }
+        random = <span class="lit-call" data-v="fn" data-context="advance(seed: int) → int">advance</span>(random)
+        <span class="lit-keyword" data-v="let">let</span> target = <span class="lit-call" data-v="fn" data-context="unit(seed: int) → double">unit</span>(random) * sum
+        <span class="lit-keyword" data-v="var">var</span> cumulative = <span class="lit-value" data-v="f64">.0f64</span>
+        <span class="lit-keyword" data-v="var">var</span> chosen = <span data-v="state" data-context="vocabulary">vocabulary</span> - <span class="lit-value">1</span>
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            cumulative += <span data-v="buffer" data-context="probabilities">probabilities</span>[i]
+            <span class="lit-keyword" data-v="if">if</span> cumulative &gt; target {
+                chosen = i
+                <span class="lit-keyword" data-v="break">break</span>
+            }
+        }
+        <span data-v="buffer" data-context="generated · 256 slots">generated</span>[t] = chosen
+        <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="seen">seen</span> == <span data-v="const" data-context="T">T</span> {
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="const" data-context="T">T</span> {
+                <span data-v="buffer" data-context="tokens">tokens</span>[j - <span class="lit-value">1</span>] = <span data-v="buffer" data-context="tokens">tokens</span>[j]
+            }
+        } <span class="lit-keyword" data-v="else">else</span> {
+            <span data-v="state" data-context="seen">seen</span> += <span class="lit-value">1</span>
+        }
+        <span data-v="buffer" data-context="tokens">tokens</span>[<span data-v="state" data-context="seen">seen</span> - <span class="lit-value">1</span>] = chosen
+    }
+}
+
+<span class="lit-comment">// A checkpoint can run without its source text. Training and evaluation</span>
+<span class="lit-comment">// are blocked until the matching corpus is attached.</span>
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="detached(classes: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="detached(classes: int) → void">detached</span>(classes: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="assert">assert</span> classes &gt;= <span class="lit-value">3</span> &amp;&amp; classes &lt;= <span data-v="const" data-context="V">V</span>
+    <span data-v="state" data-context="vocabulary">vocabulary</span> = classes
+    <span data-v="state" data-context="parameters">parameters</span> = <span data-v="const" data-context="PARAMS">PARAMS</span> - <span class="lit-value">2</span> * <span data-v="const" data-context="D">D</span> * (<span data-v="const" data-context="V">V</span> - classes)
+    <span data-v="state" data-context="trainEnd">trainEnd</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="total">total</span> = <span class="lit-value">0</span>
+    <span data-v="state" data-context="seen">seen</span> = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>.<span data-v="len" data-context="corpus · 32,768 slots">len</span> {
+        <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[i] = <span class="lit-value">0</span>
+    }
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="inspectPrompt(length: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="inspectPrompt(length: int) → void">inspectPrompt</span>(length: <span class="lit-type" data-v="int">int</span>) {
+    <span class="lit-keyword" data-v="assert">assert</span> length &gt;= <span class="lit-value">1</span> &amp;&amp; length &lt;= <span data-v="const" data-context="T">T</span>
+    <span data-v="state" data-context="seen">seen</span> = length
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>length {
+        <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="prompt">prompt</span>[i] &lt; <span data-v="state" data-context="vocabulary">vocabulary</span>
+        <span data-v="buffer" data-context="tokens">tokens</span>[i] = <span data-v="buffer" data-context="prompt">prompt</span>[i]
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="buffer" data-context="alignment">alignment</span>.<span data-v="len" data-context="alignment">len</span> {
+        <span data-v="buffer" data-context="alignment">alignment</span>[i] = <span class="lit-value">.0</span>
+        <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[i] = <span class="lit-value">.0</span>
+    }
+    <span class="lit-call" data-v="fn" data-context="forward() → void">forward</span>()
+    <span class="lit-keyword" data-v="for">for</span> t <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="seen">seen</span> {
+        <span class="lit-keyword" data-v="let">let</span> start = t * <span data-v="state" data-context="vocabulary">vocabulary</span>
+        <span class="lit-keyword" data-v="var">var</span> top = <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + start]
+        <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">1</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            top = <span class="lit-call" data-v="max">max</span>(top, <span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + start + j])
+        }
+        <span class="lit-keyword" data-v="var">var</span> sum = <span class="lit-value" data-v="f64">.0f64</span>
+        <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span class="lit-keyword" data-v="let">let</span> value = <span class="lit-call" data-v="exp">exp</span>(<span data-v="buffer" data-context="act">act</span>[<span data-v="const" data-context="LOGITS">LOGITS</span> + start + j] - top)
+            sum += value
+            <span data-v="buffer" data-context="probabilities">probabilities</span>[start + j] = value
+        }
+        <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="state" data-context="vocabulary">vocabulary</span> {
+            <span data-v="buffer" data-context="probabilities">probabilities</span>[start + j] /= sum
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="benchmark() → double">fn</span> <span class="lit-call" data-v="fn" data-context="benchmark() → double">benchmark</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="double">double</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">640</span> {
+        <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[i] = <span class="lit-value">1</span> + (i * <span class="lit-value">3</span> + i / <span class="lit-value">11</span>) % <span class="lit-value">17</span>
+    }
+    <span class="lit-call" data-v="fn" data-context="init(split: int, length: int, classes: int, seed: int) → void">init</span>(<span class="lit-value">512</span>, <span class="lit-value">640</span>, <span class="lit-value">18</span>, <span class="lit-value">281</span>)
+    <span class="lit-call" data-v="fn" data-context="train(count: int, rate: double) → double">train</span>(<span class="lit-value">12</span>, <span class="lit-value">.005</span>)
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="fn" data-context="evaluate(heldOut: bool) → double">evaluate</span>(<span class="lit-value" data-v="true">true</span>)
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;future attention is exactly zero&quot;</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">80</span> {
+        <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[i] = <span class="lit-value">1</span> + i % <span class="lit-value">6</span>
+    }
+    <span class="lit-call" data-v="fn" data-context="init(split: int, length: int, classes: int, seed: int) → void">init</span>(<span class="lit-value">60</span>, <span class="lit-value">80</span>, <span class="lit-value">7</span>, <span class="lit-value">919</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="objective(start: int, gradients: bool) → double">objective</span>(<span class="lit-value">0</span>, <span class="lit-value" data-v="true">true</span>) &gt; <span class="lit-value">.0</span>
+    <span class="lit-keyword" data-v="for">for</span> head <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="HEADS">HEADS</span> {
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="T">T</span> {
+            <span class="lit-keyword" data-v="let">let</span> at = (head * <span data-v="const" data-context="T">T</span> + i) * <span data-v="const" data-context="T">T</span>
+            <span class="lit-keyword" data-v="var">var</span> sum = <span class="lit-value" data-v="f64">.0f64</span>
+            <span class="lit-keyword" data-v="var">var</span> change = <span class="lit-value" data-v="f64">.0f64</span>
+            <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="const" data-context="T">T</span> {
+                sum += <span data-v="buffer" data-context="alignment">alignment</span>[at + j]
+                change += <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[at + j]
+                <span class="lit-keyword" data-v="if">if</span> j &gt; i {
+                    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="alignment">alignment</span>[at + j] == <span class="lit-value">.0</span>
+                    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="attentionGrad">attentionGrad</span>[at + j] == <span class="lit-value">.0</span>
+                }
+            }
+            <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="abs">abs</span>(sum - <span class="lit-value">1.0</span>) &lt; <span class="lit-value">.000000001</span>
+            <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="abs">abs</span>(change) &lt; <span class="lit-value">.000000001</span>
+        }
+    }
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;a training window never reaches validation&quot;</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">70</span> {
+        <span data-v="buffer" data-context="corpus · 32,768 slots">corpus</span>[i] = <span class="lit-value">1</span> + i % <span class="lit-value">4</span>
+    }
+    <span class="lit-call" data-v="fn" data-context="init(split: int, length: int, classes: int, seed: int) → void">init</span>(<span class="lit-value">48</span>, <span class="lit-value">70</span>, <span class="lit-value">5</span>, <span class="lit-value">137</span>)
+    <span class="lit-call" data-v="fn" data-context="train(count: int, rate: double) → double">train</span>(<span class="lit-value">4</span>, <span class="lit-value">.005</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="windowStart">windowStart</span> + <span data-v="const" data-context="T">T</span> &lt; <span data-v="state" data-context="trainEnd">trainEnd</span>
+    <span class="lit-keyword" data-v="let">let</span> before = <span data-v="state" data-context="shuffle">shuffle</span>
+    <span class="lit-call" data-v="fn" data-context="evaluate(heldOut: bool) → double">evaluate</span>(<span class="lit-value" data-v="true">true</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="windowStart">windowStart</span> &gt;= <span data-v="state" data-context="trainEnd">trainEnd</span> &amp;&amp; <span data-v="state" data-context="shuffle">shuffle</span> == before &amp;&amp; <span data-v="state" data-context="step">step</span> == <span class="lit-value">4</span>
+}</code></pre></div></details></section>
+      <div class="next spread"><a href="../index.html#gallery">All demos</a><a href="bridge.html">Next · Paper Bridge</a></div>
+    </article></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>

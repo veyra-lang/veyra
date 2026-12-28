@@ -1,0 +1,22 @@
+// Hold the port motor at 50. Measure the turn during one second.
+buffer angles: real[121]
+
+view "Turn over one second" = plot(angles)
+
+pub fn main(starboard: int = 55) -> real {
+    var yaw = 0.0
+    var speed = 0.0
+    angles[0] = 0.0
+    for step in 1..=120 {
+        speed += (real(starboard - 50) - speed * 1.6) / 120.0
+        yaw += speed / 120.0
+        angles[step] = yaw
+    }
+    return yaw
+}
+
+test "balanced motors hold a heading" {
+    assert main(50) == 0.0
+    assert angles[60] == 0.0 && angles[120] == 0.0
+    assert abs(main(70) + main(30)) < 0.001
+}

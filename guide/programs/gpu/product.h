@@ -13,8 +13,11 @@ void *vy_buffer(vy_state *, const char *name, size_t *bytes);
 void *vy_global(vy_state *, const char *name);
 int vy_error_line(const vy_state *);
 int vy_error_column(const vy_state *);
-/* Return 0 on success, 1 bounds, 2 arithmetic, 3 fuel, 4 bad arguments, 5 assertion, 6 collection. */
-int vy_call_product(vy_state *s);
+const char *vy_manifest(void);
+/* Return 0 on success, 1 bounds, 2 arithmetic, 3 fuel, 4 bad arguments, 5 assertion,
+   6 collection, 7 invalid random range, 8 big integer, 9 recursive call limit. */
+int vy_call_product(vy_state *ctx);
+int vy_call_u__24_72_61_6e_67_65_30(vy_state *ctx, int32_t v0, int32_t v1);
 #ifdef __cplusplus
 }
 #endif

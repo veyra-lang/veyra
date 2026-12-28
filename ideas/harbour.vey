@@ -1,0 +1,23 @@
+// A tug arrives every three minutes. A berth serves one tug at a time.
+buffer waits: int[60]
+
+view "Minutes in line per boat" = bars(waits)
+
+pub fn main(service: int = 5) -> int {
+    var free = 0
+    var longest = 0
+    for boat in 0..60 {
+        let arrival = boat * 3
+        let start = max(arrival, free)
+        waits[boat] = start - arrival
+        longest = max(longest, waits[boat])
+        free = start + service
+    }
+    return longest
+}
+
+test "a matching service interval never causes a queue" {
+    assert main(3) == 0
+    assert main(4) == 59
+    assert waits[0] == 0 && waits[1] == 1
+}

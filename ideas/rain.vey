@@ -1,0 +1,26 @@
+// One sluice links a flooded tray and a dry tray.
+state upper = 2048
+state lower = 0
+
+buffer collected: int[31]
+
+view "Water in the lower tray" = plot(collected)
+
+pub fn main(opening: int = 25) -> int {
+    guard opening >= 0 else {
+        return -1
+    }
+    collected[0] = lower
+    for step in 1..=30 {
+        let flow = min(opening, (upper - lower) / 2)
+        upper, lower = upper - flow, lower + flow
+        collected[step] = lower
+    }
+    return lower
+}
+
+test "equal levels stop the flow" {
+    assert main(100) == 1024
+    assert upper + lower == 2048
+    assert collected[10] == 1000 && collected[11] == 1024
+}

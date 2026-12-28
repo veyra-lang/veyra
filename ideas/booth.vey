@@ -1,0 +1,38 @@
+// The backup joins a 60 Hz feed. Ignore late frames from the former host.
+packet Frame[5] { generation: int, tick: int }
+
+buffer sender: byte[180]
+
+view "Sender per frame, zero for missed" = heatmap(sender, 30, 6)
+
+pub fn main(delay: int = 60) -> int {
+    var shown = 0
+    var host = 1
+    for i in 0..180 {
+        sender[i] = 0
+        let live = i >= 60 + delay
+        if i >= 60 && !live {
+            continue
+        }
+        let epoch = live ? 2 : 1
+        let bytes = Frame.pack(epoch, i)
+        if Frame.unpack(bytes) && Frame.generation >= host {
+            host = Frame.generation
+            sender[i] = host
+            shown += 1
+        }
+        if live {
+            let old = Frame.pack(1, i - 1)
+            if Frame.unpack(old) && Frame.generation >= host {
+                shown += 1
+            }
+        }
+    }
+    return 180 - shown
+}
+
+test "late frames cannot steal the output" {
+    assert main(0) == 0
+    assert main(13) == 13
+    assert sender[59] == 1 && sender[60] == 0 && sender[73] == 2
+}

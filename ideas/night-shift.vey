@@ -1,0 +1,31 @@
+// Reserve a unique destination before two robots enter the same cell.
+mask reserved[20_000]
+
+buffer target: int[20]
+
+view "Destination for each robot in aisle one" = bars(target)
+
+pub fn main(openBays: int = 12) -> int {
+    guard openBays > 0 && openBays <= 20 else {
+        return -1
+    }
+    var waiting = 0
+    for i in 0..20_000 {
+        let slot = (i / 20) * 20 + i % openBays
+        if i < 20 {
+            target[i] = slot
+        }
+        if reserved[slot] {
+            waiting += 1
+        }
+        reserved[slot] = true
+    }
+    return waiting
+}
+
+test "half the gates are blocked" {
+    assert main(10) == 10_000
+    assert count(reserved) == 10_000
+    assert target[0] == 0 && target[10] == 0
+    assert target[19] == 9
+}

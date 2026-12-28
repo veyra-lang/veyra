@@ -1,0 +1,27 @@
+// The transport can deliver a request twice. Commit each known ID once.
+mask committed[128]
+
+state position = 0
+
+pub fn move(id: int) {
+    guard id >= 0 && id < 128 && !committed[id] else {
+        return
+    }
+    position += 1
+    committed[id] = true
+}
+
+pub fn main(retries: int = 3) -> int {
+    for id in 0..32 {
+        move(id)
+        repeat retries {
+            move(id)
+        }
+    }
+    return 32 * (retries + 1) - position
+}
+
+test "a repeated move leaves the marble in the same socket" {
+    assert main(9) == 288
+    assert position == 32
+}

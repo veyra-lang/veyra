@@ -1,0 +1,724 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-VVE7JQ2B8g3pg0S3iAEp1LdkdXHGxgUf6SloBrftl+U=' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veyra inside Godot · Veyra</title><meta name="description" content="Time eight tasks in an exported Godot game. Run the same code in your browser and check the answers."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/benchmarks/godot.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Veyra inside Godot · Veyra"><meta property="og:description" content="Time eight tasks in an exported Godot game. Run the same code in your browser and check the answers."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.godot {
+  padding: 60px 0 94px;
+}
+.godot h1 {
+  font-size: clamp(42px, 6.35vw, 90px);
+  line-height: 1.04;
+  letter-spacing: -0.06em;
+  margin: 18px 0 20px;
+}
+.godot h2 {
+  font-size: clamp(28px, 3.8vw, 52px);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  margin-block: 12px;
+}
+.godot p {
+  line-height: 1.55;
+  max-width: 70ch;
+}
+.godot .intro {
+  font-size: clamp(17px, 2vw, 24px);
+}
+.gd-modes,
+.gd-run {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.gd-run {
+  align-items: flex-end;
+  margin-top: 24px;
+}
+.gd-modes {
+  justify-content: space-between;
+  margin: 32px 0 12px;
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+}
+.gd-modes div {
+  display: flex;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--hair);
+}
+.gd-modes button {
+  min-height: 44px;
+  font-size: 15px;
+  padding: 8px 18px;
+  font-weight: 800;
+}
+.gd-modes button[aria-pressed='true'] {
+  color: var(--paper);
+  background: var(--ink);
+}
+#gd-budget,
+.gd-key,
+.godot figcaption {
+  color: var(--sub);
+  font-size: 14px;
+}
+#gd-outcome {
+  font-size: clamp(21px, 2.1vw, 30px);
+  letter-spacing: -0.017em;
+  max-width: 54ch;
+  margin: 26px 0 8px;
+  line-height: 1.34;
+  font-weight: 800;
+}
+#gd-table button,
+.gd-header {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr 0.87fr;
+  align-items: center;
+  text-align: left;
+  gap: 24px;
+  border-bottom: 1px solid var(--hair);
+  padding: 14px 18px;
+  font-size: 16px;
+}
+.gd-header {
+  margin-top: 22px;
+  background: #e8e7dd;
+  font-size: 13px;
+  font-weight: 800;
+}
+#gd-table button:hover {
+  background: #eeece1;
+}
+#gd-table button[aria-pressed='true'] {
+  background: #e5eee3;
+  box-shadow: inset 4px 0 #30634b;
+}
+.gd-header span:last-child,
+.gd-fast {
+  text-align: right;
+}
+.gd-name {
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.gd-time {
+  display: grid;
+  gap: 6px;
+  font: 500 14px/1.3 var(--mono);
+  position: relative;
+}
+.gd-time b {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.gd-time:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: #151e1715;
+}
+.gd-time i {
+  display: block;
+  position: relative;
+  min-width: 1px;
+  height: 8px;
+  background: var(--ink);
+  z-index: 1;
+}
+.gd-time:nth-child(3) i {
+  background: #168057;
+}
+.gd-time small {
+  display: none;
+}
+.gd-fast {
+  font-weight: 800;
+}
+.gd-fast small {
+  display: block;
+  font: 500 13px/1.5 var(--mono);
+}
+.gd-ok,
+#gd-result {
+  color: #195e41;
+}
+.gd-gap {
+  color: #9e3b1a;
+}
+#gd-case {
+  margin-top: 35px;
+  padding-top: 24px;
+  scroll-margin-top: 10px;
+}
+#gd-case:focus {
+  outline: none;
+}
+.gd-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px 6%;
+  align-items: start;
+  margin-bottom: 24px;
+}
+.gd-layout figure {
+  margin: 0;
+}
+.gd-layout p {
+  margin: 14px 0;
+}
+.gd-layout canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-bottom: 10px;
+}
+.gd-run label {
+  display: grid;
+  gap: 5px;
+  font-weight: 800;
+}
+.gd-run select {
+  min-height: 44px;
+  font-size: 16px;
+}
+.gd-run button {
+  min-height: 44px;
+}
+#gd-result {
+  font-weight: 800;
+}
+.godot summary {
+  padding: 15px 0;
+  border-top: 1px solid var(--hair);
+  font-weight: 800;
+}
+#gd-samples p {
+  font: 500 13px/1.7 var(--mono);
+  color: var(--sub);
+  margin: 10px 0 20px;
+}
+.godot .snippet pre {
+  max-height: 540px;
+  font-size: 13px;
+}
+.godot .grid2 > div {
+  min-width: 0;
+}
+#gd-method {
+  margin-top: 36px;
+}
+#gd-method p {
+  margin-top: 15px;
+}
+@media (max-width: 820px) {
+  #gd-table button,
+  .gd-header {
+    gap: 16px 10px;
+    padding: 14px 10px;
+    font-size: 14px;
+  }
+  .gd-fast small,
+  .gd-time {
+    font-size: 12px;
+  }
+  .gd-layout {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .gd-layout figure {
+    max-width: 560px;
+  }
+  .godot {
+    padding-block: 36px;
+  }
+}
+@media (max-width: 650px) {
+  #gd-table button {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+  }
+  .gd-header {
+    display: none;
+  }
+  .gd-fast {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .gd-time {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .gd-time small {
+    display: block;
+    font: 600 12px Manrope;
+  }
+  #gd-table {
+    margin-top: 18px;
+    border-top: 1px solid var(--hair);
+  }
+  .gd-modes button {
+    font-size: 13px;
+    padding: 10px;
+  }
+}
+</style></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" aria-current="page">Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><article class="frame godot">
+    <p class="eyebrow">Godot 4.8-stable (official) · Release build · Apple M3 Pro</p>
+    <h1>One call or 4,096?</h1>
+    <p class="intro">The first two rows score exactly the same hits. In one, Godot calls a function for every hit. In the other, a single call scores the entire batch.</p>
+    <div class="gd-modes">
+      <div role="group" aria-label="Veyra execution budget">
+        <button data-cost="2" aria-pressed="true">Default budget</button>
+        <button data-cost="1" aria-pressed="false">No budget</button>
+      </div>
+      <a href="../guide/godot.html">Build a Godot project</a>
+    </div>
+    <p id="gd-budget"></p>
+    <div id="gd-outcome" aria-live="polite"></div>
+    <p class="gd-key">Median time in microseconds for one task. Lower is better. The bars in each row share a scale. Select a row to inspect the code and run it on the same input.</p>
+    <div class="gd-header"><span>Task</span><span>Typed GDScript</span><span>Veyra in Godot</span><span>Faster in this run</span></div>
+    <div id="gd-table"></div>
+    <section id="gd-case" tabindex="-1">
+      <p class="eyebrow">Check the calculation</p>
+      <h2 id="gd-label"></h2>
+      <div class="gd-layout"><div><p id="gd-explanation"></p>
+        <p id="gd-verdict"></p>
+        <div class="gd-run"><label>Input <select id="gd-seed"><option value="0">23</option><option value="1">243</option><option value="2">4701</option><option value="3">77033 (timed)</option></select></label>
+        <button class="btn" type="button" id="gd-run">Run WebAssembly</button></div>
+        <p id="gd-result" role="status"></p>
+        <p class="gd-key">This browser checks the answer. The timings above come from the native extension inside the exported game.</p></div>
+        <figure><canvas id="gd-canvas" width="640" height="416" aria-describedby="gd-caption"></canvas><figcaption id="gd-caption"></figcaption></figure>
+      </div>
+      <details><summary>Nanoseconds per task in all 21 rounds</summary><div id="gd-samples"></div></details>
+      <div class="grid2"><div><div class="snippet"><div class="snippet-top"><span>Veyra source · work.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Godot passes the same 4,096 positions into each implementation.</span>
+<span class="lit-keyword" data-v="buffer" data-context="x · 4,096 slots">buffer</span> <span data-v="buffer" data-context="x · 4,096 slots">x</span>: <span class="lit-type" data-v="int">int</span>[<span class="lit-value">4096</span>]
+<span class="lit-keyword" data-v="buffer" data-context="y · 4,096 slots">buffer</span> <span data-v="buffer" data-context="y · 4,096 slots">y</span>: <span class="lit-type" data-v="int">int</span>[<span class="lit-value">4096</span>]
+<span class="lit-keyword" data-v="buffer" data-context="values · 4,096 slots">buffer</span> <span data-v="buffer" data-context="values · 4,096 slots">values</span>: <span class="lit-type" data-v="int">int</span>[<span class="lit-value">4096</span>]
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="cost(gain: int, armour: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="cost(gain: int, armour: int) → int">cost</span>(gain: <span class="lit-type" data-v="int">int</span>, armour: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> = <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0</span>, gain - armour)
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="hits() → int">fn</span> <span class="lit-call" data-v="fn" data-context="hits() → int">hits</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="var">var</span> total = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">4096</span> {
+        total += <span class="lit-call" data-v="max">max</span>(<span class="lit-value">0</span>, <span data-v="buffer" data-context="x · 4,096 slots">x</span>[i] - <span data-v="buffer" data-context="y · 4,096 slots">y</span>[i])
+    }
+    <span class="lit-keyword" data-v="return">return</span> total
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="near() → int">fn</span> <span class="lit-call" data-v="fn" data-context="near() → int">near</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="var">var</span> count = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">4096</span> {
+        <span class="lit-keyword" data-v="let">let</span> dx = <span data-v="buffer" data-context="x · 4,096 slots">x</span>[i] - <span class="lit-value">128</span>
+        <span class="lit-keyword" data-v="let">let</span> dy = <span data-v="buffer" data-context="y · 4,096 slots">y</span>[i] - <span class="lit-value">128</span>
+        count += <span class="lit-type" data-v="int">int</span>(dx * dx + dy * dy &lt; <span class="lit-value">4900</span>)
+    }
+    <span class="lit-keyword" data-v="return">return</span> count
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="peak() → int">fn</span> <span class="lit-call" data-v="fn" data-context="peak() → int">peak</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="var">var</span> recent = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="var">var</span> best = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">4096</span> {
+        recent += <span data-v="buffer" data-context="x · 4,096 slots">x</span>[i]
+        <span class="lit-keyword" data-v="if">if</span> i &gt;= <span class="lit-value">64</span> {
+            recent -= <span data-v="buffer" data-context="x · 4,096 slots">x</span>[i - <span class="lit-value">64</span>]
+        }
+        best = <span class="lit-call" data-v="max">max</span>(best, recent)
+    }
+    <span class="lit-keyword" data-v="return">return</span> best
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="heading() → int">fn</span> <span class="lit-call" data-v="fn" data-context="heading() → int">heading</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="var">var</span> best = -<span class="lit-value">2147483648</span>
+    <span class="lit-keyword" data-v="var">var</span> choice = -<span class="lit-value">1</span>
+    <span class="lit-keyword" data-v="for">for</span> j <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">64</span> {
+        <span class="lit-keyword" data-v="var">var</span> score = <span class="lit-value">0</span>
+        <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">64</span> {
+            score += (<span data-v="buffer" data-context="x · 4,096 slots">x</span>[i] - <span class="lit-value">128</span>) * (<span data-v="buffer" data-context="y · 4,096 slots">y</span>[<span class="lit-value">64</span> * j + i] - <span class="lit-value">128</span>)
+        }
+        <span class="lit-keyword" data-v="if">if</span> score &gt; best {
+            best = score
+            choice = j
+        }
+    }
+    <span class="lit-keyword" data-v="return">return</span> choice
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="route() → int">fn</span> <span class="lit-call" data-v="fn" data-context="route() → int">route</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="for">for</span> row <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">64</span> {
+        <span class="lit-keyword" data-v="for">for</span> col <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">64</span> {
+            <span class="lit-keyword" data-v="let">let</span> at = row * <span class="lit-value">64</span> + col
+            <span class="lit-keyword" data-v="var">var</span> previous = <span class="lit-value">0</span>
+            <span class="lit-keyword" data-v="if">if</span> row &gt; <span class="lit-value">0</span> &amp;&amp; col &gt; <span class="lit-value">0</span> {
+                previous = <span class="lit-call" data-v="min">min</span>(<span data-v="buffer" data-context="values · 4,096 slots">values</span>[at - <span class="lit-value">1</span>], <span data-v="buffer" data-context="values · 4,096 slots">values</span>[at - <span class="lit-value">64</span>])
+            } <span class="lit-keyword" data-v="else">else</span> <span class="lit-keyword" data-v="if">if</span> row &gt; <span class="lit-value">0</span> {
+                previous = <span data-v="buffer" data-context="values · 4,096 slots">values</span>[at - <span class="lit-value">64</span>]
+            } <span class="lit-keyword" data-v="else">else</span> <span class="lit-keyword" data-v="if">if</span> col &gt; <span class="lit-value">0</span> {
+                previous = <span data-v="buffer" data-context="values · 4,096 slots">values</span>[at - <span class="lit-value">1</span>]
+            }
+            <span data-v="buffer" data-context="values · 4,096 slots">values</span>[at] = previous + <span data-v="buffer" data-context="x · 4,096 slots">x</span>[at] + <span class="lit-value">1</span>
+        }
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="buffer" data-context="values · 4,096 slots">values</span>[<span class="lit-value">4095</span>]
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="move() → int">fn</span> <span class="lit-call" data-v="fn" data-context="move() → int">move</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="var">var</span> total = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">4096</span> {
+        <span class="lit-keyword" data-v="let">let</span> point = (<span data-v="buffer" data-context="x · 4,096 slots">x</span>[i] + <span data-v="buffer" data-context="y · 4,096 slots">y</span>[i] * <span class="lit-value">3</span>) &amp; <span class="lit-value">255</span>
+        <span data-v="buffer" data-context="values · 4,096 slots">values</span>[i] = point
+        total += point
+    }
+    <span class="lit-keyword" data-v="return">return</span> total
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span class="lit-value">4096</span> {
+        <span data-v="buffer" data-context="x · 4,096 slots">x</span>[i] = (i * <span class="lit-value">97</span>) &amp; <span class="lit-value">255</span>
+        <span data-v="buffer" data-context="y · 4,096 slots">y</span>[i] = (i * <span class="lit-value">31</span> + <span class="lit-value">17</span>) &amp; <span class="lit-value">255</span>
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-call" data-v="fn" data-context="hits() → int">hits</span>() + <span class="lit-call" data-v="fn" data-context="near() → int">near</span>() + <span class="lit-call" data-v="fn" data-context="peak() → int">peak</span>() + <span class="lit-call" data-v="fn" data-context="heading() → int">heading</span>() + <span class="lit-call" data-v="fn" data-context="route() → int">route</span>() + <span class="lit-call" data-v="fn" data-context="move() → int">move</span>()
+}</code></pre></div></div><div><div class="snippet"><div class="snippet-top"><span>GDScript · work.gd</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>extends RefCounted
+
+<span class="lit-keyword">var</span> x: PackedInt32Array
+<span class="lit-keyword">var</span> y: PackedInt32Array
+<span class="lit-keyword">var</span> values: PackedInt32Array
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">_init</span>() -&gt; <span class="lit-type">void</span>:
+	values.<span class="lit-call">resize</span>(<span class="lit-value">4096</span>)
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">cost</span>(gain: <span class="lit-type">int</span>, armour: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">return</span> <span class="lit-call">maxi</span>(<span class="lit-value">0</span>, gain - armour)
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">hits</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> total := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		total += <span class="lit-call">maxi</span>(<span class="lit-value">0</span>, x[i] - y[i])
+	<span class="lit-keyword">return</span> total
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">near</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> count := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		<span class="lit-keyword">var</span> dx := x[i] - <span class="lit-value">128</span>
+		<span class="lit-keyword">var</span> dy := y[i] - <span class="lit-value">128</span>
+		count += <span class="lit-type">int</span>(dx * dx + dy * dy &lt; <span class="lit-value">4900</span>)
+	<span class="lit-keyword">return</span> count
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">peak</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> recent := <span class="lit-value">0</span>
+	<span class="lit-keyword">var</span> best := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		recent += x[i]
+		<span class="lit-keyword">if</span> i &gt;= <span class="lit-value">64</span>:
+			recent -= x[i - <span class="lit-value">64</span>]
+		best = <span class="lit-call">maxi</span>(best, recent)
+	<span class="lit-keyword">return</span> best
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">heading</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> best := -<span class="lit-value">2147483648</span>
+	<span class="lit-keyword">var</span> choice := -<span class="lit-value">1</span>
+	<span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> <span class="lit-value">64</span>:
+		<span class="lit-keyword">var</span> score := <span class="lit-value">0</span>
+		<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">64</span>:
+			score += (x[i] - <span class="lit-value">128</span>) * (y[<span class="lit-value">64</span> * j + i] - <span class="lit-value">128</span>)
+		<span class="lit-keyword">if</span> score &gt; best:
+			best = score
+			choice = j
+	<span class="lit-keyword">return</span> choice
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">route</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">for</span> row <span class="lit-keyword">in</span> <span class="lit-value">64</span>:
+		<span class="lit-keyword">for</span> col <span class="lit-keyword">in</span> <span class="lit-value">64</span>:
+			<span class="lit-keyword">var</span> at := row * <span class="lit-value">64</span> + col
+			<span class="lit-keyword">var</span> previous := <span class="lit-value">0</span>
+			<span class="lit-keyword">if</span> row &gt; <span class="lit-value">0</span> and col &gt; <span class="lit-value">0</span>:
+				previous = <span class="lit-call">mini</span>(values[at - <span class="lit-value">1</span>], values[at - <span class="lit-value">64</span>])
+			elif row &gt; <span class="lit-value">0</span>:
+				previous = values[at - <span class="lit-value">64</span>]
+			elif col &gt; <span class="lit-value">0</span>:
+				previous = values[at - <span class="lit-value">1</span>]
+			values[at] = previous + x[at] + <span class="lit-value">1</span>
+	<span class="lit-keyword">return</span> values[<span class="lit-value">4095</span>]
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">move</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> total := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		<span class="lit-keyword">var</span> point := (x[i] + y[i] * <span class="lit-value">3</span>) &amp; <span class="lit-value">255</span>
+		values[i] = point
+		total += point
+	<span class="lit-keyword">return</span> total</code></pre></div></div></div>
+      <details><summary>How the game calls both versions</summary><div class="snippet"><div class="snippet-top"><span>GDScript · study.gd</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>extends Node
+
+<span class="lit-keyword">const</span> Reference = <span class="lit-call">preload</span>(<span class="lit-value">&quot;res://work.gd&quot;</span>)
+<span class="lit-keyword">const</span> TESTS := [<span class="lit-value">&quot;boundary&quot;</span>, <span class="lit-value">&quot;hits&quot;</span>, <span class="lit-value">&quot;near&quot;</span>, <span class="lit-value">&quot;peak&quot;</span>, <span class="lit-value">&quot;heading&quot;</span>, <span class="lit-value">&quot;route&quot;</span>, <span class="lit-value">&quot;move&quot;</span>, <span class="lit-value">&quot;transfer&quot;</span>]
+<span class="lit-keyword">const</span> SEEDS := [<span class="lit-value">23</span>, <span class="lit-value">243</span>, <span class="lit-value">4701</span>, <span class="lit-value">77033</span>]
+<span class="lit-keyword">const</span> ROUNDS := <span class="lit-value">21</span>
+<span class="lit-keyword">const</span> DURATION_US := <span class="lit-value">7000</span>
+<span class="lit-keyword">var</span> work := Reference.<span class="lit-call">new</span>()
+<span class="lit-keyword">var</span> fast := VeyraBatch.<span class="lit-call">new</span>()
+<span class="lit-keyword">var</span> checked := VeyraChecked.<span class="lit-call">new</span>()
+<span class="lit-keyword">var</span> raw_x := <span class="lit-call">PackedFloat64Array</span>()
+<span class="lit-keyword">var</span> raw_y := <span class="lit-call">PackedFloat64Array</span>()
+<span class="lit-keyword">var</span> returned := <span class="lit-call">PackedFloat64Array</span>()
+<span class="lit-keyword">var</span> failure := <span class="lit-value">&quot;&quot;</span>
+<span class="lit-keyword">var</span> sink := <span class="lit-value">0</span>
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">prepare</span>(seed: <span class="lit-type">int</span>) -&gt; <span class="lit-type">void</span>:
+	<span class="lit-keyword">var</span> s := seed
+	raw_x.<span class="lit-call">resize</span>(<span class="lit-value">4096</span>)
+	raw_y.<span class="lit-call">resize</span>(<span class="lit-value">4096</span>)
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		s = (s * <span class="lit-value">48271</span>) % <span class="lit-value">2147483647</span>
+		raw_x[i] = s &amp; <span class="lit-value">255</span>
+		s = (s * <span class="lit-value">48271</span>) % <span class="lit-value">2147483647</span>
+		raw_y[i] = s &amp; <span class="lit-value">255</span>
+	work.x = <span class="lit-call">PackedInt32Array</span>(<span class="lit-call">Array</span>(raw_x))
+	work.y = <span class="lit-call">PackedInt32Array</span>(<span class="lit-call">Array</span>(raw_y))
+	<span class="lit-call">if</span> (
+		not fast.<span class="lit-call">write_x</span>(raw_x)
+		or not fast.<span class="lit-call">write_y</span>(raw_y)
+		or not checked.<span class="lit-call">write_x</span>(raw_x)
+		or not checked.<span class="lit-call">write_y</span>(raw_y)
+	):
+		failure = <span class="lit-value">&quot;Input rejected&quot;</span>
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">boundary_script</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> total := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		total += work.<span class="lit-call">cost</span>(work.x[i], work.y[i])
+	<span class="lit-keyword">return</span> total
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">boundary_fast</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> total := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		total += fast.<span class="lit-call">vy_cost</span>(work.x[i], work.y[i])
+	<span class="lit-keyword">return</span> total
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">boundary_checked</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> total := <span class="lit-value">0</span>
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		total += checked.<span class="lit-call">vy_cost</span>(work.x[i], work.y[i])
+	<span class="lit-keyword">return</span> total
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">transfer_script</span>() -&gt; <span class="lit-type">int</span>:
+	# Start and finish <span class="lit-keyword">in</span> the host's arrays. GDScript needs no extra
+	# copies to access them. Veyra pays <span class="lit-keyword">for</span> both native transfers.
+	<span class="lit-keyword">var</span> answer := <span class="lit-value">0</span>
+	returned = <span class="lit-call">PackedFloat64Array</span>()
+	returned.<span class="lit-call">resize</span>(<span class="lit-value">4096</span>)
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> <span class="lit-value">4096</span>:
+		<span class="lit-keyword">var</span> x := <span class="lit-type">int</span>(raw_x[i])
+		<span class="lit-keyword">var</span> y := <span class="lit-type">int</span>(raw_y[i])
+		<span class="lit-keyword">var</span> point := (x + <span class="lit-value">3</span> * y) &amp; <span class="lit-value">255</span>
+		returned[i] = point
+		answer += point
+	<span class="lit-keyword">return</span> answer
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">transfer_fast</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">if</span> not fast.<span class="lit-call">write_x</span>(raw_x) or not fast.<span class="lit-call">write_y</span>(raw_y):
+		<span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+	<span class="lit-keyword">var</span> answer := fast.<span class="lit-call">vy_move</span>()
+	returned = fast.<span class="lit-call">read_values</span>()
+	<span class="lit-keyword">return</span> answer
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">transfer_checked</span>() -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">if</span> not checked.<span class="lit-call">write_x</span>(raw_x) or not checked.<span class="lit-call">write_y</span>(raw_y):
+		<span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+	<span class="lit-keyword">var</span> answer := checked.<span class="lit-call">vy_move</span>()
+	returned = checked.<span class="lit-call">read_values</span>()
+	<span class="lit-keyword">return</span> answer
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">runner</span>(id: <span class="lit-type">int</span>, mode: <span class="lit-type">int</span>) -&gt; Callable:
+	<span class="lit-keyword">match</span> id:
+		<span class="lit-value">0</span>:
+			<span class="lit-keyword">return</span> [boundary_script, boundary_fast, boundary_checked][mode]
+		<span class="lit-value">1</span>:
+			<span class="lit-keyword">return</span> [work.hits, fast.vy_hits, checked.vy_hits][mode]
+		<span class="lit-value">2</span>:
+			<span class="lit-keyword">return</span> [work.near, fast.vy_near, checked.vy_near][mode]
+		<span class="lit-value">3</span>:
+			<span class="lit-keyword">return</span> [work.peak, fast.vy_peak, checked.vy_peak][mode]
+		<span class="lit-value">4</span>:
+			<span class="lit-keyword">return</span> [work.heading, fast.vy_heading, checked.vy_heading][mode]
+		<span class="lit-value">5</span>:
+			<span class="lit-keyword">return</span> [work.route, fast.vy_route, checked.vy_route][mode]
+		<span class="lit-value">6</span>:
+			<span class="lit-keyword">return</span> [work.move, fast.vy_move, checked.vy_move][mode]
+		_:
+			<span class="lit-keyword">return</span> [transfer_script, transfer_fast, transfer_checked][mode]
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">measure</span>(op: Callable, count: <span class="lit-type">int</span>, correct: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> value := <span class="lit-value">0</span>
+	<span class="lit-keyword">var</span> start := Time.<span class="lit-call">get_ticks_usec</span>()
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> count:
+		value = op.<span class="lit-call">call</span>()
+	<span class="lit-keyword">var</span> duration := Time.<span class="lit-call">get_ticks_usec</span>() - start
+	sink ^= value
+	<span class="lit-keyword">if</span> value != correct or fast.<span class="lit-call">status</span>() != <span class="lit-value">0</span> or checked.<span class="lit-call">status</span>() != <span class="lit-value">0</span>:
+		failure = <span class="lit-value">&quot;Wrong result inside timing&quot;</span>
+	<span class="lit-keyword">return</span> duration
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">calibrate</span>(op: Callable, expected: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span>:
+	<span class="lit-keyword">var</span> n := <span class="lit-value">1</span>
+	<span class="lit-keyword">var</span> duration := <span class="lit-call">measure</span>(op, n, expected)
+	<span class="lit-keyword">while</span> n &lt; <span class="lit-value">131072</span> and duration &lt; DURATION_US * <span class="lit-value">0.4</span>:
+		n *= <span class="lit-value">2</span>
+		duration = <span class="lit-call">measure</span>(op, n, expected)
+	n = <span class="lit-call">clampi</span>(<span class="lit-call">roundi</span>(<span class="lit-type">float</span>(n * DURATION_US) / <span class="lit-call">maxi</span>(<span class="lit-value">1</span>, duration)), <span class="lit-value">1</span>, <span class="lit-value">250000</span>)
+	<span class="lit-call">measure</span>(op, n, expected)
+	<span class="lit-keyword">return</span> n
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">check_all</span>() -&gt; Array:
+	<span class="lit-keyword">var</span> answers: Array = []
+	<span class="lit-keyword">for</span> seed_value <span class="lit-keyword">in</span> SEEDS:
+		<span class="lit-call">prepare</span>(seed_value)
+		<span class="lit-keyword">var</span> row: Array = []
+		<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> TESTS.<span class="lit-call">size</span>():
+			<span class="lit-keyword">var</span> answer: <span class="lit-type">int</span> = <span class="lit-call">runner</span>(i, <span class="lit-value">0</span>).<span class="lit-call">call</span>()
+			<span class="lit-keyword">var</span> output := returned <span class="lit-keyword">if</span> i == <span class="lit-value">7</span> <span class="lit-keyword">else</span> <span class="lit-call">PackedFloat64Array</span>(<span class="lit-call">Array</span>(work.values))
+			row.<span class="lit-call">append</span>(answer)
+			<span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> [<span class="lit-value">1</span>, <span class="lit-value">2</span>]:
+				<span class="lit-keyword">var</span> value: <span class="lit-type">int</span> = <span class="lit-call">runner</span>(i, k).<span class="lit-call">call</span>()
+				<span class="lit-keyword">var</span> <span class="lit-keyword">state</span> := fast.<span class="lit-call">read_values</span>() <span class="lit-keyword">if</span> k == <span class="lit-value">1</span> <span class="lit-keyword">else</span> checked.<span class="lit-call">read_values</span>()
+				<span class="lit-call">if</span> (
+					value != answer
+					or <span class="lit-keyword">state</span> != output
+					<span class="lit-call">or</span> (i == <span class="lit-value">7</span> and returned != output)
+					or fast.<span class="lit-call">status</span>() != <span class="lit-value">0</span>
+					or checked.<span class="lit-call">status</span>() != <span class="lit-value">0</span>
+				):
+					failure = <span class="lit-value">&quot;Mismatch in %s, input %d&quot;</span> % [TESTS[i], seed_value]
+					<span class="lit-keyword">return</span> []
+		answers.<span class="lit-call">append</span>(row)
+	<span class="lit-keyword">return</span> answers
+
+
+<span class="lit-keyword">func</span> <span class="lit-call">_ready</span>() -&gt; <span class="lit-type">void</span>:
+	<span class="lit-keyword">var</span> answers := <span class="lit-call">check_all</span>()
+	<span class="lit-keyword">if</span> not failure.<span class="lit-call">is_empty</span>() or answers.<span class="lit-call">size</span>() != SEEDS.<span class="lit-call">size</span>():
+		<span class="lit-call">push_error</span>(failure)
+		<span class="lit-call">get_tree</span>().<span class="lit-call">quit</span>(<span class="lit-value">1</span>)
+		<span class="lit-keyword">return</span>
+	<span class="lit-keyword">var</span> last: Array = answers[-<span class="lit-value">1</span>]
+	<span class="lit-keyword">var</span> rows: Array = []
+	<span class="lit-keyword">var</span> calls: Array = []
+	<span class="lit-keyword">for</span> i <span class="lit-keyword">in</span> TESTS.<span class="lit-call">size</span>():
+		<span class="lit-keyword">var</span> group: Array = []
+		<span class="lit-keyword">var</span> methods: Array = []
+		<span class="lit-keyword">for</span> k <span class="lit-keyword">in</span> <span class="lit-value">3</span>:
+			<span class="lit-keyword">var</span> op := <span class="lit-call">runner</span>(i, k)
+			methods.<span class="lit-call">append</span>(op)
+			group.<span class="lit-call">append</span>({<span class="lit-value">&quot;batch&quot;</span>: <span class="lit-call">calibrate</span>(op, last[i]), <span class="lit-value">&quot;us&quot;</span>: []})
+		rows.<span class="lit-call">append</span>({<span class="lit-value">&quot;id&quot;</span>: TESTS[i], <span class="lit-value">&quot;samples&quot;</span>: group})
+		calls.<span class="lit-call">append</span>(methods)
+	<span class="lit-keyword">for</span> r <span class="lit-keyword">in</span> ROUNDS:
+		<span class="lit-keyword">for</span> j <span class="lit-keyword">in</span> TESTS.<span class="lit-call">size</span>():
+			<span class="lit-keyword">var</span> i: <span class="lit-type">int</span> = (j * <span class="lit-value">5</span> + r * <span class="lit-value">3</span>) % TESTS.<span class="lit-call">size</span>()
+			<span class="lit-keyword">for</span> step <span class="lit-keyword">in</span> <span class="lit-value">3</span>:
+				<span class="lit-keyword">var</span> k: <span class="lit-type">int</span> = (step + i + r) % <span class="lit-value">3</span>
+				<span class="lit-keyword">var</span> sample: Dictionary = rows[i].samples[k]
+				sample.us.<span class="lit-call">append</span>(<span class="lit-call">measure</span>(calls[i][k], sample.batch, last[i]))
+	<span class="lit-keyword">if</span> not failure.<span class="lit-call">is_empty</span>() or answers.<span class="lit-call">size</span>() != SEEDS.<span class="lit-call">size</span>():
+		<span class="lit-call">push_error</span>(failure)
+		<span class="lit-call">get_tree</span>().<span class="lit-call">quit</span>(<span class="lit-value">1</span>)
+		<span class="lit-keyword">return</span>
+	<span class="lit-keyword">var</span> report: Dictionary = {
+		<span class="lit-value">&quot;engine&quot;</span>: Engine.<span class="lit-call">get_version_info</span>().<span class="lit-type">string</span>,
+		<span class="lit-value">&quot;release&quot;</span>: OS.<span class="lit-call">has_feature</span>(<span class="lit-value">&quot;release&quot;</span>),
+		<span class="lit-value">&quot;rounds&quot;</span>: ROUNDS,
+		<span class="lit-value">&quot;seeds&quot;</span>: SEEDS,
+		<span class="lit-value">&quot;duration&quot;</span>: DURATION_US,
+		<span class="lit-value">&quot;answers&quot;</span>: answers,
+		<span class="lit-value">&quot;rows&quot;</span>: rows,
+		<span class="lit-value">&quot;sink&quot;</span>: sink
+	}
+	<span class="lit-call">print</span>(<span class="lit-value">&quot;GODOT_BENCH &quot;</span>, JSON.<span class="lit-call">stringify</span>(report, <span class="lit-value">&quot;&quot;</span>, <span class="lit-keyword">true</span>, <span class="lit-keyword">true</span>))
+	<span class="lit-call">get_tree</span>().<span class="lit-call">quit</span>()</code></pre></div></details>
+    </section>
+    <section id="gd-method">
+      <h2>How to read the comparison</h2>
+      <p>This measures CPU work within Godot, including calls to the native extension. Rendering, input polling, imports and compilation are outside the timed interval. A speedup for one function cannot predict the frame rate of a game.</p>
+      <p>Godot runs a typed GDScript reference and two builds of the same Veyra functions. Values fit in a signed 32-bit integer throughout. GDScript stores intermediate integers in 64 bits. Both implementations use 32-bit integer buffers for resident data. The transfer task includes the conversion from the host arrays.</p>
+      <p>The verifier checks four sets of input. All three builds must return the same integer and matching output buffers. Only the final set is timed. The timer warms up each build and chooses a batch size near seven milliseconds. Each method goes first seven times in 21 rotating rounds. The game checks the last answer after every batch.</p>
+      <p>We resample the same rounds in pairs 800 times. The label stays undecided when the middle 95% of the time ratios includes one. These intervals describe this run on Apple M3 Pro with Apple clang version 17.0.0 (clang-1700.6.3.2), darwin arm64 25.4.0 on 2026-12-28 UTC.</p>
+      <p><a href="godot.json" download>Raw samples</a> · <a href="https://github.com/veyra-lang/labs/tree/main/bench/godot">Reproduce the study</a> · <a href="index.html">120 language comparisons</a></p>
+    </section>
+  </article></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(()=>{var k={data:{answers:[[180336,180336,952,9990,2,8841,514639,514639],[173829,173829,923,10330,32,9187,511996,511996],[176207,176207,923,9623,60,8819,517218,517218],[177630,177630,970,10550,54,8706,521866,521866]],duration:7e3,engine:"4.8-stable (official)",release:!0,rounds:21,rows:[{id:"boundary",samples:[{batch:17,us:[7030,7003,7111,7077,6753,6851,6885,7150,7005,6796,7088,6788,6813,6948,7082,7173,7176,7343,7243,7164,7148]},{batch:33,us:[7552,7270,7350,7312,7035,7277,7247,7124,7165,7418,7162,7330,7386,7156,7406,7574,7638,7475,7634,7493,7159]},{batch:32,us:[7050,7036,7436,7175,6771,7198,7012,7035,7168,6944,7085,6990,6815,6918,7843,7135,7194,7146,7328,7060,7027]}]},{id:"hits",samples:[{batch:96,us:[6926,6908,6838,6761,6904,6952,7006,6952,6732,6948,7095,6829,6881,7014,7119,7108,6996,7006,7e3,7227,6923]},{batch:30055,us:[7077,7131,7079,7053,7104,7044,7176,7118,6938,7141,7165,7035,7240,7284,7216,7093,7129,6997,6941,6990,7221]},{batch:2861,us:[7002,6905,6880,6990,6908,6915,7073,6910,6912,6939,6925,6994,6974,6893,7126,7087,6936,6871,6988,6979,6884]}]},{id:"near",samples:[{batch:49,us:[7105,6993,7010,7182,7163,7058,7062,6992,7086,7017,7093,7188,7038,7086,8033,7200,6995,6974,7055,7074,7013]},{batch:3086,us:[6902,6939,6885,7151,7028,6909,6855,7064,6901,6890,7030,6896,6897,7046,7196,7065,7092,6841,6947,6884,7076]},{batch:2200,us:[7162,7210,7092,8493,7098,7017,7195,7144,7255,7107,7067,7009,7157,7076,7913,7238,7200,6995,7068,7156,7034]}]},{id:"peak",samples:[{batch:55,us:[6774,6859,6789,6832,6603,6723,7040,6653,6776,6854,6772,6792,6591,6772,7197,6851,6883,6743,6790,6874,6572]},{batch:2896,us:[7023,6958,7e3,6935,7051,7099,6976,7093,7081,7400,7123,7198,6961,7090,8490,7092,7177,7195,6939,7019,6958]},{batch:2135,us:[6758,6900,6759,6809,6861,6756,6733,6851,6738,6760,6917,6808,6734,6881,6953,6914,6926,6741,6723,6810,6814]}]},{id:"heading",samples:[{batch:72,us:[7031,7088,7031,7107,7012,6972,6963,7488,6967,7111,7118,7030,7092,7012,7734,7278,7172,7149,7079,7052,7035]},{batch:38904,us:[7056,7021,7043,7404,7093,7083,7018,7086,7166,7214,7145,7182,7130,7054,7394,7202,7063,7185,7249,7195,7055]},{batch:2812,us:[6911,7020,7066,7127,7047,7056,6942,7054,7089,6937,7141,7013,6935,7169,7293,7177,7109,6951,7103,6913,6943]}]},{id:"route",samples:[{batch:30,us:[6807,6955,6947,7019,7042,6918,6809,6969,6902,6767,6904,6832,6861,6915,7064,7116,7047,7010,7057,6897,6905]},{batch:2326,us:[7128,6780,6799,7344,6785,6818,6892,7031,6851,6875,6866,6914,6928,6819,7017,7049,7110,6922,6917,7002,6810]},{batch:1989,us:[6872,6847,6900,9224,7136,7009,9041,6889,7373,9085,6872,7875,7108,6870,7195,7185,6831,6946,7032,6972,6932]}]},{id:"move",samples:[{batch:74,us:[6560,6393,6562,6480,6771,6676,6846,6703,6791,6819,6760,6518,6516,6560,6904,6964,7081,6841,6896,6813,6825]},{batch:23968,us:[6933,6835,6971,6833,6814,7172,6497,6888,6111,6814,7209,6900,6869,6850,6960,8267,7004,7007,7299,6538,7446]},{batch:2618,us:[7054,6943,6940,6969,6919,7018,7109,6922,7080,7138,6976,7067,7163,6956,7121,6953,7090,6905,7011,7088,6975]}]},{id:"transfer",samples:[{batch:50,us:[7135,7026,7072,7237,6996,7209,7212,7070,7365,7240,6897,7189,7122,6999,8190,7178,7185,7036,6919,7052,7051]},{batch:1310,us:[6945,6974,7204,7736,7037,7072,6952,7116,7065,7008,7111,6954,6989,7046,8435,7296,7285,7223,6975,7069,7250]},{batch:876,us:[6918,6822,6845,7259,6916,6875,6933,6894,6870,7402,6913,6847,6954,6892,7278,7042,7001,7063,6943,6956,7036]}]}],seeds:[23,243,4701,77033],sink:2248,when:"2026-12-28T11:52:58.586Z",os:"darwin arm64 25.4.0",cpu:"Apple M3 Pro",cc:"Apple clang version 17.0.0 (clang-1700.6.3.2)",sources:{"bench/godot/work.gd":"a0843a0b893d13f905ead9c0938f73d1857cb0da23f1dfb9867b75ae7ade8deb","bench/godot/study.gd":"39e4d8e4bced57f161fc9ec0286a2575e99a4a11f86f1b2e42d4aa470c551050","bench/godot/work.vey":"535bfb27f9a7b10e665ebbd3938ca7105d87bb20d2c794d5ce317b1d3b159b24","packages/studio/godot/binding.c":"3b281d5304658d4b5b066bd2dd9c372f20c081ab8c8d4ec82b753cd7ec616f25","packages/studio/godot/methods.mjs":"7ed4e2f8d937c24afd7115c1915678a8f3f03da5bab02a38250d9e82c84345a1"},variants:["GDScript","Veyra","Veyra with budget"],libraries:{VeyraBatch:{budget:0,c:"0b7cdf825676b58e63a5321fc9b18168a89876be751152daa4d84d7daad74a2d"},VeyraChecked:{budget:3e6,c:"f65d8c967b48241d7aafbbf3aca1a894b09d8755b7126d8834be95cab10ab16f"}}},entries:[["One call per hit","Call a scalar function 4,096 times. Each call subtracts armour from damage and clamps the result at zero. GDScript owns the loop and the arrays. The extension crosses the language boundary on every hit.","total damage"],["All hits in one call","Calculate the same 4,096 scores inside a single loop. The numbers already live in the appropriate runtime. Only one integer comes back to the game. Compare the answer with the row above.","total damage"],["Objects in range","Test 4,096 points against a circle of radius 70 centred on (128, 128). A point exactly on the circle is outside. The green points are in range.","points inside"],["Traffic peak","Keep a running count of the last 64 readings, including the current one. Return the largest sum. The window grows from one to 64 at the start.","largest count"],["Choose a heading","Compare one 64-component query with 64 potential directions. Select the first index with the largest dot product. The output is a direction index, starting at zero.","best index"],["Cheapest route","Find the minimum cost of travelling right or down across a 64 by 64 map. Brighter cells have higher cumulative cost. The line follows a legal cheapest route.","route cost"],["Move with resident data","Update 4,096 positions using (position + 3 × velocity) modulo 256. Leave the new positions in the simulation. Only the sum of those positions comes back to the game.","position sum"],["Move and copy the data","Use the same movement rule. Start with two packed 64-bit floating-point arrays in Godot and return a third. Veyra validates and copies both inputs and copies the result back. GDScript can work directly with the host arrays.","position sum"]],rows:[{id:"boundary",medians:[416294.1176470588,222121.21212121213,220625],ci:[1.8331007247870839,1.8985868391788896],checked:[1.8422174840085288,1.9058156973837692]},{id:"hits",medians:[72416.66666666667,236.36666112127764,2424.327158336246],ci:[303.94107447529564,309.6665842400264],checked:[29.529217334287075,30.16426142939815]},{id:"near",medians:[144122.44897959183,2248.541801685029,3247.2727272727275],ci:[62.92609841218481,64.65856096133034],checked:[44.055808213542974,44.86633199349055]},{id:"peak",medians:[123436.36363636363,2445.096685082873,3189.2271662763465],ci:[50.22912830232171,51.26572143452877],checked:[38.370563023314446,39.0576242673467]},{id:"heading",medians:[98319.44444444444,183.27164301871272,2508.5348506401137],ci:[530.4556237789561,541.5573646703479],checked:[38.85171078823216,39.7747486372864]},{id:"route",medians:[230600,2972.4849527085125,3523.881347410759],ci:[76.93899334683252,78.71030993042379],checked:[63.71628392484342,66.75160869565217]},{id:"move",medians:[91500,287.8838451268358,2677.998472116119],ci:[308.0258832745789,322.142402840797],checked:[33.2788014505331,34.612590658318865]},{id:"transfer",medians:[142440,5396.18320610687,7914.3835616438355],ci:[25.94905607995558,26.75103026858036],checked:[17.76179413456009,18.206313963573287]}],wasm:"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ZCI6NDkxNTIsImFsaWdubWVudCI6MCwicGFnZXMiOjEsInVudXNlZCI6MTYzODQsImdsb2JhbHMiOjB9LCJmdW5jdGlvbnMiOlt7Im5hbWUiOiJjb3N0IiwicmVzdWx0IjoiaW50IiwicGFyYW1zIjpbeyJuYW1lIjoiZ2FpbiIsInR5cGUiOiJpbnQifSx7Im5hbWUiOiJhcm1vdXIiLCJ0eXBlIjoiaW50In1dfSx7Im5hbWUiOiJoaXRzIiwicmVzdWx0IjoiaW50IiwicGFyYW1zIjpbXX0seyJuYW1lIjoibmVhciIsInJlc3VsdCI6ImludCIsInBhcmFtcyI6W119LHsibmFtZSI6InBlYWsiLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOltdfSx7Im5hbWUiOiJoZWFkaW5nIiwicmVzdWx0IjoiaW50IiwicGFyYW1zIjpbXX0seyJuYW1lIjoicm91dGUiLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOltdfSx7Im5hbWUiOiJtb3ZlIiwicmVzdWx0IjoiaW50IiwicGFyYW1zIjpbXX0seyJuYW1lIjoibWFpbiIsInJlc3VsdCI6ImludCIsInBhcmFtcyI6W119XSwiaW1wb3J0cyI6W10sInBhY2tldHMiOltdLCJ0ZXN0cyI6W119"};var Z=class extends TypeError{};function z(B,I,L,C){for(let D=0;D<I.length;D++){let M=I[D];if(M!==void 0&&typeof M!="number"&&typeof M!="boolean")throw new Z("Expected a number or boolean for argument "+(D+1)+" of "+B+".")}if(!L){if(I.length!==C||I.includes(void 0)){let D=I.length===C?I.filter(M=>M!==void 0).length:I.length;throw new Z("Expected "+C+" explicit argument"+(C===1?"":"s")+" for "+B+", received "+D+". To retain defaults, use veyrac build --metadata or veyra build without --strip.")}return}if(I.length>L.params.length)throw new Z("Too many arguments.");for(let D=0;D<L.params.length;D++){let M=L.params[D];if(I[D]===void 0){if(M.default===void 0)throw new Z("Missing argument "+M.name+".");I[D]=M.default}}}var oA=new Set("= += -= *= /= %= |= &= ^= <<= >>= >>>=".split(" ")),LA=new Set("if else unless match true false fn pub const state rng big buffer mask field let var repeat each for in while break continue return guard net tensor kernel world volume test assert packet".split(" "));var PA=new TextEncoder;var BA=B=>Number.isFinite(B)?B:String(B),x=(B,I)=>I==="bool"?!!B:BA(B),r=class extends WebAssembly.RuntimeError{constructor(I,L,C){super(C),this.name="VeyraFault",Object.assign(this,I,L)}toString(){return this.excerpt?`${this.file}:${this.line}:${this.column}  ${this.code}  ${this.message}
+${this.excerpt}
+${" ".repeat(Math.max(0,Math.min(320,this.column-1)))}^`:`${this.file}:${this.line}:${this.column}  ${this.code}  ${this.message}`}};function v({sites:B,files:I,lines:L}){let C=0,D=0,M=1/0,U=0,E,R,o=[],H=[],S,G,Q=-1;function g(A){let w=B[A];return{code:w.code,file:I[w.source],line:w.line,column:w.column,fn:w.fn,excerpt:L[w.source][w.line]}}function i({trace:A=0,step:w,line:F,file:y,skip:N=0,coverage:J=!1}={}){if(S=J?new Float64Array(B.length):void 0,!Number.isInteger(A)||A<0||A>1e4)throw RangeError("Keep between 0 and 10000 trace events.");for(let s of[w,F])if(s!=null&&(!Number.isSafeInteger(s)||s<1))throw RangeError("Lines and steps start at one.");C=0,Q=-1,D=A,M=w??1/0,U=N,E=F,R=y,o.length=0,H.length=0}function f(){if(!S)return[];let A=[];for(let w=0;w<B.length;w++){let F=B[w];if(F.code!=="V0000"||F.fn.startsWith("$")||F.generated)continue;let{file:y,line:N,column:J,fn:s}=g(w);A.push({id:w,file:y,line:N,column:J,fn:s,hits:S[w]})}return A}function Y(){let A=H.length;return Array.from({length:A},(w,F)=>({step:C-A+F+1,...g(H[(C-A+F)%A])}))}return{begin(){Q=-1},observe(A){G=A},watch:i,history:Y,coverage:f,get steps(){return C},hooks:{step(A){let w=B[A];return w.beginSamples&&(Q=-1),w.nextSample&&Q++,S&&S[A]++,D&&(H[C%D]=A),C++,G?+G.accept(A,C):+(C===M||C>U&&E===w.line&&(!R||R===I[w.source]))},value(A){o.push(A)},frame(A){let w=B[A],F=Object.fromEntries(w.visible.slice(0,o.length).map(([y,N],J)=>[y,x(o[J],N)]));if(o.length=0,G)G.frame(A,C,F);else throw new r(g(A),{step:C,locals:F},"Paused before statement.")},trap(A,w,F){let y=B[A],N=g(A),J=Object.fromEntries(y.visible.map(([a,d],K)=>[a,x(o[K],d)]));o.length=0;let s={step:C,locals:J,...Q>=0?{trial:Q}:{}},e;switch(y.code){case"V3001":if(y.rangeLength!==void 0){Object.assign(s,{buffer:y.buffer,start:w,end:F,length:y.rangeLength}),e=`Cannot fill ${y.buffer} from ${w} to ${F}. Use 0 <= start <= end <= ${y.rangeLength}.`;break}s.index=w,s.length=F,s.buffer=y.buffer,e=`Index ${w} is out of bounds for ${y.buffer} (length ${F}).`;break;case"V3002":s.left=w,s.right=F,s.operator=y.op,e=F===0?"Integer division or remainder by zero.":"Signed integer division overflow.";break;case"V3003":e="Assertion failed.",y.op&&(s.actual=x(w,y.ty),s.expected=x(F,y.ty),s.operator=y.op,e=`Assertion failed. Expected ${s.actual} ${y.op} ${s.expected}.`);break;case"V3004":e="Execution budget exhausted.";break;case"V3007":s.big=y.big.name,s.operation=y.big.operation,s.precision=y.big.precision,e=s.big+"."+s.operation+" failed. Check the "+s.precision+"-digit capacity and any divisor.";break;case"V3006":s.stream=y.random.name,s.operation=y.random.operation,s.actual=F,s.expected=w,e=s.operation==="roll"?"A die needs at least one side.":"Expected a non-empty random range with lo < hi. Received "+F+" and "+w+".";break;case"V3005":{let{name:a,operation:d,issue:K,capacity:j}=y.collection;s.collection=a,s.operation=d,s.capacity=j,K==="index"?(s.index=w,y.op==="<"&&(s.length=F),e=w<0?"Negative index "+w+" for "+a+".":"Index "+w+" is outside "+a+" (length "+F+")."):K==="empty"?e="Cannot call "+d+" on empty "+a+".":e=a+"."+d+" exceeds capacity "+j+".";break}default:e="Paused before statement."}throw new r(N,s,e)}}}}var uA=new Set("inside index chunkId get material markAll detail set clear sample ray ball carve paint stroke tunnel mesh".split(" ")),mA=new Set("width height depth side chunks chunkX chunkY chunkZ spacing solid vertices triangles dirty cells density filled indices positions normals materials block smooth faceted hitX hitY hitZ distance".split(" "));var WA=new TextEncoder;var $A=new Set("if unless guard while repeat return match assert in else".split(" "));var RB=Object.freeze({trigger:"call",state:"before-call",reverted:!1,progressReverted:!1,discardedCalls:0,resized:Object.freeze([])});var HB=Object.freeze({input:1048576,output:8388608,defaultStorage:268435456,maximumStorage:2147418112});var gA={int:Int32Array,bool:Int32Array,real:Float32Array,double:Float64Array},_B=Uint8Array.of(0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,9,1,7,0,65,0,253,15,26,11);function IA(B){let I=WebAssembly.Module.customSections(B,"veyra")[0];if(!I)return null;let L=JSON.parse(new TextDecoder().decode(I));for(let C of L?.functions??[])for(let D of C.params??[])(D.type==="real"||D.type==="double")&&["-0","NaN","Infinity","-Infinity"].includes(D.default)&&(D.default=Number(D.default));return L}function u(B,I={math:Math}){let L=B instanceof WebAssembly.Module?B:new WebAssembly.Module(B.bytes??B),C=B.manifest||IA(L),D=C?.debug?v(C.debug):null,M=new WebAssembly.Instance(L,D?{...I,debug:D.hooks}:I),U=M.exports,E=Object.create(null);for(let Q of C?.arrays??[]){let g=Q.kind==="mask",i=g?Uint32Array:Q.storage==="byte"?Uint8Array:gA[Q.ty],f=g?Math.ceil(Q.size/32):Q.size;if(!C.growth)E[Q.name]=new i(U.memory.buffer,Q.offset,f);else{let Y;Object.defineProperty(E,Q.name,{enumerable:!0,get(){let A=U.memory.buffer,w=Q.offset+(Q.flex?U[Q.flex.start].value:0),F=Q.flex?U[Q.flex.room].value:f;if(w<Q.offset||F<0||F>f)throw RangeError("Invalid growable array state.");return(!Y||Y.buffer!==A||Y.byteOffset!==w||Y.length!==F)&&(Y=new i(A,w,F)),Y}})}}let R=U.$collectionFault,o=U.$randomFault,H=U.$bigFault;function S(Q,g){if(D?.begin(),!R&&!o&&!H)return U[Q](...g);H&&(H.value=0),R&&(R.value=0),o&&(o.value=0);try{return U[Q](...g)}catch(i){let f=C?.bigFaults?.[H?.value-1];if(H&&(H.value=0),f&&i instanceof WebAssembly.RuntimeError){let{file:d,line:K,column:j,operation:T,precision:q}=f;throw new r({file:d,line:K,column:j,fn:f.fn??Q,code:"V3007",excerpt:""},{step:0,locals:{},big:f.name,operation:T,precision:q},f.name+"."+T+" failed. Check the "+q+"-digit capacity and any divisor.")}let Y=C?.randomFaults?.[o?.value-1],A=C?.collectionFaults?.[R?.value-1];if(R&&(R.value=0),o&&(o.value=0),Y&&i instanceof WebAssembly.RuntimeError){let{file:d,line:K,column:j,operation:T}=Y;throw new r({file:d,line:K,column:j,fn:Y.fn??Q,code:"V3006",excerpt:""},{step:0,locals:{},stream:Y.name,operation:T},T==="roll"?"A die needs at least one side.":"Expected a non-empty random range with lo < hi.")}if(!A||!(i instanceof WebAssembly.RuntimeError))throw i;let{file:w,line:F,column:y,operation:N,capacity:J,issue:s}=A,e=A.name+"."+N,a=s==="index"?"Index outside the current length of "+A.name+".":s==="empty"?e+" cannot read an empty collection.":e+" exceeds capacity "+J+".";throw new r({file:w,line:F,column:y,fn:A.fn??Q,code:"V3005",excerpt:""},{step:0,locals:{},collection:A.name,operation:N,capacity:J},a)}}function G(Q,...g){if(typeof U[Q]!="function")throw Error(`No exported function named ${Q}.`);let i=C?.functions.find(Y=>Y.name===Q);z(Q,g,i,U[Q].length);let f=S(Q,g);return i?.result==="bool"?!!f:f}return{module:L,instance:M,manifest:C,exports:U,arrays:E,call:G,...D?{inspector:D}:null}}function _(B){return B===1?"1×":B>1&&B<1.005?"+"+((B-1)*100).toLocaleString("en-US",{maximumSignificantDigits:2})+"%":B.toLocaleString("en-US",{maximumFractionDigits:2})+"×"}var{data:p,entries:b,rows:l,wasm:CA}=k,t=B=>document.getElementById(B),V=u(Uint8Array.from(atob(CA),B=>B.charCodeAt(0))),O=t("gd-canvas"),n=(B,I=2)=>B.toLocaleString("en-US",{maximumFractionDigits:I}),m=B=>n(B/1e3,3)+" µs",h=l.findIndex(B=>location.hash==="#"+B.id);h<0&&(h=1);var P=2,c=(B,I="",L="")=>{let C=document.createElement(B);return C.textContent=I,C.className=L,C};function $(B){let I=l[B],[L,C]=P===2?I.checked:I.ci,D=L>1?"Veyra":C<1?"GDScript":"Too close",M=I.medians[0]/I.medians[P];return{winner:D,low:L,high:C,factor:Math.max(M,1/M)}}function X(){let B=l[0].medians[P],I=l[1].medians[P];t("gd-budget").textContent=P===2?"Each call gets a limit of three million execution units. The game checks the budget at function entries and in loops.":"This build uses trusted code with no execution budget. Array bounds and arithmetic traps still apply.",t("gd-outcome").textContent=`Calling Veyra 4,096 times took ${m(B)}. One call with the same data already in memory took ${m(I)}. Both returned ${n(p.answers[3][0])}.`;for(let R of document.querySelectorAll("[data-cost]"))R.setAttribute("aria-pressed",String(Number(R.dataset.cost)===P));if(!t("gd-table").children.length)for(let[R,[o]]of b.entries()){let H=c("button");H.type="button",H.setAttribute("aria-controls","gd-case"),H.append(c("span",o,"gd-name"));for(let S=0;S<2;S++){let G=c("span","","gd-time");G.append(c("small",S?"Veyra":"GDScript"),c("b"),c("i")),H.append(G)}H.append(c("span","","gd-fast")),H.onclick=()=>{h=R,history.replaceState(null,"","#"+l[R].id),X(),t("gd-case").focus({preventScroll:!0}),t("gd-case").scrollIntoView({block:"start"})},t("gd-table").append(H)}l.forEach((R,o)=>{let H=t("gd-table").children[o];H.setAttribute("aria-pressed",String(o===h));let S=[R.medians[0],R.medians[P]],G=Math.max(...S);for(let[f,Y]of S.entries()){let A=H.children[f+1];A.querySelector("b").textContent=m(Y),A.querySelector("i").style.width=Y*100/G+"%"}let{winner:Q,factor:g}=$(o),i=H.lastElementChild;i.textContent=Q,i.className="gd-fast "+(Q==="Veyra"?"gd-ok":Q==="GDScript"?"gd-gap":""),Q!=="Too close"&&i.append(c("small",_(g)+" faster"))});let{winner:L,low:C,high:D}=$(h),[M,U]=b[h];t("gd-label").textContent=M,t("gd-explanation").textContent=U,t("gd-verdict").textContent=(L==="Too close"?"The lead is uncertain.":L+" took less time.")+" The 95% interval for GDScript time divided by Veyra time was "+n(C,3)+" to "+n(D,3)+".";let E=t("gd-samples");E.replaceChildren(),p.rows[h].samples.forEach((R,o)=>{E.append(c("strong",p.variants[o]+" · "+n(R.batch)+" tasks per batch")),E.append(c("p",R.us.map(H=>n(H*1e3/R.batch,3)).join("  ")))}),W()}function wA(B,I){let{x:L,y:C,values:D}=V.arrays,M=O.width=960,U=O.height=600,E=O.getContext("2d");E.fillStyle="#19241f",E.fillRect(0,0,M,U);let R="",o="#465f55",H="#fbb774",S="#a0f1c8";if(B===2){E.strokeStyle=S,E.lineWidth=2,E.beginPath(),E.arc(M/2,U/2,140,0,Math.PI*2),E.stroke();for(let G=0;G<4096;G++){let Q=L[G]-128,g=C[G]-128;E.fillStyle=Q*Q+g*g<4900?S:"#77887b",E.fillRect(M/2+Q*2-2,U/2+g*2-2,4,4)}R="The circle encloses "+n(I)+" points out of 4,096."}else if(B===3){let G=0,Q=0,g=0,i=[];for(let A=0;A<4096;A++)G+=L[A]-(A>=64?L[A-64]:0),i.push(G),G>Q&&(Q=G,g=A);let f=A=>30+A*900/4095,Y=A=>560-510*A/I;E.strokeStyle=o;for(let A=0;A<=4;A++)E.beginPath(),E.moveTo(30,Y(I*A/4)),E.lineTo(930,Y(I*A/4)),E.stroke();if(E.lineWidth=2,E.strokeStyle=S,E.beginPath(),i.forEach((A,w)=>E.lineTo(f(w),Y(A))),E.stroke(),E.fillStyle=H,E.beginPath(),E.arc(f(g),Y(Q),9,0,2*Math.PI),E.fill(),R="The busiest 64 samples end at index "+n(g)+".",Q!==I)throw Error("The rolling count differs.")}else if(B===4){let G=Array.from({length:64},(g,i)=>L.subarray(0,64).reduce((f,Y,A)=>f+(Y-128)*(C[64*i+A]-128),0)),Q=Math.max(...G.map(Math.abs));E.fillStyle=o,E.fillRect(32,299,896,2);for(let g=0;g<64;g++)E.fillStyle=g===I?H:S,E.fillRect(34+14*g,300,10,-G[g]*256/Q);R="Direction "+I+" has the largest score at "+n(G[I])+"."}else{let G=D;B<2&&(G=L.map((g,i)=>Math.max(0,g-C[i])));let Q=Math.max(1,...G);for(let g=0;g<G.length;g++){let i=G[g]/Q;E.fillStyle=`rgb(${Math.floor(37+i*121)},${Math.floor(68+i*171)},${Math.floor(58+i*134)})`,E.fillRect(224+g%64*8,44+Math.floor(g/64)*8,8,8)}if(R=B<2?"Damage after armour, in input order. Brighter cells took more damage.":"The 4,096 new positions, with brighter cells for larger values.",B===5){let g=4095,i=0;for(E.strokeStyle="#ffae52",E.lineJoin="round",E.lineWidth=6,E.beginPath();i+=L[g]+1,E.lineTo(228+g%64*8,48+Math.floor(g/64)*8),!!g;)g-=g<64?1:g%64===0||D[g-64]<D[g-1]?64:1;if(E.stroke(),i!==I)throw Error("The path does not match the recorded cost.");R="One cheapest path runs from the top left to the bottom right."}}t("gd-caption").textContent=R}function W(){let B=Number(t("gd-seed").value),I=p.seeds[B],L=()=>(I=I*48271%2147483647)&255,{x:C,y:D}=V.arrays;for(let o=0;o<4096;o++)C[o]=L(),D[o]=L();let M=l[h].id,U=M==="boundary"?C.reduce((o,H,S)=>o+V.exports.cost(H,D[S]),0):V.call(M==="transfer"?"move":M),E=p.answers[B][h],R=t("gd-result");if(U!==E){O.hidden=!0,R.textContent="The browser returned "+U+". Expected "+E+".",t("gd-caption").textContent="";return}O.hidden=!1,wA(h,U),R.textContent="Matched Godot. "+b[h][2].replace(/^./,o=>o.toUpperCase())+" = "+n(U)+".",R.dataset.answer=String(U)}t("gd-seed").value="3";t("gd-seed").onchange=W;t("gd-run").onclick=W;for(let B of document.querySelectorAll("[data-cost]"))B.onclick=()=>{P=Number(B.dataset.cost),X()};X();location.hash==="#"+l[h].id&&t("gd-case").scrollIntoView();})();
+</script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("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")</script></body></html>

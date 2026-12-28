@@ -1,0 +1,1250 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sculpt a 3D surface · Guide · Veyra</title><meta name="description" content="Build an arch, change the surface detail and export the edited terrain."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/volume.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Sculpt a 3D surface · Guide · Veyra"><meta property="og:description" content="Build an arch, change the surface detail and export the edited terrain."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.book {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 165px;
+  gap: clamp(29px, 4.2vw, 77px);
+  position: relative;
+  padding: 42px 0 95px;
+}
+.book .side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d1c5 transparent;
+}
+.book #search-docs {
+  width: 100%;
+  margin-bottom: 20px;
+  min-height: 39px;
+}
+.book nav {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.book .side h2,
+.book .onpage h2 {
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+  color: var(--sub);
+  text-transform: uppercase;
+  margin: 24px 0 8px;
+}
+.book .side h2:first-child,
+.book .onpage h2:first-child {
+  margin-top: 0;
+}
+.book .side a {
+  font-weight: 600;
+  display: block;
+  padding: 4px 0;
+}
+.book .side [aria-current='page'] {
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: #ec704c;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+#matches {
+  gap: 12px;
+}
+#matches small {
+  font-size: 11px;
+  display: block;
+  color: var(--sub);
+}
+.book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  position: sticky;
+  top: 26px;
+  align-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+.book .onpage a {
+  font-weight: 600;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+.book .onpage a:hover {
+  color: var(--red);
+}
+.book .onpage .edit {
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+  margin-top: 24px;
+  font-weight: 800;
+  display: block;
+}
+#open-docs {
+  display: none;
+}
+.prose {
+  min-width: 0;
+  max-width: 83ch;
+  overflow-wrap: anywhere;
+  line-height: 1.79;
+}
+.prose h1 {
+  font-size: clamp(38px, 4vw, 65px);
+  margin-bottom: 21px;
+}
+.prose h1 + p,
+.prose .guide-demos + p {
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.63;
+  color: #484c44;
+}
+.prose h2 {
+  font-size: clamp(27px, 2.1vw, 36px);
+  margin: 46px 0 18px;
+  line-height: 1.18;
+}
+.prose h3 {
+  margin: 28px 0 12px;
+  font-size: 22px;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 16px 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  padding-left: 7px;
+  margin: 6px 0;
+}
+.prose p a,
+.prose td a,
+.prose li a {
+  color: var(--red);
+}
+.prose .snippet {
+  margin: 22px 0;
+}
+.prose .snippet pre {
+  font-size: 13.5px;
+  line-height: 1.66;
+}
+.prose .snippet-top button {
+  margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
+}
+.prose .snippet-top a {
+  color: #ffc19a;
+  margin-left: 10px;
+}
+.prose .snippet-top {
+  justify-content: flex-start;
+}
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 23px 0 29px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.prose thead {
+  background: #e8e7dd;
+}
+.prose th,
+.prose td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+}
+.prose td:first-child {
+  min-width: 95px;
+}
+.prose code {
+  font-size: 0.87em;
+}
+.prose pre code {
+  font: inherit;
+}
+.book .paging {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-top: 58px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+}
+.paging small {
+  display: block;
+  color: var(--sub);
+}
+.paging a:last-child {
+  text-align: right;
+  margin-left: auto;
+}
+@media (min-width: 1650px) {
+  .book {
+    grid-template-columns: 235px minmax(0, 1fr) 180px;
+  }
+}
+@media (max-width: 1160px) {
+  .book {
+    grid-template-columns: 191px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
+    display: none;
+  }
+  .prose {
+    max-width: 100%;
+  }
+}
+@media (max-width: 850px) {
+  .book {
+    display: block;
+    padding-top: 16px;
+  }
+  .book .side {
+    position: static;
+    padding-right: 0;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 26px;
+  }
+  .book .searchbar {
+    display: flex;
+    gap: 17px;
+    align-items: center;
+  }
+  #open-docs {
+    display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .book #search-docs {
+    margin-bottom: 0;
+  }
+  .book .side:not(.expanded) .directory {
+    display: none;
+  }
+  .book .directory {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .prose table {
+    font-size: 13px;
+  }
+  .prose .wide-table {
+    overflow: auto;
+    max-width: 100%;
+  }
+  .prose th,
+  .prose td {
+    min-width: 133px;
+  }
+  .prose .snippet pre {
+    font-size: 12px;
+  }
+  .prose {
+    font-size: 15px;
+  }
+  .book .paging {
+    gap: 20px;
+  }
+  .prose h2 {
+    margin-top: 38px;
+  }
+}
+.prose .listing {
+  margin: 24px 0 32px;
+}
+.prose .listing .snippet {
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose .listing .snippet-top {
+  gap: 0 10px;
+  flex-wrap: wrap;
+}
+.prose .listing .snippet-top a {
+  margin-left: auto;
+}
+.prose .listing .snippet-top button {
+  margin-left: 0;
+}
+.prose .build-product {
+  background: #eeeee3;
+  padding: 17px 22px 14px;
+  border: 1px solid #d6d6c7;
+  border-radius: 0 0 7px 7px;
+  font-size: 14px;
+}
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.file-line + .file-line {
+  margin-top: 11px;
+}
+.file-line b {
+  font-size: 14px;
+}
+.file-line .compiled-file,
+.artifact a {
+  font: 500 13px/1.65 var(--mono);
+  color: #144f3e;
+  text-decoration-color: #8fa89b;
+}
+.file-line span {
+  color: var(--sub);
+  font: 500 12px var(--mono);
+}
+.file-line output {
+  line-height: 1.55;
+  font: 500 13px/1.6 var(--mono);
+  color: #174939;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.file-line output.different {
+  color: var(--red);
+}
+.file-line button {
+  font: 800 13px/1.4 Manrope;
+  padding: 8px 13px;
+  border-radius: 3px;
+  background: #1a2a21;
+  color: #fff9dd;
+}
+.file-line button:hover {
+  background: #34473c;
+}
+.file-line button:disabled {
+  opacity: 0.68;
+}
+.prose .artifact {
+  border-top: 1px solid #d6d6c7;
+  margin-top: 13px;
+  padding-top: 9px;
+}
+.prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
+  font-size: 13px;
+  color: #44483f;
+}
+.prose .build-product p {
+  margin: 8px 0 10px;
+}
+.prose .artifact pre {
+  overflow: auto;
+  font-size: 13px;
+  max-height: 17em;
+}
+.prose .artifact samp {
+  color: #2e584e;
+}
+@media (max-width: 540px) {
+  .prose .listing .snippet-top {
+    gap: 0 6px;
+    font-size: 11px;
+  }
+  .prose .build-product {
+    padding: 14px;
+  }
+  .prose .listing .snippet-top a {
+    font-size: 11px;
+  }
+  .file-line {
+    gap: 7px 13px;
+  }
+  .file-line output {
+    font-size: 12px;
+  }
+}
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+.arch {
+  container: sculpture / inline-size;
+  background: #f2f0e7;
+  border: 1px solid #cbc9bd;
+  border-radius: 6px;
+  margin: 20px 0 26px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.arch-bar,
+.arch-save,
+.arch-data,
+.arch-bar > div,
+.arch-bar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.arch-bar,
+.arch-data,
+.arch-save {
+  padding: 8px 14px;
+  justify-content: space-between;
+}
+.arch-bar > div {
+  gap: 3px;
+}
+.arch-bar button {
+  min-height: 40px;
+  padding: 7px 12px;
+  border-radius: 4px;
+  font-weight: 800;
+}
+.arch button:disabled {
+  opacity: 0.49;
+  color: #32372c;
+  cursor: default;
+}
+.arch [aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.arch button:not(:disabled):hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.arch-stage {
+  position: relative;
+  background: #4f9ea1;
+}
+.arch-stage canvas {
+  display: block;
+  width: 100%;
+  height: clamp(264px, 51cqw, 366px);
+  outline-offset: -4px;
+  touch-action: none;
+  cursor: grab;
+}
+.arch-stage canvas:active {
+  cursor: grabbing;
+}
+.arch-stage canvas.edit {
+  cursor: default;
+}
+.arch-stage canvas.touching {
+  cursor: none;
+}
+#arch-load {
+  position: absolute;
+  inset: 30% 8% auto;
+  font-weight: 800;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 14px;
+  text-align: center;
+}
+#arch-brush {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 13.4%;
+  max-width: 49px;
+  aspect-ratio: 1;
+  background: #fa51232f;
+  border: 2px solid white;
+  box-shadow:
+    0 0 0 1px #232a21,
+    inset 0 0 0 1px #232a21;
+  border-radius: 100%;
+}
+#arch-brush[data-tool='ball'] {
+  background: #d6ffbb77;
+}
+#arch-brush.miss {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.arch-data {
+  font: 500 13px/1.5 var(--mono);
+  background: #193e42;
+  color: #e5fff2;
+  gap: 4px;
+}
+.arch-data strong {
+  font-weight: 500;
+  color: #fff4c9;
+}
+.arch-save {
+  border-top: 1px solid var(--hair);
+  gap: 8px 14px;
+  padding-block: 6px;
+}
+.arch-save :is(a, button) {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 800;
+}
+.arch-save a {
+  margin-right: auto;
+}
+.arch-tip {
+  color: #46514a;
+  padding: 0 14px 12px;
+  line-height: 1.55;
+}
+.arch-bar label {
+  font-weight: 800;
+}
+.arch-bar select {
+  font-size: 14px;
+  padding: 4px 7px;
+  min-height: 40px;
+}
+.arch-bar output {
+  font: 500 14px var(--mono);
+  min-width: 3ch;
+}
+.arch-bar input {
+  width: clamp(92px, 21cqw, 180px);
+  height: 34px;
+  margin: 0;
+  accent-color: var(--red);
+}
+@container sculpture (max-width:510px) {
+  .arch-bar,
+  .arch-save,
+  .arch-data {
+    padding: 6px 10px;
+  }
+  .arch-bar label {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .arch-bar input {
+    flex: 1;
+    min-width: 72px;
+    margin: 0 6px;
+  }
+  .arch-bar select {
+    width: 52%;
+  }
+  .arch-save {
+    font-size: 13px;
+    gap: 2px 14px;
+  }
+  .arch-tip {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .arch-bar button {
+    padding: 7px 8px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .arch-data {
+    font-size: 12px;
+  }
+  .arch-stage canvas {
+    height: clamp(226px, 73cqw, 300px);
+  }
+}
+@container sculpture (max-width:335px) {
+  .arch-bar {
+    padding: 5px 6px;
+    gap: 2px;
+  }
+  .arch-bar button {
+    font-size: 12px;
+    padding: 6px 5px;
+  }
+  .arch-bar > div {
+    gap: 2px;
+  }
+  .arch-save a {
+    width: 100%;
+    min-height: 34px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script><script defer src="arch.js"></script></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" aria-current="page">Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><div class="frame book">
+      <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
+        <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" aria-current="page">Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="sculpt-a-3d-surface">Sculpt a 3D surface</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../d/islet/index.html" data-guide-demo aria-haspopup="dialog">Open the coastal editor</a></div><p>Drag to turn the arch. Select <strong>Carve</strong>, then tap the rock to take a bite out of it. <strong>Build</strong> puts stone back. Watch how many chunks Veyra rebuilds after each touch.</p><section class="arch" id="sculpt" aria-label="Live sea arch" aria-busy="true">
+  <div class="arch-bar">
+    <div role="group" aria-label="Sculpting tool" id="arch-tools">
+      <button type="button" aria-pressed="true" data-tool="turn">Turn</button>
+      <button type="button" aria-pressed="false" data-tool="carve">Carve</button>
+      <button type="button" aria-pressed="false" data-tool="ball">Build</button>
+    </div>
+    <div>
+      <button type="button" id="arch-undo" disabled>Undo</button>
+      <button type="button" id="arch-reset">Reset</button>
+    </div>
+  </div>
+  <div class="arch-stage">
+    <canvas
+      id="arch"
+      tabindex="0"
+      aria-label="Editable sea arch. Use arrow keys to turn, or move the brush and press Enter to sculpt."
+      aria-describedby="arch-tip"
+    ></canvas>
+    <span id="arch-brush" hidden></span>
+    <span id="arch-load">Building the arch…</span>
+  </div>
+  <div class="arch-data" role="status">
+    <strong id="arch-count"></strong>
+    <span id="arch-chunks"></span>
+  </div>
+  <div class="arch-bar">
+    <label for="arch-style"
+      >Surface
+      <select id="arch-style">
+        <option value="2">Smooth</option>
+        <option value="1">Low poly</option>
+        <option value="0">Blocks</option>
+      </select>
+    </label>
+    <label for="arch-radius"
+      >Tunnel
+      <input id="arch-radius" type="range" min="0" max="10" value="7" step="0.5" />
+      <output for="arch-radius" id="arch-size">7</output>
+    </label>
+  </div>
+  <div class="arch-tip" id="arch-tip">
+    Change the tunnel radius or drag the model to see the other side.
+  </div>
+  <div class="arch-save">
+    <a href="#cut-a-tunnel">Read the code</a>
+    <button id="arch-vey" disabled>Save edits (.vey)</button>
+    <button id="arch-glb" disabled>Save model (.glb)</button>
+  </div>
+</section>
+
+<p>An arch has water at the bottom, air above it and rock overhead. A single height for each map coordinate cannot describe those three layers. A Veyra <code>volume</code> stores a sample at every lattice point instead.</p>
+<p><a href="../d/islet/index.html">Open North Head</a>. Choose <strong>Carve</strong> and cut a hole in the cliff. Rotate the coast with <strong>Orbit</strong> and look through the hole. Switch to <strong>Blocks</strong> and then <strong>Low poly</strong>. The editor keeps the samples you changed. It extracts a different surface from them.</p>
+<h2 id="cut-a-tunnel">Cut a tunnel</h2><section class="listing" data-example="volume-1">
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · volume-1.vey</span><a href="programs/volume/volume-1.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="volume" data-context="Reef · 48 × 32 × 32">volume</span> <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>[<span class="lit-value">48</span>, <span class="lit-value">32</span>, <span class="lit-value">32</span>] <span class="lit-keyword" data-v="chunk">chunk</span> <span class="lit-value">8</span> { <span data-v="volume.palette" data-context="Reef.air · 0">air</span>, <span data-v="volume.palette" data-context="Reef.limestone · 1">limestone</span>, <span data-v="volume.palette" data-context="Reef.moss · 2">moss</span> }
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span class="lit-call" data-v="volume.clear" data-context="Reef · 48 × 32 × 32">clear</span>()
+    <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span class="lit-call" data-v="volume.ball" data-context="Reef · 48 × 32 × 32">ball</span>(<span class="lit-value">23.0</span>, <span class="lit-value">14.0</span>, <span class="lit-value">16.0</span>, <span class="lit-value">13.0</span>, <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span data-v="volume.palette" data-context="Reef.limestone · 1">limestone</span>)
+    <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span class="lit-call" data-v="volume.tunnel" data-context="Reef · 48 × 32 × 32">tunnel</span>(<span class="lit-value">23.0</span>, <span class="lit-value">10.0</span>, <span class="lit-value">0.0</span>, <span class="lit-value">23.0</span>, <span class="lit-value">10.0</span>, <span class="lit-value">31.0</span>, <span class="lit-value">7.0</span>)
+    <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span class="lit-call" data-v="volume.paint" data-context="Reef · 48 × 32 × 32">paint</span>(<span class="lit-value">23.0</span>, <span class="lit-value">27.0</span>, <span class="lit-value">16.0</span>, <span class="lit-value">6.0</span>, <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span data-v="volume.palette" data-context="Reef.moss · 2">moss</span>)
+
+    <span class="lit-keyword" data-v="var">var</span> triangles = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> part <span class="lit-keyword" data-v="in">in</span> <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span data-v="volume.dirty" data-context="Reef · 48 × 32 × 32">dirty</span> {
+        triangles += <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span class="lit-call" data-v="volume.mesh" data-context="Reef · 48 × 32 × 32">mesh</span>(part, <span data-v="volume" data-context="Reef · 48 × 32 × 32">Reef</span>.<span data-v="volume.smooth" data-context="Reef · 48 × 32 × 32">smooth</span>)
+    }
+    <span class="lit-keyword" data-v="return">return</span> triangles
+}</code></pre></div>
+      <div class="build-product">
+        <div class="file-line"><b>Compiler output</b><a href="programs/volume/volume-1.wasm" class="compiled-file" download>volume-1.wasm</a><span>11,602 bytes</span></div>
+        
+        
+        <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;int&quot;,&quot;expected&quot;:&quot;7328&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 7328</output></div>
+        <div class="run-output listing-view" hidden></div>
+        <details class="artifact">
+    <summary>Inside the generated module</summary>
+    <p>327,680 bytes of linear memory · 18 exported functions</p>
+    <pre tabindex="0">Reef_inside(x: int, y: int, z: int) → bool
+Reef_index(x: int, y: int, z: int) → int
+Reef_chunkId(x: int, y: int, z: int) → int
+Reef_get(x: int, y: int, z: int) → real
+Reef_material(x: int, y: int, z: int) → int
+Reef_markAll() → void
+Reef_detail(step: int) → bool
+Reef_set(x: int, y: int, z: int, value: real, id: int) → bool
+Reef_clear() → void
+Reef_sample(x: real, y: real, z: real) → real
+Reef_ray(x: real, y: real, z: real, dx: real, dy: real, dz: real, limit: real) → bool
+Reef_ball(x: real, y: real, z: real, r: real, id: int) → int
+Reef_carve(x: real, y: real, z: real, r: real) → int
+Reef_paint(x: real, y: real, z: real, r: real, id: int) → int
+Reef_stroke(x: real, y: real, z: real, bx: real, by: real, bz: real, r: real, id: int) → int
+Reef_tunnel(x: real, y: real, z: real, bx: real, by: real, bz: real, r: real) → int
+Reef_mesh(chunk: int, style: int) → int
+main() → int</pre>
+    <p>First 16 bytes, shown in hexadecimal</p>
+    <samp>00 61 73 6d 01 00 00 00 01 b6 81 80 00 17 60 03</samp>
+    <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
+    <div class="row"><a download href="programs/volume/volume-1.c">C source (.c)</a><a download href="programs/volume/volume-1.h">Header (.h)</a></div>
+  </details>
+      </div>
+      
+    </section><p>The unedited arch has <strong>7,328 triangles</strong>. Selecting <strong>Reset</strong> above restores this exact program. The download next to the sculpture includes your brush strokes. Running the code below always builds the original arch. Each iteration rewrites a small mesh buffer. The program adds up triangle counts. A renderer should consume or copy each mesh before requesting the next one.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/examples/arch.vey">complete example</a> includes two rays. One travels horizontally through the tunnel. A second travels upwards from the middle and hits the roof. Run it in the <a href="../lab/index.html#arch">playground</a>.</p>
+<h2 id="choose-the-representation">Choose the representation</h2><div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What you need</th>
+<th>Start with</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A block game with destructible walls</td>
+<td><code>world</code></td>
+<td>One byte per cell. The <a href="voxels.html">greedy mesher</a> merges coplanar faces with the same material.</td>
+</tr>
+<tr>
+<td>Caves, snow banks or scans</td>
+<td><code>volume</code></td>
+<td>One single-precision density and one material byte per sample. The surface can pass between lattice points.</td>
+</tr>
+<tr>
+<td>A distant rocky ridge</td>
+<td><code>Reef.detail(2)</code> and <code>Reef.faceted</code></td>
+<td>Sample every second lattice point and snap vertices inside each cell. Small features can disappear.</td>
+</tr>
+<tr>
+<td>A continuous surface for lighting</td>
+<td><code>Reef.smooth</code></td>
+<td>Use interpolated edge crossings and the density gradient for vertex normals.</td>
+</tr>
+<tr>
+<td>A block view of a sculpture</td>
+<td><code>Reef.block</code></td>
+<td>Place vertices at cell centres. This path keeps adjacent faces separate.</td>
+</tr>
+</tbody></table>
+</div><p>The editor uses Three.js to upload geometry, add textures, cast shadows and render water. Veyra generates the terrain, applies brushes, marks changed chunks and extracts the positions, normals, material IDs and indices. The GPU and browser allocate their own memory.</p>
+<h2 id="values-and-bounds">Values and bounds</h2><p>The declaration gives width, height, depth and a power-of-two chunk edge of 4, 8, 16 or 32. Each dimension is in 1 through 2,048. A volume cannot exceed 67,108,864 samples and the complete program must fit the compiler&#39;s byte limit. The palette starts with <code>air</code> and has 1 through 255 more entries.</p>
+<p>A sample is solid when its density reaches 0.5. Initially all samples are zero. <code>Reef[x, y, z]</code> reads a <code>real</code> in [0, 1]. Writing a positive solid density through brackets selects the first solid material. Use <code>set</code> to specify another material. Positions use integer sample coordinates. Distances use lattice spacings. The X coordinate is contiguous, then Z, then Y.</p>
+<div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>inside(x, y, z)</code>, <code>index(x, y, z)</code>, <code>chunkId(x, y, z)</code></td>
+<td>Check bounds, compute a linear index or get the chunk number. <code>index</code> assumes valid coordinates. <code>chunkId</code> returns −1 outside.</td>
+</tr>
+<tr>
+<td><code>get(x, y, z)</code>, <code>material(x, y, z)</code></td>
+<td>Return zero outside the volume.</td>
+</tr>
+<tr>
+<td><code>set(x, y, z, value, id)</code></td>
+<td>Return true only if a sample changed. Reject invalid density, coordinates and palette entries. Omit <code>id</code> to use 1.</td>
+</tr>
+<tr>
+<td><code>sample(x, y, z)</code></td>
+<td>Trilinear interpolation at a continuous position. Outside samples contribute zero.</td>
+</tr>
+<tr>
+<td><code>ball(x, y, z, radius, id)</code>, <code>carve(x, y, z, radius)</code></td>
+<td>Add or remove a sphere. The outermost cells have fractional coverage.</td>
+</tr>
+<tr>
+<td><code>stroke(x, y, z, u, v, w, radius, id)</code>, <code>tunnel(x, y, z, u, v, w, radius)</code></td>
+<td>Sweep a sphere between two points, adding or removing matter.</td>
+</tr>
+<tr>
+<td><code>paint(x, y, z, radius, id)</code></td>
+<td>Recolour the occupied samples inside a sphere.</td>
+</tr>
+<tr>
+<td><code>ray(x, y, z, dx, dy, dz, limit)</code></td>
+<td>Return true on a density crossing. Read <code>hitX</code>, <code>hitY</code>, <code>hitZ</code> and <code>distance</code> on success. A miss sets <code>distance</code> to −1.</td>
+</tr>
+<tr>
+<td><code>detail(step)</code></td>
+<td>Choose a uniform power-of-two spacing between 1 and the chunk edge. Invalid values return false. A change marks every chunk.</td>
+</tr>
+<tr>
+<td><code>clear()</code>, <code>markAll()</code></td>
+<td>Empty the field, or invalidate all meshes while preserving the field.</td>
+</tr>
+<tr>
+<td><code>mesh(part, style)</code></td>
+<td>Return a triangle count or −1 on invalid input. The default style is <code>smooth</code>.</td>
+</tr>
+</tbody></table>
+</div><p>Brush operations return the number of changed samples. A zero result also covers invalid arguments. The brush visits its clipped bounding box. Keep the centre and endpoints strictly between −8,192 and 8,192 and the radius in (0, 4,096]. For a paint stroke on the same spot, the first application can change many samples while the second changes none.</p>
+<p>A ray advances by 0.25 units and refines the first sign change with ten bisections. The maximum query length is 8,192. A ray that just grazes a thin surface can miss it. Use <a href="voxels.html">block traversal</a> when every occupied cell must count.</p>
+<h2 id="read-the-mesh-in-a-web-app">Read the mesh in a web app</h2><p>The following JavaScript is written by the host application. It needs the Veyra module text above as <code>source</code>, a Three.js scene and the engine adapter.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { load, densityVolume } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<span class="lit-keyword">import</span> { TerrainView } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/engine/terrain'</span>
+
+<span class="lit-keyword">const</span> vm = <span class="lit-call">load</span>(source)
+vm.<span class="lit-call">call</span>(<span class="lit-value">'main'</span>)
+<span class="lit-keyword">const</span> reef = <span class="lit-call">densityVolume</span>(vm, <span class="lit-value">'Reef'</span>)
+<span class="lit-keyword">const</span> terrain = <span class="lit-keyword">new</span> <span class="lit-call">TerrainView</span>(reef)
+scene.<span class="lit-call">add</span>(terrain.group)
+
+reef.<span class="lit-call">carve</span>(<span class="lit-value">30</span>, <span class="lit-value">21</span>, <span class="lit-value">17</span>, <span class="lit-value">3</span>)
+<span class="lit-keyword">const</span> work = terrain.<span class="lit-call">update</span>(<span class="lit-value">4</span>)
+console.<span class="lit-call">log</span>(work.processed, work.pending)</code></pre></div><p>Pass a positive budget to <code>update</code> and use <code>pending</code> to schedule remaining chunks on later frames. Omit the budget to finish all pending work immediately. <code>terrain.setStyle(1, 2)</code> switches to the faceted surface and two-unit spacing. <code>await terrain.glb()</code> exports the selected geometry with vertex colours. <code>terrain.dispose()</code> releases the view&#39;s mesh resources.</p>
+<p>For another renderer, call <code>reef.mesh(part, 2, true)</code>. The last argument requests an owned copy. Omitting it borrows views into the current extraction buffers. <code>positions</code> and <code>normals</code> contain three 32-bit floats per vertex. <code>materials</code> holds a palette index per vertex. <code>indices</code> holds three signed 32-bit vertex indices per triangle. All indices are non-negative. Block and faceted renderers can compute a normal per triangle. Consume the sample buffers as read-only views. Direct host writes bypass invalidation and occupancy accounting.</p>
+<h2 id="why-a-border-edit-affects-more-than-one-chunk">Why a border edit affects more than one chunk</h2><p>A surface vertex depends on the eight density samples at a cube&#39;s corners. Adjacent chunks derive a shared vertex from the same samples in the same order. Only one chunk emits a given pair of triangles. A change in the interior at step 1 marks one chunk. At a shared corner it can mark eight. The dependency radius grows when the sample spacing grows.</p>
+<p>The implementation uses a <a href="https://docs.rs/fast-surface-nets/latest/fast_surface_nets/fn.surface_nets.html">surface nets approach</a>. It averages edge crossings inside a cell. It uses no iterative relaxation or feature reconstruction. One vertex per cell cannot preserve every sharp corner or ambiguous topology. A uniform step avoids seams between different resolutions. Independently mixing levels on adjacent chunks requires an additional transition scheme.</p>
+<p>For a chunk edge <code>s</code>, the scratch space has at most <code>(s + 1)³</code> vertices and <code>18 × (s + 1) × s²</code> indices. Inspect the exact payload, alignment and page count with <code>veyra inspect</code>. The <a href="https://github.com/veyra-lang/labs/blob/main/src/standard/volume.vey">Veyra implementation</a> and <a href="https://github.com/veyra-lang/labs/blob/main/tests/volume.test.mjs">boundary tests</a> cover partial chunks, outward winding, full and empty borders, holes, rewinds and re-extraction after an interrupted build.</p>
+
+        <nav class="paging" aria-label="Continue reading">
+          <a href="compilation.html"><small>Previous</small>Build the compiler</a>
+          <a href="builder.html"><small>Next</small>Build a web app</a>
+        </nav>
+      </article>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#sculpt">Try the sculpture</a><a href="#cut-a-tunnel">Cut a tunnel</a><a href="#choose-the-representation">Choose the representation</a><a href="#values-and-bounds">Values and bounds</a><a href="#read-the-mesh-in-a-web-app">Read the mesh in a web app</a><a href="#why-a-border-edit-affects-more-than-one-chunk">Why a border edit affects more than one chunk</a></nav>
+        <a href="../d/islet/index.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Open the coastal editor</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/volume.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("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")</script></body></html>

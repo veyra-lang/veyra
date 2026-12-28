@@ -1,0 +1,24 @@
+// Fit a lower-case arch with an adjustable quadratic control point.
+field stroke[65] { x: real, y: real }
+
+view "Arch segments" = path(stroke.x, stroke.y)
+
+pub fn main(bend: int = 52) -> real {
+    var distance = 0.0
+    var prev = 0.0
+    for i in 1..=64 {
+        let t = real(i) / 64.0
+        let y = 2.0 * t * (1.0 - t) * real(bend)
+        stroke[i].x = real(i)
+        stroke[i].y = y
+        distance += sqrt(1.0 + sqr(y - prev))
+        prev = y
+    }
+    return distance
+}
+
+test "a flat arch measures its width" {
+    assert main(0) == 64.0
+    assert stroke[64].x == 64.0 && stroke[64].y == 0.0
+    assert abs(main(30) - main(-30)) < 0.001
+}

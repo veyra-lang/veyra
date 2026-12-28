@@ -1,0 +1,28 @@
+// Eight samples around the rim. Diffuse heat without changing its sum.
+buffer rim: real[8]
+buffer after: real[8]
+
+view "Heat around the rim" = bars(rim)
+
+pub fn main(turns: int = 4) -> real {
+    rim[0] = 800.0
+    repeat turns {
+        for i in 0..8 {
+            let sides = rim[(i + 7) % 8] + rim[(i + 1) % 8]
+            after[i] = 0.5 * rim[i] + 0.25 * sides
+        }
+        for i in 0..8 {
+            rim[i] = after[i]
+        }
+    }
+    return rim[0] - rim[4]
+}
+
+test "nothing leaves the ring" {
+    main(10)
+    var heat = 0.0
+    for i in 0..8 {
+        heat += rim[i]
+    }
+    assert abs(heat - 800.0) < 0.01
+}

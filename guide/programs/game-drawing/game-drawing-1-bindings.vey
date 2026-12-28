@@ -1,0 +1,58 @@
+// Recorded controls and world dimensions
+const PLAY_WIDTH = 568.0
+const PLAY_HEIGHT = 568.0
+const PLAY_HZ = 120
+const PLAY_DT = 0.008333333333333333
+const EVT_collect = 0
+
+fn playHeld(command: int, action: int) -> bool = (command & action) != 0
+fn playPointer(command: int) -> bool = (command & 1024) != 0
+fn playDown(command: int) -> bool = (command & 3072) == 3072
+fn playX(command: int) -> real = real((command >>> 12) & 1023) * PLAY_WIDTH / 1023.0
+fn playY(command: int) -> real = real(command >>> 22) * PLAY_HEIGHT / 1023.0
+
+state playTick = 0
+state playObjects = 0
+state playCount = 0
+
+field playObject[128] {
+    tag: int,
+    x: real, y: real,
+    width: real, height: real,
+    radius: real, angle: real,
+    value: real
+}
+
+field playMessage[128] {
+    tick: int,
+    kind: int,
+    x: real, y: real,
+    value: real,
+    dx: real, dy: real
+}
+
+// Serial numbers are implicit in the ring order. Each slot contains the
+// complete event. A seek therefore restores even effects already in flight.
+fn playEmit(kind: int, x: real, y: real, value: real = 1.0, dx: real = 0.0, dy: real = 0.0) {
+    let i = playCount & 127
+    playMessage[i].tick = playTick
+    playMessage[i].kind = kind
+    playMessage[i].x = x
+    playMessage[i].y = y
+    playMessage[i].value = value
+    playMessage[i].dx = dx
+    playMessage[i].dy = dy
+    playCount += 1
+}
+
+pub fn playReset() {
+    playTick = 0
+    playCount = 0
+    playObjects = 0
+    start()
+}
+
+pub fn playStep(command: int) {
+    playTick += 1
+    advance(command)
+}

@@ -1,28 +1,47 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ln4fWjeNDCAICvkCaUXp9x2SnpdkJhY0W4S9QbcEgV0=' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-emMdN6XDinVArIrM1wFTbau/S9e3GGKwDOk+f2QacQg=' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The missing reply · Veyra</title><meta name="description" content="Steer a predicted client through delayed, out-of-order state confirmations. Replay pending input from a Veyra packet queue."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/network/"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="The missing reply · Veyra"><meta property="og:description" content="Steer a predicted client through delayed, out-of-order state confirmations. Replay pending input from a Veyra packet queue."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.net {
   padding: 27px 0 82px;
   max-width: 1180px;
 }
-.topline {
+.net-title,
+.net .topline {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 8px 14px;
+}
+.net .topline {
+  flex-wrap: wrap;
   font-size: 14px;
-  margin-bottom: 25px;
+  margin: 21px 0;
+}
+.net .topline a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+}
+.net #net-lang {
+  flex-shrink: 0;
+  min-width: 46px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 800;
 }
 .net h1 {
   font-size: clamp(42px, 5vw, 70px);
 }
 .net .intro {
   margin: 12px 0 21px;
-  max-width: 79ch;
+  max-width: 90ch;
   font-size: 18px;
 }
 .net .controls {
   display: flex;
   align-items: center;
-  gap: 14px 20px;
+  gap: 8px 17px;
   flex-wrap: wrap;
   font-size: 14px;
   margin: 17px 0;
@@ -50,6 +69,24 @@
   text-align: right;
 }
 .net button {
+  min-height: 39px;
+}
+.net .flight-tools button:not(.btn) {
+  padding: 5px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+}
+.net input[type='range'] {
+  margin: 0;
+  min-height: 34px;
+}
+.net input[type='checkbox'] {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+}
+.net .controls label {
+  cursor: pointer;
   min-height: 36px;
 }
 .net .btn {
@@ -189,6 +226,367 @@
     height: clamp(220px, 32vh, 380px);
   }
 }
+
+.net .trace-room {
+  padding: 27px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.trace-heading,
+.trace-metrics,
+.trace-key,
+.scrub {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.trace-heading {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.net .trace-room p {
+  max-width: 84ch;
+  line-height: 1.55;
+}
+.net .trace-metrics {
+  font: 500 14px/1.6 var(--mono);
+  padding: 16px 0 3px;
+}
+.net .trace-room button,
+.net #retry,
+.net #drop,
+.net #once {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 800;
+}
+.net .trace-room button:hover,
+.net #drop:hover,
+.net #retry:hover {
+  background: #e8e9df;
+  color: #163438;
+}
+.net button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.net .trace-room #example-loss,
+.net .trace-room #resend-trace:not(:disabled),
+.net #retry:not(:disabled) {
+  background: #173f39;
+  color: #fff;
+}
+.scrub {
+  font-size: 14px;
+  font-weight: 800;
+}
+.scrub input {
+  flex: 1;
+  min-width: 100px;
+}
+.scrub output {
+  font: 500 13px var(--mono);
+}
+.net .trace-hint,
+.net .trace-key {
+  margin: 9px 0 16px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.net .trace-table {
+  overflow: auto;
+  max-height: 442px;
+  overscroll-behavior: contain;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+}
+.net .trace-table table {
+  min-width: 750px;
+  width: 100%;
+  font: 500 13px/1.5 var(--mono);
+  border-collapse: collapse;
+  text-align: left;
+}
+.trace-table td,
+.trace-table th {
+  padding: 6px 10px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--hair);
+}
+.trace-table th {
+  position: sticky;
+  top: 0;
+  background: #163438;
+  color: white;
+  z-index: 1;
+}
+.trace-table td:nth-child(5),
+.trace-table th:nth-child(5) {
+  width: 43%;
+}
+.trace-table .waiting,
+.trace-table .stale {
+  color: #b23518;
+}
+.trace-table .selected {
+  background: #8da88825;
+}
+.net #events button {
+  min-height: 32px;
+  min-width: 46px;
+  padding: 1px 7px;
+}
+.net #events .trace-empty td {
+  text-align: center;
+  white-space: normal;
+  padding-block: 20px;
+}
+.net #events .timing {
+  overflow: hidden;
+}
+.trace-table .timing {
+  display: block;
+  position: relative;
+  height: 12px;
+  background: #a5b8b31e;
+}
+.timing span {
+  position: absolute;
+  height: 6px;
+  top: 3px;
+  min-width: 2px;
+}
+.timing i {
+  position: absolute;
+  top: 1px;
+  width: 3px;
+  height: 10px;
+  background: #c63511;
+}
+.trace-key span:before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+}
+.timing .command,
+.trace-key span:first-child:before {
+  background: #177a74;
+}
+.timing .reply,
+.trace-key span:nth-child(2):before {
+  background: #7c599e;
+}
+.timing .loss,
+.trace-key span:last-child:before {
+  background: #c63511;
+}
+.net #wire-bytes {
+  font: 500 13px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+@media (max-width: 840px) {
+  .net .trace-table table,
+  .net .trace-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .net .trace-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .net .trace-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 4px 8px;
+    padding: 8px 11px 9px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .net .trace-table td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    white-space: normal;
+  }
+  .net .trace-table td[data-title]:before {
+    content: attr(data-title);
+    display: block;
+    font:
+      600 12px/1.5 Manrope,
+      Arial,
+      sans-serif;
+    color: var(--sub);
+  }
+  .net .trace-table td:nth-child(6) {
+    grid-area: 1 / 2 / 2 / 4;
+    text-align: right;
+  }
+  .net .trace-empty td,
+  .net .trace-table td:nth-child(5) {
+    width: 100%;
+    grid-column: 1 / -1;
+  }
+  .net #events button {
+    min-height: 36px;
+  }
+}
+@media (min-width: 841px) and (max-width: 1120px) {
+  .net .trace-table th,
+  .net .trace-table td {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 680px) {
+  .net .trace-room {
+    padding: 21px 0;
+  }
+  .net .trace-room h2 {
+    font-size: 26px;
+  }
+  .net .trace-metrics,
+  .net .trace-key,
+  .scrub {
+    font-size: 12px;
+    gap: 5px 12px;
+  }
+  .net .trace-room .controls {
+    gap: 7px;
+  }
+  .net .trace-room button,
+  .net #retry,
+  .net #drop,
+  .net #once {
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 680px) {
+  .net {
+    padding-top: 15px;
+  }
+  .net h1 {
+    font-size: clamp(24px, 7.7vw, 43px);
+    letter-spacing: -0.055em;
+  }
+  .net .intro {
+    margin: 6px 0 11px;
+    font-size: 14px;
+    line-height: 1.42;
+  }
+  #flight {
+    height: clamp(172px, 30vh, 302px);
+  }
+  .net figcaption {
+    padding: 8px 10px;
+    justify-content: space-between;
+    gap: 5px 8px;
+    font-size: 12px;
+  }
+  .net figcaption span:before {
+    margin-right: 5px;
+    width: 9px;
+    height: 9px;
+  }
+  .net figcaption small {
+    font:
+      600 12px Manrope,
+      Arial,
+      sans-serif;
+  }
+  .net .controls {
+    display: grid;
+    margin: 12px 0;
+    gap: 6px;
+  }
+  .net .trace-room .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .net .flight-tools {
+    grid-template-columns: auto 1fr 1fr 1fr;
+    grid-template-areas:
+      'gust pause once reset'
+      'lag lag lag lag'
+      'hold hold jitter jitter'
+      'drop drop retry retry'
+      'auto auto auto auto';
+  }
+  .net .flight-tools .btn,
+  .net .flight-tools button:not(.btn) {
+    min-height: 39px;
+    font-size: 13px;
+    padding: 3px 6px;
+  }
+  .flight-tools #gust {
+    grid-area: gust;
+  }
+  .flight-tools #pause {
+    grid-area: pause;
+  }
+  .flight-tools #once {
+    grid-area: once;
+  }
+  .flight-tools #reset {
+    grid-area: reset;
+  }
+  .flight-tools .lag {
+    grid-area: lag;
+    min-width: 0;
+  }
+  .flight-tools .jitter {
+    grid-area: jitter;
+  }
+  .flight-tools #hold {
+    grid-area: hold;
+  }
+  .flight-tools #drop {
+    grid-area: drop;
+  }
+  .flight-tools #retry {
+    grid-area: retry;
+  }
+  .flight-tools .automatic {
+    grid-area: auto;
+  }
+  .net .flight-tools label {
+    gap: 7px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .net .trace-metrics {
+    font-size: 13px;
+    display: grid;
+    gap: 1px;
+  }
+  .net .numbers {
+    gap: 9px 14px;
+    padding: 5px 0 0;
+  }
+  .net .numbers small {
+    line-height: 1.3;
+    font-size: 12px;
+  }
+  .net .trace-table {
+    max-height: 54dvh;
+  }
+  .net .trace-room p {
+    font-size: 14px;
+  }
+  .net .trace-room #wire-bytes {
+    font-size: 12px;
+  }
+  .net .notes p {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+}
 </style></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
@@ -196,32 +594,61 @@
 <nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" aria-current="page">Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
 </div></header>
 <main id="content"><section class="frame net">
-    <div class="topline"><a href="../d/link/index.html">Transport lab</a><a href="../guide/network.html">Network guide</a></div>
-    <h1>The missing reply</h1>
-    <p class="intro">Drag to steer the kite. Add a gust that only the server knows about. Watch the client recover when a delayed reply lands.</p>
-    <div class="controls">
-      <button class="btn accent" id="gust">Send a gust</button>
-      <label class="lag">Reply delay <input id="delay" type="range" min="0" max="48" step="3" value="24"><output id="latency" for="delay">400 ms</output></label>
-      <label><input id="jitter" type="checkbox" checked> Reorder</label>
-      <button id="hold" aria-pressed="false">Hold replies</button>
-      <button id="pause">Pause</button><button id="once">Step</button><button id="reset">Reset</button>
+    <div class="net-title">
+      <h1 data-ru="Потерянный ответ">The missing reply</h1>
+      <button id="net-lang" type="button" aria-label="RU · Перейти на русский" lang="ru">RU</button>
     </div>
+    <p class="intro" data-ru="Веди змея по карте. Нажми «Порыв ветра» и посмотри, как прогноз догоняет сервер.">Drag to steer the kite. Send a gust and watch the prediction catch up with the server.</p>
     <figure>
-      <canvas id="flight" tabindex="0" role="img" aria-label="Client position, true position and last confirmed position. Use arrow keys to steer." aria-describedby="hint"></canvas>
-      <figcaption id="hint"><span>Predicted</span><span>Authority</span><span>Last reply</span><small>Local simulation · 60 ticks/s</small></figcaption>
+      <canvas id="flight" tabindex="0" role="img" aria-label="Client position, true position and last confirmed position. Use arrow keys to steer." data-ru-label="Прогноз, положение на сервере и последний ответ. Управляй стрелками на клавиатуре." aria-describedby="hint"></canvas>
+      <figcaption id="hint"><span data-ru="Прогноз">Predicted</span><span data-ru="Сервер">Server</span><span data-ru="Ответ">Last reply</span><small data-ru="Модель во вкладке · 60 шагов/с">Local simulation · 60 ticks/s</small></figcaption>
     </figure>
+    <div class="controls flight-tools">
+      <button class="btn accent" id="gust" data-ru="Порыв ветра">Send a gust</button>
+      <button id="pause">Pause</button><button id="once" data-ru="Шаг">Step</button><button id="reset" data-ru="Сброс">Reset</button>
+      <label class="lag"><span data-ru="Задержка">Reply delay</span><input id="delay" type="range" min="0" max="48" step="3" value="24"><output id="latency" for="delay">400 ms</output></label>
+      <label class="jitter"><input id="jitter" type="checkbox" checked><span data-ru="Менять порядок">Reorder</span></label>
+      <button id="hold" aria-pressed="false">Hold replies</button>
+      <button id="drop" data-ru="Потерять команду">Lose one input</button><button id="retry" disabled data-ru="Повторить">Resend now</button>
+      <label class="automatic"><input id="auto" type="checkbox" checked><span data-ru="Автоповтор через 12 шагов">Retry after 12 ticks</span></label>
+    </div>
     <div class="numbers">
-      <div><small>Waiting for a reply</small><span id="pending"></span></div>
-      <div><small>Position error</small><span id="error"></span></div>
-      <div><small>Last correction</small><span id="replay"></span></div>
-      <div><small>Stale replies</small><span id="stale"></span></div>
+      <div><small data-ru="Ждут ответа">Waiting for a reply</small><span id="pending"></span></div>
+      <div><small data-ru="Ошибка позиции">Position error</small><span id="error"></span></div>
+      <div><small data-ru="Команд при коррекции">Last correction</small><span id="replay"></span></div>
+      <div><small data-ru="Поздние ответы">Stale replies</small><span id="stale"></span></div>
     </div>
     <p id="note" role="status">Both instances start in the same position.</p>
+    <section class="trace-room" aria-labelledby="trace-title">
+      <div class="trace-heading"><h2 id="trace-title" data-ru="Куда делась команда?">Where did the command go?</h2><button id="example-loss" data-ru="Открыть пример с потерей">Open a lost-input example</button></div>
+      <p data-ru="Открой пример. Клиент учёл команду № 4, но сервер её не получил. Нажми «Повторить», затем «+15 шагов» и «Проверить». Ответ № 4 придёт позже нового подтверждения.">Open the example. The client used input 4, but the server never received it. Choose Resend now, then +15 ticks and Verify replay. Reply 4 arrives after a newer confirmation.</p>
+      <div class="trace-metrics"><span id="next-input"></span><span id="held-inputs"></span><span id="retries"></span></div>
+      <div class="controls trace-tools">
+        <button id="resend-trace" disabled data-ru="Повторить">Resend now</button><button id="skip" data-ru="+15 шагов">+15 ticks</button>
+        <button id="check-trace" data-ru="Проверить">Verify replay</button><button id="new-trace" data-ru="Сначала">New run</button>
+        <button id="save-trace" data-ru="Сохранить">Save run</button><button id="import-trace" data-ru="Открыть запись">Open run</button>
+        <input hidden type="file" id="trace-file" accept=".json,application/json">
+      </div>
+      <label class="scrub" for="cursor"><span data-ru="Перемотка">Rewind</span><input id="cursor" type="range" min="0" max="0" value="0" step="1"><output id="tick" for="cursor"></output></label>
+      <p class="trace-hint" id="trace-state" role="status" aria-live="off"></p>
+      <div class="trace-table" tabindex="0" role="region" aria-label="Command timing diagram" data-ru-label="Время передачи команд в шагах">
+        <table>
+          <thead><tr><th data-ru="Команда">Input</th><th data-ru="Отправка">Sent</th><th data-ru="Сервер">Server step</th><th data-ru="Ответ">Reply</th><th data-ru="Время в шагах">Flight time in ticks</th><th data-ru="Итог">Result</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+      <p class="trace-key"><span data-ru="В пути к серверу">Waiting for input</span><span data-ru="Ждём ответ">Waiting for reply</span><span data-ru="Потеря или поздний ответ">Lost or stale</span></p>
+      <p id="wire-bytes" class="trace-hint"></p>
+      <details><summary data-ru="Что хранит запись">What the timeline records</summary>
+      <p data-ru="Каждая строка — одна команда. Линия начинается при отправке, меняет цвет, когда сервер применяет команду, и заканчивается при обработке ответа. Выбери номер, чтобы остановиться и посмотреть пакет. Видны до 16 недавних команд. Последняя потеря остаётся на экране, пока входит в историю из 128 строк.">Each row is one command. Its line starts at the send tick, changes colour at the server step and ends when the reply is processed. Select a command number to pause and inspect its packet. The table shows up to 16 recent commands, keeping the latest loss visible while it is in the 128-row history.</p>
+      <p data-ru="В файл входят первые 3 600 действий. При перемотке две новые копии программы заново выполняют команды. Продолжение полёта, шаг, движение или изменение настройки начинают новую ветвь с выбранного момента. Проверка сверяет историю пакетов, счётчики и итоговые координаты со скоростями. В файле нет исполняемого кода.">Saving includes up to 3,600 actions from the beginning of a run. Rewind restores the recorded inputs in two fresh instances. Play, Step, steering or a settings change starts a branch from that tick. Verification compares the packet history, command counters and final vectors. A file never supplies executable code.</p></details>
+    </section>
+    <div class="topline"><a href="../d/link/index.html" data-transport data-ru="Линия связи">Transport lab</a><a href="../guide/network.html" data-ru="Руководство (EN)">Network guide</a><a href="../projects/link.zip" download data-ru="Оба проекта в ZIP">Get both projects</a></div>
     <section class="notes">
-      <article><h2>Three views of one kite</h2><p>The orange marker is the latest state the client has heard about. The server has already flown farther. The client predicts the current position from its own inputs, so steering can respond before a reply arrives.</p>
-      <p>Press <strong>Hold replies</strong>. After 90 unconfirmed commands the queue refuses new input. Release replies to accept the newest state. Old replies cannot undo the correction. With the canvas focused, use the arrow keys to set a target. Press Escape to return to automatic flight.</p></article>
-      <article><h2>One checkpoint</h2><p>Each input takes 18 bytes. Each reply takes 26 bytes. The client reserves 1,774 bytes for 90 pending packets and one rollback checkpoint. That figure excludes both WebAssembly instances, the artificial delivery queue and the drawing code.</p>
-      <p>Each instance runs the same compiled Veyra module. The client applies the server snapshot and replays inputs beyond its sequence number. Position error is the distance between the predictions and authority divided by the unit square’s diagonal. Timing here is simulated. Try <a href="../d/link/index.html">Wire Room</a> to measure actual transports.</p></article>
+      <article><h2 data-ru="Один змей и три позиции">Three views of one kite</h2><p data-ru="Оранжевая метка — последнее подтверждение от сервера. Он мог уже уйти вперёд или остановиться в ожидании пропущенной команды. Клиент рассчитывает движение заранее, поэтому змей поворачивает сразу.">The orange marker is the latest state the client has heard about. The server can be ahead of that marker or waiting for a missing input. The client predicts the current position from its own inputs, so steering can respond before a reply arrives.</p>
+      <p data-ru="Нажми «Задержать ответы». Если 90 команд ждут ответа, очередь перестаёт принимать новые. Пропущенная команда останавливает расчёт на сервере до повтора. Отпусти ответы, чтобы принять последнее состояние. Старые ответы уже не изменят путь. Выбери карту и управляй стрелками. Escape возвращает автоматический полёт.">Press Hold replies. After 90 unconfirmed commands the queue refuses new input. A missing command blocks the server until its saved bytes are retransmitted. Release replies to accept the newest state. Old replies cannot undo the correction. With the canvas focused, use the arrow keys to set a target. Press Escape to return to automatic flight.</p></article>
+      <article><h2 data-ru="Что занимает память">One checkpoint</h2><p data-ru="Команда занимает 18 байт, ответ — 26 байт. Клиент выделяет 1 774 байта под 90 команд в очереди и одну контрольную точку для отката. Отдельно нужна память для двух экземпляров WebAssembly, имитации доставки и рисования.">Each input takes 18 bytes. Each reply takes 26 bytes. The client reserves 1,774 bytes for 90 pending packets and one rollback checkpoint. That figure excludes both WebAssembly instances, the artificial delivery queue and the drawing code.</p>
+      <p><span data-ru="В обеих копиях работает один модуль Veyra. Клиент восстанавливает состояние с сервера и повторяет более поздние команды. Ошибка позиции — расстояние от прогноза до позиции сервера в долях диагонали единичного квадрата. Время передачи в этом примере задано искусственно. Измерить реальную задержку можно в приложении ">Each instance runs the same compiled Veyra module. The client applies the server snapshot and replays inputs beyond its sequence number. Position error is the distance between the predictions and authority divided by the unit square’s diagonal. Timing here is simulated. Measure actual transports in </span><a href="../d/link/index.html" data-transport data-ru="Линия связи">Wire Room</a>.</p></article>
     </section>
     <div class="snippet"><div class="snippet-top"><span>JavaScript · client</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {prediction} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/net'</span>
 
@@ -232,26 +659,26 @@
 <span class="lit-call">if</span> (bytes) <span class="lit-call">sendToServer</span>(bytes)
 <span class="lit-comment">// On receipt of a validated server response</span>
 <span class="lit-keyword">const</span> result = client.<span class="lit-call">receive</span>(replyBytes)</code></pre></div>
-    <details><summary>Read the flight rules and packet layout</summary><div class="snippet"><div class="snippet-top"><span>Veyra source · prediction.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Authoritative snapshots contain all four variables that affect the next tick.</span>
-<span class="lit-keyword" data-v="packet">packet</span> Keys[<span class="lit-value">42</span>] { seq: <span class="lit-type" data-v="int">int</span>, ax: <span class="lit-type" data-v="real">real</span>, ay: <span class="lit-type" data-v="real">real</span> }
-<span class="lit-keyword" data-v="packet">packet</span> Frame[<span class="lit-value">43</span>] { seq: <span class="lit-type" data-v="int">int</span>, px: <span class="lit-type" data-v="real">real</span>, py: <span class="lit-type" data-v="real">real</span>, dx: <span class="lit-type" data-v="real">real</span>, dy: <span class="lit-type" data-v="real">real</span> }
+    <details><summary data-ru="Правила полёта и устройство пакета">Read the flight rules and packet layout</summary><div class="snippet"><div class="snippet-top"><span>Veyra source · prediction.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// Authoritative snapshots contain all four variables that affect the next tick.</span>
+<span class="lit-keyword" data-v="packet" data-context="Keys · 3 fields">packet</span> <span data-v="packet" data-context="Keys · 3 fields">Keys</span>[<span class="lit-value">42</span>] { <span data-v="packet.field" data-context="Keys.seq · int">seq</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="packet.field" data-context="Keys.ax · real">ax</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="packet.field" data-context="Keys.ay · real">ay</span>: <span class="lit-type" data-v="real">real</span> }
+<span class="lit-keyword" data-v="packet" data-context="Frame · 5 fields">packet</span> <span data-v="packet" data-context="Frame · 5 fields">Frame</span>[<span class="lit-value">43</span>] { <span data-v="packet.field" data-context="Frame.seq · int">seq</span>: <span class="lit-type" data-v="int">int</span>, <span data-v="packet.field" data-context="Frame.px · real">px</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="packet.field" data-context="Frame.py · real">py</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="packet.field" data-context="Frame.dx · real">dx</span>: <span class="lit-type" data-v="real">real</span>, <span data-v="packet.field" data-context="Frame.dy · real">dy</span>: <span class="lit-type" data-v="real">real</span> }
 
-<span class="lit-keyword" data-v="state">state</span> x = <span class="lit-value">0.39</span>
-<span class="lit-keyword" data-v="state">state</span> y = <span class="lit-value">0.48</span>
-<span class="lit-keyword" data-v="state">state</span> vx = <span class="lit-value">0.0</span>
-<span class="lit-keyword" data-v="state">state</span> vy = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="x">state</span> <span data-v="state" data-context="x">x</span> = <span class="lit-value">0.39</span>
+<span class="lit-keyword" data-v="state" data-context="y">state</span> <span data-v="state" data-context="y">y</span> = <span class="lit-value">0.48</span>
+<span class="lit-keyword" data-v="state" data-context="vx">state</span> <span data-v="state" data-context="vx">vx</span> = <span class="lit-value">0.0</span>
+<span class="lit-keyword" data-v="state" data-context="vy">state</span> <span data-v="state" data-context="vy">vy</span> = <span class="lit-value">0.0</span>
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="step(ax: real, ay: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="step(ax: real, ay: real) → void">step</span>(ax: <span class="lit-type" data-v="real">real</span>, ay: <span class="lit-type" data-v="real">real</span>) {
     <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="abs">abs</span>(ax) &lt;= <span class="lit-value">1.0</span> &amp;&amp; <span class="lit-call" data-v="abs">abs</span>(ay) &lt;= <span class="lit-value">1.0</span>
-    vx = <span class="lit-call" data-v="clamp">clamp</span>(vx * <span class="lit-value">0.946</span> + ax * <span class="lit-value">0.00072</span>, -<span class="lit-value">0.02</span>, <span class="lit-value">0.02</span>)
-    vy = <span class="lit-call" data-v="clamp">clamp</span>(vy * <span class="lit-value">0.946</span> + ay * <span class="lit-value">0.00072</span>, -<span class="lit-value">0.02</span>, <span class="lit-value">0.02</span>)
-    x = <span class="lit-call" data-v="clamp">clamp</span>(x + vx, <span class="lit-value">0.045</span>, <span class="lit-value">0.955</span>)
-    y = <span class="lit-call" data-v="clamp">clamp</span>(y + vy, <span class="lit-value">0.075</span>, <span class="lit-value">0.925</span>)
-    <span class="lit-keyword" data-v="if">if</span> x == <span class="lit-value">0.045</span> || x == <span class="lit-value">0.955</span> {
-        vx = -vx * <span class="lit-value">0.4</span>
+    <span data-v="state" data-context="vx">vx</span> = <span class="lit-call" data-v="clamp">clamp</span>(<span data-v="state" data-context="vx">vx</span> * <span class="lit-value">0.946</span> + ax * <span class="lit-value">0.00072</span>, -<span class="lit-value">0.02</span>, <span class="lit-value">0.02</span>)
+    <span data-v="state" data-context="vy">vy</span> = <span class="lit-call" data-v="clamp">clamp</span>(<span data-v="state" data-context="vy">vy</span> * <span class="lit-value">0.946</span> + ay * <span class="lit-value">0.00072</span>, -<span class="lit-value">0.02</span>, <span class="lit-value">0.02</span>)
+    <span data-v="state" data-context="x">x</span> = <span class="lit-call" data-v="clamp">clamp</span>(<span data-v="state" data-context="x">x</span> + <span data-v="state" data-context="vx">vx</span>, <span class="lit-value">0.045</span>, <span class="lit-value">0.955</span>)
+    <span data-v="state" data-context="y">y</span> = <span class="lit-call" data-v="clamp">clamp</span>(<span data-v="state" data-context="y">y</span> + <span data-v="state" data-context="vy">vy</span>, <span class="lit-value">0.075</span>, <span class="lit-value">0.925</span>)
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="x">x</span> == <span class="lit-value">0.045</span> || <span data-v="state" data-context="x">x</span> == <span class="lit-value">0.955</span> {
+        <span data-v="state" data-context="vx">vx</span> = -<span data-v="state" data-context="vx">vx</span> * <span class="lit-value">0.4</span>
     }
-    <span class="lit-keyword" data-v="if">if</span> y == <span class="lit-value">0.075</span> || y == <span class="lit-value">0.925</span> {
-        vy = -vy * <span class="lit-value">0.4</span>
+    <span class="lit-keyword" data-v="if">if</span> <span data-v="state" data-context="y">y</span> == <span class="lit-value">0.075</span> || <span data-v="state" data-context="y">y</span> == <span class="lit-value">0.925</span> {
+        <span data-v="state" data-context="vy">vy</span> = -<span data-v="state" data-context="vy">vy</span> * <span class="lit-value">0.4</span>
     }
 }
 
@@ -259,38 +686,39 @@
     <span class="lit-keyword" data-v="assert">assert</span> px &gt;= <span class="lit-value">0.045</span> &amp;&amp; px &lt;= <span class="lit-value">0.955</span>
     <span class="lit-keyword" data-v="assert">assert</span> py &gt;= <span class="lit-value">0.075</span> &amp;&amp; py &lt;= <span class="lit-value">0.925</span>
     <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="abs">abs</span>(dx) &lt;= <span class="lit-value">0.02</span> &amp;&amp; <span class="lit-call" data-v="abs">abs</span>(dy) &lt;= <span class="lit-value">0.02</span>
-    x = px
-    y = py
-    vx = dx
-    vy = dy
+    <span data-v="state" data-context="x">x</span> = px
+    <span data-v="state" data-context="y">y</span> = py
+    <span data-v="state" data-context="vx">vx</span> = dx
+    <span data-v="state" data-context="vy">vy</span> = dy
 }
 
 <span class="lit-comment">// Only the authority knows about a gust when it happens.</span>
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="gust() → void">fn</span> <span class="lit-call" data-v="fn" data-context="gust() → void">gust</span>() {
-    vx = x &lt; <span class="lit-value">0.5</span> ? <span class="lit-value">0.019</span> : -<span class="lit-value">0.019</span>
-    vy = y &lt; <span class="lit-value">0.5</span> ? <span class="lit-value">0.014</span> : -<span class="lit-value">0.014</span>
+    <span data-v="state" data-context="vx">vx</span> = <span data-v="state" data-context="x">x</span> &lt; <span class="lit-value">0.5</span> ? <span class="lit-value">0.019</span> : -<span class="lit-value">0.019</span>
+    <span data-v="state" data-context="vy">vy</span> = <span data-v="state" data-context="y">y</span> &lt; <span class="lit-value">0.5</span> ? <span class="lit-value">0.014</span> : -<span class="lit-value">0.014</span>
 }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → real">fn</span> <span class="lit-call" data-v="fn" data-context="main() → real">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="real">real</span> {
     <span class="lit-keyword" data-v="repeat">repeat</span> <span class="lit-value">30</span> {
         <span class="lit-call" data-v="fn" data-context="step(ax: real, ay: real) → void">step</span>(<span class="lit-value">0.5</span>, <span class="lit-value">0.0</span>)
     }
-    <span class="lit-keyword" data-v="return">return</span> x
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="state" data-context="x">x</span>
 }
 
 <span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;one packet survives the wire&quot;</span> {
-    <span class="lit-keyword" data-v="let">let</span> n = Keys.<span class="lit-call" data-v="packet.pack">pack</span>(<span class="lit-value">97</span>, <span class="lit-value">0.5</span>, -<span class="lit-value">0.25</span>)
-    <span class="lit-keyword" data-v="assert">assert</span> Keys.<span class="lit-call" data-v="packet.unpack">unpack</span>(n)
-    <span class="lit-call" data-v="fn" data-context="step(ax: real, ay: real) → void">step</span>(Keys.ax, Keys.ay)
-    <span class="lit-keyword" data-v="assert">assert</span> vx &gt; <span class="lit-value">0.0</span> &amp;&amp; vy &lt; <span class="lit-value">0.0</span>
+    <span class="lit-keyword" data-v="let">let</span> n = <span data-v="packet" data-context="Keys · 3 fields">Keys</span>.<span class="lit-call" data-v="packet.pack" data-context="Keys · 3 fields">pack</span>(<span class="lit-value">97</span>, <span class="lit-value">0.5</span>, -<span class="lit-value">0.25</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="packet" data-context="Keys · 3 fields">Keys</span>.<span class="lit-call" data-v="packet.unpack" data-context="Keys · 3 fields">unpack</span>(n)
+    <span class="lit-call" data-v="fn" data-context="step(ax: real, ay: real) → void">step</span>(<span data-v="packet" data-context="Keys · 3 fields">Keys</span>.<span data-v="packet.field" data-context="Keys.ax · real">ax</span>, <span data-v="packet" data-context="Keys · 3 fields">Keys</span>.<span data-v="packet.field" data-context="Keys.ay · real">ay</span>)
+    <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="vx">vx</span> &gt; <span class="lit-value">0.0</span> &amp;&amp; <span data-v="state" data-context="vy">vy</span> &lt; <span class="lit-value">0.0</span>
 }</code></pre></div></details>
-    <p><a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/packages/net/prediction.mjs">Replay implementation</a> · <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/tests/prediction.test.mjs">Tests</a></p>
+    <p><a href="https://github.com/veyra-lang/labs/blob/main/packages/net/prediction.mjs" data-ru="Код повтора">Replay implementation</a> · <a href="https://github.com/veyra-lang/labs/blob/main/tests/prediction.test.mjs" data-ru="Тесты">Tests</a></p>
   </section></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
-<script src="../assets/site.js"></script><script>(()=>{var We=new Set("= += -= *= /= %= |= &= ^= <<= >>= >>>=".split(" ")),De=new Set("if else unless match true false fn pub const state buffer mask field let var repeat each for in while break continue return guard net tensor kernel world test assert packet".split(" "));var Te=new Map(Object.entries({sin:1,cos:1,tan:1,tanh:1,asin:1,acos:1,atan:1,atan2:2,pow:2,exp:1,log:1,log2:1,log10:1})),Ie=new Map(Object.entries({sqrt:1,floor:1,ceil:1,trunc:1,round:1,fract:1,mix:3,sat:1,smooth:1})),Ue=new Map(Object.entries({abs:1,min:2,max:2,clamp:3,sqr:1})),Ne=new Set(["popcnt","clz","ctz"]),Be=new Set(["real","double","bool","int"]),Ze=new Set([...Te.keys(),...Ie.keys(),...Ue.keys(),...Ne,...Be,"count","memory","dot","floatBits","fromBits"]);function Y(e,t){let i=e.manifest?.packets?.find(c=>c.name===t);if(!i)throw Error("Unknown Veyra packet "+t);let r=e.arrays[t+"_bytes"];function a(c,u){let d=i.fields.map(({name:h,ty:m})=>{let o=c[h];if(m==="bool"?typeof o!="boolean":m==="real"?typeof o!="number"||!Number.isFinite(Math.fround(o)):!Number.isInteger(o)||(m==="byte"?o<0||o>255:o<-2147483648||o>2147483647))throw TypeError("Invalid "+m+" for "+h);return o});if(!e.call(t+"_pack",...d))throw Error("Packet rejected");if(!u)return r.slice();if(!(u instanceof Uint8Array)||u.length!==i.nbytes)throw RangeError("Wrong output buffer length");return u.set(r),u}function y(c){if(c instanceof ArrayBuffer&&(c=new Uint8Array(c)),!(c instanceof Uint8Array)||c.length!==i.nbytes)throw RangeError("Wrong packet length");if(r.set(c),!e.call(t+"_unpack",r.length))throw Error("Invalid packet");let u={};for(let d of i.fields){let h=e.exports[t+"_"+d.name].value;u[d.name]=d.ty==="bool"?!!h:h}return u}return{spec:i,pack:a,unpack:y}}var nt=new TextEncoder;var dt=new TextEncoder;var yt=new Set("width height depth side chunks chunkX chunkY chunkZ dirty solid hitX hitY hitZ nx ny nz distance faces filled cells".split(" ")),bt=new Set("inside index get set chunkId markAll rebuild fill replace ball line count top overlaps neighbors pick mesh noise".split(" "));var Dt=new TextEncoder;var Oe=e=>Number.isFinite(e)?e:String(e),le=(e,t)=>t==="bool"?!!e:Oe(e),G=class extends WebAssembly.RuntimeError{constructor(t,i,r){super(r),this.name="VeyraFault",Object.assign(this,t,i)}toString(){return this.excerpt?`${this.file}:${this.line}:${this.column}  ${this.code}  ${this.message}
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(()=>{var gA=class extends TypeError{};function vA(A,B,Q,E){for(let I=0;I<B.length;I++){let C=B[I];if(C!==void 0&&typeof C!="number"&&typeof C!="boolean")throw new gA("Expected a number or boolean for argument "+(I+1)+" of "+A+".")}if(!Q){if(B.length!==E||B.includes(void 0)){let I=B.length===E?B.filter(C=>C!==void 0).length:B.length;throw new gA("Expected "+E+" explicit argument"+(E===1?"":"s")+" for "+A+", received "+I+". To retain defaults, use veyrac build --metadata or veyra build without --strip.")}return}if(B.length>Q.params.length)throw new gA("Too many arguments.");for(let I=0;I<Q.params.length;I++){let C=Q.params[I];if(B[I]===void 0){if(C.default===void 0)throw new gA("Missing argument "+C.name+".");B[I]=C.default}}}var hB=new Set("= += -= *= /= %= |= &= ^= <<= >>= >>>=".split(" ")),NB=new Set("if else unless match true false fn pub const state rng big buffer mask field let var repeat each for in while break continue return guard net tensor kernel world volume test assert packet".split(" "));function RA(A,B){let Q=A.manifest?.packets?.find(C=>C.name===B);if(!Q)throw Error("Unknown Veyra packet "+B);function E(C,s){let L=Q.fields.map(({name:M,ty:i})=>{let U=C[M];if(i==="bool"?typeof U!="boolean":i==="real"?typeof U!="number"||!Number.isFinite(Math.fround(U)):!Number.isInteger(U)||(i==="byte"?U<0||U>255:U<-2147483648||U>2147483647))throw TypeError("Invalid "+i+" for "+M);return U});if(!A.call(B+"_pack",...L))throw Error("Packet rejected");let y=A.arrays[B+"_bytes"];if(!s)return y.slice();if(!(s instanceof Uint8Array)||s.length!==Q.nbytes)throw RangeError("Wrong output buffer length");return s.set(y),s}function I(C){let s=A.arrays[B+"_bytes"];if(C instanceof ArrayBuffer&&(C=new Uint8Array(C)),!(C instanceof Uint8Array)||C.length!==Q.nbytes)throw RangeError("Wrong packet length");if(s.set(C),!A.call(B+"_unpack",s.length))throw Error("Invalid packet");let L={};for(let y of Q.fields){let M=A.exports[B+"_"+y.name].value;L[y.name]=y.ty==="bool"?!!M:M}return L}return{spec:Q,pack:E,unpack:I}}var OB=new TextEncoder;var yB=A=>Number.isFinite(A)?A:String(A),kA=(A,B)=>B==="bool"?!!A:yB(A),z=class extends WebAssembly.RuntimeError{constructor(B,Q,E){super(E),this.name="VeyraFault",Object.assign(this,B,Q)}toString(){return this.excerpt?`${this.file}:${this.line}:${this.column}  ${this.code}  ${this.message}
 ${this.excerpt}
-${" ".repeat(Math.max(0,Math.min(320,this.column-1)))}^`:`${this.file}:${this.line}:${this.column}  ${this.code}  ${this.message}`}};function be({sites:e,files:t,lines:i}){let r=0,a=0,y=1/0,c=0,u,d,h=[],m=[],o;function k(p){let s=e[p];return{code:s.code,file:t[s.source],line:s.line,column:s.column,fn:s.fn,excerpt:i[s.source][s.line]}}function w({trace:p=0,step:s,line:b,file:v,skip:I=0,coverage:U=!1}={}){if(o=U?new Float64Array(e.length):void 0,!Number.isInteger(p)||p<0||p>1e4)throw RangeError("Keep between 0 and 10000 trace events.");for(let l of[s,b])if(l!=null&&(!Number.isSafeInteger(l)||l<1))throw RangeError("Lines and steps start at one.");r=0,a=p,y=s??1/0,c=I,u=b,d=v,h.length=0,m.length=0}function j(){if(!o)return[];let p=[];for(let s=0;s<e.length;s++){let b=e[s];if(b.code!=="V0000"||b.fn.startsWith("$")||b.generated)continue;let{file:v,line:I,column:U,fn:l}=k(s);p.push({id:s,file:v,line:I,column:U,fn:l,hits:o[s]})}return p}function T(){let p=m.length;return Array.from({length:p},(s,b)=>({step:r-p+b+1,...k(m[(r-p+b)%p])}))}return{watch:w,history:T,coverage:j,get steps(){return r},hooks:{step(p){let s=e[p];return o&&o[p]++,a&&(m[r%a]=p),r++,+(r===y||r>c&&u===s.line&&(!d||d===t[s.source]))},value(p){h.push(p)},trap(p,s,b){let v=e[p],I=k(p),U=Object.fromEntries(v.visible.map(([_,M],E)=>[_,le(h[E],M)]));h.length=0;let l={step:r,locals:U},f;switch(v.code){case"V3001":l.index=s,l.length=b,l.buffer=v.buffer,f=`Index ${s} is out of bounds for ${v.buffer} (length ${b}).`;break;case"V3002":l.left=s,l.right=b,l.operator=v.op,f=b===0?"Integer division or remainder by zero.":"Signed integer division overflow.";break;case"V3003":f="Assertion failed.",v.op&&(l.actual=le(s,v.ty),l.expected=le(b,v.ty),l.operator=v.op,f=`Assertion failed. Expected ${l.actual} ${v.op} ${l.expected}.`);break;case"V3004":f="Execution budget exhausted.";break;case"V3005":{let{name:_,operation:M,issue:E,capacity:S}=v.collection;l.collection=_,l.operation=M,l.capacity=S,E==="index"?(l.index=s,v.op==="<"&&(l.length=b),f=s<0?"Negative index "+s+" for "+_+".":"Index "+s+" is outside "+_+" (length "+b+")."):E==="empty"?f="Cannot call "+M+" on empty "+_+".":f=_+"."+M+" exceeds capacity "+S+".";break}default:f="Paused before statement."}throw new G(I,l,f)}}}}var Ht=new TextEncoder;var tn=new Set("if unless guard while repeat return match assert in else".split(" "));var H=class{constructor(t,{steps:i=960,maxBytes:r=16*1024*1024}={}){if(!t.manifest)throw Error("Timeline needs the veyra metadata section");if(!Number.isSafeInteger(i)||i<1||!Number.isSafeInteger(r)||r<1)throw RangeError("Bad history size");this.vm=t;let a=t.manifest.arrays.reduce((y,c)=>Math.max(y,c.offset+c.bytes),0);if(this.memory=a?new Uint8Array(t.exports.memory.buffer,0,a):null,this.globals=t.manifest.globals.filter(y=>y.name!=="$fuel").map(y=>t.exports[y.name]),this.width=a+8*this.globals.length,!this.width||this.width>r)throw RangeError("History cannot fit even one state");this.capacity=Math.min(i,Math.floor(r/this.width)),this.data=new Uint8Array(a*this.capacity),this.values=new Float64Array(this.globals.length*this.capacity),this.clear()}clear(){this.cursor=0,this.length=0}save(){let t=this.globals.length;for(let i=0;i<t;i++)this.values[this.cursor*t+i]=this.globals[i].value;this.memory&&this.data.set(this.memory,this.cursor*this.memory.length),this.cursor=(this.cursor+1)%this.capacity,this.length=Math.min(this.length+1,this.capacity)}rewind(t=1){if(!Number.isSafeInteger(t)||t<1)throw RangeError("Expected positive integer step count");if(!this.length)return 0;let i=Math.min(this.length,t),r=this.globals.length;this.cursor=(this.cursor+this.capacity-i)%this.capacity,this.length-=i;for(let a=0;a<r;a++)this.globals[a].value=this.values[this.cursor*r+a];if(this.memory){let a=this.cursor*this.memory.length;this.memory.set(this.data.subarray(a,a+this.memory.length))}return i}};var Pe={int:Int32Array,bool:Int32Array,real:Float32Array,double:Float64Array},Ln=Uint8Array.of(0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,9,1,7,0,65,0,253,15,26,11);function Ce(e){let t=WebAssembly.Module.customSections(e,"veyra")[0];if(!t)return null;let i=JSON.parse(new TextDecoder().decode(t));for(let r of i?.functions??[])for(let a of r.params??[])(a.type==="real"||a.type==="double")&&["-0","NaN","Infinity","-Infinity"].includes(a.default)&&(a.default=Number(a.default));return i}function ne(e,t={math:Math}){let i=e instanceof WebAssembly.Module?e:new WebAssembly.Module(e.bytes??e),r=e.manifest||Ce(i),a=r?.debug?be(r.debug):null,y=new WebAssembly.Instance(i,a?{...t,debug:a.hooks}:t),c=y.exports,u=Object.create(null);for(let o of r?.arrays??[]){let k=o.kind==="mask",w=k?Uint32Array:o.storage==="byte"?Uint8Array:Pe[o.ty];u[o.name]=new w(c.memory.buffer,o.offset,k?Math.ceil(o.size/32):o.size)}let d=c.$collectionFault;function h(o,k){if(!d)return c[o](...k);d.value=0;try{return c[o](...k)}catch(w){let j=r?.collectionFaults?.[d.value-1];if(d.value=0,!j||!(w instanceof WebAssembly.RuntimeError))throw w;let{file:T,line:p,column:s,operation:b,capacity:v,issue:I}=j,U=j.name+"."+b,l=I==="index"?"Index outside the current length of "+j.name+".":I==="empty"?U+" cannot read an empty collection.":U+" exceeds capacity "+v+".";throw new G({file:T,line:p,column:s,fn:o,code:"V3005",excerpt:""},{step:0,locals:{},collection:j.name,operation:b,capacity:v},l)}}function m(o,...k){if(typeof c[o]!="function")throw Error(`No exported function named ${o}.`);let w=r?.functions.find(T=>T.name===o);if(w){if(k.length>w.params.length)throw Error("Too many arguments.");for(let[T,p]of w.params.entries())if(k[T]===void 0){if(p.default===void 0)throw Error(`Missing argument ${p.name}.`);k[T]=p.default}}let j=h(o,k);return w?.result==="bool"?!!j:j}return{module:i,instance:y,manifest:r,exports:c,arrays:u,call:m,...a?{inspector:a}:null}}function ge(e,{input:t,snapshot:i,step:r="step",apply:a="anchor",sequence:y="seq",capacity:c=128,maxBytes:u=1<<20,start:d=0}={}){if(!Number.isSafeInteger(c)||c<1||c>65536)throw RangeError("Expected 1 to 65536 pending inputs");if(!Number.isInteger(d)||d<-2147483648||d>2147483647)throw RangeError("Expected a signed initial sequence");if(!Number.isSafeInteger(u)||u<1)throw RangeError("Expected a positive history budget");if(!e.manifest||!t||!i||t===i)throw TypeError("Use distinct input and snapshot packets in one Veyra module");function h(f,_){let M=Y(e,f),E=new Map(M.spec.fields.map(A=>[A.name,A.ty==="byte"?"int":A.ty]));if(M.spec.fields.find(A=>A.name===y)?.ty!=="int")throw TypeError("Expected an int sequence field in "+f);let S=e.manifest.functions.find(A=>A.name===_);if(!S||S.result!=="void")throw TypeError("Expected a public void function named "+_);let F=S.params.map(A=>{if(E.get(A.name)!==A.type)throw TypeError("Expected matching "+_+" parameter "+A.name+": "+A.type);return E.delete(A.name),A.name});if(E.delete(y),E.size)throw TypeError("Unconsumed "+f+" field "+E.keys().next().value);let D=e.exports[_];return{codec:M,run(A){D(...F.map(B=>A[B]))}}}let m=h(t,r),o=h(i,a),k=m.codec.spec.nbytes,w=c*k;if(w>=u)throw RangeError("Pending inputs exceed the history budget");let j=new H(e,{steps:1,maxBytes:u-w}),T=new Uint8Array(w),p=0,s=0,b=d-1|0,v=!1,I=f=>{let _=(p+f)%c*k;return T.subarray(_,_+k)};function U(f){if(v)throw Error("A prediction operation is already in progress");v=!0;try{j.save();try{return f()}catch(_){throw j.rewind(),_}}finally{v=!1}}function l(f,_){return U(()=>{let M=o.codec.unpack(f),E=M[y],S=E-b>>>0;if(!_&&(!S||S>=2147483648||S>s))return j.rewind(),{status:S>s&&S<2147483648?"future":"stale",sequence:E,replayed:0};o.run(M);let F=_?s:S;for(let D=F;D<s;D++)m.run(m.codec.unpack(I(D)));return b=E,p=(p+F)%c,s-=F,{status:_?"resynced":"applied",sequence:E,replayed:s}})}return{capacity:c,bytes:w+j.width,get pending(){return s},get confirmed(){return b},get next(){return b+s+1|0},push(f){return s===c?null:U(()=>{let _=b+s+1|0,M=Object.create(null);for(let F of m.codec.spec.fields)M[F.name]=F.name===y?_:f[F.name];let E=I(s);m.codec.pack(M,E),m.run(m.codec.unpack(E));let S=E.slice();return s++,S})},pendingAt(f){if(!Number.isInteger(f)||f<0||f>=s)throw RangeError("Missing pending input");return I(f).slice()},receive(f){return l(f,!1)},resync(f){return l(f,!0)}}}function xe(e){let t=new WebAssembly.Module(e),i=ne(t),r=ne(t),a=ge(i,{input:"Keys",snapshot:"Frame",capacity:90,maxBytes:2048}),y=Y(r,"Keys"),c=Y(r,"Frame"),u=l=>[l.exports.x.value,l.exports.y.value,l.exports.vx.value,l.exports.vy.value],d=[],h=0,m=null,o=0,k=0,w=0,j=24,T=!1,p=!0,s=!1,b=()=>Math.hypot(i.exports.x.value-r.exports.x.value,i.exports.y.value-r.exports.y.value);function v(l){let f=c.unpack(l),_=b(),M=a.receive(l);if(M.status==="stale"){k++;return}if(M.status!=="applied")throw Error("The model accepted a future state");m=[f.px,f.py,f.dx,f.dy],_>1e-6&&b()<1e-6&&(o=M.replayed,w++)}function I(l){if(h++,!T)for(let B=0;B<d.length;)d[B].at<=h?v(d.splice(B,1)[0].raw):B++;let[f,_,M,E]=u(i),[S,F]=l||[.5+.34*Math.sin(h/88),.51+.27*Math.sin(h/44+.52)],D=B=>Math.min(1,Math.max(-1,B)),A=a.push({ax:D((S-f)*7-M*91),ay:D((F-_)*6-E*87)});if(A){let B=y.unpack(A);r.call("step",B.ax,B.ay),s&&(r.call("gust"),s=!1);let[Me,Ee,je,Ae]=u(r),he=c.pack({seq:B.seq,px:Me,py:Ee,dx:je,dy:Ae}),ye=p&&h%11===5?9:0;!T&&j+ye===0?v(he):d.push({raw:he,at:h+j+ye})}return U()}function U(){return{client:u(i),server:u(r),confirmed:m,tick:h,replays:o,corrections:w,stale:k,gap:b(),held:T,delay:j,jitter:p,pending:a.pending,limit:a.capacity,bytes:a.bytes}}return{advance:I,read:U,gust(){s=!0},delay(l){j=l},jitter(l){p=l},hold(l){if(T=l,!l&&d.length){for(let f of d.reverse())v(f.raw);d.length=0}}}}var V=e=>document.getElementById(e),N=V("flight"),n=N.getContext("2d",{alpha:!1}),ae=document.createElement("canvas"),g=ae.getContext("2d"),de=matchMedia("(prefers-reduced-motion: reduce)"),Re=Uint8Array.from(atob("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ZHMiOltdLCJjb21wdXRlIjpbXSwibmV0d29ya3MiOltdLCJrZXJuZWxzIjpbXSwibWVtb3J5Ijo2NTUzNiwiYXJyYXlzIjpbeyJuYW1lIjoiS2V5c19ieXRlcyIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjE4LCJvZmZzZXQiOjAsImJ5dGVzIjoxOCwic3RvcmFnZSI6ImJ5dGUifSx7Im5hbWUiOiJGcmFtZV9ieXRlcyIsInR5IjoiaW50Iiwia2luZCI6ImJ1ZmZlciIsInNpemUiOjI2LCJvZmZzZXQiOjMyLCJieXRlcyI6MjYsInN0b3JhZ2UiOiJieXRlIn1dLCJnbG9iYWxzIjpbeyJuYW1lIjoiS2V5c19zZXEiLCJ0eSI6ImludCJ9LHsibmFtZSI6IktleXNfYXgiLCJ0eSI6InJlYWwifSx7Im5hbWUiOiJLZXlzX2F5IiwidHkiOiJyZWFsIn0seyJuYW1lIjoiRnJhbWVfc2VxIiwidHkiOiJpbnQifSx7Im5hbWUiOiJGcmFtZV9weCIsInR5IjoicmVhbCJ9LHsibmFtZSI6IkZyYW1lX3B5IiwidHkiOiJyZWFsIn0seyJuYW1lIjoiRnJhbWVfZHgiLCJ0eSI6InJlYWwifSx7Im5hbWUiOiJGcmFtZV9keSIsInR5IjoicmVhbCJ9LHsibmFtZSI6IngiLCJ0eSI6InJlYWwifSx7Im5hbWUiOiJ5IiwidHkiOiJyZWFsIn0seyJuYW1lIjoidngiLCJ0eSI6InJlYWwifSx7Im5hbWUiOiJ2eSIsInR5IjoicmVhbCJ9XSwiZnVuY3Rpb25zIjpbeyJuYW1lIjoiS2V5c19wYWNrIiwicmVzdWx0IjoiaW50IiwicGFyYW1zIjpbeyJuYW1lIjoiYXJnMCIsInR5cGUiOiJpbnQifSx7Im5hbWUiOiJhcmcxIiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJhcmcyIiwidHlwZSI6InJlYWwifV19LHsibmFtZSI6IktleXNfdW5wYWNrIiwicmVzdWx0IjoiYm9vbCIsInBhcmFtcyI6W3sibmFtZSI6Im4iLCJ0eXBlIjoiaW50In1dfSx7Im5hbWUiOiJGcmFtZV9wYWNrIiwicmVzdWx0IjoiaW50IiwicGFyYW1zIjpbeyJuYW1lIjoiYXJnMCIsInR5cGUiOiJpbnQifSx7Im5hbWUiOiJhcmcxIiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJhcmcyIiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJhcmczIiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJhcmc0IiwidHlwZSI6InJlYWwifV19LHsibmFtZSI6IkZyYW1lX3VucGFjayIsInJlc3VsdCI6ImJvb2wiLCJwYXJhbXMiOlt7Im5hbWUiOiJuIiwidHlwZSI6ImludCJ9XX0seyJuYW1lIjoic3RlcCIsInJlc3VsdCI6InZvaWQiLCJwYXJhbXMiOlt7Im5hbWUiOiJheCIsInR5cGUiOiJyZWFsIn0seyJuYW1lIjoiYXkiLCJ0eXBlIjoicmVhbCJ9XX0seyJuYW1lIjoiYW5jaG9yIiwicmVzdWx0Ijoidm9pZCIsInBhcmFtcyI6W3sibmFtZSI6InB4IiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJweSIsInR5cGUiOiJyZWFsIn0seyJuYW1lIjoiZHgiLCJ0eXBlIjoicmVhbCJ9LHsibmFtZSI6ImR5IiwidHlwZSI6InJlYWwifV19LHsibmFtZSI6Imd1c3QiLCJyZXN1bHQiOiJ2b2lkIiwicGFyYW1zIjpbXX0seyJuYW1lIjoibWFpbiIsInJlc3VsdCI6InJlYWwiLCJwYXJhbXMiOltdfV0sImltcG9ydHMiOltdLCJvcHRpbWl6YXRpb25zIjpbXX0="),e=>e.charCodeAt(0)),ce="#dcff63",fe="#ff965c",ie="#f6faf3",pe=e=>Math.max(0,Math.min(1,e)),ke=1/60,W,z,L=de.matches,x,$,Q,O=null,q=[],J=[],ue=0,se=0,ve="",me=!1,Z=0,X=e=>{ve!==e&&(V("note").textContent=e,ve=e)};function R(e,t,i){e.lineWidth=i,e.strokeStyle=t,e.stroke()}function re(e,t,i,r,a,y){g.save(),g.translate(e*x,t*$),g.rotate(a),g.scale(i,r);let c=Math.min($,x*.66);for(let u=0;u<26;u++){let d=(.445-u*.017)*c;g.beginPath();for(let h=0;h<241;h++){let m=h/240*2*Math.PI,o=d*(1+.12*Math.sin(m*4+y)+.065*Math.cos(m*7+y*.2)+.035*Math.sin(m*13+u*.033)),k=Math.cos(m)*o,w=Math.sin(m)*o;h?g.lineTo(k,w):g.moveTo(k,w)}g.closePath(),(u===0||u===4||u===12)&&(g.fillStyle=["#113332","#13403a","#184b41"][u===0?0:u===4?1:2],g.fill()),R(g,u%5===0?"#377063":"#21544c",u%5===0?1:.64)}g.restore()}function we(){x=N.clientWidth,$=N.clientHeight,Q=Math.min(2.5,Math.max(1,devicePixelRatio)),ae.width=N.width=Math.ceil(x*Q),ae.height=N.height=Math.ceil($*Q);for(let e of[g,n])e.setTransform(Q,0,0,Q,0,0);g.fillStyle="#0d2525",g.fillRect(0,0,x,$),re(.06,1.04,1.83,.77,-.32,2),re(.68,-.29,1.62,1,.1,3),re(1.09,.92,1.22,.72,-.61,8),re(.04,.04,.62,.32,-.4,1),g.fillStyle="#8cc6b044";for(let e=0;e<x;e+=24)for(let t=12;t<$;t+=24)g.fillRect(e,t,1.3,1.3);g.fillStyle="#a5c4ba",g.font="500 10px Plex, monospace";for(let e=36;e<$-9;e+=72)g.fillText((900-e).toString().padStart(3,"0"),8,e+3);for(let e=28;e<x;e+=12)g.fillRect(e,0,1,(e-28)%72?4:9);g.textAlign="right",g.fillText("N",x-23,26),g.beginPath(),g.moveTo(x-26,32),g.lineTo(x-31,52),g.lineTo(x-26,47),g.lineTo(x-21,52),g.closePath(),g.fill(),P()}function _e(e,t,i=1){let[r,a,y,c]=e;n.save(),n.translate(r*x,a*$),n.rotate(Math.atan2(c*$,y*x)),n.scale(i,i),n.beginPath(),n.moveTo(20,0),n.lineTo(-13,-12),n.lineTo(-8,0),n.lineTo(-13,12),n.closePath(),n.fillStyle=t,n.fill(),R(n,"#0d2525",1),n.beginPath(),n.moveTo(19,0),n.lineTo(-11,10),n.lineTo(-8,0),n.fillStyle="#0c3f395c",n.fill(),n.restore()}function P(){if(!x||!z)return;n.drawImage(ae,0,0,x,$);let{client:e,server:t,confirmed:i,gap:r,tick:a}=z,y=Math.min(1.25,Math.max(.7,x/890));n.lineJoin="round",n.lineCap="round";for(let[d,h]of[[2,fe],[1,ie],[0,ce]]){n.beginPath();let m=!1;for(let o of q){if(!o[d])continue;let[k,w]=o[d];m?n.lineTo(k*x,w*$):(n.moveTo(k*x,w*$),m=!0)}n.setLineDash(d===1?[2,6]:d===2?[5,7]:[]),R(n,h,d===0?2.3:1.55)}n.setLineDash([]),i&&(n.save(),n.translate(x*i[0],$*i[1]),n.rotate(Math.PI/4),n.fillStyle=fe,n.fillRect(-5,-5,10,10),n.restore()),O&&(n.beginPath(),n.arc(O[0]*x,O[1]*$,9,0,Math.PI*2),R(n,ie,1.5),n.beginPath(),n.moveTo(e[0]*x,e[1]*$),n.lineTo(O[0]*x,O[1]*$),n.setLineDash([6,7]),R(n,"#ffffff8a",1),n.setLineDash([])),r>1e-5?(n.beginPath(),n.moveTo(e[0]*x,e[1]*$),n.lineTo(t[0]*x,t[1]*$),R(n,"#fc9449bb",2),_e(t,ie,y)):(n.beginPath(),n.arc(t[0]*x,t[1]*$,25*y,0,Math.PI*2),R(n,ie,1)),_e(e,ce,y),Z>0&&(n.beginPath(),n.arc(e[0]*x,e[1]*$,(1-Z)*57+14,0,Math.PI*2),n.globalAlpha=Z,R(n,ce,2),n.globalAlpha=1);let c=34,u=Math.min(286,x*.45);n.beginPath();for(let[d,h]of J.entries()){let m=c+(d+120-J.length)*u/119,o=$-20-Math.min(1,h*3)*40;d===0?n.moveTo(m,o):n.lineTo(m,o)}R(n,fe,1.65),n.font="500 11px Plex, monospace",n.fillStyle="#c9dbd2",n.textAlign="left",n.fillText("Δ   /   2 s",c,$-7),n.textAlign="right",n.fillText("TICK "+String(a).padStart(5,"0"),x-19,$-14),V("pending").textContent=z.pending+" / "+z.limit,V("error").textContent=(r*100/Math.SQRT2).toFixed(2)+"%",V("replay").textContent=z.replays+" inputs",V("stale").textContent=String(z.stale)}function ee(){z=W.read(),V("hold").setAttribute("aria-pressed",String(z.held)),V("hold").textContent=z.held?"Release replies":"Hold replies",V("pause").textContent=L?"Play":"Pause",V("jitter").checked=z.jitter,V("delay").value=z.delay,V("latency").textContent=Math.round(z.delay*1e3/60)+" ms"}function te(){let e=z;z=W.advance(O);let{gap:t,pending:i,limit:r,client:a,server:y,confirmed:c}=z;q.push([a,y,c]),J.push(t),q.length>230&&q.shift(),J.length>120&&J.shift(),z.corrections>e.corrections&&(Z=1,X("Caught up. Replayed "+z.replays+" unconfirmed inputs. The two positions agree.")),t>1e-6&&e.gap<1e-6&&X("The server felt a gust. The client is still following its old path."),i===r&&X("Input queue full. Release replies to accept the latest state and continue."),Z*=.935}function $e(){W=xe(Re),z=W.read(),O=null,Z=0,se=0,q=[],J=[];for(let e=0;e<148;e++)te();ee(),P(),X("In sync. Press Send a gust to separate the two paths.")}function ze(e){if(ue&&!L){for(se+=Math.max(0,Math.min((e-ue)/1e3,.1));se>=ke;)te(),se-=ke;P()}ue=e,requestAnimationFrame(ze)}V("gust").onclick=()=>{if(z.pending===z.limit){X("Release replies before adding another gust.");return}W.gust(),te(),P(),L&&X("Gust sent. Press Step or Play to see the paths separate.")};V("jitter").onchange=()=>W.jitter(V("jitter").checked);V("delay").oninput=()=>{let e=+V("delay").value;W.delay(e),V("latency").textContent=Math.round(e*1e3/60)+" ms"};V("hold").onclick=()=>{let e=!z.held;W.hold(e),z=W.read(),X(e?"Replies held. Inputs keep filling the queue.":"Latest reply applied. The input queue is ready."),ee(),P()};V("pause").onclick=()=>{L=!L,ee()};V("once").onclick=()=>{L=!0,te(),ee(),P()};V("reset").onclick=$e;function Ve(e){let t=N.getBoundingClientRect();O=[pe((e.clientX-t.left)/t.width),pe((e.clientY-t.top)/t.height)],P()}N.onpointerdown=e=>{me=!0,N.setPointerCapture(e.pointerId),Ve(e)};N.onpointermove=e=>{me&&Ve(e)};N.onpointerup=N.onpointercancel=N.onlostpointercapture=()=>{me=!1,O=null,P()};N.onkeydown=e=>{if(e.key==="Escape"){O=null,P();return}let t={ArrowLeft:[-.08,0],ArrowRight:[.08,0],ArrowUp:[0,-.08],ArrowDown:[0,.08]}[e.key];if(!t)return;e.preventDefault();let i=O||z.client;O=t.map((r,a)=>pe(i[a]+r)),L&&te(),P()};de.onchange=()=>{de.matches&&(L=!0,ee())};$e();new ResizeObserver(we).observe(N);document.fonts.ready.then(we);requestAnimationFrame(ze);})();
+${" ".repeat(Math.max(0,Math.min(320,this.column-1)))}^`:`${this.file}:${this.line}:${this.column}  ${this.code}  ${this.message}`}};function _A({sites:A,files:B,lines:Q}){let E=0,I=0,C=1/0,s=0,L,y,M=[],i=[],U,t,G=-1;function P(o){let g=A[o];return{code:g.code,file:B[g.source],line:g.line,column:g.column,fn:g.fn,excerpt:Q[g.source][g.line]}}function p({trace:o=0,step:g,line:H,file:F,skip:J=0,coverage:k=!1}={}){if(U=k?new Float64Array(A.length):void 0,!Number.isInteger(o)||o<0||o>1e4)throw RangeError("Keep between 0 and 10000 trace events.");for(let R of[g,H])if(R!=null&&(!Number.isSafeInteger(R)||R<1))throw RangeError("Lines and steps start at one.");E=0,G=-1,I=o,C=g??1/0,s=J,L=H,y=F,M.length=0,i.length=0}function l(){if(!U)return[];let o=[];for(let g=0;g<A.length;g++){let H=A[g];if(H.code!=="V0000"||H.fn.startsWith("$")||H.generated)continue;let{file:F,line:J,column:k,fn:R}=P(g);o.push({id:g,file:F,line:J,column:k,fn:R,hits:U[g]})}return o}function h(){let o=i.length;return Array.from({length:o},(g,H)=>({step:E-o+H+1,...P(i[(E-o+H)%o])}))}return{begin(){G=-1},observe(o){t=o},watch:p,history:h,coverage:l,get steps(){return E},hooks:{step(o){let g=A[o];return g.beginSamples&&(G=-1),g.nextSample&&G++,U&&U[o]++,I&&(i[E%I]=o),E++,t?+t.accept(o,E):+(E===C||E>s&&L===g.line&&(!y||y===B[g.source]))},value(o){M.push(o)},frame(o){let g=A[o],H=Object.fromEntries(g.visible.slice(0,M.length).map(([F,J],k)=>[F,kA(M[k],J)]));if(M.length=0,t)t.frame(o,E,H);else throw new z(P(o),{step:E,locals:H},"Paused before statement.")},trap(o,g,H){let F=A[o],J=P(o),k=Object.fromEntries(F.visible.map(([n,a],r)=>[n,kA(M[r],a)]));M.length=0;let R={step:E,locals:k,...G>=0?{trial:G}:{}},N;switch(F.code){case"V3001":if(F.rangeLength!==void 0){Object.assign(R,{buffer:F.buffer,start:g,end:H,length:F.rangeLength}),N=`Cannot fill ${F.buffer} from ${g} to ${H}. Use 0 <= start <= end <= ${F.rangeLength}.`;break}R.index=g,R.length=H,R.buffer=F.buffer,N=`Index ${g} is out of bounds for ${F.buffer} (length ${H}).`;break;case"V3002":R.left=g,R.right=H,R.operator=F.op,N=H===0?"Integer division or remainder by zero.":"Signed integer division overflow.";break;case"V3003":N="Assertion failed.",F.op&&(R.actual=kA(g,F.ty),R.expected=kA(H,F.ty),R.operator=F.op,N=`Assertion failed. Expected ${R.actual} ${F.op} ${R.expected}.`);break;case"V3004":N="Execution budget exhausted.";break;case"V3007":R.big=F.big.name,R.operation=F.big.operation,R.precision=F.big.precision,N=R.big+"."+R.operation+" failed. Check the "+R.precision+"-digit capacity and any divisor.";break;case"V3006":R.stream=F.random.name,R.operation=F.random.operation,R.actual=H,R.expected=g,N=R.operation==="roll"?"A die needs at least one side.":"Expected a non-empty random range with lo < hi. Received "+H+" and "+g+".";break;case"V3005":{let{name:n,operation:a,issue:r,capacity:j}=F.collection;R.collection=n,R.operation=a,R.capacity=j,r==="index"?(R.index=g,F.op==="<"&&(R.length=H),N=g<0?"Negative index "+g+" for "+n+".":"Index "+g+" is outside "+n+" (length "+H+")."):r==="empty"?N="Cannot call "+a+" on empty "+n+".":N=n+"."+a+" exceeds capacity "+j+".";break}default:N="Paused before statement."}throw new z(J,R,N)}}}}var XB=new Set("inside index chunkId get material markAll detail set clear sample ray ball carve paint stroke tunnel mesh".split(" ")),WB=new Set("width height depth side chunks chunkX chunkY chunkZ spacing solid vertices triangles dirty cells density filled indices positions normals materials block smooth faceted hitX hitY hitZ distance".split(" "));var zB=new TextEncoder;var AQ=new Set("if unless guard while repeat return match assert in else".split(" "));function tA(A,B){if(!A.growth)return A.memory;let Q=A.growth.start;for(let E of A.arrays)if(E.flex){let I=B[E.flex.room].value,C=B[E.flex.start].value;if(I<0||I>E.size||C<0||C+E.offset>A.growth.maximum)throw RangeError("Invalid collection region");Q=Math.max(Q,E.offset+C+I*E.flex.step)}if(Q>B.memory.buffer.byteLength)throw RangeError("Invalid collection capacity");return Q}var HA=class{#A=0;constructor(B,{steps:Q=960,maxBytes:E=16*1024*1024}={}){if(!B.manifest)throw Error("Timeline needs the veyra metadata section");if(!Number.isSafeInteger(Q)||Q<1||!Number.isSafeInteger(E)||E<1)throw RangeError("Bad history size");this.vm=B,this.maxBytes=E;let I=B.manifest.arrays.reduce((C,s)=>Math.max(C,s.offset+s.bytes),0);if(B.manifest.growth){if(this.frames=[],this.capacity=Q,this.globals=B.manifest.globals.filter(C=>C.name!=="$fuel").map(C=>B.exports[C.name]),this.width>E)throw RangeError("History cannot fit even one state");this.clear();return}if(this.memory=I?new Uint8Array(B.exports.memory.buffer,0,I):null,this.globals=B.manifest.globals.filter(C=>C.name!=="$fuel").map(C=>B.exports[C.name]),!this.width||this.width>E)throw RangeError("History cannot fit even one state");this.capacity=Math.min(Q,Math.floor(E/this.width)),this.data=new Uint8Array(I*this.capacity),this.values=new Float64Array(this.globals.length*this.capacity),this.clear()}get width(){return(this.frames?tA(this.vm.manifest,this.vm.exports):this.memory?.byteLength??0)+this.globals.length*8}get bytes(){return this.frames?this.#A:this.width*this.length}get effectiveCapacity(){return this.frames?Math.min(this.capacity,Math.floor(this.maxBytes/this.width)):this.capacity}clear(){this.frames&&(this.frames.length=0,this.#A=0),this.cursor=0,this.length=0}save(){if(this.frames){let Q=tA(this.vm.manifest,this.vm.exports),E=Q+8*this.globals.length;if(E>this.maxBytes)throw RangeError("This state exceeds the history budget.");for(;this.frames.length>=this.capacity||this.#A+E>this.maxBytes;)this.#A-=this.frames.shift().width;this.frames.push({width:E,data:new Uint8Array(this.vm.exports.memory.buffer,0,Q).slice(),globals:Float64Array.from(this.globals,I=>I.value)}),this.#A+=E,this.length=this.frames.length;return}let B=this.globals.length;for(let Q=0;Q<B;Q++)this.values[this.cursor*B+Q]=this.globals[Q].value;this.memory&&this.data.set(this.memory,this.cursor*this.memory.length),this.cursor=(this.cursor+1)%this.capacity,this.length=Math.min(this.length+1,this.capacity)}rewind(B=1){if(!Number.isSafeInteger(B)||B<1)throw RangeError("Expected positive integer step count");if(!this.length)return 0;let Q=Math.min(this.length,B),E=this.globals.length;if(this.frames){let I=this.frames.length-Q,{data:C,globals:s}=this.frames[I];new Uint8Array(this.vm.exports.memory.buffer,0,C.byteLength).set(C);for(let L=0;L<E;L++)this.globals[L].value=s[L];for(;this.frames.length>I;)this.#A-=this.frames.pop().width;return this.length=this.frames.length,Q}this.cursor=(this.cursor+this.capacity-Q)%this.capacity,this.length-=Q;for(let I=0;I<E;I++)this.globals[I].value=this.values[this.cursor*E+I];if(this.memory){let I=this.cursor*this.memory.length;this.memory.set(this.data.subarray(I,I+this.memory.length))}return Q}};var DQ=Object.freeze({trigger:"call",state:"before-call",reverted:!1,progressReverted:!1,discardedCalls:0,resized:Object.freeze([])});var LQ=Object.freeze({input:1048576,output:8388608,defaultStorage:268435456,maximumStorage:2147418112});var UB={int:Int32Array,bool:Int32Array,real:Float32Array,double:Float64Array},uQ=Uint8Array.of(0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,9,1,7,0,65,0,253,15,26,11);function eB(A){let B=WebAssembly.Module.customSections(A,"veyra")[0];if(!B)return null;let Q=JSON.parse(new TextDecoder().decode(B));for(let E of Q?.functions??[])for(let I of E.params??[])(I.type==="real"||I.type==="double")&&["-0","NaN","Infinity","-Infinity"].includes(I.default)&&(I.default=Number(I.default));return Q}function YA(A,B={math:Math}){let Q=A instanceof WebAssembly.Module?A:new WebAssembly.Module(A.bytes??A),E=A.manifest||eB(Q),I=E?.debug?_A(E.debug):null,C=new WebAssembly.Instance(Q,I?{...B,debug:I.hooks}:B),s=C.exports,L=Object.create(null);for(let G of E?.arrays??[]){let P=G.kind==="mask",p=P?Uint32Array:G.storage==="byte"?Uint8Array:UB[G.ty],l=P?Math.ceil(G.size/32):G.size;if(!E.growth)L[G.name]=new p(s.memory.buffer,G.offset,l);else{let h;Object.defineProperty(L,G.name,{enumerable:!0,get(){let o=s.memory.buffer,g=G.offset+(G.flex?s[G.flex.start].value:0),H=G.flex?s[G.flex.room].value:l;if(g<G.offset||H<0||H>l)throw RangeError("Invalid growable array state.");return(!h||h.buffer!==o||h.byteOffset!==g||h.length!==H)&&(h=new p(o,g,H)),h}})}}let y=s.$collectionFault,M=s.$randomFault,i=s.$bigFault;function U(G,P){if(I?.begin(),!y&&!M&&!i)return s[G](...P);i&&(i.value=0),y&&(y.value=0),M&&(M.value=0);try{return s[G](...P)}catch(p){let l=E?.bigFaults?.[i?.value-1];if(i&&(i.value=0),l&&p instanceof WebAssembly.RuntimeError){let{file:a,line:r,column:j,operation:K,precision:QA}=l;throw new z({file:a,line:r,column:j,fn:l.fn??G,code:"V3007",excerpt:""},{step:0,locals:{},big:l.name,operation:K,precision:QA},l.name+"."+K+" failed. Check the "+QA+"-digit capacity and any divisor.")}let h=E?.randomFaults?.[M?.value-1],o=E?.collectionFaults?.[y?.value-1];if(y&&(y.value=0),M&&(M.value=0),h&&p instanceof WebAssembly.RuntimeError){let{file:a,line:r,column:j,operation:K}=h;throw new z({file:a,line:r,column:j,fn:h.fn??G,code:"V3006",excerpt:""},{step:0,locals:{},stream:h.name,operation:K},K==="roll"?"A die needs at least one side.":"Expected a non-empty random range with lo < hi.")}if(!o||!(p instanceof WebAssembly.RuntimeError))throw p;let{file:g,line:H,column:F,operation:J,capacity:k,issue:R}=o,N=o.name+"."+J,n=R==="index"?"Index outside the current length of "+o.name+".":R==="empty"?N+" cannot read an empty collection.":N+" exceeds capacity "+k+".";throw new z({file:g,line:H,column:F,fn:o.fn??G,code:"V3005",excerpt:""},{step:0,locals:{},collection:o.name,operation:J,capacity:k},n)}}function t(G,...P){if(typeof s[G]!="function")throw Error(`No exported function named ${G}.`);let p=E?.functions.find(h=>h.name===G);vA(G,P,p,s[G].length);let l=U(G,P);return p?.result==="bool"?!!l:l}return{module:Q,instance:C,manifest:E,exports:s,arrays:L,call:t,...I?{inspector:I}:null}}function $A(A,{input:B,snapshot:Q,step:E="step",apply:I="anchor",sequence:C="seq",capacity:s=128,maxBytes:L=1<<20,start:y=0}={}){if(!Number.isSafeInteger(s)||s<1||s>65536)throw RangeError("Expected 1 to 65536 pending inputs");if(!Number.isInteger(y)||y<-2147483648||y>2147483647)throw RangeError("Expected a signed initial sequence");if(!Number.isSafeInteger(L)||L<1)throw RangeError("Expected a positive history budget");if(!A.manifest||!B||!Q||B===Q)throw TypeError("Use distinct input and snapshot packets in one Veyra module");function M(k,R){let N=RA(A,k),n=new Map(N.spec.fields.map(K=>[K.name,K.ty==="byte"?"int":K.ty]));if(N.spec.fields.find(K=>K.name===C)?.ty!=="int")throw TypeError("Expected an int sequence field in "+k);let a=A.manifest.functions.find(K=>K.name===R);if(!a||a.result!=="void")throw TypeError("Expected a public void function named "+R);let r=a.params.map(K=>{if(n.get(K.name)!==K.type)throw TypeError("Expected matching "+R+" parameter "+K.name+": "+K.type);return n.delete(K.name),K.name});if(n.delete(C),n.size)throw TypeError("Unconsumed "+k+" field "+n.keys().next().value);let j=A.exports[R];return{codec:N,run(K){j(...r.map(QA=>K[QA]))}}}let i=M(B,E),U=M(Q,I),t=i.codec.spec.nbytes,G=s*t;if(G>=L)throw RangeError("Pending inputs exceed the history budget");let P=new HA(A,{steps:1,maxBytes:L-G}),p=new Uint8Array(G),l=0,h=0,o=y-1|0,g=!1,H=k=>{let R=(l+k)%s*t;return p.subarray(R,R+t)};function F(k){if(g)throw Error("A prediction operation is already in progress");g=!0;try{P.save();try{return k()}catch(R){throw P.rewind(),R}}finally{g=!1}}function J(k,R){return F(()=>{let N=U.codec.unpack(k),n=N[C],a=n-o>>>0;if(!R&&(!a||a>=2147483648||a>h))return P.rewind(),{status:a>h&&a<2147483648?"future":"stale",sequence:n,replayed:0};U.run(N);let r=R?h:a;for(let j=r;j<h;j++)i.run(i.codec.unpack(H(j)));return o=n,l=(l+r)%s,h-=r,{status:R?"resynced":"applied",sequence:n,replayed:h}})}return{capacity:s,bytes:G+P.width,get pending(){return h},get confirmed(){return o},get next(){return o+h+1|0},push(k){return h===s?null:F(()=>{let R=o+h+1|0,N=Object.create(null);for(let r of i.codec.spec.fields)N[r.name]=r.name===C?R:k[r.name];let n=H(h);i.codec.pack(N,n),i.run(i.codec.unpack(n));let a=n.slice();return h++,a})},pendingAt(k){if(!Number.isInteger(k)||k<0||k>=h)throw RangeError("Missing pending input");return H(k).slice()},receive(k){return J(k,!1)},resync(k){return J(k,!0)}}}var oA=3600,kB=12,QB="veyra.flight.1",AB=A=>Math.min(1,Math.max(-1,A)),SA=A=>[A.exports.x.value,A.exports.y.value,A.exports.vx.value,A.exports.vy.value],BB=A=>Array.from(A,B=>B.toString(16).padStart(2,"0")).join("");function dA(A){let B=A instanceof WebAssembly.Module?A:new WebAssembly.Module(A),Q=YA(B),E=YA(B),I=$A(Q,{input:"Keys",snapshot:"Frame",capacity:90,maxBytes:2048}),C=RA(E,"Keys"),s=RA(E,"Frame"),L=[],y=new Map,M=[],i=new Map,U=new Set,t=0,G=null,P=0,p=0,l=0,h=24,o=!1,g=!0,H=!1,F=0,J=null,k=!1,R=!0,N=0,n=0,a=0,r,j=()=>Math.hypot(Q.exports.x.value-E.exports.x.value,Q.exports.y.value-E.exports.y.value);function K(){return{client:SA(Q),server:SA(E),confirmed:G?.slice()??null,tick:t,replays:P,corrections:l,stale:p,gap:j(),held:o,delay:h,jitter:g,pending:I.pending,limit:I.capacity,bytes:I.bytes,expected:F,buffered:y.size,missing:J?.seq??null,retryAt:J?.due??null,automatic:R,dropped:N,resent:n,refused:a,confirmedSeq:I.confirmed,next:I.next,traceSize:M.length}}let QA=()=>Array.from(i.values(),S=>({...S}));function mA(){let{gap:S,...Y}=K();return{state:Y,events:QA()}}function bA(S){M.length!==oA&&(M.push(S),M.length===oA&&(r=mA()))}function JA(S){let Y=s.unpack(S),b=j(),W=I.receive(S),$=i.get(Y.seq);if($&&($.reply=t,$.status=W.status,$.replayed=W.replayed),W.status==="stale"){p++;return}if(W.status!=="applied")throw Error("The model accepted a future state");G=[Y.px,Y.py,Y.dx,Y.dy],b>1e-6&&j()<1e-6&&(P=W.replayed,l++)}function XA(S){let Y=C.unpack(S);if(Y.seq!==F)throw Error("A command skipped the authority queue");E.call("step",Y.ax,Y.ay),U.delete(Y.seq)&&E.call("gust"),F=F+1|0;let[b,W,$,aA]=SA(E),UA=s.pack({seq:Y.seq,px:b,py:W,dx:$,dy:aA}),GA=t+h+(g&&(Y.seq>>>0)%11===4?9:0),FA=i.get(Y.seq);FA.applied=t,FA.due=GA,!o&&GA===t?JA(UA):L.push({raw:UA,at:GA})}function WA(S){let{seq:Y}=C.unpack(S);if(i.get(Y).arrived=t,Y!==F){if(y.size>=I.capacity-1)throw Error("Authority queue overflow");y.set(Y,S);return}for(XA(S);y.has(F);){let b=y.get(F);y.delete(F),XA(b)}}function qA(){if(!J)return!1;let S=J.seq-I.confirmed-1>>>0,Y=I.pendingAt(S),b=i.get(J.seq);if(BB(Y)!==b.packet||J.seq!==F)throw Error("Retry packet mismatch");return b.retry=t,n++,J=null,WA(Y),!0}function FB(S,Y){if(t++,!o)for(let q=0;q<L.length;)L[q].at<=t?JA(L.splice(q,1)[0].raw):q++;R&&J&&J.due<=t&&qA();let[b,W,$,aA]=SA(Q),[UA,GA]=S||[.5+.34*Math.sin(t/88),.51+.27*Math.sin(t/44+.52)],[FA,zA]=Y??[Math.fround(AB((UA-b)*7-$*91)),Math.fround(AB((GA-W)*6-aA*87))],eA=I.push({ax:FA,ay:zA});if(eA){let{seq:q}=C.unpack(eA),HB={seq:q,sent:t,packet:BB(eA),gust:H,lost:k,retry:null,arrived:null,applied:null,due:null,reply:null,status:null,replayed:null};i.set(q,HB),i.size>128&&i.delete(i.keys().next().value),H&&(U.add(q),H=!1),k?(J={seq:q,due:t+kB},N++,k=!1):WA(eA)}else a++;return bA(["tick",FA,zA]),K()}function EA(S,Y){if(S==="gust")H=!0;else if(S==="drop"){if(k||J||I.pending===I.capacity)return!1;k=!0}else if(S==="retry"){if(!qA())return!1}else if(S==="delay"&&Number.isInteger(Y)&&Y>=0&&Y<=48)h=Y;else if(S==="jitter"&&typeof Y=="boolean")g=Y;else if(S==="auto"&&typeof Y=="boolean")R=Y;else if(S==="hold"&&typeof Y=="boolean"){if(o=Y,!o&&L.length){for(let b of L.reverse())JA(b.raw);L.length=0}}else throw TypeError("Invalid flight control");return bA(Y===void 0?[S]:[S,Y]),!0}return{advance:FB,read:K,timeline:QA,gust:()=>EA("gust"),drop:()=>EA("drop"),retry:()=>EA("retry"),delay:S=>EA("delay",S),jitter:S=>EA("jitter",S),hold:S=>EA("hold",S),auto:S=>EA("auto",S),trace(){let S=r??mA();return{schema:QB,hz:60,actions:M.map(Y=>Y.slice()),...S}}}}function EB(A,B,Q=1/0){if(B?.schema!==QB||B.hz!==60||!Array.isArray(B.actions)||B.actions.length>oA)throw Error("Unsupported or oversized flight recording");if(Q!==1/0&&(!Number.isInteger(Q)||Q<0))throw Error("Invalid cursor");let E=dA(A),I=[],C=0;for(let s of B.actions){if(!Array.isArray(s))throw Error("Invalid action");let[L,y,M]=s;if(L==="tick"){if(C===Q)break;if(s.length!==3||![y,M].every(U=>Number.isFinite(U)&&U>=-1&&U<=1&&Math.fround(U)===U))throw Error("Invalid steering input");let i=E.advance(null,[y,M]);I.push([i.client,i.server,i.confirmed]),I.length>230&&I.shift(),C++}else if(["gust","drop","retry"].includes(L)&&s.length===1){if(!E[L]())throw Error("Impossible action order")}else if(["delay","auto","hold","jitter"].includes(L)&&s.length===2)E[L](y);else throw Error("Unknown flight action")}if(Q===1/0){let s=E.trace();if(JSON.stringify(s.state)!==JSON.stringify(B.state)||JSON.stringify(s.events)!==JSON.stringify(B.events))throw Error("Replay differs from the saved flight")}return{model:E,path:I}}var D=A=>document.getElementById(A),u=D("flight"),w=u.getContext("2d",{alpha:!1}),NA=document.createElement("canvas"),c=NA.getContext("2d"),lA=matchMedia("(prefers-reduced-motion: reduce)"),CB=new WebAssembly.Module(Uint8Array.from(atob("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fSx7Im5hbWUiOiJ2eSIsInR5IjoicmVhbCJ9XSwiZm9vdHByaW50Ijp7InBheWxvYWQiOjQ0LCJhbGlnbm1lbnQiOjE0LCJwYWdlcyI6MSwidW51c2VkIjo2NTQ3OCwiZ2xvYmFscyI6NDh9LCJmdW5jdGlvbnMiOlt7Im5hbWUiOiJLZXlzX3BhY2siLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOlt7Im5hbWUiOiJhcmcwIiwidHlwZSI6ImludCJ9LHsibmFtZSI6ImFyZzEiLCJ0eXBlIjoicmVhbCJ9LHsibmFtZSI6ImFyZzIiLCJ0eXBlIjoicmVhbCJ9XX0seyJuYW1lIjoiS2V5c191bnBhY2siLCJyZXN1bHQiOiJib29sIiwicGFyYW1zIjpbeyJuYW1lIjoibiIsInR5cGUiOiJpbnQifV19LHsibmFtZSI6IkZyYW1lX3BhY2siLCJyZXN1bHQiOiJpbnQiLCJwYXJhbXMiOlt7Im5hbWUiOiJhcmcwIiwidHlwZSI6ImludCJ9LHsibmFtZSI6ImFyZzEiLCJ0eXBlIjoicmVhbCJ9LHsibmFtZSI6ImFyZzIiLCJ0eXBlIjoicmVhbCJ9LHsibmFtZSI6ImFyZzMiLCJ0eXBlIjoicmVhbCJ9LHsibmFtZSI6ImFyZzQiLCJ0eXBlIjoicmVhbCJ9XX0seyJuYW1lIjoiRnJhbWVfdW5wYWNrIiwicmVzdWx0IjoiYm9vbCIsInBhcmFtcyI6W3sibmFtZSI6Im4iLCJ0eXBlIjoiaW50In1dfSx7Im5hbWUiOiJzdGVwIiwicmVzdWx0Ijoidm9pZCIsInBhcmFtcyI6W3sibmFtZSI6ImF4IiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJheSIsInR5cGUiOiJyZWFsIn1dfSx7Im5hbWUiOiJhbmNob3IiLCJyZXN1bHQiOiJ2b2lkIiwicGFyYW1zIjpbeyJuYW1lIjoicHgiLCJ0eXBlIjoicmVhbCJ9LHsibmFtZSI6InB5IiwidHlwZSI6InJlYWwifSx7Im5hbWUiOiJkeCIsInR5cGUiOiJyZWFsIn0seyJuYW1lIjoiZHkiLCJ0eXBlIjoicmVhbCJ9XX0seyJuYW1lIjoiZ3VzdCIsInJlc3VsdCI6InZvaWQiLCJwYXJhbXMiOltdfSx7Im5hbWUiOiJtYWluIiwicmVzdWx0IjoicmVhbCIsInBhcmFtcyI6W119XSwiaW1wb3J0cyI6W10sInBhY2tldHMiOlt7Im5hbWUiOiJLZXlzIiwiaWQiOjQyLCJuYnl0ZXMiOjE4LCJmaWVsZHMiOlt7Im5hbWUiOiJzZXEiLCJ0eSI6ImludCIsIm9mZnNldCI6Niwic2l6ZSI6NH0seyJuYW1lIjoiYXgiLCJ0eSI6InJlYWwiLCJvZmZzZXQiOjEwLCJzaXplIjo0fSx7Im5hbWUiOiJheSIsInR5IjoicmVhbCIsIm9mZnNldCI6MTQsInNpemUiOjR9XX0seyJuYW1lIjoiRnJhbWUiLCJpZCI6NDMsIm5ieXRlcyI6MjYsImZpZWxkcyI6W3sibmFtZSI6InNlcSIsInR5IjoiaW50Iiwib2Zmc2V0Ijo2LCJzaXplIjo0fSx7Im5hbWUiOiJweCIsInR5IjoicmVhbCIsIm9mZnNldCI6MTAsInNpemUiOjR9LHsibmFtZSI6InB5IiwidHkiOiJyZWFsIiwib2Zmc2V0IjoxNCwic2l6ZSI6NH0seyJuYW1lIjoiZHgiLCJ0eSI6InJlYWwiLCJvZmZzZXQiOjE4LCJzaXplIjo0fSx7Im5hbWUiOiJkeSIsInR5IjoicmVhbCIsIm9mZnNldCI6MjIsInNpemUiOjR9XX1dLCJ0ZXN0cyI6W119"),A=>A.charCodeAt(0))),rA="#dcff63",KA="#ff965c",fA="#f6faf3",ZA=new URLSearchParams(location.search).get("lang")==="ru",f=(A,B)=>ZA?B:A,tB={applied:"принято",stale:"устарел",lost:"потеря",buffered:"в очереди","in flight":"в пути"},YB={Guide:"Руководство",Playground:"Песочница",Demos:"Галерея",Workshop:"Мастерская",Benchmarks:"Замеры"},CA=D("mobile-nav");function wB(){CA&&(CA.textContent=CA.getAttribute("aria-expanded")==="true"?f("Close","Закрыть"):f("Menu","Меню"))}CA&&new MutationObserver(wB).observe(CA,{attributeFilter:["aria-expanded"]});var DB;function sB(){let A=document.querySelector(".net");if(A.lang=f("en","ru"),CA){CA.closest("header").lang=A.lang,wB(),D("sections").setAttribute("aria-label",f("Main","Главное меню"));for(let Q of D("sections").querySelectorAll("a")){Q.dataset.en??=Q.textContent;let E=YB[Q.dataset.en];E&&(Q.textContent=f(Q.dataset.en,E))}}for(let Q of A.querySelectorAll("[data-ru]"))Q.dataset.en??=Q.textContent,Q.textContent=f(Q.dataset.en,Q.dataset.ru);for(let Q of A.querySelectorAll("[data-ru-label]"))Q.dataset.enLabel??=Q.getAttribute("aria-label"),Q.setAttribute("aria-label",f(Q.dataset.enLabel,Q.dataset.ruLabel));let B=D("net-lang");B.textContent=f("RU","EN"),B.lang=f("ru","en"),B.setAttribute("aria-label",f("RU · Перейти на русский","EN · Switch to English")),document.title=A.querySelector("h1").textContent+" · Veyra",DB=Array.from(A.querySelectorAll("th"),Q=>Q.textContent).slice(1,4);for(let Q of A.querySelectorAll("[data-transport]"))Q.href="../d/link/index.html?lang="+A.lang}var jA=A=>Math.max(0,Math.min(1,A)),gB=1/60,T,e,O=lA.matches,d,Z,yA,m=null,wA=[],DA=[],PA=0,MA=0,pA=null,iA=null,TA=!1,sA=0,_=null,nA=null,IA=-1,LA=0;function x(A,B){pA=[A,B];let Q=f(A,B);D("note").textContent!==Q&&(D("note").textContent=Q)}function xA(A,B){iA=[A,B],D("trace-state").setAttribute("aria-live","polite"),D("trace-state").textContent=f(A,B)}function v(A,B,Q){A.lineWidth=Q,A.strokeStyle=B,A.stroke()}function hA(A,B,Q,E,I,C){c.save(),c.translate(A*d,B*Z),c.rotate(I),c.scale(Q,E);let s=Math.min(Z,d*.66);for(let L=0;L<26;L++){let y=(.445-L*.017)*s;c.beginPath();for(let M=0;M<241;M++){let i=M/240*2*Math.PI,U=y*(1+.12*Math.sin(i*4+C)+.065*Math.cos(i*7+C*.2)+.035*Math.sin(i*13+L*.033)),t=Math.cos(i)*U,G=Math.sin(i)*U;M?c.lineTo(t,G):c.moveTo(t,G)}c.closePath(),(L===0||L===4||L===12)&&(c.fillStyle=["#113332","#13403a","#184b41"][L===0?0:L===4?1:2],c.fill()),v(c,L%5===0?"#377063":"#21544c",L%5===0?1:.64)}c.restore()}function RB(){d=u.clientWidth,Z=u.clientHeight,yA=Math.min(2.5,Math.max(1,devicePixelRatio)),NA.width=u.width=Math.ceil(d*yA),NA.height=u.height=Math.ceil(Z*yA);for(let A of[c,w])A.setTransform(yA,0,0,yA,0,0);c.fillStyle="#0d2525",c.fillRect(0,0,d,Z),hA(.06,1.04,1.83,.77,-.32,2),hA(.68,-.29,1.62,1,.1,3),hA(1.09,.92,1.22,.72,-.61,8),hA(.04,.04,.62,.32,-.4,1),c.fillStyle="#8cc6b044";for(let A=0;A<d;A+=24)for(let B=12;B<Z;B+=24)c.fillRect(A,B,1.3,1.3);c.fillStyle="#a5c4ba",c.font="500 10px Plex, monospace";for(let A=36;A<Z-9;A+=72)c.fillText((900-A).toString().padStart(3,"0"),8,A+3);for(let A=28;A<d;A+=12)c.fillRect(A,0,1,(A-28)%72?4:9);c.textAlign="right",c.fillText("N",d-23,26),c.beginPath(),c.moveTo(d-26,32),c.lineTo(d-31,52),c.lineTo(d-26,47),c.lineTo(d-21,52),c.closePath(),c.fill(),AA()}function IB(A,B,Q=1){let[E,I,C,s]=A;w.save(),w.translate(E*d,I*Z),w.rotate(Math.atan2(s*Z,C*d)),w.scale(Q,Q),w.beginPath(),w.moveTo(20,0),w.lineTo(-13,-12),w.lineTo(-8,0),w.lineTo(-13,12),w.closePath(),w.fillStyle=B,w.fill(),v(w,"#0d2525",1),w.beginPath(),w.moveTo(19,0),w.lineTo(-11,10),w.lineTo(-8,0),w.fillStyle="#0c3f395c",w.fill(),w.restore()}function AA(){if(!d||!e)return;w.drawImage(NA,0,0,d,Z);let{client:A,server:B,confirmed:Q,gap:E,tick:I}=e,C=Math.min(1.25,Math.max(.7,d/890));w.lineJoin="round",w.lineCap="round";for(let[y,M]of[[2,KA],[1,fA],[0,rA]]){w.beginPath();let i=!1;for(let U of wA){if(!U[y])continue;let[t,G]=U[y];i?w.lineTo(t*d,G*Z):(w.moveTo(t*d,G*Z),i=!0)}w.setLineDash(y===1?[2,6]:y===2?[5,7]:[]),v(w,M,y===0?2.3:1.55)}w.setLineDash([]),Q&&(w.save(),w.translate(d*Q[0],Z*Q[1]),w.rotate(Math.PI/4),w.fillStyle=KA,w.fillRect(-5,-5,10,10),w.restore()),m&&(w.beginPath(),w.arc(m[0]*d,m[1]*Z,9,0,Math.PI*2),v(w,fA,1.5),w.beginPath(),w.moveTo(A[0]*d,A[1]*Z),w.lineTo(m[0]*d,m[1]*Z),w.setLineDash([6,7]),v(w,"#ffffff8a",1),w.setLineDash([])),E>1e-5?(w.beginPath(),w.moveTo(A[0]*d,A[1]*Z),w.lineTo(B[0]*d,B[1]*Z),v(w,"#fc9449bb",2),IB(B,fA,C)):(w.beginPath(),w.arc(B[0]*d,B[1]*Z,25*C,0,Math.PI*2),v(w,fA,1)),IB(A,rA,C),sA>0&&(w.beginPath(),w.arc(A[0]*d,A[1]*Z,(1-sA)*57+14,0,Math.PI*2),w.globalAlpha=sA,v(w,rA,2),w.globalAlpha=1);let s=34,L=Math.min(286,d*.45);w.beginPath();for(let[y,M]of DA.entries()){let i=s+(y+120-DA.length)*L/119,U=Z-20-Math.min(1,M*3)*40;y===0?w.moveTo(i,U):w.lineTo(i,U)}v(w,KA,1.65),w.font="500 11px Plex, monospace",w.fillStyle="#c9dbd2",w.textAlign="left",w.fillText(f("Δ   /   2 s","Δ   /   2 с"),s,Z-7),w.textAlign="right",w.fillText(f("TICK ","ШАГ ")+String(I).padStart(5,"0"),d-19,Z-14),D("pending").textContent=e.pending+" / "+e.limit,D("error").textContent=(E*100/Math.SQRT2).toFixed(2).replace(".",f(".",","))+"%",D("replay").textContent=e.replays+f(" inputs",""),D("stale").textContent=String(e.stale),SB()}function OA(){e=T.read(),D("hold").setAttribute("aria-pressed",String(e.held)),D("hold").textContent=e.held?f("Release replies","Отпустить ответы"):f("Hold replies","Задержать ответы"),D("pause").textContent=O?f("Play","Пуск"):f("Pause","Пауза"),D("jitter").checked=e.jitter,D("auto").checked=e.automatic,D("delay").value=e.delay,D("latency").textContent=Math.round(e.delay*1e3/60)+f(" ms"," мс"),D("delay").setAttribute("aria-valuetext",D("latency").textContent)}function X(){(_||iA)&&(iA=null,D("trace-state").setAttribute("aria-live","off"),_=null,IA=-1),LA++}function SB(){let{tick:A,missing:B,retryAt:Q,expected:E,buffered:I,resent:C,dropped:s,traceSize:L}=e;if(D("retry").disabled=D("resend-trace").disabled=B===null,D("drop").disabled=B!==null||e.pending===e.limit,IA===A||!O&&IA>=0&&A-IA<6)return;IA=A,D("next-input").textContent=f("Server expects #","Сервер ждёт № ")+E,D("held-inputs").textContent=f(I+" held at server","В очереди на сервере — "+I),D("retries").textContent=f(s+" lost · "+C+" resent","Потери "+s+" · Повторы "+C);let y=_?.state.tick??A;D("tick").textContent=f("Tick ","Шаг ")+A+(_?" / "+y:""),D("cursor").max=y,D("cursor").value=A,D("cursor").setAttribute("aria-valuetext",D("tick").textContent),!_&&!iA&&(D("trace-state").textContent=L===oA?f("Recording full. Save the first 3,600 actions or start a new run.","Запись заполнена. Сохрани первые 3 600 действий или начни заново."):B!==null?f("Missing #","Пропущена команда № ")+B+(e.automatic?f(" · retry at tick "," · повтор на шаге ")+Q:f(" · automatic retry is off"," · автоповтор отключён")):f("Recording locally · ","Действий в памяти · ")+L+" / "+oA+f(" actions",""));let M=T.timeline(),i=M.findLast(g=>g.lost),U=M.find(g=>g.seq===nA)??i,t=M.slice(-16);U&&!t.includes(U)&&t.splice(0,1,U);let G=D("events"),P=t[0]?.sent??0,p=g=>100*(g-P)/Math.max(A-P,1)+"%",l=document.createDocumentFragment(),h=G.contains(document.activeElement)?document.activeElement?.dataset.seq:null;for(let g of t){let H=document.createElement("tr"),F=document.createElement("button");F.type="button",F.dataset.seq=g.seq,F.textContent="#"+g.seq,F.setAttribute("aria-pressed",String(U===g)),F.setAttribute("aria-label",f("Inspect input ","Посмотреть команду № ")+g.seq),F.onclick=()=>{nA=g.seq,O=!0,V()},H.insertCell().append(F),U===g&&H.classList.add("selected");for(let[n,a]of[g.sent,g.applied,g.reply].entries()){let r=H.insertCell();r.dataset.title=DB[n],r.textContent=a??"—"}let J=document.createElement("div");J.className="timing";let k=(n,a,r)=>{let j=document.createElement("span");j.className=r,j.style.left=p(n),j.style.width=100*Math.max(0,a-n)/Math.max(A-P,1)+"%",J.append(j)};g.lost&&k(g.sent,g.retry??A,"loss"),(!g.lost||g.retry!==null)&&k(g.retry??g.sent,g.applied??A,"command"),g.applied!==null&&k(g.applied,g.reply??A,g.status==="stale"?"loss":"reply"),H.insertCell().append(J);let R=H.insertCell(),N=g.status??(g.lost&&g.retry===null?"lost":g.applied===null?"buffered":"in flight");R.textContent=(g.retry!==null?f("resent · ","повтор · "):"")+f(N,tB[N]??N),(N==="lost"||N==="stale")&&(R.className="stale"),l.append(H)}if(!t.length){let g=document.createElement("tr");g.className="trace-empty";let H=g.insertCell();H.colSpan=6,H.textContent=f("No commands yet. Choose Step or +15 ticks.","Пока нет команд. Нажми «Шаг» или «+15 шагов»."),l.append(g)}G.replaceChildren(l),h!=null&&G.querySelector('[data-seq="'+h+'"]')?.focus({preventScroll:!0});let o=U??t.at(-1);D("wire-bytes").textContent=o?"#"+o.seq+" · "+o.packet.match(/../g).join(" ")+(o.retry===null?"":f(" · same bytes resent at tick "," · те же байты отправлены на шаге ")+o.retry):""}function BA(){let A=e;e=T.advance(m);let{gap:B,pending:Q,limit:E,client:I,server:C,confirmed:s}=e;wA.push([I,C,s]),DA.push(B),wA.length>230&&wA.shift(),DA.length>120&&DA.shift(),e.corrections>A.corrections&&(sA=1,x("Caught up. Replayed "+e.replays+" unconfirmed inputs. The two positions agree.","Позиции совпали. Повторено команд без подтверждения — "+e.replays+".")),B>1e-6&&A.gap<1e-6&&x(e.missing!==null?"The server is waiting for input "+e.missing+". New commands are buffered.":"The server felt a gust. The client is still following its old path.",e.missing!==null?"Сервер ждёт команду № "+e.missing+". Новые команды остаются в очереди.":"На сервере подул ветер. Клиент пока летит по старому пути."),e.resent>A.resent&&x("Retransmitted the original 18 bytes. The server drained its buffered commands in order.","Снова отправлены исходные 18 байт. Сервер выполнил накопленные команды по порядку."),Q===E&&x(e.missing!==null?"Input queue full. Resend the missing command.":"Input queue full. Release replies to accept the latest state and continue.",e.missing!==null?"Очередь заполнена. Повтори пропущенную команду.":"Очередь заполнена. Отпусти ответы, чтобы продолжить."),sA*=.935}function cA(A=!0){if(X(),IA=-1,nA=null,T=dA(CB),e=T.read(),m=null,sA=0,MA=0,wA=[],DA=[],A)for(let B=0;B<148;B++)BA();OA(),AA(),x("In sync. Press Send a gust to separate the two paths.","Позиции совпадают. Нажми «Порыв ветра», чтобы пути разошлись.")}function oB(A){if(PA&&!O){for(MA+=Math.max(0,Math.min((A-PA)/1e3,.1));MA>=gB;)BA(),MA-=gB;AA()}PA=A,requestAnimationFrame(oB)}function uA(){return!e.held&&!e.jitter&&e.delay===0&&e.missing===null}function V(){IA=-1,OA(),AA()}D("gust").onclick=()=>{if(e.pending===e.limit){x("Make room in the input queue before adding a gust.","Освободи место в очереди перед новым порывом.");return}X(),T.gust(),BA(),V(),uA()?x("Immediate reply. The correction arrived in the same tick, so no position gap opened.","Ответ пришёл на том же шаге. Позиции не успели разойтись."):O&&x("Gust sent. Press Step or Play to follow the correction.","Ветер подул. Нажми «Шаг» или «Пуск», чтобы увидеть поправку.")};D("jitter").onchange=()=>{X(),T.jitter(D("jitter").checked),V(),uA()&&x("Zero delay and no reordering. New replies arrive in the same tick.","Нет задержки и перестановок. Ответы приходят на том же шаге.")};D("delay").oninput=()=>{X(),T.delay(+D("delay").value),V(),uA()&&x("Zero delay and no reordering. New replies arrive in the same tick.","Нет задержки и перестановок. Ответы приходят на том же шаге.")};D("hold").onclick=()=>{X();let A=!e.held;T.hold(A),V(),x(A?"Replies held. Inputs keep filling the queue.":e.missing!==null?"Replies released. Resend the missing input to unblock the server.":"Latest reply applied. The input queue is ready.",A?"Ответы задержаны. Команды заполняют очередь.":e.missing!==null?"Ответы отпущены. Повтори пропущенную команду, чтобы продолжить.":"Последний ответ принят. Очередь команд готова.")};D("drop").onclick=()=>{X(),T.drop()&&(BA(),V(),x("Input #"+e.missing+" was lost. Later commands must wait for these bytes.","Команда № "+e.missing+" потеряна. Следующие команды ждут её повтора."))};D("retry").onclick=D("resend-trace").onclick=()=>{X();let A=e.missing;T.retry()&&(V(),x("Resent input #"+A+" byte for byte. The server applied buffered commands in order.","Команда № "+A+" повторена без изменений. Сервер выполнил очередь по порядку."))};D("auto").onchange=()=>{X(),T.auto(D("auto").checked),V()};D("pause").onclick=()=>{O&&X(),O=!O,V()};function LB(A){X(),O=!0;for(let B=0;B<A;B++)BA();V()}D("once").onclick=()=>LB(1);D("skip").onclick=()=>LB(15);D("reset").onclick=()=>cA();D("new-trace").onclick=()=>{O=!0,cA(!1)};function iB(){O=!0,cA(!1),T.delay(6),T.auto(!1);for(let A=0;A<4;A++)BA();T.drop();for(let A=0;A<5;A++)BA();V(),x("Input #4 is missing. Four later commands are buffered. Press Resend now to deliver the original bytes.","Нет команды № 4. Четыре следующие команды в очереди. Нажми «Повторить», чтобы отправить исходные байты.")}D("example-loss").onclick=iB;function VA(A,B=1/0){let Q=EB(CB,A,B);T=Q.model,wA=Q.path,DA=wA.slice(-120).map(([I,C])=>Math.hypot(I[0]-C[0],I[1]-C[1])),sA=0,m=null,MA=0,_=A,nA=null,O=!0,V();let E=" · "+e.tick+" / "+A.state.tick;xA((B===1/0?"Verified replay":"Rewound")+E+" ticks. Step to branch.",(B===1/0?"Повтор проверен":"Перемотка")+E+" шагов. Нажми «Шаг», чтобы изменить полёт."),x(B===1/0?"Replay checked. The final vectors, counters and packet history match.":"Viewing recorded inputs. Step or play to branch from here.",B===1/0?"Проверили повтор. Координаты, скорости, счётчики и история пакетов совпадают.":"Просмотр записи. Нажми «Шаг» или «Пуск», чтобы изменить полёт с этого места.")}D("cursor").oninput=()=>{LA++;let A=+D("cursor").value,B=_??T.trace();VA(B,Math.min(A,B.state.tick))};D("check-trace").onclick=()=>{LA++,VA(_??T.trace())};D("save-trace").onclick=()=>{let A=_??T.trace(),B=URL.createObjectURL(new Blob([JSON.stringify(A)+`
+`],{type:"application/json"})),Q=document.createElement("a");Q.href=B,Q.download="kite-run.json",document.body.append(Q),Q.click(),Q.remove(),setTimeout(()=>URL.revokeObjectURL(B),2e3)};D("import-trace").onclick=()=>D("trace-file").click();D("trace-file").onchange=async()=>{let A=D("trace-file").files?.[0];if(D("trace-file").value="",!A)return;let B=++LA;try{if(A.size>512*1024)throw Error("Use a recording under 512 KiB");let Q=JSON.parse(await A.text());LA===B&&VA(Q)}catch{LA===B&&(O=!0,V(),xA("Could not open this run. Choose a valid kite-run.json up to 512 KiB. Your current run is intact.","Не удалось открыть запись. Выбери исправный файл kite-run.json до 512 КиБ. Текущий полёт сохранён в памяти."))}};function GB(A){let B=u.getBoundingClientRect();m=[jA((A.clientX-B.left)/B.width),jA((A.clientY-B.top)/B.height)],AA()}u.onpointerdown=A=>{TA=!0,u.setPointerCapture(A.pointerId),GB(A)};u.onpointermove=A=>{TA&&GB(A)};u.onpointerup=u.onpointercancel=u.onlostpointercapture=()=>{TA=!1,m=null,AA()};u.onkeydown=A=>{if(A.key==="Escape"){m=null,AA();return}let B={ArrowLeft:[-.08,0],ArrowRight:[.08,0],ArrowUp:[0,-.08],ArrowDown:[0,.08]}[A.key];if(!B)return;A.preventDefault();let Q=m||e.client;m=B.map((E,I)=>jA(Q[I]+E)),O&&(X(),BA()),AA()};lA.onchange=()=>{lA.matches&&(O=!0,OA())};D("net-lang").onclick=()=>{ZA=!ZA,sB(),pA&&x(...pA),iA&&xA(...iA),V();let A=new URL(location.href);A.searchParams.set("lang",f("en","ru")),A.protocol!=="file:"&&window.history.replaceState(window.history.state,"",A.href)};sB();new URLSearchParams(location.search).has("loss")?iB():cA();new ResizeObserver(RB).observe(u);document.fonts.ready.then(RB);requestAnimationFrame(oB);})();
 </script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -332,4 +760,4 @@ ${" ".repeat(Math.max(0,Math.min(320,this.column-1)))}^`:`${this.file}:${this.li
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

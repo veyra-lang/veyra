@@ -1,0 +1,1063 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The game runtime · Guide · Veyra</title><meta name="description" content="Record input, map game data to a frame and inspect changes in a headless simulation."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/game-runtime.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="The game runtime · Guide · Veyra"><meta property="og:description" content="Record input, map game data to a frame and inspect changes in a headless simulation."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.book {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 165px;
+  gap: clamp(29px, 4.2vw, 77px);
+  position: relative;
+  padding: 42px 0 95px;
+}
+.book .side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d1c5 transparent;
+}
+.book #search-docs {
+  width: 100%;
+  margin-bottom: 20px;
+  min-height: 39px;
+}
+.book nav {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.book .side h2,
+.book .onpage h2 {
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.07em;
+  color: var(--sub);
+  text-transform: uppercase;
+  margin: 24px 0 8px;
+}
+.book .side h2:first-child,
+.book .onpage h2:first-child {
+  margin-top: 0;
+}
+.book .side a {
+  font-weight: 600;
+  display: block;
+  padding: 4px 0;
+}
+.book .side [aria-current='page'] {
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: #ec704c;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+#matches {
+  gap: 12px;
+}
+#matches small {
+  font-size: 11px;
+  display: block;
+  color: var(--sub);
+}
+.book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+  position: sticky;
+  top: 26px;
+  align-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+.book .onpage a {
+  font-weight: 600;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+.book .onpage a:hover {
+  color: var(--red);
+}
+.book .onpage .edit {
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+  margin-top: 24px;
+  font-weight: 800;
+  display: block;
+}
+#open-docs {
+  display: none;
+}
+.prose {
+  min-width: 0;
+  max-width: 83ch;
+  overflow-wrap: anywhere;
+  line-height: 1.79;
+}
+.prose h1 {
+  font-size: clamp(38px, 4vw, 65px);
+  margin-bottom: 21px;
+}
+.prose h1 + p,
+.prose .guide-demos + p {
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.63;
+  color: #484c44;
+}
+.prose h2 {
+  font-size: clamp(27px, 2.1vw, 36px);
+  margin: 46px 0 18px;
+  line-height: 1.18;
+}
+.prose h3 {
+  margin: 28px 0 12px;
+  font-size: 22px;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 16px 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  padding-left: 7px;
+  margin: 6px 0;
+}
+.prose p a,
+.prose td a,
+.prose li a {
+  color: var(--red);
+}
+.prose .snippet {
+  margin: 22px 0;
+}
+.prose .snippet pre {
+  font-size: 13.5px;
+  line-height: 1.66;
+}
+.prose .snippet-top button {
+  margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
+}
+.prose .snippet-top a {
+  color: #ffc19a;
+  margin-left: 10px;
+}
+.prose .snippet-top {
+  justify-content: flex-start;
+}
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 23px 0 29px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.prose thead {
+  background: #e8e7dd;
+}
+.prose th,
+.prose td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+}
+.prose td:first-child {
+  min-width: 95px;
+}
+.prose code {
+  font-size: 0.87em;
+}
+.prose pre code {
+  font: inherit;
+}
+.book .paging {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-top: 58px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+}
+.paging small {
+  display: block;
+  color: var(--sub);
+}
+.paging a:last-child {
+  text-align: right;
+  margin-left: auto;
+}
+@media (min-width: 1650px) {
+  .book {
+    grid-template-columns: 235px minmax(0, 1fr) 180px;
+  }
+}
+@media (max-width: 1160px) {
+  .book {
+    grid-template-columns: 191px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
+    display: none;
+  }
+  .prose {
+    max-width: 100%;
+  }
+}
+@media (max-width: 850px) {
+  .book {
+    display: block;
+    padding-top: 16px;
+  }
+  .book .side {
+    position: static;
+    padding-right: 0;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 26px;
+  }
+  .book .searchbar {
+    display: flex;
+    gap: 17px;
+    align-items: center;
+  }
+  #open-docs {
+    display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .book #search-docs {
+    margin-bottom: 0;
+  }
+  .book .side:not(.expanded) .directory {
+    display: none;
+  }
+  .book .directory {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .prose table {
+    font-size: 13px;
+  }
+  .prose .wide-table {
+    overflow: auto;
+    max-width: 100%;
+  }
+  .prose th,
+  .prose td {
+    min-width: 133px;
+  }
+  .prose .snippet pre {
+    font-size: 12px;
+  }
+  .prose {
+    font-size: 15px;
+  }
+  .book .paging {
+    gap: 20px;
+  }
+  .prose h2 {
+    margin-top: 38px;
+  }
+}
+.prose .listing {
+  margin: 24px 0 32px;
+}
+.prose .listing .snippet {
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose .listing .snippet-top {
+  gap: 0 10px;
+  flex-wrap: wrap;
+}
+.prose .listing .snippet-top a {
+  margin-left: auto;
+}
+.prose .listing .snippet-top button {
+  margin-left: 0;
+}
+.prose .build-product {
+  background: #eeeee3;
+  padding: 17px 22px 14px;
+  border: 1px solid #d6d6c7;
+  border-radius: 0 0 7px 7px;
+  font-size: 14px;
+}
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.file-line + .file-line {
+  margin-top: 11px;
+}
+.file-line b {
+  font-size: 14px;
+}
+.file-line .compiled-file,
+.artifact a {
+  font: 500 13px/1.65 var(--mono);
+  color: #144f3e;
+  text-decoration-color: #8fa89b;
+}
+.file-line span {
+  color: var(--sub);
+  font: 500 12px var(--mono);
+}
+.file-line output {
+  line-height: 1.55;
+  font: 500 13px/1.6 var(--mono);
+  color: #174939;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.file-line output.different {
+  color: var(--red);
+}
+.file-line button {
+  font: 800 13px/1.4 Manrope;
+  padding: 8px 13px;
+  border-radius: 3px;
+  background: #1a2a21;
+  color: #fff9dd;
+}
+.file-line button:hover {
+  background: #34473c;
+}
+.file-line button:disabled {
+  opacity: 0.68;
+}
+.prose .artifact {
+  border-top: 1px solid #d6d6c7;
+  margin-top: 13px;
+  padding-top: 9px;
+}
+.prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
+  font-size: 13px;
+  color: #44483f;
+}
+.prose .build-product p {
+  margin: 8px 0 10px;
+}
+.prose .artifact pre {
+  overflow: auto;
+  font-size: 13px;
+  max-height: 17em;
+}
+.prose .artifact samp {
+  color: #2e584e;
+}
+@media (max-width: 540px) {
+  .prose .listing .snippet-top {
+    gap: 0 6px;
+    font-size: 11px;
+  }
+  .prose .build-product {
+    padding: 14px;
+  }
+  .prose .listing .snippet-top a {
+    font-size: 11px;
+  }
+  .file-line {
+    gap: 7px 13px;
+  }
+  .file-line output {
+    font-size: 12px;
+  }
+}
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" aria-current="page">Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><div class="frame book">
+      <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
+        <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" aria-current="page">The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="build-a-game-from-a-veyra-program">Build a game from a Veyra program</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../studio/play.html#tidepost/en" data-guide-demo aria-haspopup="dialog">Steer the boat</a></div><p>The <code>Game</code> runtime runs a Veyra program one recorded input at a time. The program can describe a boat, a board, a machine or any other fixed-size simulation. A project describes its controls, score readouts, objects, drawing layers and effects. The renderer gets a frame of numbers and shapes. It needs no knowledge of the rules.</p>
+<h2 id="try-a-complete-game">Try a complete game</h2><p>The Tidepost boat carries letters between reefs. Steer with WASD, arrows or by holding a point on the water. Use Space to boost through red patrols. Each letter shortens the cooldown. Every fourth letter repairs one point of hull damage. Reach the mail target and stay afloat until the countdown ends.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { writeFile } <span class="lit-keyword">from</span> <span class="lit-value">'node:fs/promises'</span>
+<span class="lit-keyword">import</span> { Game, arenaProject, arenaRun } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/engine/play'</span>
+
+<span class="lit-keyword">const</span> game = <span class="lit-keyword">new</span> <span class="lit-call">Game</span>(<span class="lit-call">arenaProject</span>())
+<span class="lit-call">for</span> (<span class="lit-keyword">const</span> command <span class="lit-keyword">of</span> <span class="lit-call">arenaRun</span>()) {
+  <span class="lit-call">if</span> (!game.<span class="lit-call">step</span>(command)) <span class="lit-keyword">break</span>
+}
+console.<span class="lit-call">log</span>(game.<span class="lit-keyword">state</span>.won, game.tick, game.<span class="lit-keyword">state</span>.mail)
+<span class="lit-keyword">await</span> <span class="lit-call">writeFile</span>(<span class="lit-value">'run.json'</span>, JSON.<span class="lit-call">stringify</span>(game.<span class="lit-call">replay</span>()))
+<span class="lit-keyword">await</span> <span class="lit-call">writeFile</span>(<span class="lit-value">'run.vey'</span>, game.<span class="lit-call">testSource</span>())
+game.<span class="lit-call">dispose</span>()</code></pre></div><p>The example supplies ordinary pointer and boost inputs for one minute. Its unchanged course finishes on tick 7,200. The JSON recording includes the editable project, commands and final observations. The Veyra file contains the simulation, a function that replays those inputs, and assertions. Run <code>npx veyra test run.vey --both</code> to check the recording in two builds.</p>
+<p>Try moving a reef in the same project. Its position changes both the visible obstacle and the area the boat must avoid. Compare two routes by feeding each version the same commands.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { Game, arenaProject, arenaRun } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/engine/play'</span>
+<span class="lit-keyword">import</span> { compareRuns } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/engine/compare'</span>
+
+<span class="lit-keyword">const</span> original = <span class="lit-call">arenaProject</span>()
+<span class="lit-keyword">const</span> edited = <span class="lit-call">arenaProject</span>()
+<span class="lit-keyword">const</span> reef = edited.objects.<span class="lit-call">find</span>(o =&gt; o.id === <span class="lit-value">'reef1'</span>)
+reef.x = <span class="lit-value">280</span>
+reef.y = <span class="lit-value">90</span>
+
+<span class="lit-keyword">const</span> diff = <span class="lit-call">compareRuns</span>(
+  <span class="lit-call">arenaRun</span>(),
+  () =&gt; <span class="lit-keyword">new</span> <span class="lit-call">Game</span>(original),
+  () =&gt; <span class="lit-keyword">new</span> <span class="lit-call">Game</span>(edited),
+  { fields: [<span class="lit-value">'boatX'</span>, <span class="lit-value">'boatY'</span>, <span class="lit-value">'hearts'</span>, <span class="lit-value">'mail'</span>] },
+)
+console.<span class="lit-call">log</span>(
+  diff.first,
+  diff.tracks.<span class="lit-call">map</span>(t =&gt; [t.key, t.first]),
+)</code></pre></div><p>A comparison samples only the requested values. A difference in a field that the project does not expose can remain invisible.</p>
+<h2 id="start-with-one-action">Start with one action</h2><p>This small game asks for three separate presses. Holding the button counts once. The JavaScript sets up the document and supplies input. The Veyra functions decide when a press counts and when the game ends.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { Game, encodeInput, readGame } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/engine/play'</span>
+
+<span class="lit-keyword">const</span> project = <span class="lit-call">readGame</span>({
+  format: <span class="lit-value">'veyra.game.1'</span>,
+  name: <span class="lit-value">'Third bell'</span>,
+  width: <span class="lit-value">320</span>,
+  height: <span class="lit-value">180</span>,
+  hz: <span class="lit-value">60</span>,
+  actions: [{ id: <span class="lit-value">'ring'</span>, label: <span class="lit-value">'Ring'</span>, keys: [<span class="lit-value">'Space'</span>] }],
+  values: [{ id: <span class="lit-value">'bells'</span>, label: <span class="lit-value">'Bells'</span> }],
+  outcome: { read: <span class="lit-value">'finished'</span> },
+  graphics: [
+    {
+      id: <span class="lit-value">'clapper'</span>,
+      kind: <span class="lit-value">'disc'</span>,
+      x: { read: <span class="lit-value">'bells'</span>, scale: <span class="lit-value">72</span>, offset: <span class="lit-value">48</span> },
+      y: <span class="lit-value">90</span>,
+      radius: <span class="lit-value">21</span>,
+      color: <span class="lit-value">'#ffc34a'</span>,
+    },
+  ],
+  events: [{ id: <span class="lit-value">'strike'</span>, effect: <span class="lit-value">'ring'</span>, color: <span class="lit-value">'#ffdd60'</span> }],
+  source: <span class="lit-value">`
+state bells = 0
+state held = false
+state finished = false
+
+fn start() {
+    bells = 0
+    held = false
+    finished = false
+}
+
+fn advance(command: int) {
+    let ringing = playHeld(command, ACT_ring)
+    if ringing &amp;&amp; !held {
+        bells += 1
+        playEmit(EVT_strike, 48.0 + real(bells) * 72.0, 90.0)
+    }
+    held = ringing
+    finished = bells == 3
+}
+`</span>,
+})
+
+<span class="lit-keyword">const</span> game = <span class="lit-keyword">new</span> <span class="lit-call">Game</span>(project)
+<span class="lit-keyword">const</span> press = <span class="lit-call">encodeInput</span>(project, { actions: [<span class="lit-value">'ring'</span>] })
+<span class="lit-call">for</span> (<span class="lit-keyword">const</span> command <span class="lit-keyword">of</span> [press, press, <span class="lit-value">0</span>, press, <span class="lit-value">0</span>, press]) game.<span class="lit-call">step</span>(command)
+console.<span class="lit-call">log</span>(game.result, game.<span class="lit-call">frame</span>().graphics[<span class="lit-value">0</span>].x) <span class="lit-comment">// won 264</span>
+game.<span class="lit-call">seek</span>(<span class="lit-value">3</span>)
+game.<span class="lit-call">step</span>(<span class="lit-value">0</span>) <span class="lit-comment">// Branch here, before the second press.</span>
+console.<span class="lit-call">log</span>(game.<span class="lit-keyword">state</span>.bells, game.loop.latest) <span class="lit-comment">// 1 4</span>
+game.<span class="lit-call">dispose</span>()</code></pre></div><p>Call <code>readGame</code> on a plain object or a JSON string. It returns fresh data with defaults. The game validates the source and checks that bindings exist. A failed edit leaves the previous game intact. Keep the validated project and VM together when drawing.</p>
+<h2 id="connect-an-existing-game">Connect an existing game</h2><p>Put the original Veyra files in <code>modules</code>, each with a distinct <code>name</code> ending in <code>.vey</code> and a <code>source</code> string. Add the controls and presentation in a short adapter. The following adapter assumes an existing kernel with <code>init()</code>, <code>rotate()</code> and <code>step(dt: real)</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> adapter = {
+  modules: [{ name: <span class="lit-value">'machine.vey'</span>, source: originalText }],
+  actions: [{ id: <span class="lit-value">'turn'</span>, label: <span class="lit-value">'Turn'</span>, keys: [<span class="lit-value">'Space'</span>] }],
+  entry: { start: <span class="lit-value">'beginMachine'</span>, advance: <span class="lit-value">'driveMachine'</span> },
+  source: <span class="lit-value">`
+state wasTurning = false
+
+fn beginMachine() {
+    init()
+    wasTurning = false
+}
+
+fn driveMachine(command: int) {
+    let down = playHeld(command, ACT_turn)
+    if down &amp;&amp; !wasTurning { rotate() }
+    wasTurning = down
+    step(PLAY_DT)
+}
+`</span>,
+}</code></pre></div><p>Without <code>entry</code>, use <code>fn start()</code> and <code>fn advance(command: int)</code>. The engine generates <code>bindings.vey</code>, then includes the modules and <code>rules.vey</code>. The two entries can call any kernel function in those files. The engine reserves the names <code>bindings.vey</code>, <code>rules.vey</code> and <code>recording.vey</code> for generated or editable content. The <a href="../d/glass/index.html">Glass puzzle</a> is an example of a board whose ray simulation can be reused through an adapter.</p>
+<h2 id="choose-the-data">Choose the data</h2><div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Project property</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>name</code>, <code>goal</code>, <code>instructions</code></td>
+<td>Plain labels. Use an English label, a vertical bar and a Russian label for bilingual text.</td>
+</tr>
+<tr>
+<td><code>width</code>, <code>height</code>, <code>hz</code></td>
+<td>World dimensions and simulation steps per second. The upper left is (0, 0). X increases to the right and Y downwards.</td>
+</tr>
+<tr>
+<td><code>parameters</code></td>
+<td>Each <code>id</code> becomes a Veyra constant. Supply <code>type</code> as <code>int</code> or <code>real</code>, <code>min</code>, <code>max</code>, <code>value</code> and an optional <code>step</code>. Restart after a parameter edit.</td>
+</tr>
+<tr>
+<td><code>objects</code></td>
+<td>Placements with an ID, X and Y. Each generates one row of <code>playObject</code>. Use a numeric tag to give objects a role in your program.</td>
+</tr>
+<tr>
+<td><code>portrait</code></td>
+<td>Use <code>fit</code> to keep the original orientation. Set <code>rotate</code> to allow a quarter turn on tall screens when it makes the playable field larger. Recorded coordinates remain in the original world.</td>
+</tr>
+<tr>
+<td><code>grid</code></td>
+<td>Optional snapping spacing <code>size</code> and origin <code>x</code> and <code>y</code> in world units for editing object placement.</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>A stable ID, keyboard codes and an optional <code>touch</code> placement. Choose <code>left</code>, <code>right</code>, <code>up</code>, <code>down</code>, <code>button</code> or <code>none</code>.</td>
+</tr>
+<tr>
+<td><code>values</code></td>
+<td>Each <code>read</code> names a global state, defaulting to the ID. <code>digits</code> and <code>unit</code> control display. A hidden value remains available in comparisons and tests.</td>
+</tr>
+<tr>
+<td><code>outcome</code></td>
+<td>Name an integer or boolean state in <code>read</code>. Values <code>win</code> and <code>lose</code> default to 1 and 2. Omit the outcome for an open-ended project.</td>
+</tr>
+<tr>
+<td><code>graphics</code>, <code>assets</code></td>
+<td>Shapes in drawing order and optional embedded <a href="assets.html">PNG sprites</a>.</td>
+</tr>
+<tr>
+<td><code>events</code></td>
+<td>Named effects with colour, duration in seconds and particle count.</td>
+</tr>
+<tr>
+<td><code>background</code>, <code>surface</code></td>
+<td>A six-digit colour and the surface <code>plain</code>, <code>paper</code>, <code>slate</code> or <code>water</code>.</td>
+</tr>
+</tbody></table>
+</div><p>IDs used in the document start with an ASCII letter or underscore, followed by letters, digits or underscores. IDs are unique inside each list. Use distinct names for generated constants and your own declarations. The observable state always contains <code>tick</code>, <code>won</code> and <code>lost</code>. Additional IDs name numeric values, including boolean states read as 0 or 1. Add <code>hidden: true</code>, <code>axis: &#39;x&#39;</code> and <code>trace: &#39;boat&#39;</code> to a coordinate and pair it with the corresponding Y coordinate for trajectory comparisons.</p>
+<p>A placed object stores <code>tag</code> as an integer and <code>x</code>, <code>y</code>, <code>width</code>, <code>height</code>, <code>radius</code>, <code>angle</code>, <code>value</code> as real numbers. Read rows from zero up to <code>playObjects</code> exclusive. Width and height default to one. The other optional numbers default to zero. Positions can be edited without changing source. The program decides what an object does.</p>
+<h2 id="follow-a-specific-object">Follow a specific object</h2><p>In Five sparks, select <strong>Stud 2</strong>. The <strong>In code</strong> field shows <code>OBJ_lamp2</code>. Open <strong>Code</strong> and replace <code>pointAt(0)</code> in <code>start</code> with <code>pointAt(OBJ_lamp2)</code>. Use <strong>Insert object reference</strong> to pick the object by its visible label. Play the game and check the initial ring. Delete Stud 1 and run again. The ring still surrounds Stud 2.</p>
+<p>You can also read a property such as <code>playObject[OBJ_lamp2].x</code> in a module or in <code>rules.vey</code>. Studio generates integer constants in <code>bindings.vey</code> for the names in use. Reordering objects or changing their labels keeps these references valid. Changing an ID means changing the code that uses it. A missing target gives error <code>G1001</code> at the original reference in both the editor and an offline project build.</p>
+<p>Reserve the prefix <code>OBJ_</code> for these constants. For a tool generating rules, import <code>objectRef</code> and <code>objectRefId</code> from <code>@veyra-lang/engine/play</code>. The ID <code>post_2</code> maps to <code>OBJ_post__2</code>. An underscore becomes <code>__</code>. The <a href="studio.html">scene editor</a> uses the same helpers and also permits a dash encoded as <code>_h</code>. The returned name identifies the object across builds. Its numeric row is valid for one build.</p>
+<h2 id="read-the-controls">Read the controls</h2><p>The generated constants are <code>PLAY_WIDTH</code>, <code>PLAY_HEIGHT</code>, <code>PLAY_HZ</code> and <code>PLAY_DT</code>. The state <code>playTick</code> starts at zero and advances before each call. Every action makes a mask named <code>ACT_</code> followed by its exact ID. <code>playHeld(command, ACT_turn)</code> checks the current input. Store the previous value if your action should fire once per press.</p>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">const</span> command = <span class="lit-call">encodeInput</span>(project, {
+  actions: [<span class="lit-value">'dash'</span>],
+  pointer: { x: <span class="lit-value">0.75</span>, y: <span class="lit-value">0.5</span>, down: <span class="lit-keyword">true</span> },
+})</code></pre></div><p>Give the pointer normalized coordinates in the closed interval 0 to 1. In Veyra, <code>playPointer(command)</code> tests for a position and <code>playDown(command)</code> tests for contact. Read the world location with <code>playX(command)</code> and <code>playY(command)</code>. A button press can accompany the pointer.</p>
+<p>The recording stores one signed 32-bit integer per step. Bits 0 to 9 hold the actions in declaration order. Bits 10 and 11 mark pointer presence and contact. Bits 12 to 21 hold X and bits 22 to 31 hold Y, each quantized to 0 through 1023. Reordering actions changes the meaning of recorded commands. Keep their order when testing a revision.</p>
+<h2 id="draw-without-coupling-rules-to-graphics">Draw without coupling rules to graphics</h2><p>The <code>graphics</code> list supports <code>disc</code>, <code>rect</code>, <code>kite</code>, <code>ring</code>, <code>line</code>, <code>sprite</code>, <code>text</code>, <code>polygon</code> and <code>path</code>. Use world units and angles in radians, with zero pointing right. Shapes are centred at <code>x</code>, <code>y</code>. A line connects that point to <code>x2</code>, <code>y2</code>. A path has 3 to 64 pairs of coordinates between −1 and 1, scaled by half its width and height.</p>
+<p>A numeric property can be a literal number, a parameter or state name, a lane such as <code>patrol.x</code>, or a binding with <code>read</code>, <code>scale</code> and <code>offset</code>. A field repeats the layer for each row, optionally capped by <code>limit</code>. Parallel lanes must have equal capacity. An <code>active</code> value of zero skips a shape. Use <code>when: { read: &#39;playObject.tag&#39;, equals: 1 }</code> to draw a particular tag. The <code>playObject</code> field includes only placed rows, each marked with its source ID as <code>object</code> on the output shape.</p>
+<p>Use <code>color</code> and an optional <code>palette</code> indexed by <code>tint</code>. Choose <code>flat</code>, <code>glass</code>, <code>enamel</code>, <code>metal</code>, <code>stone</code> or <code>glow</code> for the finish. Text can include <code>{value}</code>. A PNG asset ID can supply the image of a shape. A call such as <code>playEmit(EVT_hit, x, y, 1.0, vx, vy)</code> stores a timestamped effect. The final three arguments are optional. Effects are <code>burst</code>, <code>ring</code>, <code>spark</code>, <code>trail</code>, <code>pulse</code> and <code>label</code>. The last 128 events remain in simulation memory. The frame includes only effects still within their duration.</p>
+<p>For an offline host, compile <code>gameSources(project)</code> with metadata, a 1 MiB memory limit and fuel enabled. Instantiate it, set <code>vm.exports.$fuel.value = 300000</code> before each call and call <code>playReset</code> once. Call <code>playStep(command)</code> at the project&#39;s tick rate and pass <code>readFrame(project, vm)</code> to the painter. Start from a fresh instance when restarting an imported kernel that relies on initial global values.</p>
+<h2 id="rewind-replace-and-verify">Rewind, replace and verify</h2><ul>
+<li><code>game.seek(tick)</code> moves inside the range from <code>game.loop.earliest</code> to <code>game.loop.latest</code>. Seeking preserves later input. The first new step after a seek discards that future and starts a branch.</li>
+<li><code>game.replace(source)</code> changes the editable rules and keeps compatible state. This begins a new history at the current tick. <code>game.undoScript()</code> switches back to the preceding version if it remains available. A failed call restores the last valid tick if the state still fits the old layout. After an existing buffer grows, undo or a failed step returns the entire game to the tick where the edit was applied. <code>game.loop.undoInfo</code> describes this in advance. <code>game.loop.lastRollback</code> records what happened. Check <code>game.tick</code> before drawing the next frame. The Studio editors keep the failing text in Code as an editable draft. Use <code>game.reset()</code> to make a recording that starts with the new rules. See <a href="games.html">live changes</a> for a runnable example.</li>
+<li><code>game.replay()</code> includes the project, compressed inputs and final observed state. <code>Game.fromReplay(record)</code> checks the result on a fresh instance. <code>expandCommands(record.commands)</code> returns a new signed integer array. <code>gameTestSource(project, inputs, state)</code> generates a standalone test against your saved expectations.</li>
+<li><code>game.project</code>, <code>game.state</code> and <code>game.frame()</code> return copies for editing, comparison and rendering. Treat <code>game.vm</code> and <code>game.loop</code> as live internals. External writes can invalidate a recording.</li>
+</ul>
+<p>To run an exported simulation by name, call <code>gameTestProgram(project, inputs, state)</code> from <code>@veyra-lang/engine/play</code>. It returns <code>{ source, entry }</code>. The generated function resets the game, applies the inputs and returns the final tick. When your own code uses <code>main</code>, the generator picks a separate function name for the replay and leaves your declaration intact. Use the actual <code>entry</code> in the host or follow the first comment in <code>playthrough.vey</code>.</p>
+<h2 id="limits">Limits</h2><div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Resource</th>
+<th>Limit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Dimensions and rate</td>
+<td>1 to 8,192 per axis, 1 to 240 ticks per second</td>
+</tr>
+<tr>
+<td>User code</td>
+<td>16 modules plus editable rules, 196,608 characters combined</td>
+</tr>
+<tr>
+<td>Parameters, objects and actions</td>
+<td>64, 128 and 10 respectively</td>
+</tr>
+<tr>
+<td>Numeric observations and event types</td>
+<td>60 observations and 64 event types</td>
+</tr>
+<tr>
+<td>Graphics</td>
+<td>128 layers, up to 8,192 candidate shapes and 1,024 sprite instances</td>
+</tr>
+<tr>
+<td>Game memory</td>
+<td>Fixed capacities, at most 1 MiB of simulation storage, 300,000 units of execution fuel per call</td>
+</tr>
+<tr>
+<td>Default rewind</td>
+<td>Up to 60 seconds, limited by a 6 MiB checkpoint budget</td>
+</tr>
+<tr>
+<td>Recording</td>
+<td>Up to 36,000 input steps, or five minutes at 120 Hz</td>
+</tr>
+</tbody></table>
+</div><p>A recording that has overwritten its first input cannot be recovered by seeking back. Reset to begin a complete one. For long simulations, store representative runs before reaching the limit. Test the target platform separately if the program depends on floating-point math supplied by the host.</p>
+
+        <nav class="paging" aria-label="Continue reading">
+          <a href="desktop.html"><small>Previous</small>Ship a desktop game</a>
+          <a href="game-drawing.html"><small>Next</small>Drawing a 2D game</a>
+        </nav>
+      </article>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#try-a-complete-game">Try a complete game</a><a href="#start-with-one-action">Start with one action</a><a href="#connect-an-existing-game">Connect an existing game</a><a href="#choose-the-data">Choose the data</a><a href="#follow-a-specific-object">Follow a specific object</a><a href="#read-the-controls">Read the controls</a><a href="#draw-without-coupling-rules-to-graphics">Draw without coupling rules to graphics</a><a href="#rewind-replace-and-verify">Rewind, replace and verify</a><a href="#limits">Limits</a></nav>
+        <a href="../studio/play.html#tidepost/en" class="try-chapter" data-guide-demo aria-haspopup="dialog">Steer the boat</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/game-runtime.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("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")</script></body></html>

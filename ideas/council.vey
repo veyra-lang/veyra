@@ -1,0 +1,41 @@
+// Replay 1,000 toy votes. Decide ties separately from a majority.
+rng voter = 621
+
+state ties = 0
+
+buffer counts: int[21]
+
+view "Votes for each outcome from zero to twenty" = bars(counts)
+
+pub fn main(preference: int = 50) -> int {
+    voter.seed(621)
+    ties = 0
+    for i in 0..21 {
+        counts[i] = 0
+    }
+    var seats = 0
+    repeat 1000 {
+        var votes = 0
+        repeat 20 {
+            if voter.int(0, 100) < preference {
+                votes += 1
+            }
+        }
+        counts[votes] += 1
+        if votes == 10 {
+            ties += 1
+        }
+        if votes > 10 {
+            seats += 1
+        }
+    }
+    return seats
+}
+
+test "unanimous votes are deterministic" {
+    assert main(0) == 0
+    assert counts[0] == 1000
+    assert main(100) == 1000
+    assert counts[0] == 0 && counts[20] == 1000
+    assert ties == 0
+}

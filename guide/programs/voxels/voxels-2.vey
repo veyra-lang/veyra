@@ -1,15 +1,56 @@
-world Pit[16, 16, 16] chunk 8 { air, stone, torch }
+world Pit[16, 16, 16] chunk 8 { air, stone, torch, slate, ore }
 
-pub fn main() -> int {
-    Pit[3, 1, 4] = Pit.stone
-    let material = Pit.pick(3.5, 6.5, 4.5, 0.0, -1.0, 0.0, 8.0)
-    if material == 0 {
-        return -1
+state lit = false
+state x = 0
+state y = 0
+state z = 0
+
+pub fn remove() {
+    if lit {
+        Pit[x, y, z] = Pit.air
+        lit = false
     }
-    Pit[Pit.hitX + Pit.nx, Pit.hitY + Pit.ny, Pit.hitZ + Pit.nz] = Pit.torch
-    return Pit.top(3, 4)
 }
 
-test "torch sits above the selected face" {
+pub fn place(ox: real, oy: real, oz: real, dx: real, dy: real, dz: real) -> int {
+    let hit = Pit.pick(ox, oy, oz, dx, dy, dz, 8.0)
+    if hit == Pit.air || hit == Pit.torch {
+        return -1
+    }
+    let nextX = Pit.hitX + Pit.nx
+    let nextY = Pit.hitY + Pit.ny
+    let nextZ = Pit.hitZ + Pit.nz
+    if !Pit.inside(nextX, nextY, nextZ) || Pit[nextX, nextY, nextZ] != Pit.air {
+        return -1
+    }
+    remove()
+    x = nextX
+    y = nextY
+    z = nextZ
+    Pit[x, y, z] = Pit.torch
+    lit = true
+    return y
+}
+
+pub fn main() -> int {
+    remove()
+    Pit.fill(1, 0, 2, 6, 1, 7, Pit.slate)
+    Pit.fill(1, 1, 2, 2, 3, 3, Pit.stone)
+    Pit[2, 1, 2] = Pit.ore
+    Pit[5, 1, 2] = Pit.stone
+    Pit[3, 1, 4] = Pit.stone
+    return place(3.5, 6.5, 4.5, 0.0, -1.0, 0.0)
+}
+
+test "move the torch from the top to the side" {
     assert main() == 2
+    assert Pit[3, 2, 4] == Pit.torch
+    assert place(6.5, 1.5, 4.5, -1.0, 0.0, 0.0) == 1
+    assert Pit[3, 2, 4] == Pit.air
+    assert Pit[4, 1, 4] == Pit.torch
+    assert Pit.count(Pit.torch) == 1
+    assert place(0.5, 9.5, 0.5, 0.0, 1.0, 0.0) == -1
+    assert Pit[4, 1, 4] == Pit.torch
+    remove()
+    assert Pit.count(Pit.torch) == 0
 }

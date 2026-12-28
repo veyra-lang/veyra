@@ -1,0 +1,25 @@
+// Replay only commands that arrived after the last acknowledged belay.
+packet Belay[1] { tick: int, pull: byte, anchored: bool }
+
+buffer stock: int[17]
+
+view "Metres of rope after each command" = plot(stock)
+
+pub fn main(confirmed: int = 7) -> int {
+    var rope = 120
+    stock[0] = rope
+    for i in 1..=16 {
+        let bytes = Belay.pack(i, 3, i % 4 != 0)
+        if Belay.unpack(bytes) && Belay.tick > confirmed && Belay.anchored {
+            rope -= Belay.pull
+        }
+        stock[i] = rope
+    }
+    return rope
+}
+
+test "a repeated acknowledgement consumes no rope" {
+    assert main(16) == 120
+    assert main(0) == 84
+    assert stock[3] == 111 && stock[4] == 111
+}

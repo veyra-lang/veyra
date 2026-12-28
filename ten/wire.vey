@@ -1,0 +1,22 @@
+packet Move[7] { seq: int, x: real, y: real, down: bool, tool: byte }
+
+state accepted = false
+
+pub fn main(missing: int = 1) -> int {
+    let first = Move.pack(41, 12.5, 6.25, true, 3)
+    if !Move.unpack(first) {
+        return -1
+    }
+
+    let next = Move.pack(42, 18.0, 7.5, false, 4)
+    accepted = Move.unpack(next - clamp(missing, 0, next))
+    return Move.seq
+}
+
+test "truncated input preserves the last complete position" {
+    assert main(1) == 41 && !accepted
+    assert Move.x == 12.5 && Move.y == 6.25
+    assert Move.down && Move.tool == 3
+    assert main(0) == 42 && accepted
+    assert Move.x == 18.0 && !Move.down
+}

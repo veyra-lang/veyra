@@ -1,0 +1,57 @@
+// offsets.vey
+// Compare accelerometer readings before and after a telemetry delay.
+rng terrain = 41
+rng noise = 43
+
+buffer axle: double[1024]
+buffer cabin: double[1024]
+buffer scores: double[64]
+
+view "Match at each delay" = bars(scores)
+view "Front axle" = plot(axle)
+view "Cabin sensor" = plot(cabin)
+
+pub fn align() -> int {
+    for lag in 0..scores.len {
+        var sum = 0.0f64
+        for i in lag..cabin.len {
+            sum += cabin[i] * axle[i - lag]
+        }
+        scores[lag] = sum
+    }
+
+    var best = 0
+    for lag in 1..scores.len {
+        if scores[lag] > scores[best] {
+            best = lag
+        }
+    }
+    return best
+}
+
+pub fn main(delay: int = 17, signal: int = 70, seed: int = 41) -> int {
+    terrain.seed(seed)
+    noise.seed(seed ^ 73581)
+    let gap = clamp(delay, 0, scores.len - 1)
+    let weight = double(clamp(signal, 0, 100)) / 100.0f64
+
+    for i in 0..axle.len {
+        axle[i] = double(terrain.signed())
+        let delayed = i < gap ? 0.0f64 : axle[i - gap]
+        cabin[i] = weight * delayed + (1.0f64 - weight) * double(noise.signed())
+    }
+    return align()
+}
+
+test "recover a delayed signal" {
+    assert main() == 17
+    assert main(0, 100) == 0
+    assert main(63, 100) == 63
+}
+
+test "a tie chooses the earliest delay" {
+    for i in 0..axle.len {
+        axle[i] = 0.0f64
+    }
+    assert align() == 0
+}

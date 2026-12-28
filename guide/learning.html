@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Train a network · Guide · Veyra</title><meta name="description" content="Training, inference, quantisation, SafeTensors and pilot evaluation."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/learning.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Train a network · Guide · Veyra"><meta property="og:description" content="Training, inference, quantisation, SafeTensors and pilot evaluation."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,7 +386,384 @@
     font-size: 12px;
   }
 }
-</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
@@ -382,15 +772,20 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" aria-current="page">Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="train-and-export-a-small-network">Train and export a small network</h1><p>Use <code>net</code> for a fully connected feed-forward network with one sample per update. The compiler emits typed buffers, forward evaluation, derivatives and an optimiser. Those functions can run in WebAssembly and native builds.</p>
-<h2 id="teach-the-windmill">Teach the windmill</h2><p>Open the <a href="../index.html#teach">windmill</a>. Set the first slider to 4 revolutions per minute at 4 metres per second and the second to 20 at 12 metres per second. Press <strong>One step</strong> to make two updates. The black dots are your examples. The line shows the network&#39;s prediction. The orange dot marks the wind speed you chose. The largest error compares the two predicted speeds against the two examples.</p>
-<p>Press <strong>Train</strong> to finish 64 passes. At 8 metres per second the network should now predict about 12 revolutions per minute. Change the bottom slider to query another speed. Changing a training example starts over. Try setting both speeds to 6. The line should flatten.</p>
-<p>The <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/examples/mill.vey">program</a> scales wind and rotor speed before training a single weight and bias. This is a linear fit to instructions you give the mill. It cannot infer the physics of a turbine from two points. The host limits animation to 0 through 24 revolutions per minute and smooths changes to the sails. The displayed value is the model&#39;s target speed.</p>
-<p><strong>Edit &amp; run code</strong> opens the same program in the <a href="../lab/index.html#mill">playground</a>, with the three numbers you chose. <strong>Copy AI task</strong> puts a request for a test and a speed limit, including the program and expected value, on the clipboard. Nothing goes to an assistant until you paste it yourself. Read <a href="https://github.com/veyra-lang/veyra/blob/main/LICENSE">the licence</a> before using a third-party service.</p>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" aria-current="page">Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="train-and-export-a-small-network">Train and export a small network</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../index.html#teach" data-guide-demo aria-haspopup="dialog">Train a pilot</a><a href="../lab/index.html#xor/trace" data-guide-demo aria-haspopup="dialog">Trace a network</a></div><p>Use <code>net</code> for a fully connected feed-forward network with one sample per update. The compiler emits typed buffers, forward evaluation, derivatives and an optimiser. Those functions can run in WebAssembly and native builds.</p>
+<h2 id="race-a-pilot-you-trained">Race a pilot you trained</h2><p>Open <a href="../index.html#teach">flight school</a>. Hold Space or press the sky to climb. Release to glide. Pass as many of the six gates as you can. <strong>Watch a lesson</strong> supplies a recorded flight if you want to see the process first.</p>
+<p>At each of 180 ticks the game records the plane’s speed, the wind, the lift control and the resulting change in speed. <code>net Pilot[3] { 8 tanh 1 linear }</code> gives the model three inputs, eight hidden units and one output. It predicts the effect of each possible move. A separate controller chooses the move that aims closest to the next gate. The model never receives the right move as a label.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/examples/pilot.vey">program</a> makes twelve passes over the observations. <strong>New wind</strong> changes the test without changing the controls you recorded. The dotted path replays your original button presses. The other plane uses the trained predictions. The score counts gates. The error plot measures the prediction of speed changes, so a low error alone does not mean a perfect flight.</p>
+<p>Choose <strong>How it learns</strong>. Set the learning rate to zero and repeat the same test. The weights now stay at their initial values. Try the original rate and <strong>Race the pilot</strong> to compete in the same wind. Race input never enters the training set.</p>
+<p><strong>Edit code</strong> opens the program with your flight encoded as numeric arguments. <strong>Trace</strong> opens the same run in the debugger. You can also reproduce the demonstration with the installed command.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra run examples/pilot.vey main <span class="lit-value">1</span> <span class="lit-value">1</span> <span class="lit-value">35</span> <span class="lit-value">0</span>
+npx veyra run examples/pilot.vey main <span class="lit-value">1</span> <span class="lit-value">1</span> <span class="lit-value">0</span> <span class="lit-value">0</span>
+npx veyra run examples/pilot.vey main <span class="lit-value">1</span> <span class="lit-value">2</span> <span class="lit-value">35</span> <span class="lit-value">0</span></code></pre></div><p>The arguments select the course, test wind, learning rate in thousandths and number of personal recordings. With zero recordings this example uses the sample flight. The gate counts for these calls are 6, 0 and 5.</p>
+<h2 id="inspect-one-weight">Inspect one weight</h2><p>In the <a href="../lab/index.html#mill">windmill example</a> run <code>main</code> with <code>4 20 8</code>. The first two inputs set target rotation speeds for winds of 4 and 12 metres per second. The last input asks for a prediction at 8 metres per second. After training the answer should be close to 12 revolutions per minute. Try <code>6 6 8</code>. Identical targets produce an almost flat line. This short <a href="https://github.com/veyra-lang/labs/blob/main/examples/mill.vey">source file</a> isolates a single weight and bias.</p>
 <h2 id="learn-an-affine-rule">Learn an affine rule</h2><p>Save this first example as <code>dial.vey</code>. The export example below reuses the same network.</p>
 <section class="listing" data-example="learning-1">
-      <div class="snippet"><div class="snippet-top"><span>Veyra source · dial.vey</span><a href="programs/learning/dial.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="net" data-context="Dial · 1 → 1 · 2 trainable parameters">net</span> <span data-v="net" data-context="Dial · 1 → 1 · 2 trainable parameters">Dial</span>[<span class="lit-value">1</span>] { <span class="lit-value">1</span> <span data-v="linear">linear</span> }
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · dial.vey</span><a href="programs/learning/dial.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="net" data-context="Dial · 1 → 1 · 2 trainable parameters">net</span> <span data-v="net" data-context="Dial · 1 → 1 · 2 trainable parameters">Dial</span>[<span class="lit-value">1</span>] { <span class="lit-value">1</span> <span data-v="linear" data-context="Dial">linear</span> }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → real">fn</span> <span class="lit-call" data-v="fn" data-context="main() → real">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="real">real</span> {
     <span data-v="net" data-context="Dial · 1 → 1 · 2 trainable parameters">Dial</span>.<span class="lit-call" data-v="net.seed" data-context="Dial · 1 → 1 · 2 trainable parameters">seed</span>(<span class="lit-value">42</span>)
@@ -411,9 +806,11 @@
     <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="abs">abs</span>(<span class="lit-call" data-v="fn" data-context="main() → real">main</span>() - <span class="lit-value">1.5</span>) &lt; <span class="lit-value">0.001</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/learning/dial.wasm" class="compiled-file" download>dial.wasm</a><span>4,011 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/learning/dial.wasm" class="compiled-file" download>dial.wasm</a><span>4,139 bytes</span></div>
+        
         
         <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;real&quot;,&quot;expected&quot;:&quot;1.4999998807907104&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 1.4999998807907104</output></div>
+        <div class="run-output listing-view" hidden></div>
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>65,536 bytes of linear memory · 9 exported functions</p>
@@ -427,11 +824,12 @@ Dial_pack() → void
 Dial_predict8() → void
 main() → real</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 17 05 60 01 7f 00 60</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 a4 80 80 00 09 60 01</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/learning/dial.c">C source (.c)</a><a download href="programs/learning/dial.h">Header (.h)</a></div>
   </details>
       </div>
+      
     </section><p>The training points are (−1, −1), (0, 1) and (1, 3). The test queries a value between them. The program performs 600 updates. The expected output is 1.5.</p>
 <p>A network takes one input width and 1 to 16 layers. Each layer gives its output width and activation. Use <code>linear</code>, <code>relu</code>, <code>tanh</code> or <code>sigmoid</code>. A final <code>softmax</code> supports a probability distribution. The combined weight and bias count is capped at 4,194,304 before the global array budget is checked.</p>
 <h2 id="what-a-training-call-does">What a training call does</h2><ol>
@@ -444,7 +842,7 @@ main() → real</pre>
 <p><code>train</code> performs the last four operations and returns the pre-update loss. Call <code>predict</code> again if the distinction matters. Momentum defaults to zero. A dense network has one mutable set of weights per instance. Concurrent training jobs need independent instances.</p>
 <h2 id="predict-a-class">Predict a class</h2><p>Give a softmax output one probability per class. A one-hot vector has a single 1 and zeros elsewhere. Soft labels such as <code>[0.75, 0.25]</code> also work. Both <code>loss</code> and <code>backward</code> check that every target lies in [0, 1] and that the total is within 0.00001 of one. Forgetting to set the target causes an assertion failure.</p>
 <section class="listing" data-example="learning-2">
-      <div class="snippet"><div class="snippet-top"><span>Veyra source · label.vey</span><a href="programs/learning/label.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="net" data-context="Label · 1 → 2 · 4 trainable parameters">net</span> <span data-v="net" data-context="Label · 1 → 2 · 4 trainable parameters">Label</span>[<span class="lit-value">1</span>] { <span class="lit-value">2</span> <span data-v="softmax">softmax</span> }
+      <div class="snippet"><div class="snippet-top"><span>Veyra source · label.vey</span><a href="programs/learning/label.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="net" data-context="Label · 1 → 2 · 4 trainable parameters">net</span> <span data-v="net" data-context="Label · 1 → 2 · 4 trainable parameters">Label</span>[<span class="lit-value">1</span>] { <span class="lit-value">2</span> <span data-v="softmax" data-context="Label">softmax</span> }
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → real">fn</span> <span class="lit-call" data-v="fn" data-context="main() → real">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="real">real</span> {
     <span data-v="net" data-context="Label · 1 → 2 · 4 trainable parameters">Label</span>.<span data-v="net.input" data-context="Label · 1 → 2 · 4 trainable parameters">input</span>[<span class="lit-value">0</span>] = <span class="lit-value">0.0</span>
@@ -462,9 +860,11 @@ main() → real</pre>
     <span class="lit-keyword" data-v="assert">assert</span> <span data-v="net" data-context="Label · 1 → 2 · 4 trainable parameters">Label</span>.<span data-v="net.gradBias" data-context="Label · 1 → 2 · 4 trainable parameters">gradBias</span>[<span class="lit-value">1</span>] == -<span class="lit-value">1.0</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/learning/label.wasm" class="compiled-file" download>label.wasm</a><span>4,829 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/learning/label.wasm" class="compiled-file" download>label.wasm</a><span>4,864 bytes</span></div>
+        
         
         <div class="file-line"><button class="run-program" data-call="{&quot;entry&quot;:&quot;main&quot;,&quot;values&quot;:[],&quot;type&quot;:&quot;real&quot;,&quot;expected&quot;:&quot;200&quot;}" type="button">Run main()</button><output aria-live="polite">Expected return · 200</output></div>
+        <div class="run-output listing-view" hidden></div>
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>65,536 bytes of linear memory · 9 exported functions</p>
@@ -478,16 +878,22 @@ Label_pack() → void
 Label_predict8() → void
 main() → real</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 21 07 60 01 7c 01 7c</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 b1 80 80 00 0c 60 01</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/learning/label.c">C source (.c)</a><a download href="programs/learning/label.h">Header (.h)</a></div>
   </details>
       </div>
+      
     </section><p>The predicted probability of the second label rounds to zero in single precision. Taking its logarithm would give an infinite loss. The compiler saves one logit per class, subtracts the largest logit, and evaluates cross-entropy using double-precision sums. The loss is 200. Other output activations use mean squared error. For training, run the full precision forward pass before reading a loss or computing gradients.</p>
 <h2 id="moving-weights-between-programs">Moving weights between programs</h2><p>Use <code>dial.vey</code> from <a href="#learn-an-affine-rule">Learn an affine rule</a>. Save the following file as <code>export.mjs</code> beside it and run <code>node export.mjs</code>.</p>
-<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {readFileSync} <span class="lit-keyword">from</span> <span class="lit-value">'node:fs'</span>
-<span class="lit-keyword">import</span> {load, saveWeights, loadWeights, saveSafeTensors,
-        loadSafeTensors} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
+<div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { readFileSync } <span class="lit-keyword">from</span> <span class="lit-value">'node:fs'</span>
+<span class="lit-keyword">import</span> {
+  load,
+  saveWeights,
+  loadWeights,
+  saveSafeTensors,
+  loadSafeTensors,
+} <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra'</span>
 
 <span class="lit-keyword">const</span> source = <span class="lit-call">readFileSync</span>(<span class="lit-value">'dial.vey'</span>, <span class="lit-value">'utf8'</span>)
 <span class="lit-keyword">const</span> trained = <span class="lit-call">load</span>(source)
@@ -505,7 +911,7 @@ console.<span class="lit-call">log</span>(copy.arrays.Dial_output[<span class="l
 copy.<span class="lit-call">call</span>(<span class="lit-value">'Dial_predict'</span>)</code></pre></div><p>The VYN1 format records the architecture, activations and inference parameters. Use <code>f32</code> for full weights or <code>int8</code> for signed row-wise quantisation. <code>pack()</code> records one float scale and bias per output row. Call <code>predict8()</code> on the packed snapshot. If training continues, pack again before measuring the updated model. The extra metadata matters on small models. Dial uses 28 bytes in f32 and 32 bytes in int8. Pilot uses 416 bytes in f32 and 244 bytes in int8. Both representations and the optimiser buffers are reserved in a training instance.</p>
 <p>The <a href="https://github.com/safetensors/safetensors">SafeTensors</a> adapter writes F32. It reads F32, F16 and BF16 for the declared dense layers. Each weight is shaped <code>[out,in]</code> and each bias <code>[out]</code>. Default prefixes are <code>layers.0</code>, <code>layers.1</code> and so on. Supply an array of layer prefixes to both adapter functions when mapping another naming scheme. Extra tensors, incompatible shapes and non-finite parameters are rejected.</p>
 <h2 id="what-the-pilot-test-covers">What the pilot test covers</h2><p><a href="../play/index.html">Skyline Rush</a> collects 20,832 demonstrations across twelve course seeds. Its controller has 97 learned parameters. After 49,152 updates, full and packed policies both passed 192 gates on eight held-out courses. The packed file occupies 244 bytes. A further 100 seeds from the same generator produced 2,400 successful passes in the recorded run.</p>
-<p>The <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/training.json">training report</a> contains the loss history and evaluation counts. This experiment is imitation learning with a fixed teacher. It does not establish performance in an unrelated simulator.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/training.json">training report</a> contains the loss history and evaluation counts. This experiment is imitation learning with a fixed teacher. It does not establish performance in an unrelated simulator.</p>
 <h2 id="reproduce-the-checks">Reproduce the checks</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>node tools/train.mjs
 node --<span class="lit-keyword">test</span> tests/ai.<span class="lit-keyword">test</span>.mjs tests/pilot.<span class="lit-keyword">test</span>.mjs tests/safetensors.<span class="lit-keyword">test</span>.mjs
 node tools/interop.mjs</code></pre></div><p>The final command also needs Python, NumPy and the Python <code>safetensors</code> package. It crosses the language boundary using real weight files. For an interactive task with corrections, open <a href="../d/draw/index.html">Shape School</a>.</p>
@@ -515,11 +921,19 @@ node tools/interop.mjs</code></pre></div><p>The final command also needs Python,
           <a href="network.html"><small>Next</small>Network records</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#teach-the-windmill">Teach the windmill</a><a href="#learn-an-affine-rule">Learn an affine rule</a><a href="#what-a-training-call-does">What a training call does</a><a href="#predict-a-class">Predict a class</a><a href="#moving-weights-between-programs">Moving weights between programs</a><a href="#what-the-pilot-test-covers">What the pilot test covers</a><a href="#reproduce-the-checks">Reproduce the checks</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/learning.md">Read Markdown</a></aside>
-      </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#race-a-pilot-you-trained">Race a pilot you trained</a><a href="#inspect-one-weight">Inspect one weight</a><a href="#learn-an-affine-rule">Learn an affine rule</a><a href="#what-a-training-call-does">What a training call does</a><a href="#predict-a-class">Predict a class</a><a href="#moving-weights-between-programs">Moving weights between programs</a><a href="#what-the-pilot-test-covers">What the pilot test covers</a><a href="#reproduce-the-checks">Reproduce the checks</a></nav>
+        <a href="../index.html#teach" class="try-chapter" data-guide-demo aria-haspopup="dialog">Train a pilot</a><a href="../lab/index.html#xor/trace" class="try-chapter" data-guide-demo aria-haspopup="dialog">Trace a network</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/learning.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -561,4 +975,4 @@ node tools/interop.mjs</code></pre></div><p>The final command also needs Python,
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

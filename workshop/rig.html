@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pose blending · Veyra</title><meta name="description" content="Scrub between two poses. Inspect how a shoulder rotation travels down the arm."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/workshop/rig.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
-<meta property="og:title" content="Pose blending · Veyra"><meta property="og:description" content="Scrub between two poses. Inspect how a shoulder rotation travels down the arm."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pose blending · Veyra</title><meta name="description" content="Rotate a shoulder, track the hand and export a pose for your own animation."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/workshop/rig.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Pose blending · Veyra"><meta property="og:description" content="Rotate a shoulder, track the hand and export a pose for your own animation."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.workshop {
   display: grid;
   grid-template-columns: 215px minmax(0, 1fr);
@@ -85,12 +85,6 @@
   min-width: 0;
   font: 500 13px var(--mono);
   color: var(--sub);
-}
-#sample input[type='file'] {
-  font: 600 13px Manrope;
-  max-width: 100%;
-  padding: 5px 0;
-  color: var(--ink);
 }
 #sample input[type='search'],
 #sample select {
@@ -460,6 +454,728 @@ meter {
     padding-right: 4px;
   }
 }
+
+/* The same controls work with keyboard, mouse and touch. */
+#sample > div,
+#sample .duet > div,
+#sample .sheet-demo > div {
+  min-width: 0;
+}
+#sample input[type='search'],
+#sample select,
+#sample button {
+  min-height: 44px;
+}
+#sample input,
+#sample select,
+#sample .tool-upload,
+#sample .control > * {
+  max-width: 100%;
+}
+#sample .control {
+  gap: 12px 19px;
+}
+#sample .control .slider {
+  flex: 1 1 245px;
+  min-width: 190px;
+}
+#sample .slider input {
+  min-height: 32px;
+  accent-color: var(--red);
+}
+#sample .slider b {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#sample .measure {
+  min-width: 0;
+  max-width: 100%;
+}
+#sample .measure strong {
+  overflow-wrap: anywhere;
+}
+#sample .btn {
+  padding-inline: 16px;
+}
+#sample .tool-kicker {
+  color: var(--sub);
+  font: 500 13px/1.5 var(--mono);
+}
+#sample .live-note,
+#sample .tool-error {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 18px 0 0;
+  padding: 12px 15px;
+  background: #e9f1e5;
+  color: #1d472f;
+  border-left: 3px solid #347055;
+  overflow-wrap: anywhere;
+}
+#sample .tool-error {
+  background: #fff0e9;
+  color: #922b13;
+  border-color: var(--red);
+}
+#sample .words-query {
+  flex: 1 1 200px;
+}
+#sample .tool-upload {
+  flex: 1 1 165px;
+}
+#sample .tool-upload small {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+#sample .file-picker {
+  position: relative;
+  overflow: hidden;
+  align-self: flex-start;
+  font-family: Manrope, sans-serif;
+  max-width: 100%;
+  cursor: pointer;
+}
+#sample .file-picker input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+#sample .file-picker:focus-within {
+  outline: 2px solid #00669a;
+  outline-offset: 3px;
+}
+#sample summary {
+  padding-block: 9px;
+}
+#sample .sheet-demo h2 {
+  margin-bottom: 5px;
+}
+#sample .quote-calc {
+  border-radius: 5px;
+  line-height: 1.5;
+}
+#sample .trace-plot {
+  cursor: zoom-in;
+  min-height: 120px;
+}
+#sample .trace-plot text {
+  font: 500 14px var(--mono);
+  fill: #555850;
+}
+#sample .graph-scroll {
+  overflow: auto;
+  padding: 4px;
+}
+#sample .module-node {
+  cursor: pointer;
+}
+#sample .module-node:hover rect,
+#sample .module-node:focus-visible rect {
+  stroke: #00669a;
+  stroke-width: 4;
+}
+#sample .feature-compare {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  border-block: 1px solid var(--hair);
+  padding: 16px 0;
+  margin-top: 20px;
+}
+#sample .feature-compare > div {
+  display: grid;
+  gap: 4px;
+}
+#sample .feature-compare small {
+  color: var(--sub);
+}
+#sample .feature-compare strong {
+  font: 500 14px/1.6 var(--mono);
+}
+#sample .ranked meter {
+  height: 14px;
+  accent-color: #287150;
+}
+#sample .ranked > div {
+  margin-bottom: 12px;
+}
+#sample .word-choice {
+  padding-inline: 14px;
+  min-height: 38px;
+}
+#sample mark {
+  background: #fbe2a5;
+  color: inherit;
+  border-radius: 3px;
+}
+#sample .open-demo {
+  display: inline-block;
+  font-size: 13px;
+  color: var(--red);
+  margin-left: 12px;
+  white-space: nowrap;
+}
+#sample .tablewrap table {
+  font-variant-numeric: tabular-nums;
+}
+#sample .changes {
+  font-size: 13px;
+}
+#sample .changes b {
+  font: inherit;
+  color: currentColor;
+  opacity: 0.82;
+  user-select: none;
+}
+#sample .changes small {
+  font: 500 10px var(--mono);
+  border: 1px solid currentColor;
+  padding: 0 3px;
+  border-radius: 3px;
+  margin-left: 10px;
+}
+#sample .changes span {
+  min-height: 24px;
+}
+#sample .sprite {
+  border-radius: 6px;
+  border: 1px solid var(--hair);
+}
+#sample .sprite-view {
+  margin: auto;
+  position: relative;
+  max-width: 100%;
+}
+#sample .sprite-view canvas {
+  cursor: crosshair;
+  width: 100%;
+}
+#sample .sprite-view i {
+  position: absolute;
+  box-shadow:
+    0 0 0 1px white,
+    0 0 0 3px #145c88;
+  pointer-events: none;
+}
+#sample .profile-location {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  max-width: 34ch;
+}
+#sample .profile-location small {
+  color: var(--sub);
+  font: 500 11px/1.5 var(--mono);
+}
+#sample .more-time {
+  color: var(--red);
+}
+#sample .less-time {
+  color: #236747;
+}
+#sample #key-result {
+  display: block;
+  margin: 8px 0 26px;
+  font: 500 13px/1.5 var(--mono);
+}
+#sample figure details button {
+  padding: 3px 12px;
+  color: var(--red);
+  font-weight: 800;
+  border: 1px solid var(--hair);
+  border-radius: 5px;
+}
+#sample figure details button[aria-pressed='true'] {
+  background: #254f3d;
+  border-color: #254f3d;
+  color: #fff;
+}
+#sample figure details tr:has([aria-pressed='true']) {
+  background: #e9f1e5;
+}
+#sample figure details button:disabled {
+  color: var(--sub);
+  opacity: 0.7;
+}
+#sample figure details > button {
+  margin-right: 8px;
+}
+#sample .chart-heading {
+  margin-top: 32px;
+  border-top: 1px solid var(--hair);
+  padding-top: 28px;
+}
+#sample .tag {
+  min-height: 48px;
+}
+@media (max-width: 760px) {
+  #sample .feature-compare {
+    grid-template-columns: 1fr 1fr;
+  }
+  #sample .control {
+    gap: 9px 13px;
+  }
+  #sample .control .slider {
+    flex-basis: 100%;
+  }
+  #sample .measure {
+    flex: 1 1 110px;
+  }
+}
+@media (max-width: 520px) {
+  #sample {
+    padding: 16px 14px;
+  }
+  #sample .btn {
+    font-size: 13px;
+    padding-inline: 12px;
+    white-space: normal;
+  }
+  #sample .quote {
+    padding-inline: 12px;
+  }
+  #sample .slider {
+    grid-template-columns: auto 1fr 42px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  #sample .changes {
+    font-size: 12px;
+  }
+  #sample .changes b {
+    font-size: 11px;
+  }
+  #sample .control > label:not(.slider) {
+    flex: 1 1 145px;
+  }
+  #sample .results li {
+    gap: 9px;
+    font-size: 14px;
+  }
+  #sample .tag {
+    padding: 6px 1px;
+    font-size: 12px;
+    letter-spacing: -0.03em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #sample .tags {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+  #sample .tablewrap {
+    overflow-x: auto;
+  }
+  #sample .tablewrap th {
+    min-width: 68px;
+  }
+}
+#sample select {
+  height: 44px;
+}
+#sample .results li > code {
+  flex: none;
+  white-space: nowrap;
+}
+#sample .results li > span {
+  flex: 1;
+  min-width: 0;
+}
+#sample .word-choice {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#sample .ranked meter {
+  display: block;
+  overflow: hidden;
+  border-radius: 3px;
+  appearance: none;
+  background: #e8ebe4;
+  height: 10px;
+  margin-top: 5px;
+}
+#sample .ranked meter::-webkit-meter-bar {
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+#sample .ranked meter::-webkit-meter-optimum-value {
+  background: #347456;
+}
+#sample .ranked meter::-moz-meter-bar {
+  background: #347456;
+}
+#tool-picker {
+  display: none;
+}
+@media (max-width: 960px) {
+  .workshop .index {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .workshop .index h2 {
+    margin: 0;
+  }
+  .workshop .index nav {
+    display: none;
+  }
+  #tool-picker {
+    display: block;
+    min-width: 0;
+    max-width: 70%;
+    height: 44px;
+  }
+}
+
+#sample .btn:disabled {
+  color: #666860;
+  background: #f0efe8;
+  border-color: #d7d6cf;
+  opacity: 1;
+}
+#sample .tool-upload {
+  min-width: 0;
+}
+#sample .tool-upload small {
+  color: var(--ink);
+}
+#sample .control:has(.tool-upload) {
+  align-items: flex-start;
+}
+#sample[data-view='diff'] .control:has(.tool-upload) {
+  align-items: flex-end;
+}
+#sample .changes span {
+  padding-inline: 4px;
+}
+#sample .changes b {
+  opacity: 1;
+}
+#sample .profile-location b,
+#sample .profile-location small {
+  overflow-wrap: anywhere;
+}
+#sample .slider input {
+  height: 36px;
+  cursor: pointer;
+}
+@media (forced-colors: none) {
+  #sample .slider input::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--red) var(--position), #c8c9bf var(--position));
+    height: 5px;
+    border-radius: 3px;
+  }
+  #sample .slider input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 19px;
+    height: 19px;
+    border: 2px solid #fffef9;
+    box-shadow: 0 0 0 1px var(--red);
+    border-radius: 50%;
+    background: var(--red);
+    margin-top: -7px;
+  }
+  @supports selector(input::-webkit-slider-thumb) {
+    #sample .slider input {
+      appearance: none;
+      background: none;
+      border: 0;
+      padding: 0;
+    }
+  }
+}
+@media (max-width: 640px) {
+  #sample[data-view='join'] .duet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+  }
+  #sample[data-view='join'] .duet textarea {
+    padding: 8px;
+  }
+  #sample[data-view='graph'] .control:first-child > button {
+    flex: 1 1 100%;
+  }
+  #sample .feature-compare strong {
+    font-size: 13px;
+  }
+  #sample .tool-upload .file-picker {
+    width: 100%;
+  }
+  .tool-results summary {
+    padding-block: 8px;
+  }
+  #sample .ranked .spread {
+    font-size: 15px;
+  }
+}
+@media (max-width: 520px) {
+  #sample[data-view='atlas'] .control .tool-upload {
+    flex-basis: 100%;
+  }
+  #sample[data-view='atlas'] .control:has(.tool-upload) {
+    gap: 9px;
+  }
+  #sample[data-view='atlas'] .control:has(.tool-upload) .btn {
+    padding-inline: 9px;
+  }
+  #sample[data-view='profile'] .tablewrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  #sample[data-view='profile'] tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--hair);
+  }
+  #sample[data-view='profile'] tbody td {
+    border: 0;
+    text-align: left;
+    padding: 3px 0;
+    overflow-wrap: anywhere;
+  }
+  #sample[data-view='profile'] tbody td:first-child {
+    grid-column: 1/-1;
+    font-size: 15px;
+  }
+  #sample[data-view='profile'] .profile-location {
+    max-width: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  #sample[data-view='profile'] tbody td:not(:first-child)::before {
+    content: attr(data-head);
+    display: block;
+    font-size: 11px;
+    color: var(--sub);
+    margin-bottom: 3px;
+  }
+}
+
+/* The station board is live at startup. The adjacent input intentionally
+   keeps its original HTML until its reader chooses to connect it. */
+#sample .queue-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(338px, 100%), 1fr));
+  gap: clamp(23px, 3vw, 46px);
+}
+.queue-tools section {
+  container-type: inline-size;
+  min-width: 0;
+}
+#sample .queue-tools h2 {
+  margin-bottom: 7px;
+  letter-spacing: -0.03em;
+}
+#sample .queue-tools p {
+  margin-bottom: 18px;
+  max-width: 42ch;
+  font-size: 15px;
+  color: var(--sub);
+  line-height: 1.55;
+}
+#sample .queue-tools .tags {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 1.9cqi, 10px);
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+#sample .queue-tools .tag {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  padding: 15px 0 11px;
+  font: 700 clamp(19px, 6.6cqi, 29px)/1 var(--mono);
+  text-align: center;
+  color: #733716;
+  background: #fae3c9;
+  border: 1px solid #d5af8c;
+  border-radius: 6px;
+  box-shadow: inset 0 4px #d37a40;
+}
+#sample .queue-tools .tag b {
+  padding-top: 10px;
+  font: 500 clamp(15px, 4.6cqi, 19px)/1 var(--mono);
+  border-top: 1px dashed #b97d51;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#sample .queue-tools .tag[data-used='true'] {
+  background: #175544;
+  color: white;
+  border-color: #174c3e;
+  box-shadow: inset 0 4px #64bfa2;
+}
+#sample .queue-tools .tag[data-used='true'] b {
+  border-color: #77ad9d;
+}
+#sample .queue-tools [data-moved] .tag {
+  outline: 2px solid #bc480e;
+  outline-offset: 2px;
+}
+#sample .queue-tools button:focus-visible,
+#sample .queue-tools .tag:focus-visible {
+  outline: 3px solid #234f89;
+  outline-offset: 3px;
+}
+#sample .queue-tools .btn {
+  transition: none;
+}
+#sample .queue-tools .tag:enabled:hover {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+#sample .tag-dot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.key-actions,
+.ticket-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+#sample .queue-tools .key-actions button,
+#sample .queue-tools .ticket-actions button {
+  min-height: 44px;
+  line-height: 1.25;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+#sample .queue-tools button.key-action {
+  padding-inline: 1px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#sample #key-result {
+  display: block;
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+  font: 500 13px/1.6 var(--mono);
+  color: #38554b;
+}
+#sample .ticket-layout {
+  display: grid;
+  gap: 14px;
+}
+#sample .ticket-demo label {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+#sample .ticket-demo input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  background: #fff;
+  border: 1px solid #858b82;
+  font: 500 16px/1.4 var(--mono);
+  color: var(--ink);
+  border-radius: 5px;
+}
+#sample .ticket-preview {
+  background: #e9eee6;
+  color: #345343;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 12px 19% 13px 15px;
+  position: relative;
+  border-radius: 5px;
+  min-height: 82px;
+}
+#sample .ticket-preview::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  bottom: 14px;
+  width: 10%;
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 1px,
+    transparent 1px 3px,
+    currentColor 3px 6px,
+    transparent 6px 7px,
+    currentColor 7px 9px,
+    transparent 9px 12px
+  );
+}
+#sample [data-live] .ticket-preview {
+  background: #123d34;
+  color: #e3fcdf;
+}
+#sample .ticket-preview span {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#sample .ticket-preview output {
+  display: block;
+  margin: 0;
+  font-size: clamp(19px, 5.6cqi, 25px);
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  line-height: 1.21;
+  overflow-wrap: anywhere;
+}
+#sample .ticket-actions {
+  margin-top: 14px;
+}
+#ticket-note {
+  flex: 1 1 11em;
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+@container (max-width:335px) {
+  #sample .queue-tools .key-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 10px;
+  }
+  #sample .queue-tools #shift {
+    grid-column: 1/-1;
+    justify-content: center;
+  }
+  #sample .queue-tools .ticket-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 390px) {
+  .workshop .readout:has(.queue-tools) h1 {
+    font-size: clamp(28px, 8.5vw, 36px);
+  }
+  .workshop .readout:has(.queue-tools) .lead {
+    font-size: 15px;
+  }
+}
 </style><script defer src="app.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
@@ -467,20 +1183,23 @@ meter {
 <nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" aria-current="page">Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
 </div></header>
 <main id="content"><div class="frame workshop">
-    <aside class="index"><h2>Workshop</h2><nav aria-label="Tools"><a href="index.html" ><span class="num">01</span>Formula engine</a><a href="series.html" ><span class="num">02</span>Peak finder</a><a href="graph.html" ><span class="num">03</span>Dependency map</a><a href="vectors.html" ><span class="num">04</span>Vector search</a><a href="text.html" ><span class="num">05</span>Local search</a><a href="join.html" ><span class="num">06</span>Join audit</a><a href="diff.html" ><span class="num">07</span>Line diff</a><a href="atlas.html" ><span class="num">08</span>Sprite packer</a><a href="rig.html" aria-current="page"><span class="num">09</span>Pose blending</a><a href="profile.html" ><span class="num">10</span>Profile comparison</a><a href="renderer.html" ><span class="num">UI</span>React and the DOM</a></nav></aside>
-    <article class="readout"><h1>Pose blending</h1><p class="lead">Scrub between two poses. Inspect how a shoulder rotation travels down the arm.</p>
-    <div id="sample" data-view="rig"><div><svg viewBox="0 0 840 361" role="img" aria-label="Start, blended and end poses of an articulated figure"><g transform="translate(146 193)" opacity="0.37"><ellipse cx="6" cy="144" rx="52" ry="7" fill="#b6b9b0"></ellipse><line x1="24" x2="0" y1="-67" y2="-66" stroke="#295e96" stroke-width="14" stroke-linecap="round"></line><line x1="-5.984354019165039" x2="24" y1="-32.115352630615234" y2="-67" stroke="#295e96" stroke-width="14" stroke-linecap="round"></line><line x1="12" x2="0" y1="0" y2="0" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="43.862762451171875" x2="12" y1="61.2026481628418" y2="0" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-12" x2="0" y1="0" y2="0" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-36.95146560668945" x2="-12" y1="64.3305892944336" y2="0" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="0" x2="0" y1="-66" y2="0" stroke="#bb3616" stroke-width="48" stroke-linecap="round"></line><line x1="-24" x2="0" y1="-67" y2="-66" stroke="#276c4d" stroke-width="14" stroke-linecap="round"></line><line x1="-6.937658309936523" x2="-24" y1="-24.28142547607422" y2="-67" stroke="#276c4d" stroke-width="14" stroke-linecap="round"></line><circle cx="0" cy="-102" r="25" fill="#1d2821"></circle><circle cx="10" cy="-105" r="6" fill="white"></circle><rect x="-46.95146560668945" y="58.330589294433594" width="33" height="14" rx="6" fill="#1d2821"></rect><rect x="33.862762451171875" y="55.2026481628418" width="33" height="14" rx="6" fill="#1d2821"></rect><circle cx="0" cy="0" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="0" cy="-66" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="0" cy="-102" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-24" cy="-67" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-6.937658309936523" cy="-24.28142547607422" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="24" cy="-67" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-5.984354019165039" cy="-32.115352630615234" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-12" cy="0" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-36.95146560668945" cy="64.3305892944336" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="12" cy="0" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="43.862762451171875" cy="61.2026481628418" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle></g><g transform="translate(420 193)" opacity="1"><ellipse cx="6" cy="144" rx="52" ry="7" fill="#b6b9b0"></ellipse><line x1="16.07162857055664" x2="-7.855308532714844" y1="-78.67549896240234" y2="-76.5538101196289" stroke="#295e96" stroke-width="14" stroke-linecap="round"></line><line x1="-26.16716766357422" x2="16.07162857055664" y1="-60.45781707763672" y2="-78.67549896240234" stroke="#295e96" stroke-width="14" stroke-linecap="round"></line><line x1="9.795238494873047" x2="-2.1600000858306885" y1="-11.83551025390625" y2="-10.800000190734863" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="15.584423065185547" x2="9.795238494873047" y1="56.92120361328125" y2="-11.83551025390625" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-14.115238189697266" x2="-2.1600000858306885" y1="-9.764490127563477" y2="-10.800000190734863" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="5.059379577636719" x2="-14.115238189697266" y1="56.51774597167969" y2="-9.764490127563477" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-7.855308532714844" x2="-2.1600000858306885" y1="-76.5538101196289" y2="-10.800000190734863" stroke="#bb3616" stroke-width="48" stroke-linecap="round"></line><line x1="-31.875812530517578" x2="-7.855308532714844" y1="-76.42992401123047" y2="-76.5538101196289" stroke="#276c4d" stroke-width="14" stroke-linecap="round"></line><line x1="4.2143402099609375" x2="-31.875812530517578" y1="-47.907989501953125" y2="-76.42992401123047" stroke="#276c4d" stroke-width="14" stroke-linecap="round"></line><circle cx="-9.539493560791016" cy="-112.51438903808594" r="25" fill="#1d2821"></circle><circle cx="0.4605064392089844" cy="-115.51438903808594" r="6" fill="white"></circle><rect x="-4.940620422363281" y="50.51774597167969" width="33" height="14" rx="6" fill="#1d2821"></rect><rect x="5.584423065185547" y="50.92120361328125" width="33" height="14" rx="6" fill="#1d2821"></rect><circle cx="-2.1600000858306885" cy="-10.800000190734863" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-7.855308532714844" cy="-76.5538101196289" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-9.539493560791016" cy="-112.51438903808594" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-31.875812530517578" cy="-76.42992401123047" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="4.2143402099609375" cy="-47.907989501953125" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="16.07162857055664" cy="-78.67549896240234" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-26.16716766357422" cy="-60.45781707763672" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-14.115238189697266" cy="-9.764490127563477" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="5.059379577636719" cy="56.51774597167969" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="9.795238494873047" cy="-11.83551025390625" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="15.584423065185547" cy="56.92120361328125" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle></g><g transform="translate(694 193)" opacity="0.37"><ellipse cx="6" cy="144" rx="52" ry="7" fill="#b6b9b0"></ellipse><line x1="1.9794776439666748" x2="-21.688373565673828" y1="-98.21109008789062" y2="-94.10830688476562" stroke="#295e96" stroke-width="14" stroke-linecap="round"></line><line x1="-40.40358352661133" x2="1.9794776439666748" y1="-116.09058380126953" y2="-98.21109008789062" stroke="#295e96" stroke-width="14" stroke-linecap="round"></line><line x1="5.656055450439453" x2="-6" y1="-32.85243225097656" y2="-30" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-34.43537139892578" x2="5.656055450439453" y1="23.305179595947266" y2="-32.85243225097656" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-17.656055450439453" x2="-6" y1="-27.147567749023438" y2="-30" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="50.75456619262695" x2="-17.656055450439453" y1="-18.148334503173828" y2="-27.147567749023438" stroke="#1d2821" stroke-width="20" stroke-linecap="round"></line><line x1="-21.688373565673828" x2="-6" y1="-94.10830688476562" y2="-30" stroke="#bb3616" stroke-width="48" stroke-linecap="round"></line><line x1="-45.61549377441406" x2="-21.688373565673828" y1="-91.9886474609375" y2="-94.10830688476562" stroke="#276c4d" stroke-width="14" stroke-linecap="round"></line><line x1="-1.1521530151367188" x2="-45.61549377441406" y1="-103.7789535522461" y2="-91.9886474609375" stroke="#276c4d" stroke-width="14" stroke-linecap="round"></line><circle cx="-26.355201721191406" cy="-129.80453491210938" r="25" fill="#1d2821"></circle><circle cx="-16.355201721191406" cy="-132.80453491210938" r="6" fill="white"></circle><rect x="40.75456619262695" y="-24.148334503173828" width="33" height="14" rx="6" fill="#1d2821"></rect><rect x="-44.43537139892578" y="17.305179595947266" width="33" height="14" rx="6" fill="#1d2821"></rect><circle cx="-6" cy="-30" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-21.688373565673828" cy="-94.10830688476562" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-26.355201721191406" cy="-129.80453491210938" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-45.61549377441406" cy="-91.9886474609375" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-1.1521530151367188" cy="-103.7789535522461" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="1.9794776439666748" cy="-98.21109008789062" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-40.40358352661133" cy="-116.09058380126953" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-17.656055450439453" cy="-27.147567749023438" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="50.75456619262695" cy="-18.148334503173828" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="5.656055450439453" cy="-32.85243225097656" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle><circle cx="-34.43537139892578" cy="23.305179595947266" r="4.5" stroke="#1d2821" fill="#fff6d8"></circle></g></svg><div class="row control"><label class="slider">Blend<input type="range" min="0" max="1" step="0.005" value="0.36"/><b>0.36</b></label><button type="button" class="btn secondary">Play</button><button type="button" class="btn secondary">Hide joints</button></div><p class="explain">11 bones · 66 matrix coefficients. Start and end are shown in grey.</p></div></div>
+    <aside class="index"><h2>Workshop</h2><select id="tool-picker" aria-label="Workshop tool"><option value="index.html" >Formula engine</option><option value="series.html" >Peak finder</option><option value="graph.html" >Dependency map</option><option value="vectors.html" >Vector search</option><option value="text.html" >Local search</option><option value="join.html" >Join audit</option><option value="diff.html" >Line diff</option><option value="atlas.html" >Sprite packer</option><option value="rig.html" selected>Pose blending</option><option value="profile.html" >Profile comparison</option><option value="renderer.html" >React and the DOM</option></select><nav aria-label="Tools"><a href="index.html" ><span class="num">01</span>Formula engine</a><a href="series.html" ><span class="num">02</span>Peak finder</a><a href="graph.html" ><span class="num">03</span>Dependency map</a><a href="vectors.html" ><span class="num">04</span>Vector search</a><a href="text.html" ><span class="num">05</span>Local search</a><a href="join.html" ><span class="num">06</span>Join audit</a><a href="diff.html" ><span class="num">07</span>Line diff</a><a href="atlas.html" ><span class="num">08</span>Sprite packer</a><a href="rig.html" aria-current="page"><span class="num">09</span>Pose blending</a><a href="profile.html" ><span class="num">10</span>Profile comparison</a><a href="renderer.html" ><span class="num">UI</span>React and the DOM</a></nav></aside>
+    <article class="readout"><h1>Pose blending</h1><p class="lead">Rotate a shoulder, track the hand and export a pose for your own animation.</p>
+    <div id="sample" data-view="rig"><div><svg viewBox="0 0 820 347" role="img" aria-label="Start, blended and target poses of an articulated figure"><g transform="translate(125 165) scale(1)" opacity="0.38"><ellipse cx="2" cy="140" rx="75" ry="7" fill="#c8c9bf"></ellipse><line x1="-11" x2="-18.422157287597656" y1="0" y2="61.554134368896484" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="-18.422157287597656" x2="-18.422157287597656" y1="61.554134368896484" y2="124.55413818359375" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="11" x2="18.422157287597656" y1="0" y2="61.554134368896484" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="18.422157287597656" x2="18.422157287597656" y1="61.554134368896484" y2="124.55413818359375" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><rect x="-39.422157287597656" y="119.55413818359375" width="29" height="13" rx="6" fill="#1d2821"></rect><rect x="10.422157287597656" y="119.55413818359375" width="29" height="13" rx="6" fill="#1d2821"></rect><line x1="-11" x2="11" y1="0" y2="0" stroke="#1d2821" stroke-width="22" stroke-linecap="round"></line><line x1="0" x2="0" y1="-67" y2="-101" stroke="#1d2821" stroke-width="13" stroke-linecap="round"></line><line x1="0" x2="0" y1="0" y2="-67" stroke="#b63314" stroke-width="43" stroke-linecap="round"></line><line x1="-23" x2="23" y1="-67" y2="-67" stroke="#b63314" stroke-width="20" stroke-linecap="round"></line><line x1="-23" x2="-31.741451263427734" y1="-67" y2="-23.877071380615234" stroke="#24694b" stroke-width="13" stroke-linecap="round"></line><line x1="-31.741451263427734" x2="-23.794677734375" y1="-23.877071380615234" y2="15.32558822631836" stroke="#24694b" stroke-width="13" stroke-linecap="round"></line><line x1="23" x2="32.60210418701172" y1="-67" y2="-24.06051254272461" stroke="#295e96" stroke-width="13" stroke-linecap="round"></line><line x1="32.60210418701172" x2="25.440921783447266" y1="-24.06051254272461" y2="15.293235778808594" stroke="#295e96" stroke-width="13" stroke-linecap="round"></line><circle cx="-23.794677734375" cy="15.32558822631836" r="8" fill="#1d2821"></circle><circle cx="25.440921783447266" cy="15.293235778808594" r="8" fill="#1d2821"></circle><circle cx="0" cy="-101" r="23" fill="#1d2821"></circle><circle cx="-7" cy="-103" r="3.2" fill="#fffdf7"></circle><circle cx="7" cy="-103" r="3.2" fill="#fffdf7"></circle><circle cx="0" cy="0" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="0" cy="-67" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-23" cy="-67" r="7" stroke="#1d2821" stroke-width="1.6" fill="#ffcd53"></circle><circle cx="-31.741451263427734" cy="-23.877071380615234" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="23" cy="-67" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="32.60210418701172" cy="-24.06051254272461" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-11" cy="0" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-18.422157287597656" cy="61.554134368896484" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="11" cy="0" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="18.422157287597656" cy="61.554134368896484" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-23.794677734375" cy="15.32558822631836" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="25.440921783447266" cy="15.293235778808594" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-18.422157287597656" cy="124.55413818359375" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="18.422157287597656" cy="124.55413818359375" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle></g><g transform="translate(410 165) scale(1)" opacity="1"><ellipse cx="2" cy="140" rx="75" ry="7" fill="#c8c9bf"></ellipse><line x1="-12.075438499450684" x2="-28.684478759765625" y1="4.636756420135498" y2="64.37066650390625" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="-28.684478759765625" x2="-17.628822326660156" y1="64.37066650390625" y2="126.39302825927734" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="9.915438652038574" x2="35.73888397216797" y1="4.003243923187256" y2="60.369449615478516" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="35.73888397216797" x2="48.35382843017578" y1="60.369449615478516" y2="122.09353637695312" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><rect x="-38.628822326660156" y="121.39302825927734" width="29" height="13" rx="6" fill="#1d2821"></rect><rect x="40.35382843017578" y="117.09353637695312" width="29" height="13" rx="6" fill="#1d2821"></rect><line x1="-12.075438499450684" x2="9.915438652038574" y1="4.636756420135498" y2="4.003243923187256" stroke="#1d2821" stroke-width="22" stroke-linecap="round"></line><line x1="-3.0093331336975098" x2="-2.7645349502563477" y1="-62.65221405029297" y2="-96.65133666992188" stroke="#1d2821" stroke-width="13" stroke-linecap="round"></line><line x1="-1.0800000429153442" x2="-3.0093331336975098" y1="4.320000171661377" y2="-62.65221405029297" stroke="#b63314" stroke-width="43" stroke-linecap="round"></line><line x1="-26.008737564086914" x2="19.99007225036621" y1="-62.817813873291016" y2="-62.48661422729492" stroke="#b63314" stroke-width="20" stroke-linecap="round"></line><line x1="-26.008737564086914" x2="-55.21367645263672" y1="-62.817813873291016" y2="-29.907756805419922" stroke="#24694b" stroke-width="13" stroke-linecap="round"></line><line x1="-55.21367645263672" x2="-81.31793975830078" y1="-29.907756805419922" y2="0.40012359619140625" stroke="#24694b" stroke-width="13" stroke-linecap="round"></line><line x1="19.99007225036621" x2="54.63166046142578" y1="-62.48661422729492" y2="-35.35801696777344" stroke="#295e96" stroke-width="13" stroke-linecap="round"></line><line x1="54.63166046142578" x2="85.8458251953125" y1="-35.35801696777344" y2="-10.34449577331543" stroke="#295e96" stroke-width="13" stroke-linecap="round"></line><circle cx="-81.31793975830078" cy="0.40012359619140625" r="8" fill="#1d2821"></circle><circle cx="85.8458251953125" cy="-10.34449577331543" r="8" fill="#1d2821"></circle><circle cx="-2.7645349502563477" cy="-96.65133666992188" r="23" fill="#1d2821"></circle><circle cx="-9.764534950256348" cy="-98.65133666992188" r="3.2" fill="#fffdf7"></circle><circle cx="4.235465049743652" cy="-98.65133666992188" r="3.2" fill="#fffdf7"></circle><circle cx="-1.0800000429153442" cy="4.320000171661377" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-3.0093331336975098" cy="-62.65221405029297" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-26.008737564086914" cy="-62.817813873291016" r="7" stroke="#1d2821" stroke-width="1.6" fill="#ffcd53"></circle><circle cx="-55.21367645263672" cy="-29.907756805419922" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="19.99007225036621" cy="-62.48661422729492" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="54.63166046142578" cy="-35.35801696777344" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-12.075438499450684" cy="4.636756420135498" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-28.684478759765625" cy="64.37066650390625" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="9.915438652038574" cy="4.003243923187256" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="35.73888397216797" cy="60.369449615478516" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-81.31793975830078" cy="0.40012359619140625" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="85.8458251953125" cy="-10.34449577331543" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-17.628822326660156" cy="126.39302825927734" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="48.35382843017578" cy="122.09353637695312" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle></g><g transform="translate(695 165) scale(1)" opacity="0.38"><ellipse cx="2" cy="140" rx="75" ry="7" fill="#c8c9bf"></ellipse><line x1="-13.964818954467773" x2="-45.841251373291016" y1="12.879061698913574" y2="66.05699920654297" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="-45.841251373291016" x2="-16.191822052001953" y1="66.05699920654297" y2="121.64396667480469" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="7.964818954467773" x2="59.455657958984375" y1="11.120938301086426" y2="45.656341552734375" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><line x1="59.455657958984375" x2="92.9203872680664" y1="45.656341552734375" y2="99.03341674804688" stroke="#1d2821" stroke-width="18" stroke-linecap="round"></line><rect x="-37.19182205200195" y="116.64396667480469" width="29" height="13" rx="6" fill="#1d2821"></rect><rect x="84.9203872680664" y="94.03341674804688" width="29" height="13" rx="6" fill="#1d2821"></rect><line x1="-13.964818954467773" x2="7.964818954467773" y1="12.879061698913574" y2="11.120938301086426" stroke="#1d2821" stroke-width="22" stroke-linecap="round"></line><line x1="-8.354284286499023" x2="-7.674328804016113" y1="-54.78571319580078" y2="-88.77891540527344" stroke="#1d2821" stroke-width="13" stroke-linecap="round"></line><line x1="-3" x2="-8.354284286499023" y1="12" y2="-54.78571319580078" stroke="#b63314" stroke-width="43" stroke-linecap="round"></line><line x1="-31.349685668945312" x2="14.641117095947266" y1="-55.24568176269531" y2="-54.32574462890625" stroke="#b63314" stroke-width="20" stroke-linecap="round"></line><line x1="-31.349685668945312" x2="-75.17234802246094" y1="-55.24568176269531" y2="-59.19215393066406" stroke="#24694b" stroke-width="13" stroke-linecap="round"></line><line x1="-75.17234802246094" x2="-104.17093658447266" y1="-59.19215393066406" y2="-86.74359893798828" stroke="#24694b" stroke-width="13" stroke-linecap="round"></line><line x1="14.641117095947266" x2="52.01449203491211" y1="-54.32574462890625" y2="-77.54708862304688" stroke="#295e96" stroke-width="13" stroke-linecap="round"></line><line x1="52.01449203491211" x2="65.15912628173828" y1="-77.54708862304688" y2="-115.32563781738281" stroke="#295e96" stroke-width="13" stroke-linecap="round"></line><circle cx="-104.17093658447266" cy="-86.74359893798828" r="8" fill="#1d2821"></circle><circle cx="65.15912628173828" cy="-115.32563781738281" r="8" fill="#1d2821"></circle><circle cx="-7.674328804016113" cy="-88.77891540527344" r="23" fill="#1d2821"></circle><circle cx="-14.674328804016113" cy="-90.77891540527344" r="3.2" fill="#fffdf7"></circle><circle cx="-0.6743288040161133" cy="-90.77891540527344" r="3.2" fill="#fffdf7"></circle><circle cx="-3" cy="12" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-8.354284286499023" cy="-54.78571319580078" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-31.349685668945312" cy="-55.24568176269531" r="7" stroke="#1d2821" stroke-width="1.6" fill="#ffcd53"></circle><circle cx="-75.17234802246094" cy="-59.19215393066406" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="14.641117095947266" cy="-54.32574462890625" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="52.01449203491211" cy="-77.54708862304688" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-13.964818954467773" cy="12.879061698913574" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-45.841251373291016" cy="66.05699920654297" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="7.964818954467773" cy="11.120938301086426" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="59.455657958984375" cy="45.656341552734375" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-104.17093658447266" cy="-86.74359893798828" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="65.15912628173828" cy="-115.32563781738281" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="-16.191822052001953" cy="121.64396667480469" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle><circle cx="92.9203872680664" cy="99.03341674804688" r="4" stroke="#1d2821" stroke-width="1.6" fill="#fffdf7"></circle></g><text x="125" y="337" fill="#1d2821" text-anchor="middle" font-size="18">Start</text><text x="410" y="337" fill="#1d2821" text-anchor="middle" font-size="18">Current</text><text x="695" y="337" fill="#1d2821" text-anchor="middle" font-size="18">Target</text></svg><div class="row control"><label class="slider">Blend<input type="range" aria-label="Blend" min="0" max="1" step="0.005" style="--position:36%" value="0.36"/><b>0.36</b></label><button type="button" class="btn">Play</button><label>Playback speed<select aria-label="Playback speed"><option value="0">Half speed</option><option value="1" selected="">Normal</option><option value="2">Double speed</option></select></label><button type="button" class="btn secondary">Hide joints</button></div><div class="row control"><label>Arm<select aria-label="Arm"><option value="0" selected="">Left</option><option value="1">Right</option></select></label><label class="slider">Target angle (°)<input type="range" aria-label="Target angle (°)" min="-180" max="180" step="1" style="--position:76.11111111111111%" value="94"/><b>94</b></label><div class="measure" data-metric="Current angle"><small>Current angle</small><strong>41.59°</strong></div><div class="measure" data-metric="Hand position"><small>Hand position</small><strong>-81.32, 0.4</strong></div></div><p class="explain">The highlighted shoulder controls both the elbow and hand. Hand coordinates use the pelvis of the start pose as the origin. A paused animation keeps its position and direction.</p><div class="row control"><button type="button" class="btn secondary">Start pose</button><button type="button" class="btn secondary">Target pose</button><button type="button" class="btn secondary">Reset pose</button><button type="button" class="btn secondary">Save pose JSON</button></div></div></div>
     <p class="reading">Local poses store x, y and a rotation in radians. A parent always precedes its children. The shortest angular path avoids a full turn at the ±π boundary. Each blend updates a borrowed array of six numbers per bone, ready for Canvas 2D. </p>
+    <p class="small"><a href="../guide/tools.html#skeletal-motion">Try the step-by-step exercise</a> · <a href="../projects/workshop.zip" download>Get all workshop projects</a></p>
     <section class="tool-results">
-    <h2>Measured cost</h2>
-    <p>Blend 1,024 bones and compose 6,144 matrix coefficients.</p>
-    <table><thead><tr><th scope="col">Median</th><th scope="col">Veyra</th><th scope="col">TypeScript</th></tr></thead>
-    <tbody><tr><th scope="row">Operation</th><td>104.3 µs<i style="width:100.00%" aria-hidden="true"></i></td><td>41.4 µs<i style="width:39.72%" aria-hidden="true"></i></td></tr><tr><th scope="row">Build index</th><td>40.7 µs<i style="width:100.00%" aria-hidden="true"></i></td><td>2.67 µs<i style="width:6.56%" aria-hidden="true"></i></td></tr></tbody></table>
-    <p class="note">Each row has its own scale. This operation used a 64.0 KiB Wasm memory. Host allocations and browser rendering are outside that figure.</p>
+    <h2>No clear winner per operation</h2>
+    <p>Blend 1,024 bones and compose 6,144 matrix coefficients. The gap was small or the lead changed between rounds.</p>
+    <table><thead><tr><th scope="col">Median time</th><th scope="col">Veyra</th><th scope="col">TypeScript</th></tr></thead>
+    <tbody><tr><th scope="row">Operation</th><td>40.95 µs<i style="width:100.00%" aria-hidden="true"></i></td><td>40.65 µs<i style="width:99.26%" aria-hidden="true"></i></td></tr><tr><th scope="row">Build index</th><td>41.44 µs<i style="width:100.00%" aria-hidden="true"></i></td><td class="faster">1.787 µs<i style="width:4.31%" aria-hidden="true"></i></td></tr></tbody></table>
+    <p><b>Building the index</b> · TypeScript was 23.20× faster. TypeScript took less time in 21 of 21 rounds.</p>
+    <p class="note">Shorter is faster. Compare bars within one row. 1,000 microseconds (µs) make one millisecond. The Veyra module reserved 64.0 KiB of linear memory. This excludes the host and the browser.</p>
     <details><summary>Inputs and verification</summary>
       <p>TypeScript uses double intermediates and stores Float32 results. Veyra uses single precision throughout. Both reuse their matrix arrays.</p><p><strong>Checked before and after timing</strong><br>All coefficients at eight phases with a tolerance of 0.00002 times max(1, |reference|).</p>
-      <p>We timed the public package API and an independent TypeScript function on identical data. Both ran in Node v25.9.0 on Apple M3 Pro. Order alternated across 21 rounds with 256 calls per batch. Module loading and the page interface are outside the timer.</p>
-      <p><a href="../benchmarks/workshop.json" download>Ten reports (.json)</a> · <a href="https://github.com/veyra-lang/labs/tree/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/bench/workshop">Read both tests</a></p>
+      <p>We timed the public package API of Veyra 0.2.0 and an independent TypeScript function on identical data. Both ran in Node v25.9.0 on Apple M3 Pro. Order alternated across 21 rounds. Each operation batch had 256 calls. Each index batch had 2,048 calls. Module loading and the page interface are outside the timer.</p>
+      <p>We name a leader only if the median difference is at least 5% of the longer time and at least three quarters of the paired rounds agree. The multiplier divides the longer median by the shorter one.</p>
+      <p><a href="../benchmarks/workshop.json" download>All ten measurements (.json)</a> · <a href="https://github.com/veyra-lang/labs/tree/main/bench/workshop">Read both tests</a></p>
     </details>
   </section>
     <div class="code">
@@ -491,48 +1210,48 @@ meter {
 ctx.<span class="lit-call">setTransform</span>(pose[<span class="lit-value">6</span>], pose[<span class="lit-value">7</span>], pose[<span class="lit-value">8</span>], pose[<span class="lit-value">9</span>], pose[<span class="lit-value">10</span>], pose[<span class="lit-value">11</span>])</code></pre></div>
       <details><summary>Read the Veyra kernel</summary><div class="snippet"><div class="snippet-top"><span>Veyra source · rig.vey</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// 2D local translations and rotation in radians. Parents precede children.</span>
 <span class="lit-comment">// The output has the six coefficients expected by a Canvas 2D transform.</span>
-<span class="lit-keyword" data-v="const">const</span> CAP = <span class="lit-value">64</span>
+<span class="lit-keyword" data-v="const" data-context="CAP">const</span> <span data-v="const" data-context="CAP">CAP</span> = <span class="lit-value">64</span>
 
-<span class="lit-keyword" data-v="buffer">buffer</span> parent: <span class="lit-type" data-v="int">int</span>[CAP]
-<span class="lit-keyword" data-v="buffer">buffer</span> a: <span class="lit-type" data-v="real">real</span>[CAP * <span class="lit-value">3</span>]
-<span class="lit-keyword" data-v="buffer">buffer</span> b: <span class="lit-type" data-v="real">real</span>[CAP * <span class="lit-value">3</span>]
-<span class="lit-keyword" data-v="buffer">buffer</span> matrix: <span class="lit-type" data-v="real">real</span>[CAP * <span class="lit-value">6</span>]
+<span class="lit-keyword" data-v="buffer" data-context="parent">buffer</span> <span data-v="buffer" data-context="parent">parent</span>: <span class="lit-type" data-v="int">int</span>[<span data-v="const" data-context="CAP">CAP</span>]
+<span class="lit-keyword" data-v="buffer" data-context="a">buffer</span> <span data-v="buffer" data-context="a">a</span>: <span class="lit-type" data-v="real">real</span>[<span data-v="const" data-context="CAP">CAP</span> * <span class="lit-value">3</span>]
+<span class="lit-keyword" data-v="buffer" data-context="b">buffer</span> <span data-v="buffer" data-context="b">b</span>: <span class="lit-type" data-v="real">real</span>[<span data-v="const" data-context="CAP">CAP</span> * <span class="lit-value">3</span>]
+<span class="lit-keyword" data-v="buffer" data-context="matrix">buffer</span> <span data-v="buffer" data-context="matrix">matrix</span>: <span class="lit-type" data-v="real">real</span>[<span data-v="const" data-context="CAP">CAP</span> * <span class="lit-value">6</span>]
 
 <span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="blend(n: int, phase: real) → void">fn</span> <span class="lit-call" data-v="fn" data-context="blend(n: int, phase: real) → void">blend</span>(n: <span class="lit-type" data-v="int">int</span>, phase: <span class="lit-type" data-v="real">real</span>) {
     <span class="lit-keyword" data-v="let">let</span> t = <span class="lit-call" data-v="sat">sat</span>(phase)
     <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>n {
         <span class="lit-keyword" data-v="let">let</span> j = i * <span class="lit-value">3</span>
         <span class="lit-keyword" data-v="let">let</span> m = i * <span class="lit-value">6</span>
-        <span class="lit-keyword" data-v="let">let</span> p = parent[i] * <span class="lit-value">6</span>
-        <span class="lit-keyword" data-v="let">let</span> x = <span class="lit-call" data-v="mix">mix</span>(a[j], b[j], t)
-        <span class="lit-keyword" data-v="let">let</span> y = <span class="lit-call" data-v="mix">mix</span>(a[j + <span class="lit-value">1</span>], b[j + <span class="lit-value">1</span>], t)
-        <span class="lit-keyword" data-v="let">let</span> delta = b[j + <span class="lit-value">2</span>] - a[j + <span class="lit-value">2</span>]
-        <span class="lit-keyword" data-v="let">let</span> r = a[j + <span class="lit-value">2</span>] + t * <span class="lit-call" data-v="atan2">atan2</span>(<span class="lit-call" data-v="sin">sin</span>(delta), <span class="lit-call" data-v="cos">cos</span>(delta))
+        <span class="lit-keyword" data-v="let">let</span> p = <span data-v="buffer" data-context="parent">parent</span>[i] * <span class="lit-value">6</span>
+        <span class="lit-keyword" data-v="let">let</span> x = <span class="lit-call" data-v="mix">mix</span>(<span data-v="buffer" data-context="a">a</span>[j], <span data-v="buffer" data-context="b">b</span>[j], t)
+        <span class="lit-keyword" data-v="let">let</span> y = <span class="lit-call" data-v="mix">mix</span>(<span data-v="buffer" data-context="a">a</span>[j + <span class="lit-value">1</span>], <span data-v="buffer" data-context="b">b</span>[j + <span class="lit-value">1</span>], t)
+        <span class="lit-keyword" data-v="let">let</span> delta = <span data-v="buffer" data-context="b">b</span>[j + <span class="lit-value">2</span>] - <span data-v="buffer" data-context="a">a</span>[j + <span class="lit-value">2</span>]
+        <span class="lit-keyword" data-v="let">let</span> r = <span data-v="buffer" data-context="a">a</span>[j + <span class="lit-value">2</span>] + t * <span class="lit-call" data-v="atan2">atan2</span>(<span class="lit-call" data-v="sin">sin</span>(delta), <span class="lit-call" data-v="cos">cos</span>(delta))
         <span class="lit-keyword" data-v="let">let</span> c = <span class="lit-call" data-v="cos">cos</span>(r)
         <span class="lit-keyword" data-v="let">let</span> s = <span class="lit-call" data-v="sin">sin</span>(r)
         <span class="lit-keyword" data-v="if">if</span> p &lt; <span class="lit-value">0</span> {
-            matrix[m] = c
-            matrix[m + <span class="lit-value">1</span>] = s
-            matrix[m + <span class="lit-value">4</span>] = x
-            matrix[m + <span class="lit-value">5</span>] = y
+            <span data-v="buffer" data-context="matrix">matrix</span>[m] = c
+            <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">1</span>] = s
+            <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">4</span>] = x
+            <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">5</span>] = y
         } <span class="lit-keyword" data-v="else">else</span> {
-            matrix[m] = matrix[p] * c - matrix[p + <span class="lit-value">1</span>] * s
-            matrix[m + <span class="lit-value">1</span>] = matrix[p + <span class="lit-value">1</span>] * c + matrix[p] * s
-            matrix[m + <span class="lit-value">4</span>] = matrix[p + <span class="lit-value">4</span>] + matrix[p] * x - matrix[p + <span class="lit-value">1</span>] * y
-            matrix[m + <span class="lit-value">5</span>] = matrix[p + <span class="lit-value">5</span>] + matrix[p + <span class="lit-value">1</span>] * x + matrix[p] * y
+            <span data-v="buffer" data-context="matrix">matrix</span>[m] = <span data-v="buffer" data-context="matrix">matrix</span>[p] * c - <span data-v="buffer" data-context="matrix">matrix</span>[p + <span class="lit-value">1</span>] * s
+            <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">1</span>] = <span data-v="buffer" data-context="matrix">matrix</span>[p + <span class="lit-value">1</span>] * c + <span data-v="buffer" data-context="matrix">matrix</span>[p] * s
+            <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">4</span>] = <span data-v="buffer" data-context="matrix">matrix</span>[p + <span class="lit-value">4</span>] + <span data-v="buffer" data-context="matrix">matrix</span>[p] * x - <span data-v="buffer" data-context="matrix">matrix</span>[p + <span class="lit-value">1</span>] * y
+            <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">5</span>] = <span data-v="buffer" data-context="matrix">matrix</span>[p + <span class="lit-value">5</span>] + <span data-v="buffer" data-context="matrix">matrix</span>[p + <span class="lit-value">1</span>] * x + <span data-v="buffer" data-context="matrix">matrix</span>[p] * y
         }
-        matrix[m + <span class="lit-value">2</span>] = -matrix[m + <span class="lit-value">1</span>]
-        matrix[m + <span class="lit-value">3</span>] = matrix[m]
+        <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">2</span>] = -<span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">1</span>]
+        <span data-v="buffer" data-context="matrix">matrix</span>[m + <span class="lit-value">3</span>] = <span data-v="buffer" data-context="matrix">matrix</span>[m]
     }
 }</code></pre></div></details>
-      <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install https:<span class="lit-comment">//veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-tools-0.1.3.tgz</span></code></pre></div>
-      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/labs/tree/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/packages/tools">Package sources</a> · <a href="../downloads/veyra-0.1.3-packages.zip">npm archives (.zip)</a></p></details>
+      <details><summary>Install in a project</summary><div class="snippet"><div class="snippet-top"><span>Shell · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/tools@<span class="lit-value">0.2</span>.<span class="lit-value">0</span></code></pre></div>
+      <p class="reading">The precompiled modules have several capacities. The wrapper selects the smallest one that fits. <a href="https://github.com/veyra-lang/labs/tree/main/packages/tools">Package sources</a> · <a href="../install/index.html#tools">Choose npm packages</a></p></details>
     </div>
     <div class="journey"><a href="../guide/react.html">React integration</a><a href="profile.html">Profile comparison</a></div>
     <p class="small sub" style="margin-top:25px"><a href="THIRD_PARTY.txt">Third-party notices</a></p>
     </article></div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -574,4 +1293,4 @@ ctx.<span class="lit-call">setTransform</span>(pose[<span class="lit-value">6</s
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

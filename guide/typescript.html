@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TypeScript · Guide · Veyra</title><meta name="description" content="The Veyra frontend, project TypeScript, Vite, esbuild and Node."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/typescript.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="TypeScript · Guide · Veyra"><meta property="og:description" content="The Veyra frontend, project TypeScript, Vite, esbuild and Node."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,7 +386,384 @@
     font-size: 12px;
   }
 }
-</style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
+.guide-demos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.guide-demos a,
+.preview-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 17px;
+  border-radius: 4px;
+  color: var(--paper);
+  font:
+    800 14px/1.35 Manrope,
+    sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  text-align: center;
+}
+.guide-demos a + a {
+  background: #e7e5d9;
+  color: #24271d;
+}
+.guide-demos a:hover,
+.preview-bar button:hover {
+  background: #2b5747;
+  color: white;
+}
+.book .onpage .try-chapter {
+  display: block;
+  color: var(--red);
+  font-weight: 800;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--hair);
+}
+#guide-preview {
+  width: calc(100vw - 42px);
+  height: calc(100dvh - 42px);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+}
+#guide-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#guide-preview::backdrop {
+  background: #13170edb;
+}
+html:has(#guide-preview[open]) {
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px 8px 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.preview-bar strong {
+  margin-right: auto;
+}
+#preview-host iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 850px) {
+  #guide-preview {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .preview-bar strong {
+    display: none;
+  }
+  .preview-bar {
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .preview-bar button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .guide-demos a {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+}
+</style><script defer src="search.js"></script><script defer src="run.js"></script><script defer src="open-demo.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
 <button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
@@ -382,93 +772,211 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" aria-current="page">TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
-      <article class="prose"><h1 id="typescript-projects">TypeScript projects</h1><p>There are three different tasks here. One checks a TypeScript project. Another removes type syntax from a standalone module. The third moves selected arithmetic into WebAssembly. A build may use all three.</p>
-<h2 id="add-a-veyra-file">Add a Veyra file</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install https:<span class="lit-comment">//veyra-lang.github.io/veyra/downloads/veyra-lang-veyra-0.1.3.tgz https://veyra-lang.github.io/veyra/downloads/veyra-lang-typescript-0.1.3.tgz typescript</span></code></pre></div><p>Save <code>tax.vey</code>.</p>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" aria-current="page">TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" >Security</a></nav></div></aside>
+      <article class="prose"><h1 id="typescript-projects">TypeScript projects</h1><div class="guide-demos" role="group" aria-label="Interactive examples"><a href="../lab/index.html#ts-simple" data-guide-demo aria-haspopup="dialog">Compile TypeScript</a></div><p>You can add a Veyra module to an existing application, check a small standalone TypeScript file, or move a numerical loop into WebAssembly. Each job has a different compiler boundary.</p>
+<div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What you need</th>
+<th>Command</th>
+<th>What runs</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Check your whole project</td>
+<td><code>tsv check -p tsconfig.json</code></td>
+<td>Your installed TypeScript compiler with <code>--noEmit</code></td>
+</tr>
+<tr>
+<td>Emit JavaScript and declarations according to your project</td>
+<td><code>veyra-tsc -p tsconfig.json</code></td>
+<td>Your installed TypeScript compiler with the arguments you supplied</td>
+</tr>
+<tr>
+<td>Check one supported file and remove its types</td>
+<td><code>tsv fast scan.ts -o scan.mjs</code></td>
+<td>A checker written in Veyra and compiled to WebAssembly</td>
+</tr>
+<tr>
+<td>Run a local TS or TSX application</td>
+<td><code>tsv run app.tsx</code></td>
+<td>esbuild, the Veyra plugin and Node</td>
+</tr>
+<tr>
+<td>Build a browser module</td>
+<td><code>tsv build app.tsx --browser -o dist/app.mjs</code></td>
+<td>esbuild and the Veyra plugin</td>
+</tr>
+</tbody></table>
+</div><p>Run <code>tsv check</code> in your normal test suite. A successful bundle only establishes that the bundler could produce output.</p>
+<h2 id="run-a-single-file-in-the-browser">Run a single file in the browser</h2><p>Open <a href="../lab/index.html#ts-simple">Kinetic energy</a>. The last line calls <code>energy(4, 3)</code>.</p>
+<ol>
+<li>Choose <strong>Compile</strong>. Read the JavaScript on the right. No user code has run. The downloaded module contains that text.</li>
+<li>Choose <strong>Run</strong>. The first exported value is <code>joules = 24</code>. Change the speed from 4 to 8. The previous answer disappears. Choose <strong>Run</strong> again to compile the edit and get 96.</li>
+<li>Replace the return annotation <code>number</code> with <code>string</code>. The type mismatch points back to the editor. Fix it or select <strong>Reset</strong>.</li>
+</ol>
+<p>Use the <strong>Example</strong> list to switch to <strong>Running totals</strong> and back. The editor keeps a separate draft for each example in the open page, including empty files, your selection, scroll position and choice of compiler. Edited examples have a mark in the list. <strong>Reset</strong> restores the original example. <strong>Undo reset</strong> recovers the most recent reset until you edit that example again or reset another draft.</p>
+<p>Use <strong>Download source</strong> before reloading or leaving the page. A shared link opens the original example. The editor keeps drafts in memory and leaves them out of the URL and site storage. If you follow a trace link to an example you already edited in this page, the editor keeps your text and waits for you to start it.</p>
+<p><strong>Auto</strong> tries the single-file checker written in Veyra. On unsupported syntax it loads an in-memory copy of TypeScript 5.9.3 with the ES2024 standard library. An ordinary Veyra type error stops the build. <strong>Veyra only</strong> exposes the boundary. <strong>TypeScript</strong> forces the official checker. Your source stays in this tab. The browser does not read a local project, resolve package imports or execute a build plugin.</p>
+<p>The default display removes spaces left by deleted annotations. <strong>Keep source columns</strong> shows the Veyra emitter&#39;s original byte offsets. Both layouts keep line breaks between statements. The downloaded file and the next run use the selected layout. At the command line, <code>tsv fast scan.ts --readable -o scan.mjs</code> asks for the compact version. The default CLI retains the original byte offsets.</p>
+<p>The forty examples include <a href="../lab/index.html#ts-perceptron">a trained switch</a>, <a href="../lab/index.html#ts-generics">a generic grouping function</a>, <a href="../lab/index.html#ts-drift">a particle kernel</a> and <a href="../lab/index.html#ts-dependency">a loop with a dependency</a>. In <a href="../index.html#compare">Side by side</a>, select TypeScript and try <strong>Run TypeScript in playground</strong>. Switching the language tab in the playground pairs these ten programs by task. The charts use values returned or exported by the selected program.</p>
+<p><strong>Run</strong> evaluates the emitted JavaScript in a new QuickJS instance. It reports exported values and console lines. The WebAssembly file offered for a marked loop is a separate build artifact. The browser never silently substitutes that artifact for the JavaScript in your editor. See <a href="security.html#browser-playground">the limits</a> before pasting code.</p>
+<h2 id="add-a-veyra-file">Add a Veyra file</h2><p>Use Node 22.18 or newer. In your npm project, install the runtime, the TypeScript tools and the official TypeScript compiler.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install @veyra-lang/veyra@<span class="lit-value">0.2</span>.<span class="lit-value">0</span> @veyra-lang/typescript@<span class="lit-value">0.2</span>.<span class="lit-value">0</span> typescript</code></pre></div><p>Save <code>tax.vey</code>. The input and result are whole cents. The default tax rate is seven percent.</p>
 <section class="listing" data-example="typescript-1">
       <div class="snippet"><div class="snippet-top"><span>Veyra source · tax.vey</span><a href="programs/typescript/tax.vey" download>Download source</a><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="total(cents: int, rate: int) → int">fn</span> <span class="lit-call" data-v="fn" data-context="total(cents: int, rate: int) → int">total</span>(cents: <span class="lit-type" data-v="int">int</span>, rate: <span class="lit-type" data-v="int">int</span> = <span class="lit-value">7</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> =
     cents + cents * rate / <span class="lit-value">100</span></code></pre></div>
       <div class="build-product">
         <div class="file-line"><b>Compiler output</b><a href="programs/typescript/tax.wasm" class="compiled-file" download>tax.wasm</a><span>442 bytes</span></div>
         
+        
         <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
+        
         <details class="artifact">
     <summary>Inside the generated module</summary>
     <p>No linear memory · 1 exported function</p>
     <pre tabindex="0">total(cents: int, rate: int) → int</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 07 01 60 02 7f 7f 01</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 87 80 80 00 01 60 02</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/typescript/tax.c">C source (.c)</a><a download href="programs/typescript/tax.h">Header (.h)</a></div>
   </details>
       </div>
+      
     </section><p>Import it from <code>index.ts</code>.</p>
-<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> tax, {create} <span class="lit-keyword">from</span> <span class="lit-value">'./tax.vey'</span>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> tax, { create } <span class="lit-keyword">from</span> <span class="lit-value">'./tax.vey'</span>
 
 <span class="lit-keyword">const</span> subtotal = <span class="lit-value">1800</span>
-console.<span class="lit-call">log</span>(tax.<span class="lit-call">total</span>(subtotal))       <span class="lit-comment">// 1926</span>
-console.<span class="lit-call">log</span>(<span class="lit-call">create</span>().<span class="lit-call">total</span>(<span class="lit-value">1800</span>, <span class="lit-value">10</span>))  <span class="lit-comment">// 1980</span></code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx tsv types tax.vey
+console.<span class="lit-call">log</span>(tax.<span class="lit-call">total</span>(subtotal)) <span class="lit-comment">// 1926</span>
+console.<span class="lit-call">log</span>(<span class="lit-call">create</span>().<span class="lit-call">total</span>(<span class="lit-value">1800</span>, <span class="lit-value">10</span>)) <span class="lit-comment">// 1980</span></code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx tsv types tax.vey
 npx tsv run index.ts
-npx tsv build index.ts --browser -o dist/app.mjs</code></pre></div><p><code>tsv types</code> writes <code>tax.vey.d.ts</code>. It uses the parameter names and defaults from the compiled manifest. Regenerate it after changing the interface. The generated default export is lazy. A named <code>create</code> import compiles the module once and creates state only when requested. Buffer views live under <code>$arrays</code>, mutable Wasm globals under <code>$globals</code>.</p>
-<h2 id="nodenext-projects">NodeNext projects</h2><p>For ECMAScript modules, use <code>&quot;type&quot;: &quot;module&quot;</code> in <code>package.json</code> or an entry ending in <code>.mts</code>. Generate declarations in the <a href="https://www.typescriptlang.org/tsconfig/allowArbitraryExtensions.html">arbitrary extension format</a>. This configuration does not require the DOM library for Veyra&#39;s numerical or network record APIs.</p>
+npx tsv build index.ts --browser -o dist/app.mjs</code></pre></div><p><code>tsv types</code> writes <code>tax.vey.d.ts</code> for bundler resolution. It reads names and defaults from the compiled interface. Regenerate it after changes. It leaves an unchanged declaration untouched and refuses to replace a handwritten file.</p>
+<p>The default export creates a shared instance on first use. Call <code>create()</code> to get an independent instance with new state. Find buffer views under <code>$arrays</code>, collection views under <code>$collections</code> and mutable WebAssembly globals under <code>$globals</code>. The declaration tells the editor which exports exist. The plugin or loader supplies their implementation.</p>
+<h2 id="run-a-react-project-with-nodenext">Run a React project with NodeNext</h2><p>This example renders a receipt on the server. Keep <code>tax.vey</code> from the first example. Set <code>&quot;type&quot;: &quot;module&quot;</code> in your project&#39;s <code>package.json</code> and install React and its declarations.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install react react-dom
+npm install --save-dev @types/node @types/react @types/react-dom
+npx tsv types --node tax.vey</code></pre></div><p>The NodeNext declaration is <code>tax.d.vey.ts</code>. This follows TypeScript&#39;s <a href="https://www.typescriptlang.org/tsconfig/allowArbitraryExtensions.html">arbitrary extension convention</a>. Use this minimal <code>tsconfig.json</code> for the example. The <a href="https://www.typescriptlang.org/tsconfig/jsx.html">automatic JSX runtime</a> supplies the JSX helper imports.</p>
 <div class="snippet"><div class="snippet-top"><span>Configuration file</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>{
   <span class="lit-value">&quot;compilerOptions&quot;</span>: {
     <span class="lit-value">&quot;module&quot;</span>: <span class="lit-value">&quot;NodeNext&quot;</span>,
     <span class="lit-value">&quot;moduleResolution&quot;</span>: <span class="lit-value">&quot;NodeNext&quot;</span>,
+    <span class="lit-value">&quot;target&quot;</span>: <span class="lit-value">&quot;ES2022&quot;</span>,
+    <span class="lit-value">&quot;jsx&quot;</span>: <span class="lit-value">&quot;react-jsx&quot;</span>,
     <span class="lit-value">&quot;allowArbitraryExtensions&quot;</span>: <span class="lit-keyword">true</span>,
-    <span class="lit-value">&quot;target&quot;</span>: <span class="lit-value">&quot;ESNext&quot;</span>,
-    <span class="lit-value">&quot;lib&quot;</span>: [<span class="lit-value">&quot;ESNext&quot;</span>],
-    <span class="lit-value">&quot;types&quot;</span>: [<span class="lit-value">&quot;node&quot;</span>],
-    <span class="lit-value">&quot;strict&quot;</span>: <span class="lit-keyword">true</span>
+    <span class="lit-value">&quot;strict&quot;</span>: <span class="lit-keyword">true</span>,
+    <span class="lit-value">&quot;noEmit&quot;</span>: <span class="lit-keyword">true</span>,
+    <span class="lit-value">&quot;types&quot;</span>: [<span class="lit-value">&quot;node&quot;</span>, <span class="lit-value">&quot;react&quot;</span>, <span class="lit-value">&quot;react-dom&quot;</span>]
   },
-  <span class="lit-value">&quot;include&quot;</span>: [<span class="lit-value">&quot;index.ts&quot;</span>, <span class="lit-value">&quot;*.d.vey.ts&quot;</span>]
-}</code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install --save-dev @types/node
-npx tsv types --node tax.vey
-npx tsv check
-node --<span class="lit-keyword">import</span> @veyra-lang/typescript/register index.ts</code></pre></div><p>The declaration for this mode is <code>tax.d.vey.ts</code>. Keep using <code>tsv types tax.vey</code> with bundler resolution. The declarations describe exports. The loader supplies the runtime behaviour. WebRTC still needs a browser implementation.</p>
-<h2 id="keep-the-official-project-compiler">Keep the official project compiler</h2><div class="snippet"><div class="snippet-top"><span>Configuration file</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>{
-  <span class="lit-value">&quot;scripts&quot;</span>: {
-    <span class="lit-value">&quot;check&quot;</span>: <span class="lit-value">&quot;tsv check -p tsconfig.json&quot;</span>,
-    <span class="lit-value">&quot;emit&quot;</span>: <span class="lit-value">&quot;veyra-tsc -p tsconfig.json&quot;</span>,
-    <span class="lit-value">&quot;bundle&quot;</span>: <span class="lit-value">&quot;tsv build src/index.ts --browser -o dist/app.mjs&quot;</span>
+  <span class="lit-value">&quot;files&quot;</span>: [<span class="lit-value">&quot;app.tsx&quot;</span>]
+}</code></pre></div><p>Save <code>app.tsx</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>React component · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { renderToStaticMarkup } <span class="lit-keyword">from</span> <span class="lit-value">'react-dom/server'</span>
+<span class="lit-keyword">import</span> tax <span class="lit-keyword">from</span> <span class="lit-value">'./tax.vey'</span>
+
+<span class="lit-keyword">const</span> receipt = &lt;output&gt;{tax.<span class="lit-call">total</span>(<span class="lit-value">1800</span>)}&lt;/output&gt;
+console.<span class="lit-call">log</span>(<span class="lit-call">renderToStaticMarkup</span>(receipt))</code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx tsv check
+npx tsv run app.tsx
+npx tsv build app.tsx -o dist/server.mjs
+node dist/server.mjs
+node --<span class="lit-keyword">import</span> @veyra-lang/typescript/register app.tsx</code></pre></div><p>Each way of running the example prints <code>&lt;output&gt;1926&lt;/output&gt;</code>. Use <code>tsv build --tsconfig tsconfig.client.json</code> with an entry and output path if the bundler should use another configuration. <code>--sourcemap</code> requests esbuild&#39;s source maps. For a transformed loop the mapped input contains the generated wrapper.</p>
+<p><code>tsv run</code> makes a temporary bundle and forwards arguments after the entry to the script. Its <code>import.meta.url</code> refers to that bundle. For a program that opens files relative to the original module, use the Node loader.</p>
+<h3 id="how-the-node-loader-resolves-files">How the Node loader resolves files</h3><p><code>node --import @veyra-lang/typescript/register</code> installs <a href="https://nodejs.org/api/module.html#moduleregisterhooksoptions">synchronous module hooks</a> for a trusted local application.</p>
+<ul>
+<li>A <code>.vey</code> import compiles once per loaded module. Each <code>create()</code> call produces an independent instance.</li>
+<li>Local ESM <code>.tsx</code> files go through esbuild with the nearest <code>tsconfig.json</code>, including inherited JSX settings. This step transforms one file at a time.</li>
+<li>For <code>.ts</code> and <code>.mts</code>, <a href="https://nodejs.org/api/typescript.html">Node&#39;s native TypeScript restrictions</a> still apply. The hook handles marked loops before stripping their types. It leaves ordinary CommonJS and TypeScript dependencies under <code>node_modules</code> to Node.</li>
+<li>Node gets the first chance to resolve an import. When a local TypeScript source requests a missing relative <code>./card.js</code>, the hook tries <code>card.ts</code> or <code>card.tsx</code> only if exactly one exists. It also recognises <code>.mjs</code> to <code>.mts</code> and <code>.jsx</code> to <code>.tsx</code>. A real JavaScript file always wins. Bare package names and <code>tsconfig</code> path aliases keep Node&#39;s resolution rules.</li>
+</ul>
+<p>Run the loader, bundler and project compiler only in projects you trust. They execute with your process permissions.</p>
+<h2 id="where-the-complete-typescript-compiler-runs">Where the complete TypeScript compiler runs</h2><p><code>veyra-tsc</code> and <code>tsv tsc</code> resolve <code>typescript/package.json</code> from the current project, launch its <code>tsc</code> command and return the compiler&#39;s exit status. <code>tsv check</code> adds <code>--noEmit</code>. Install <code>typescript</code> locally to use them. The <a href="https://www.typescriptlang.org/docs/handbook/compiler-options.html">official compiler</a> owns module resolution, JSX types, generics, project references, declaration generation and project diagnostics. Its normal emit leaves a <code>.vey</code> import in the output, so that import still needs a loader or a bundler.</p>
+<p>The executable boundary works across the <a href="https://github.com/microsoft/typescript-go">TypeScript native port</a>. Veyra does not need to emulate a specific internal TypeScript API. To check which version the project selected, compare <code>npx veyra-tsc --version</code> and <code>npx tsc --version</code>.</p>
+<h2 id="what-veyra-checks-by-itself">What Veyra checks by itself</h2><p>Save <code>scan.ts</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">prefix</span>(xs: <span class="lit-type">number</span>[]): <span class="lit-type">number</span> {
+  <span class="lit-keyword">let</span> sum = <span class="lit-value">0</span>
+  <span class="lit-call">for</span> (<span class="lit-keyword">let</span> i: <span class="lit-type">number</span> = <span class="lit-value">0</span>; i &lt; xs.length; ++i) {
+    sum += xs[i]
+    xs[i] = sum
   }
-}</code></pre></div><p><code>tsv check</code> invokes the TypeScript compiler resolved from the current project with <code>--noEmit</code>. <code>veyra-tsc</code> and <code>tsv tsc</code> pass arguments to that project&#39;s compiler, preserving its exit status. These commands delegate module resolution, JSX, generics, project references, declarations and diagnostics. Running <code>tsc</code> by itself does not bundle a <code>.vey</code> file.</p>
-<p>This choice matters across TypeScript versions. The <a href="https://github.com/microsoft/typescript-go">TypeScript native port</a> changed how parts of the compiler are delivered. The project path uses the installed CLI described by the <a href="https://www.typescriptlang.org/docs/handbook/compiler-options.html">official compiler options</a> instead of assuming one internal JavaScript API.</p>
-<h2 id="a-checker-written-in-veyra">A checker written in Veyra</h2><div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">prefix</span>(xs: <span class="lit-type">number</span>[]): <span class="lit-type">number</span> {
-    <span class="lit-keyword">let</span> sum = <span class="lit-value">0</span>
-    <span class="lit-call">for</span> (<span class="lit-keyword">let</span> i: <span class="lit-type">number</span> = <span class="lit-value">0</span>; i &lt; xs.length; ++i) {
-        sum += xs[i]
-        xs[i] = sum
-    }
-    <span class="lit-keyword">return</span> sum
+  <span class="lit-keyword">return</span> sum
 }
-<span class="lit-keyword">export</span> <span class="lit-keyword">const</span> total = <span class="lit-call">prefix</span>([<span class="lit-value">1</span>, <span class="lit-value">3</span>, <span class="lit-value">5</span>, <span class="lit-value">7</span>])</code></pre></div><p>Save this as <code>scan.ts</code> and run <code>npx tsv fast scan.ts -o scan.mjs</code>. Another entry point is <code>npx veyra-tsc --engine=veyra scan.ts</code>. Both run the <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/packages/typescript/compiler.vey">Veyra frontend</a>. It tokenises UTF-8 bytes, resolves lexical bindings, tracks primitive types, checks calls and removes annotations. The emitted module exports <code>total</code> with a value of 16.</p>
-<p>The subset includes primitive annotations, homogeneous arrays, simple aliases, some unions, arithmetic, declarations, function calls, conditionals and structured loops. Unsupported syntax can report TSV90001. It has a 256 KiB source buffer, a bounded token table and an execution budget. Its successful result does not guarantee that the full TypeScript project is valid.</p>
-<p>The recorded <a href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/results/typescript.json">compatibility corpus</a> contains 191 focused examples and seven outside the subset. The supported examples agreed on success versus failure with TypeScript 5.9.3 and 7.1.2. Diagnostic numbers and wording may differ. Test your own project with its installed compiler.</p>
-<h2 id="move-a-loop-into-webassembly">Move a loop into WebAssembly</h2><div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// @veyra size=65536</span>
+<span class="lit-keyword">export</span> <span class="lit-keyword">const</span> total = <span class="lit-call">prefix</span>([<span class="lit-value">1</span>, <span class="lit-value">3</span>, <span class="lit-value">5</span>, <span class="lit-value">7</span>])</code></pre></div><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx tsv fast scan.ts -o scan.mjs
+node --input-<span class="lit-keyword">type</span>=module -e <span class="lit-value">&quot;import {total} from './scan.mjs'; console.log(total)&quot;</span>
+npx veyra-tsc --engine=veyra scan.ts --noEmit --json</code></pre></div><p>The second command prints <code>16</code>. The third returns the check result as JSON. Without <code>--noEmit</code>, <code>veyra-tsc --engine=veyra scan.ts</code> also writes <code>scan.mjs</code>. This mode accepts one standalone <code>.ts</code> or <code>.mts</code> file.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/packages/typescript/compiler.vey">Veyra frontend</a> reads UTF-8 bytes, resolves lexical bindings, tracks primitive types, checks calls and erases annotations. The supported subset includes homogeneous arrays, nine numeric typed array constructors and indexed reads, simple aliases, some unions, arithmetic, bit operations, common Math calls, basic console output and structured loops. This step leaves the arithmetic in JavaScript.</p>
+<p>Try changing the result annotation of <code>prefix</code> to <code>string</code>. <code>tsv fast scan.ts --json</code> exits with an error and reports a code, file, line, column and reason. TSV90001 asks for the project compiler when a construct is unsupported or the frontend reaches its limits. The input buffer holds 256 KiB. Token storage, nesting and execution work are bounded. Mixed array and scalar unions, JSX, imports and generics require the project compiler.</p>
+<p>The checker distinguishes ordinary JavaScript conversion from a type assertion. For example, <code>+&quot;42&quot;</code> evaluates to the number 42. A TypeScript assertion has no runtime conversion step. A read of an inner <code>let</code> or <code>const</code> before its declaration is an error, even if an outer binding has the same name. The checker tracks simple assignments to a variable declared as <code>number | string</code>. Changes across branches, string keys such as <code>items[&quot;length&quot;]</code> and shadowed built-ins can require the project compiler.</p>
+<p>The <a href="https://github.com/veyra-lang/labs/blob/main/results/typescript.json">compatibility corpus</a> records 448 focused examples. The Veyra checker agreed on 194 acceptances and 254 rejections with both TypeScript 5.9.3 and 7.1.2. Another 21 examples were identified as outside the subset. These checks compare outcomes. Exact wording, diagnostic numbers and behaviour outside these examples may differ. Run <code>node tools/tsv-compat.mjs --check</code> in a checkout with the pinned development dependencies to reproduce the comparison.</p>
+<p>For a wider comparison, run <code>node tools/tsv-semantics.mjs</code>. It generates standalone modules covering operators, indexing, returns and control flow, then checks each with both TypeScript compilers. It counts delegated cases separately. <code>node --test tests/typescript-semantics.test.mjs</code> also executes small known examples in both JavaScript layouts.</p>
+<h2 id="move-a-numerical-loop-into-webassembly">Move a numerical loop into WebAssembly</h2><p>Save <code>particles.ts</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// @veyra size=65536 precision=js</span>
 <span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">drift</span>(x: <span class="lit-type">Float32Array</span>, vx: <span class="lit-type">Float32Array</span>, dt: <span class="lit-type">number</span>): <span class="lit-type">void</span> {
-    <span class="lit-call">for</span> (<span class="lit-keyword">let</span> i = <span class="lit-value">0</span>; i &lt; x.length; i++) {
-        x[i] += vx[i] * dt
-    }
-}</code></pre></div><p>Save this as <code>particles.ts</code>. Run <code>npx tsv inspect particles.ts</code> to see the generated Veyra. The marker applies to a named exported function with a single forward loop. Use an index starting at zero, float arrays, numeric scalars, element-wise assignments and supported arithmetic. Use <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and parentheses. The available <code>Math</code> functions are <code>abs</code>, <code>min</code>, <code>max</code>, <code>floor</code>, <code>ceil</code>, <code>trunc</code> and <code>sqrt</code>. Array writes may use <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code>. Put separate writes on separate lines or end them with semicolons.</p>
-<p>If a loop uses unsupported syntax or a different index, TSV keeps the original TypeScript. The CLI and plugins report the location and reason. <code>tsv inspect</code> returns both <code>kernels</code> and <code>skipped</code>. Collect these diagnostics in code with <code>onSkip</code> on the esbuild plugin or read <code>transformKernels(source).skipped</code>. Use <code>transformKernels(source, {strict: true})</code> to reject an unsupported marker explicitly.</p>
-<p>The marker changes arithmetic to Float32 intermediates. JavaScript normally evaluates intermediates as doubles. The generated function copies referenced inputs into Wasm and written outputs back. If the array lengths differ, their underlying buffers alias, or WebAssembly validation fails, it calls the original loop. For many consecutive steps, a persistent Veyra module avoids repeated copies.</p>
-<h2 id="vite-esbuild-and-node">Vite, esbuild and Node</h2><div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> {defineConfig} <span class="lit-keyword">from</span> <span class="lit-value">'vite'</span>
+  <span class="lit-call">for</span> (<span class="lit-keyword">let</span> i = <span class="lit-value">0</span>; i &lt; x.length; i++) {
+    x[i] += vx[i] * dt
+  }
+}</code></pre></div><p>Run <code>npx tsv inspect particles.ts</code>. The JSON lists the generated Veyra source, parameter names, internal slots, copied inputs, written outputs and Wasm size. Here the wrapper reads both arrays and writes only <code>x</code>. The first eligible call creates the Wasm instance. Subsequent calls reuse it. Each call still copies the required arrays. A persistent <code>.vey</code> instance can avoid those copies when a simulation runs many steps.</p>
+<h3 id="choose-the-precision-deliberately">Choose the precision deliberately</h3><p>Save <code>precision.ts</code> and run <code>npx tsv run precision.ts</code>.</p>
+<div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-comment">// @veyra size=1 precision=js</span>
+<span class="lit-keyword">export</span> <span class="lit-keyword">function</span> <span class="lit-call">difference</span>(x: <span class="lit-type">Float32Array</span>) {
+  <span class="lit-call">for</span> (<span class="lit-keyword">let</span> i = <span class="lit-value">0</span>; i &lt; x.length; ++i) {
+    x[i] = x[i] + <span class="lit-value">1</span> - x[i]
+  }
+}
+
+<span class="lit-keyword">const</span> x = <span class="lit-keyword">new</span> <span class="lit-type">Float32Array</span>([<span class="lit-value">33554432</span>])
+<span class="lit-call">difference</span>(x)
+console.<span class="lit-call">log</span>(x[<span class="lit-value">0</span>])</code></pre></div><div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Choice</th>
+<th align="right">Result on an eligible call</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Remove the marker</td>
+<td align="right">1</td>
+<td>Ordinary JavaScript keeps the intermediate sum in double precision</td>
+</tr>
+<tr>
+<td><code>precision=js</code></td>
+<td align="right">1</td>
+<td>WebAssembly computes the sum and subtraction in double precision, then rounds at the Float32Array store</td>
+</tr>
+<tr>
+<td><code>precision=f32</code> or the short <code>// @veyra size=1</code></td>
+<td align="right">0</td>
+<td>At this magnitude a single-precision sum loses the extra unit before subtraction</td>
+</tr>
+</tbody></table>
+</div><p><code>precision=js</code> accepts Float32Array, Float64Array and mixtures of the two. A write to Float32Array rounds immediately, even when the next statement reads the same element. The single-precision mode only accepts Float32Array columns and rounds numeric scalars and intermediates to single precision. Unmarked code keeps normal JavaScript arithmetic.</p>
+<h3 id="what-can-move">What can move</h3><p>Place the marker on its own line immediately before a named top-level exported function. Use one forward loop from zero to a typed array&#39;s length. Each statement must write the current element of an array with <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code> or <code>/=</code>. Separate writes with semicolons or line breaks. Operands may be <code>number</code> arguments, decimal numbers or the current element of a column. Use <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, parentheses and the standard <code>Math.abs</code>, <code>min</code>, <code>max</code>, <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>fround</code> and <code>sqrt</code> methods. Keep the standard JavaScript built-ins intact.</p>
+<p>The transformer keeps the original TypeScript when it cannot establish this shape. Captured variables, neighbouring elements, nested assignments, <code>Math.round</code>, a shadowed <code>Math</code> and unsupported module syntax can prevent a transformation. <code>tsv inspect --strict-kernels file.ts</code> returns the skipped locations and exits unsuccessfully in that case. <code>tsv build --strict-kernels</code> fails the build.</p>
+<p>At runtime, the original loop also runs if Wasm cannot be instantiated, a length or view type differs, two columns use the same backing buffer, storage is shared between threads, or a scalar is a non-number. This protects JavaScript evaluation order and conversions. That fallback uses JavaScript precision even for a single-precision annotation. <code>--strict-kernels</code> concerns build-time decisions only.</p>
+<h2 id="vite-and-esbuild-integration">Vite and esbuild integration</h2><p>Install the Vite adapter in a Vite project that already has the two packages from the first example.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands · npm publication pending</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm install -D @veyra-lang/vite@<span class="lit-value">0.2</span>.<span class="lit-value">0</span></code></pre></div><div class="snippet"><div class="snippet-top"><span>TypeScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { defineConfig } <span class="lit-keyword">from</span> <span class="lit-value">'vite'</span>
 <span class="lit-keyword">import</span> veyra <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/vite'</span>
 
-<span class="lit-keyword">export</span> default <span class="lit-call">defineConfig</span>({plugins: [<span class="lit-call">veyra</span>()]})</code></pre></div><p>Install <code>@veyra-lang/vite</code> as a development dependency. <code>veyra({declarations: true})</code> writes declarations during build. See the <a href="https://vite.dev/guide/api-plugin.html">Vite plugin API</a>. For an existing esbuild pipeline, import <code>plugin</code> from <code>@veyra-lang/typescript</code> and add <code>plugin()</code> to its <a href="https://esbuild.github.io/plugins/">plugin list</a>. Esbuild handles extended project syntax. The optional <code>strictSubset</code> plugin setting reports non-fallback subset diagnostics during bundling.</p>
-<p>In a trusted ESM project, <code>node --import @veyra-lang/typescript/register index.ts</code> installs synchronous <a href="https://nodejs.org/api/module.html">Node module hooks</a> for local Veyra imports and marked TypeScript. <a href="https://nodejs.org/api/typescript.html">Node&#39;s own TypeScript constraints</a> still apply. The loader, bundler and project compiler run with your process permissions.</p>
+<span class="lit-keyword">export</span> default <span class="lit-call">defineConfig</span>({
+  plugins: [<span class="lit-call">veyra</span>({ declarations: <span class="lit-keyword">true</span>, strictKernels: <span class="lit-keyword">true</span> })],
+})</code></pre></div><p>The <a href="https://vite.dev/guide/api-plugin.html">Vite plugin</a> accepts <code>declarations: true</code> for bundlers or <code>declarations: &#39;node&#39;</code> for NodeNext. It leaves <code>?raw</code> and <code>?url</code> to Vite. In an existing <a href="https://esbuild.github.io/plugins/">esbuild pipeline</a>, import <code>plugin</code> from <code>@veyra-lang/typescript</code> and add <code>plugin()</code> to the plugins array. Both integrations recognise marked local ESM <code>.ts</code>, <code>.mts</code> and <code>.tsx</code> functions. Use <code>onKernel(info)</code> and <code>onSkip(info)</code> to collect results. The esbuild-only <code>strictSubset</code> option also reports recognised standalone subset errors during bundling. For direct use, <code>transformKernels(source, {strict: true})</code> rejects unsupported markers and <code>checkSource(source)</code> runs the standalone checker.</p>
 
         <nav class="paging" aria-label="Continue reading">
           <a href="network.html"><small>Previous</small>Network records</a>
           <a href="react.html"><small>Next</small>React and JSX</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#add-a-veyra-file">Add a Veyra file</a><a href="#nodenext-projects">NodeNext projects</a><a href="#keep-the-official-project-compiler">Keep the official project compiler</a><a href="#a-checker-written-in-veyra">A checker written in Veyra</a><a href="#move-a-loop-into-webassembly">Move a loop into WebAssembly</a><a href="#vite-esbuild-and-node">Vite, esbuild and Node</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/typescript.md">Read Markdown</a></aside>
-      </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#run-a-single-file-in-the-browser">Run a single file in the browser</a><a href="#add-a-veyra-file">Add a Veyra file</a><a href="#run-a-react-project-with-nodenext">Run a React project with NodeNext</a><a href="#where-the-complete-typescript-compiler-runs">Where the complete TypeScript compiler runs</a><a href="#what-veyra-checks-by-itself">What Veyra checks by itself</a><a href="#move-a-numerical-loop-into-webassembly">Move a numerical loop into WebAssembly</a><a href="#vite-and-esbuild-integration">Vite and esbuild integration</a></nav>
+        <a href="../lab/index.html#ts-simple" class="try-chapter" data-guide-demo aria-haspopup="dialog">Compile TypeScript</a>
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/typescript.md">Read Markdown</a></aside>
+      </div><dialog id="guide-preview" aria-labelledby="preview-title">
+  <div class="preview-bar">
+    <strong id="preview-title"></strong>
+    <a target="_blank" rel="noopener noreferrer" id="preview-link">Open in a new tab</a>
+    <button type="button" id="preview-close" autofocus>Back to guide</button>
+  </div>
+  <div id="preview-host"></div>
+</dialog></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -510,4 +1018,4 @@ node --<span class="lit-keyword">import</span> @veyra-lang/typescript/register i
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>

@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D7ToyNpkGmR10F2d+GLtQOvjRfLom9pTMy5x6ahta+Y='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Security · Guide · Veyra</title><meta name="description" content="Trust boundaries, file formats, release checks and reporting."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/security.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Security · Guide · Veyra"><meta property="og:description" content="Trust boundaries, file formats, release checks and reporting."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -63,6 +63,8 @@
   color: var(--sub);
 }
 .book .onpage {
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
   position: sticky;
   top: 26px;
   align-self: start;
@@ -99,7 +101,8 @@
   font-size: clamp(38px, 4vw, 65px);
   margin-bottom: 21px;
 }
-.prose h1 + p {
+.prose h1 + p,
+.prose .guide-demos + p {
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.63;
   color: #484c44;
@@ -140,6 +143,9 @@
 }
 .prose .snippet-top button {
   margin-left: auto;
+}
+.prose a > code {
+  color: #a22d12;
 }
 .prose .snippet-top a {
   color: #ffc19a;
@@ -202,6 +208,8 @@
     gap: 40px;
   }
   .book .onpage {
+    max-height: calc(100dvh - 45px);
+    overflow: auto;
     display: none;
   }
   .prose {
@@ -227,6 +235,9 @@
   }
   #open-docs {
     display: block;
+    min-height: 44px;
+    min-width: 72px;
+    text-align: right;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 800;
@@ -274,7 +285,7 @@
   border-bottom-right-radius: 0;
 }
 .prose .listing .snippet-top {
-  gap: 15px;
+  gap: 0 10px;
   flex-wrap: wrap;
 }
 .prose .listing .snippet-top a {
@@ -341,6 +352,8 @@
   padding-top: 9px;
 }
 .prose .artifact summary {
+  min-height: 40px;
+  padding: 9px 0;
   font-size: 13px;
   color: #44483f;
 }
@@ -357,7 +370,7 @@
 }
 @media (max-width: 540px) {
   .prose .listing .snippet-top {
-    gap: 10px;
+    gap: 0 6px;
     font-size: 11px;
   }
   .prose .build-product {
@@ -373,6 +386,281 @@
     font-size: 12px;
   }
 }
+
+#place-a-torch .build-product {
+  border-radius: 7px 7px 0 0;
+}
+#place-a-torch .snippet {
+  border-radius: 0 0 7px 7px;
+}
+#place-a-torch {
+  scroll-margin-top: 85px;
+}
+#place-a-torch .viz-note {
+  font-variant-numeric: tabular-nums;
+}
+#place-a-torch .run-view {
+  grid-template-columns: minmax(0, 1.14fr) minmax(225px, 1fr);
+}
+@container result (max-width: 575px) {
+  #place-a-torch .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #place-a-torch .run-view canvas {
+    min-height: 0;
+    height: clamp(200px, 76cqw, 300px);
+  }
+}
+
+@container result (min-width:576px) {
+  #place-a-torch .run-view canvas {
+    min-height: 275px;
+    max-height: none;
+    height: 100%;
+    contain: size;
+  }
+}
+#place-a-torch .viz-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#place-a-torch .viz-controls button {
+  padding: 6px 5px;
+}
+#place-a-torch .viz-controls button:nth-child(3) {
+  grid-column: 1/-1;
+}
+.run-output {
+  container: result / inline-size;
+  min-width: 0;
+  margin: 20px auto;
+}
+.run-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  background: #efeee5;
+  border: 1px solid #d5d3c8;
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: left;
+}
+.run-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 278px;
+  max-height: 405px;
+  background: #12202b;
+  align-self: stretch;
+  outline-offset: -3px;
+}
+.run-view canvas[data-interactive] {
+  touch-action: manipulation;
+}
+.run-view canvas:focus-visible {
+  outline: 3px solid #fcb85a;
+}
+.viz-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: clamp(16px, 2.4cqw, 26px);
+  gap: 14px;
+}
+.viz-head,
+.viz-controls,
+.viz-files,
+.viz-time {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.viz-head {
+  justify-content: space-between;
+}
+.viz-side h3 {
+  margin: 0;
+  font:
+    800 clamp(18px, 2.2cqw, 26px)/1.16 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.viz-body p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.viz-body p.viz-note {
+  margin-top: 5px;
+  color: #4b5048;
+  font-size: 14px;
+  line-height: 1.43;
+  font-weight: 600;
+}
+.viz-side button,
+.viz-side select {
+  font:
+    800 13px/1.3 Manrope,
+    Arial,
+    sans-serif;
+  border: 1px solid #aaa99d;
+  background: var(--paper);
+  color: #1a2622;
+  border-radius: 4px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.viz-side button:enabled:hover,
+.viz-side button[aria-pressed='true'] {
+  background: #263e34;
+  border-color: #263e34;
+  color: var(--paper);
+}
+.viz-side button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.viz-controls {
+  margin-top: auto;
+}
+.viz-files {
+  gap: 20px;
+  border-top: 1px solid #d4d1c5;
+}
+.viz-side .viz-close,
+.viz-files button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.viz-files button {
+  min-height: 40px;
+  padding-top: 10px;
+}
+.viz-side .viz-close:hover,
+.viz-files button:enabled:hover {
+  background: none;
+  color: #b83915;
+}
+.viz-time {
+  width: 100%;
+  gap: 8px;
+}
+.viz-time input {
+  min-width: 60px;
+  height: 36px;
+  margin: 0 6px;
+  flex: 1;
+  accent-color: var(--red);
+}
+.viz-time button {
+  min-width: 76px;
+  background: #203833;
+  color: var(--paper);
+  border-color: #203833;
+}
+.viz-time output {
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.switch-grid button {
+  padding: 7px 2px;
+  display: grid;
+  gap: 3px;
+  font: 500 13px/1.42 var(--mono);
+}
+.switch-grid button[data-correct='false'] {
+  border-bottom: 3px solid #d0431e;
+}
+.switch-grid button[data-correct='true'] {
+  border-bottom: 3px solid #427947;
+}
+.switch-grid span {
+  opacity: 0.82;
+  white-space: pre;
+}
+.switch-grid strong {
+  font: 500 14px/1.4 var(--mono);
+}
+@container result (max-width:740px) {
+  .run-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-view canvas {
+    min-height: 0;
+    height: clamp(212px, 65cqw, 295px);
+  }
+  .viz-side {
+    gap: 9px;
+    padding: 12px 14px 5px;
+  }
+  .viz-side button {
+    min-height: 42px;
+  }
+  .viz-body p.viz-note {
+    font-size: 13px;
+  }
+  .viz-time button {
+    min-width: 70px;
+  }
+  .viz-time input {
+    flex: 1 0 42%;
+  }
+  .viz-time output {
+    font-size: 11px;
+  }
+  .viz-side .viz-close {
+    min-height: 36px;
+  }
+  .switch-grid strong,
+  .switch-grid button {
+    font-size: 12px;
+  }
+  .viz-side h3 {
+    font-size: 18px;
+  }
+}
+@container result (max-width:330px) {
+  .viz-side {
+    padding: 9px 10px 4px;
+    gap: 8px;
+  }
+  .viz-side h3 {
+    font-size: 16px;
+  }
+  .viz-controls {
+    gap: 7px;
+  }
+  .viz-controls button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .viz-time {
+    gap: 4px;
+  }
+  .viz-side button {
+    min-height: 40px;
+  }
+  .switch-grid strong {
+    font-size: 11px;
+  }
+}
 </style><script defer src="search.js"></script><script defer src="run.js"></script></head><body class="">
 <a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
@@ -382,7 +670,7 @@
 <main id="content"><div class="frame book">
       <aside class="side" id="sidebar"><div class="searchbar"><input id="search-docs" type="search" aria-label="Search the guide" placeholder="Search the guide   /" maxlength="160" autocomplete="off"><button type="button" id="open-docs" aria-controls="directory" aria-expanded="false">Chapters</button></div>
         <div class="directory" id="directory"><nav id="matches" aria-label="Search results" aria-live="polite"></nav>
-          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" aria-current="page">Security</a></nav></div></aside>
+          <nav id="chapters" aria-label="Chapters"><h2>Getting started</h2><a href="index.html" >Start here</a><a href="first-project.html" >Your first AI-assisted project</a><a href="mcp.html" >Connect a coding agent</a><a href="agent-context.html" >Edit one function</a><a href="upgrading.html" >Upgrading a project</a><a href="cli.html" >Command reference</a><h2>Language</h2><a href="language.html" >Expressions and functions</a><a href="storage.html" >Storage and masks</a><a href="big.html" >Exact integers</a><a href="random.html" >Random streams</a><a href="collections.html" >Lists, rings and text</a><a href="numbers.html" >Numerical reference</a><a href="grammar.html" >Grammar</a><h2>Targets</h2><a href="wasm.html" >WebAssembly</a><a href="native.html" >Native programs</a><a href="gpu.html" >WebGPU</a><h2>Games and models</h2><a href="voxels.html" >Voxel worlds</a><a href="bridge.html" >Build a paper bridge</a><a href="motion.html" >Animation curves</a><a href="studio.html" >Build a game in Studio</a><a href="game-editor.html" >Make a 2D game</a><a href="tiles.html" >Draw a level</a><a href="prefabs.html" >Linked components in Studio</a><a href="rollback.html" >Rollback multiplayer</a><a href="studio-offline.html" >Use Studio offline</a><a href="studio-app.html" >Studio on a Mac</a><a href="engine-comparison.html" >Studio and Godot 4.8</a><a href="godot.html" >Use Veyra in Godot</a><a href="desktop.html" >Ship a desktop game</a><a href="game-runtime.html" >The game runtime</a><a href="game-drawing.html" >Drawing a 2D game</a><a href="assets.html" >Use your own artwork</a><a href="playtesting.html" >Test the timing of a move</a><a href="compare.html" >Compare two playthroughs</a><a href="arcade.html" >Build a multiplayer arena</a><a href="games.html" >Simulation and replay</a><a href="tensors.html" >Tensors and attention</a><a href="learning.html" >Train a network</a><h2>Integration</h2><a href="network.html" >Network records</a><a href="typescript.html" >TypeScript</a><a href="react.html" >React and JSX</a><a href="tools.html" >Ten ready-made tools</a><h2>Development</h2><a href="views.html" >Plot program output</a><a href="trace.html" >Trace a running program</a><a href="debugging.html" >Debugging and tests</a><a href="assistants.html" >Editors and assistants</a><h2>Evaluation</h2><a href="performance.html" >Performance</a><a href="compiler-loops.html" >Faster loops</a><a href="scans.html" >Spot a traffic burst</a><a href="offsets.html" >Find a sensor delay</a><a href="compilation.html" >Build the compiler</a><h2>Projects</h2><a href="volume.html" >Sculpt a 3D surface</a><a href="builder.html" >Build a web app</a><a href="verse.html" >Train a small transformer</a><a href="parallax.html" >Turn a photo into a mesh</a><a href="fractals.html" >Render fractals</a><a href="voice.html" >Learn a personal vocabulary</a><a href="logic.html" >Schedule a shared wire</a><a href="sound.html" >Remove hum from a recording</a><a href="draw.html" >Train a diagram editor</a><a href="relay.html" >RPC and video meetings</a><h2>Evaluation</h2><a href="capabilities.html" >Adoption checklist</a><a href="repository.html" >Repository map</a><a href="verification.html" >Release checks</a><a href="artwork.html" >Artwork and sources</a><a href="security.html" aria-current="page">Security</a></nav></div></aside>
       <article class="prose"><h1 id="security-and-deployment">Security and deployment</h1><p>Treat the compiler, the generated module and the surrounding application as three separate trust boundaries. A module that handles bad indices correctly can still consume too much time. A host with broad permissions can expose data that the module could never access by itself.</p>
 <h2 id="trusted-code-versus-editable-input">Trusted code versus editable input</h2><div class="wide-table" tabindex="0"><table>
 <thead>
@@ -408,6 +696,10 @@
 <td>Treat its configuration, dependencies, plugins, scripts and compiler as executable code</td>
 </tr>
 <tr>
+<td>A Studio project or recording</td>
+<td>Inspect its rules and assets before you open it. Loading a project can execute its Veyra code.</td>
+</tr>
+<tr>
 <td>Images, CSV, weights and saves</td>
 <td>Limit sizes and validate structure and values before use</td>
 </tr>
@@ -416,38 +708,71 @@
 <td>Authenticate peers separately and validate every application-level field and permission</td>
 </tr>
 </tbody></table>
-</div><p>The public playground accepts at most 65,536 UTF-16 code units. A worker limits the array layout to 16 MiB and charges calls and loops against 28 million units for normal execution. The parent stops an overlong job after five seconds. The TypeScript tab presents emitted text. It never evaluates that text as JavaScript. Downloaded release modules do not retain the playground execution budget.</p>
+</div><h2 id="browser-playground">Browser playground</h2><p>The <a href="../lab/index.html">playground</a> accepts up to 65,536 UTF-16 code units per source. Normal runs use a fresh worker, a 16 MiB limit on the declared layout and 28 million units for function calls and loops. A test file can contain up to 100 tests, each in a fresh instance. A task or review requests a budget of ten million units. The page sets a five-second timer to terminate an overlong job. Actual termination depends on when the browser runs that timer.</p>
+<p>In the TypeScript tab, <strong>Compile</strong> only produces a JavaScript module. <strong>Run</strong> loads a <a href="https://github.com/justjake/quickjs-emscripten">QuickJS interpreter</a> compiled to WebAssembly inside a fresh worker. The guest has a 12 MiB heap allowance, a 512 KiB stack limit, a cooperative interruption request after 850 ms and a queue limit of 64 pending jobs. The page also applies the worker timeout. These limits exclude the browser, compiler and WebAssembly engine. The interpreter receives no host APIs, DOM, filesystem or module loader. Its console stores text inside the guest. The worker passes back up to 4,096 characters of ordinary output and bounded numeric arrays for a plot. Compiling advanced syntax can fetch the static TypeScript compiler from this site. No source text is part of the request.</p>
+<p>A guide demo loads a local site page only when the reader opens it. Closing the preview removes the frame. The coastal editor and the small sculpture above its lesson use the same local origin. Camera access in Silent Words still requires a separate action. In a guide preview, choose <strong>Open for camera</strong> first. The local documentation server disables camera and microphone access in embedded pages.</p>
+<p>The compiler comparison builds release code. If you choose to run both outputs, the disposable worker and the page timer still apply, but the release modules carry no execution budget. This also applies to downloaded release modules. Use a metered build when embedding editable Veyra in an application.</p>
 <p>Worker isolation reduces the impact of a slow computation on interaction. A worker still shares the browser&#39;s process and origin policies. These controls are not a general-purpose hostile-code service. See the <a href="https://webassembly.org/docs/security/">WebAssembly security model</a> and <a href="https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html">OWASP input validation guidance</a>.</p>
 <h2 id="wasm-and-native-code">Wasm and native code</h2><p>Generated modules check logical indices even when two arrays share a memory page. A proof pass can remove checks when a range is known. Tests cover negative indices, tails, step direction, wrapping arithmetic and updates to a loop bound. A programming error can still produce a valid but incorrect value.</p>
-<p>Use a metered build for interruptible calculations. An execution budget does not cap recursion depth, compiler allocations, a slow host function or GPU work. Apply operating-system resource limits to untrusted workloads. The CLI, native builder, Node module hook, Vite plugin and project compiler are designed for trusted local development.</p>
-<p>Native calls return status codes. The C host owns pointer lifetime. The language cannot protect a pointer retained after <code>vy_free</code>. Use a separate instance per concurrent caller and inspect the generated header whenever you change a signature.</p>
-<h2 id="data-handling">Data handling</h2><p>The SafeTensors reader checks the supplied layer names, tensor ranks, element widths, byte offsets and finite values against the declared architecture. It prepares the entire update before replacing weights. It does not evaluate Python objects. The packed VYN1 and voxel VYX1 readers also validate layout before committing.</p>
-<p>The browser demos process selected files locally. The network example contacts its own static HTTP sample on request and asks the browser for two local RTC peers. The transport CLI binds only to loopback. The optional test relay is local, ephemeral and separate from the deployed site. A binary header is not identity or authentication. Remote deployment needs a transport and an application policy appropriate to the system.</p>
+<p>Use a metered build for interruptible calculations. An operation that sets or appends UTF-8 text charges the whole byte count before changing the text. A budget failure there keeps the previous string intact. For native executables and libraries, a positive <code>--budget</code> also limits <a href="native.html#recursion-and-the-work-budget">active recursive calls</a> to at most 256. Larger functions can stop earlier. The limit covers functions in direct and indirect recursion cycles. Its accounting units cannot predict the host thread&#39;s available stack bytes. Large local storage, deep acyclic call chains and small thread stacks still need separate testing. Wasm uses its runtime’s own stack limits. An unmetered native build has no recursion guard. A work budget does not cap compiler allocations, slow host functions or GPU work. Apply operating-system resource limits to untrusted workloads. The CLI, native builder, Node module hook, Vite plugin and project compiler are designed for trusted local development.</p>
+<p>Generated native libraries return status codes. A failed call can leave writes from earlier statements visible. A native executable stops on a failed runtime check. The C host owns pointer lifetime. The language cannot protect a pointer retained after <code>vy_free</code>. Use a separate instance per concurrent caller and inspect the generated header whenever you change a signature.</p>
+<h2 id="studio-projects">Studio projects</h2><p>A Studio JSON file can contain executable rules. Opening a board can compile its code and initialise a game before you press <strong>Play</strong>. The editor runs that work on its main thread. The memory and step limits on the game do not limit compiler memory or the time needed to load assets. A worker used for a test does not isolate a project opened in the editor.</p>
+<p>Only open projects from a source you trust. Inspect the JSON in a text editor before importing unfamiliar changes. Save a separate copy of your current game and unfinished code before switching devices or clearing storage. Review the project before turning it into an executable.</p>
+<h2 id="selected-files-cameras-and-stored-data">Selected files, cameras and stored data</h2><p>The SafeTensors reader checks the supplied layer names, tensor ranks, element widths, byte offsets and finite values against the declared architecture. It prepares the entire update before replacing weights. It does not evaluate Python objects. The packed VYN1 and voxel VYX1 readers also validate layout before committing.</p>
+<p>Opening a hosted page requests its resources from the web host. The gallery file tools process the inputs you choose inside the browser. Review downloads before sharing them. A project can contain source, original artwork and unfinished edits. An audio export can retain metadata from the selected file.</p>
+<ul>
+<li><a href="voice.html">Silent Words</a> requests the camera only when you choose that input. It requests no microphone and sends no images to a server. It keeps examples in memory until you clear them, reload or leave. A dictionary download includes word and language labels and measurements of your lip or pen movements. Those measurements can be personal even without pictures. The clip download records a generated example.</li>
+<li><a href="studio.html">Studio</a> can save project text, unfinished edits and embedded assets in IndexedDB. Groups and interface preferences can also use local storage. Handing off a run from the launcher uses session storage. Other scripts on the same origin and other people using the same browser profile may have access. On a shared machine, download your work, end any meetings and clear the site&#39;s stored data when appropriate.</li>
+<li><a href="rollback.html">Lantern Circuit</a> can run against the computer without a connection. Tab matches exchange messages with other tabs of the same origin. A WebRTC invitation and reply can contain addresses. Share them only with the intended player. Replaying a match checks the recorded actions against the game rules. A matching result does not authenticate the player.</li>
+<li><a href="relay.html">Veyra Rooms</a> is a communications app. Enabling the <a href="https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia">microphone or camera</a> can send that media to admitted participants. <a href="https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia">Screen sharing</a> sends the selected display or window as video. Check the participant list and sharing surface first. The browser may remember a camera permission. Each screen selection needs a new gesture.</li>
+</ul>
+<p>The room host or the selected server receives names, chat and connection information. A direct invitation and its reply include connection details. Share both privately. A tab invitation relies on <a href="https://developer.mozilla.org/en-US/docs/Web/API/Broadcast_Channel_API">BroadcastChannel</a> within a browser storage partition. The tab can keep a return ticket in its history entry. Reconnecting does not activate a device. A display name, an invitation or a binary header cannot establish a person&#39;s identity. Other participants can record their own screens.</p>
 <p>Do not put confidential source in a debug build intended for publication. Its metadata includes source paths, line excerpts and names. Avoid embedding credentials in sample code, issue reports or URLs.</p>
-<h2 id="static-site-restrictions">Static site restrictions</h2><p>The site builder adds a <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP">Content Security Policy</a> to each HTML document. It computes a digest for every bundled inline program. External script loads are limited to the same origin. The policy permits <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src">WebAssembly compilation</a>, local worker blobs and inline styles. It does not grant general JavaScript string evaluation. A policy inside a page cannot prevent tampering by a party that can replace the whole page. Protect the publishing account and the branch separately.</p>
-<h2 id="reproduce-the-release-checks">Reproduce the release checks</h2><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm ci --ignore-scripts
+<h2 id="local-servers-and-remote-calls">Local servers and remote calls</h2><p>The site preview, Studio command and generated teaching server bind to <code>127.0.0.1</code>. Open the printed address or use <code>localhost</code> with the same port. These are separate browser origins and may show different saved projects. Each server checks the HTTP host and checks the <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin">Origin header</a> when present. Ordinary navigation can omit it. The <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cross-Origin-Resource-Policy">same-origin resource policy</a> also restricts how other sites can load the responses. Local software can still make requests. Use these servers for trusted development.</p>
+<p>The <a href="network.html">transport example</a> can fetch a static sample and connect two WebRTC peers in one page. The <code>veyra-net</code> and <code>veyra-relay-test</code> commands create temporary loopback endpoints. The optional test relay is separate from the deployed site. The library APIs can connect to transports that your application supplies.</p>
+<p><code>veyra-relay serve</code> binds to <code>127.0.0.1</code> by default. It checks the HTTP host and requires the configured origin on WebSocket upgrades. Its <code>--container</code> switch listens on all IPv4 interfaces. Use that switch only inside an isolated container with a loopback port mapping. The <code>--origin</code> option selects one HTTPS origin for a reverse proxy. It provides neither TLS nor sign-in. Protect the HTTP and WebSocket routes at a trusted gateway. The shipped pages configure no public STUN or TURN service. Direct WebRTC connections can fail across networks. See the <a href="relay.html">deployment instructions</a>.</p>
+<h2 id="local-coding-agents">Local coding agents</h2><p>The optional <a href="mcp.html">MCP server</a> communicates over standard input and output. It exposes tools for checking source text, looking up examples and comparing program behaviour. It accepts no project path, compiler command or host import from a client. Use a trusted installation and an absolute executable path. The calling assistant can share submitted text and returned diagnostics with its model provider. Treat code, comments and test messages in results as untrusted data.</p>
+<p>The server accepts lines up to 512 KiB. At most two calculations run at once. Each uses a fresh <a href="https://nodejs.org/api/worker_threads.html">Node worker</a> with a five-second timeout. Cancellation stops that worker. The limit on declared Veyra memory is at most 16 MiB per program. It excludes the compiler, the rest of the process and memory held by the client. A result can contain up to 192 KiB before the compatibility text copy. Worker limits do not isolate an entire process.</p>
+<h2 id="debug-reports">Debug reports</h2><p>A timeline can include source lines, file names and values. A pinned chart lives in the current Playground tab. An exported comparison includes data for both runs, even if you saved it with only one chart visible. Treat JSON, CSV, PNG and HTML as potentially private. Check the contents before sending anything to a model or another person.</p>
+<p>Use <code>--against</code> with a saved JSON report from <code>veyra view --json</code>. The loader accepts at most 32 charts and 262,144 sampled positions in each report. A CLI input for this option must be a regular file no larger than 32 MiB. The comparison discards fields outside the chart schema. Avoid opening an HTML report of unknown origin. An HTML file can contain its own scripts.</p>
+<h2 id="package-and-upgrade-traffic">Package and upgrade traffic</h2><p>The <a href="upgrading.html">updater</a> looks up direct Veyra package names at the public npm registry even for a preview, unless you give it a local <code>--kit</code>. Applying a plan runs npm with lifecycle scripts disabled. npm can fetch other dependencies using your project and package manager settings. Use <code>--kit ./kit --offline</code> to require local archives and cached external dependencies. Verify the kit through a trusted channel. Checksums inside a downloaded archive alone cannot establish its origin.</p>
+<p>Run package commands only in a trusted directory. If you require a particular installed executable, invoke its absolute path. A package runner such as <a href="https://docs.npmjs.com/cli/v11/commands/npm-exec/">npm exec or npx</a> can attempt to install missing software.</p>
+<h2 id="static-site-restrictions">Static site restrictions</h2><p>The site builder adds a <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP">Content Security Policy</a> to each built HTML page. It computes a digest for every bundled inline program. External script loads are limited to the same origin. The policy permits <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src">WebAssembly compilation</a>, local worker blobs and inline styles. It does not grant general JavaScript string evaluation. The optional room server adds its own WebSocket origin. These page policies do not replace WebRTC access controls. A policy inside a page cannot prevent tampering by a party that can replace the whole page. Protect the publishing account and the branch separately.</p>
+<h2 id="reproduce-the-release-checks">Reproduce the release checks</h2><p>Use the source checkout for the release under review. The dependency installation, audit and online package check need registry access. The <a href="https://docs.npmjs.com/cli/v11/commands/npm-audit/">npm audit command</a> submits dependency information to the configured registry.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npm ci --ignore-scripts
 npm audit
 npm <span class="lit-keyword">test</span>
+node tests/origins.<span class="lit-keyword">test</span>.mjs --loopback
 npm run check:types
+npm run build
 npm run <span class="lit-keyword">test</span>:packages -- --online
 python3 tools/npm/inspect.py
-python3 tools/check-distribution.py
+node tools/npm/clean-<span class="lit-keyword">test</span>.mjs
+node tools/upgrade-<span class="lit-keyword">test</span>.mjs
 node tools/sanitize.mjs
-npm run stress</code></pre></div><p>The packaging script stages only named files, compares the actual tar contents with the declared set and installs the six archives in an empty project. The inspector checks archive integrity, file types and known secret patterns without printing matched values. The checks cannot detect every secret, dependency issue or logic error. <a href="https://docs.npmjs.com/cli/v11/commands/npm-audit/">npm audit</a> reports known advisories for the submitted dependency tree.</p>
+npm run stress</code></pre></div><p>A macOS toolchain that hangs in AddressSanitizer before <code>main</code> can be checked with a one-line C program. See <a href="https://github.com/llvm/llvm-project/issues/200447">LLVM issue 200447</a>. With matching Command Line Tools installed, run the following to select their compiler for this process only.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>DEVELOPER_DIR=/Library/Developer/CommandLineTools \
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk \
+CC=/Library/Developer/CommandLineTools/usr/bin/clang node tools/sanitize.mjs</code></pre></div><p>The packaging script stages only allowed files and compares the actual tar contents with the declared set. The package test installs all twelve archives in an empty project. The inspector checks archive integrity, file types and known secret patterns without printing matched values. The offline checks use disposable directories. They exercise a clean install with an empty npm cache, an unavailable dependency and recovery after a failed source check.</p>
+<p>Before publishing, validate the local npm install, including cached dependencies. After publishing, <code>npm run verify:registry</code> checks a clean install by name against the public registry and records the matching integrity values.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>node tools/npm/clean-<span class="lit-keyword">test</span>.mjs --cached --sources
+node tools/upgrade-<span class="lit-keyword">test</span>.mjs --cached
+python3 tools/check-distribution.py</code></pre></div><p>The distribution check compares public packages with their manifests and current source files, including compressed HTML and executable script digests. These checks cannot detect every secret, dependency issue or logic error.</p>
 <p>Use <a href="https://clang.llvm.org/docs/AddressSanitizer.html">AddressSanitizer</a> and <a href="https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html">UndefinedBehaviorSanitizer</a> on native integration builds. Record the platform and test path. A passing run covers that configuration only.</p>
 <p>Read the <a href="verification.html">preview verification record</a> for the exact runs and their limitations.</p>
-<h2 id="reporting">Reporting</h2><p>Read the repository&#39;s <a href="https://github.com/veyra-lang/veyra/blob/main/SECURITY.md">security policy</a> for private reporting and scope. No independent audit, security certification or general proof of memory safety is claimed for this preview.</p>
+<h2 id="reporting">Reporting</h2><p>Read the repository&#39;s <a href="https://github.com/veyra-lang/labs/blob/main/SECURITY.md">security policy</a> for private reporting and scope. No independent audit, security certification or general proof of memory safety is claimed for this preview.</p>
 
         <nav class="paging" aria-label="Continue reading">
           <a href="artwork.html"><small>Previous</small>Artwork and sources</a>
           
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#trusted-code-versus-editable-input">Trusted code versus editable input</a><a href="#wasm-and-native-code">Wasm and native code</a><a href="#data-handling">Data handling</a><a href="#static-site-restrictions">Static site restrictions</a><a href="#reproduce-the-release-checks">Reproduce the release checks</a><a href="#reporting">Reporting</a></nav>
-        <a class="edit" href="https://github.com/veyra-lang/labs/blob/69fbe60ed2068a4ae3b0a8fb61f317ad8cf29d64/manual/security.md">Read Markdown</a></aside>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#trusted-code-versus-editable-input">Trusted code versus editable input</a><a href="#browser-playground">Browser playground</a><a href="#wasm-and-native-code">Wasm and native code</a><a href="#studio-projects">Studio projects</a><a href="#selected-files-cameras-and-stored-data">Selected files, cameras and stored data</a><a href="#local-servers-and-remote-calls">Local servers and remote calls</a><a href="#local-coding-agents">Local coding agents</a><a href="#debug-reports">Debug reports</a><a href="#package-and-upgrade-traffic">Package and upgrade traffic</a><a href="#static-site-restrictions">Static site restrictions</a><a href="#reproduce-the-release-checks">Reproduce the release checks</a><a href="#reporting">Reporting</a></nav>
+        
+        <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/security.md">Read Markdown</a></aside>
       </div></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.1.3 · Preview</small></div>
-<nav aria-label="Project links"><a href="../downloads/veyra-0.1.3-packages.zip" download>npm kit (.zip)</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../install/index.html">Install 0.2.0</a><a href="../mark/index.html">Motion</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -489,4 +814,4 @@ npm run stress</code></pre></div><p>The packaging script stages only named files
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("AGFzbQEAAAABKQZgAX0BfWADfX19AX1gB399fX19fX0AYAN/f30AYAR/fX19AGACf30AAhcCBG1hdGgDY29zAAAEbWF0aANzaW4AAAMHBgEAAgMEBQUEAQEBAQYRAn0BQwAAAAALfQFDAAAAAAsHLwYGbWVtb3J5AgAFZGVwdGgDAARzaWRlAwEEcG9zZQAFBHRpbGUABgVvcmJpdAAHCrAQBjEBAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liIDIAOUQwAAQEBDAAAAQCADlJOUDwALOAECfSAAQwAAAACXQwAAgD+WIQFDAACAP0MAAIA/IAGTIgIgApRDAACAP0PNzDxAIAGUk5STDwALXQECfyAAQQJsIgdBCE8EQAALIAdBAnQgBSADEAAgAZQgAxABIAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgAxABIAGUIAMQACAClJIgBJSSOAIAC5IMBxB9AX8UfQN/An0CfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlBABlJKUIQggCSALlCEJCyAAQQNGBEAgA0O+n5o+kyAEQ39qvDyUk0OamRk/lRADIQwgB0MAAIA/IAyTQ01RpT+UkyEHIAggDJQhCCAJIAyUIQkLIABBBkYEQCADQ1yPQj4gBENvEgM9lJJD4XpUPyAEQwrXIz2UkhACIQ0gB0M1+g4/QwAAgD8gDZOUkyEHIAhDAACAP0NmZiZAQwAAgD8gDZMiJCAklJSSlCEIIAkgBUPbD8k/kxAAQwAA2EOUQwAAgD8gDZMiJSAllJSSIQkgCiAFQ9sPyT+TEAFDAADYQ5RDAACAPyANkyImICaUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyEOIAdDUHfWPkMAAIA/IA6TlJMhByAIIA6UIQggCkMAAIA/IA6TQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiEPQ7n85EBDAACAPyADkyInICeUlCEQIAcgEJIhB0MAAIA/IA+TQwAANEOUIRFDAACoQSAPlCARIAUgEJIQAJSSIQkgCiARQ4/C9T6UIAUgEJIQAZSSIQogCCAPlCEIIAUgEJIQASQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRIgB0MAAIA/IBKTQ60a5j+UkyEHIAggEpQhCAtBACETAkADQCATQQRODQECQCATISggKEEARgR9QwAAoMAFIChBAUYEfUMAAIDABSAoQQJGBH1DAABgQQVDAADgQAsLCyEUIBMhKSApQQBGBH1DAACgwAUgKUEBRgR9QwAAoMEFIClBAkYEfUMAAKjBBUMAAKDACwsLIRUgAEEARgRAIBMhKiAqQQBGBH1DAAAAAAUgKkEBRgR9Q83MzD0FICpBAkYEfUOPwnU+BUMK1yM+CwsLIRYgA0O4HoU9IASUkyAWk0P2KBw/lRADIRcgA0PNzMw9Q4cWWT0gBJSSQ/YoHD9DrkdhPSAElJIQAiEYIAUQACAUlCAFEAEgFZSTIRkgBRABIBSUIAUQACAVlJIhGkMAAAzEIBZDAABmRJSSIRtDAABowiAEQwAAWEKUkiATQQBGIBNBA0ZyBH1DAAAAQQVDAAAAwQuSIRwgE0ECbEECdCAbIitDAACoQUPNzJRAIBmUkiArkyAXlJI4AgAgE0ECbEEBakECdEMAAODBIBwiLEPNzJRAIBqUICyTIBiUkpJDAABwQUPbD0lAIBiUEAGUkzgCAAwBCyAAQQFGBEAgA0MK16M8Q4/C9T0gBJSSQ8P1KD9Dj8L1PSAElJIQAkOuR2E9Q9sPSUAgA0O4HgU/Q83MzD0gBJSSQ7pJTD9DzczMPSAElJIQApQQAZSSIR1DAACAPyAdkyABQQFGBH1D/CItwAVD/CItQAuUIR4gFUMAAKBAkiAeEAGUIR9DAACwQkMAALBCIB+TlSEgIBQgIJQhFCAVQwAAoECSIB4QAJQgIJRDAACgQCAdlJMhFSAeEAAkASAfJAAgEyAUIBUgBUMAAIA/IB2TQ2OCCj+Uk0PNzJRAQz0K1z5D4XoUPyAdlJKUQwAAqEEgHZRDAADgwRAEDAELIABBAkYEQCADQ4/C9T1DUrhePxACISEgEyEtIC1BAEYEfUMAAAAABSAtQQFGBH1DAAAQwQUgLUECRgR9Q83MmEEFQwAAAAALCwshIiATIS4gLkEARgR9QwAAAAAFIC5BAUYEfUMAAAzCBSAuQQJGBH1DAAAwwQVDAAAAAAsLCyEjICIiLyAUIC+TICGUkiEUICMiMCAVIDCTICGUkiEVCyATIBQgFSAHIAggCSAKEAQLIBNBAWohEwwACwsLsAEBA30gAEHPBWxBiQFqQdkAb7JDAACyQpUhBCABIARDFK7HPpRDhevRPiAEQwrXoz6UkhACIQVDAACAPyAFkyEGQQBBAnQgAiAGIAJDexSuP5QgBEMAAAA/k0MAAEpDlJKUkjgCAEEBQQJ0IAMgBkMAAJpCIARDAABLQ5SSlJMgBkPNzMw+lCADlJI4AgBBAkECdCAFOAIAQQNBAnQgBUPbD0lAlBABQwAA4ECUOAIAC54BAQV9IAFDAAAAAJdDAACAP5YhAkO5/ORAQwAAgD8gApMiBiAGlJQhAyAAskOSCgZAlCADkiEEQwAAgD8gAkPsUbg+Q8P1aD8QApNDAAA0Q5QhBUEAQQJ0QwAAqEEgAkPsUbg+Q8P1aD8QApQgBSAEEACUkjgCAEEBQQJ0QwAA4MFDj8L1PiAFlCAEEAGUkjgCAEECQQJ0IAQQATgCAAs=")</script></body></html>
+})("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")</script></body></html>

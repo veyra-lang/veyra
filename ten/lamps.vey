@@ -1,0 +1,41 @@
+// Deliberately leave a partial group of four at the end of the field.
+field lamp[65_539] { position: real, speed: real, brightness: real }
+
+kernel fn slide(dt: real, drag: real = 0.98) {
+    each p in lamp {
+        p.speed *= drag
+        p.position += p.speed * dt
+    }
+}
+
+kernel fn light(gain: real) {
+    each p in lamp {
+        p.brightness = sat(p.position * gain)
+    }
+}
+
+flow frame(dt: real = 16ms, gain: real = 2.0) {
+    slide(dt)
+    light(gain)
+}
+
+pub fn reset() {
+    each p in lamp {
+        p.position = 0.0
+        p.brightness = 0.0
+        p.speed = 3.0 + 2.8 * sin(real(p.index) * 0.00027)
+    }
+    lamp[65_538].speed = 4.0
+}
+
+pub fn main() -> real {
+    reset()
+    frame()
+    return lamp[65_538].brightness
+}
+
+test "pass two reads the final row after pass one" {
+    assert abs(main() - 0.12544) < 0.00001
+    frame(dt: 0.0, gain: 4.0)
+    assert abs(lamp[65_538].brightness - 0.25088) < 0.00001
+}

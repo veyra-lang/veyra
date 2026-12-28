@@ -1,0 +1,21 @@
+// Teach the jump decision at the two ends of a ledge.
+net Jump[1] { 1 sigmoid }
+
+pub fn main(distance: int = 3) -> real {
+    Jump.seed(71)
+    repeat 120 {
+        for k in 0..2 {
+            Jump.input[0] = real(2 * k - 1)
+            Jump.target[0] = real(1 - k)
+            Jump.train(rate: 0.28)
+        }
+    }
+    Jump.input[0] = real(distance - 4) * 0.25
+    Jump.predict()
+    return Jump.output[0]
+}
+
+test "a nearby edge triggers a jump" {
+    assert main(1) > 0.8
+    assert main(7) < 0.2
+}

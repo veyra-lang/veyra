@@ -1,0 +1,782 @@
+// Flight school. A control word records thirty samples of the lift button.
+// The physics generates examples. The pilot sees only the measurements.
+// Try main(1, 2) for the same course and a different test wind.
+
+const GATES = 6
+const GAP = 30
+const STEPS = GATES * GAP
+const EPOCHS = 12
+const RATE = 24.0
+const CEILING = 144.0
+const START_Y = 72.0
+const OPENING = 14.0
+
+net Pilot[3] { 8 tanh 1 linear }
+
+rng terrain = 41
+rng weather = 19
+rng shuffle = 73
+
+field gate[GATES] {
+    y: real, manual: int, repeatMove: int, trained: int,
+    miss: real, replayMiss: real, pilotMiss: real,
+}
+
+field flight[STEPS + 1] {
+    lessonWind: real, testWind: real,
+    manual: real, repeated: real, pilot: real,
+}
+
+field sample[2 * STEPS] {
+    speed: real, wind: real, lift: real, change: real,
+}
+
+field plane[2] { y: real, speed: real, lift: real }
+
+buffer tape: int[2 * GATES]
+buffer current: int[GATES]
+buffer raceButtons: int[GATES]
+buffer order: int[2 * STEPS]
+buffer error: real[EPOCHS + 1]
+
+field curvePoint[EPOCHS + 1] { x: real, y: real }
+
+view "Speed prediction error after each pass" = plot(error)
+view "Gate heights" = bars(gate.y)
+view "Original flight" = plot(flight.manual)
+view "Other glider in the test wind" = plot(flight.repeated)
+view "Trained pilot in the same new wind" = plot(flight.pilot)
+view "New vertical wind" = plot(flight.testWind)
+
+state course = 1
+state trial = 1
+state tick = 0
+state captured = 0
+state lifted = 0
+state lessons = 0
+state updates = 0
+state rateCode = 35
+state rate = 0.035
+state epoch = 0
+state completed = 0
+state replayScore = 0
+state pilotScore = 0
+state recent = 0
+state distance = 0.0
+state replayDistance = 0.0
+state pilotDistance = 0.0
+state wind = 0.0
+state gatesSeen = 0
+state missing = 0
+state lastOffset = 0.0
+state motion = 0
+state racing = false
+state previousRace = false
+state waiting = false
+state replaying = false
+state winner = 0
+state humanGap = 0.0
+state pilotGap = 0.0
+
+// A course and its gusts use separate streams. Training always uses gust
+// zero. Only the test can request gusts one through 999.
+fn gusts(pattern: int) {
+    weather.seed(471 + course * 7919 + pattern * 12647)
+    var left = weather.signed()
+    var right = weather.signed()
+    for i in 0..=STEPS {
+        if i > 0 && i % 18 == 0 {
+            left = right
+            right = weather.signed()
+        }
+        let t = real(i % 18) / 18.0
+        let strength = mix(left, right, t * t * (3.0 - 2.0 * t))
+        if pattern == 0 {
+            flight[i].lessonWind = strength * 0.86
+        } else {
+            flight[i].testWind = strength
+        }
+    }
+}
+
+fn courseMap() {
+    terrain.seed(71 + course * 1031)
+    var level = START_Y
+    each ring in gate {
+        let i = ring.index
+        let high = i == 0 || i == 2 || i == 5
+        let base = high ? 102.0 : i == 3 ? 73.0 : 46.0
+        let target = base + terrain.signed() * (i == 0 ? 9.0 : 15.0)
+        level = clamp(target, level - 57.0, level + 57.0)
+        ring.y = level
+        ring.manual = 0
+        ring.repeatMove = 0
+        ring.trained = 0
+        ring.miss = 0.0
+        ring.replayMiss = 0.0
+        ring.pilotMiss = 0.0
+    }
+    gusts(0)
+}
+
+// Only the simulator knows how hard the wind pushes the wing.
+// Each example pairs a sensed speed, gust and button with the measured
+// velocity change before a boundary can stop the glider.
+fn move(id: int, up: bool, breeze: real) -> real {
+    let v = plane[id].speed
+    let push = up ? 0.53 : -0.39
+    let drag = 0.072 * v + 0.012 * abs(v) * v
+    let kick = push - drag + breeze * (0.36 - v * 0.013)
+    let speed = clamp(v + kick, -5.0, 5.0)
+    let height = clamp(plane[id].y + speed, 0.0, CEILING)
+    plane[id].y = height
+    plane[id].speed = height == 0.0 || height == CEILING ? 0.0 : speed
+    plane[id].lift = up ? 1.0 : -1.0
+    return speed - v
+}
+
+fn startPlane() {
+    tick = 0
+    gatesSeen = 0
+    lastOffset = 0.0
+    motion = 0
+    each p in plane {
+        p.y = START_Y
+        p.speed = 0.0
+        p.lift = 0.0
+    }
+}
+
+fn mark(delta: real) -> int = abs(delta) <= OPENING ? 1 : delta < 0.0 ? -1 : -2
+
+// A sample ride is available without input. It never labels a player's
+// attempt and it is never called while flying the test course.
+fn exampleButton() -> bool {
+    let remaining = GAP - tick % GAP
+    let target = gate[tick / GAP].y
+    let aim = (target - plane[0].y) / real(clamp(remaining, 6, 18))
+    return plane[0].speed + 0.36 * flight[tick].lessonWind < aim
+}
+
+fn record(up: bool) {
+    let windNow = flight[tick].lessonWind
+    wind = windNow
+    motion = up ? 1 : -1
+    if up {
+        current[tick / GAP] |= 1 << (tick % GAP)
+    }
+    let i = captured + tick
+    sample[i].speed = plane[0].speed
+    sample[i].lift = up ? 1.0 : -1.0
+    sample[i].wind = windNow
+    sample[i].change = move(0, up, windNow)
+    tick += 1
+    let y = plane[0].y
+    flight[tick].manual = y
+    if tick % GAP == 0 {
+        let k = tick / GAP - 1
+        let offset = y - gate[k].y
+        gate[k].miss = offset
+        gate[k].manual = mark(offset)
+        completed += int(gate[k].manual == 1)
+        distance += abs(offset)
+        recent = gate[k].manual
+        gatesSeen = k + 1
+        lastOffset = offset
+    }
+}
+
+fn beginRecord() {
+    startPlane()
+    recent = 0
+    completed = 0
+    distance = 0.0
+    flight[0].manual = START_Y
+    for i in 0..GATES {
+        current[i] = 0
+        gate[i].manual = 0
+        gate[i].miss = 0.0
+    }
+    // A second completed flight can add missing actions. Keep just two.
+    if lessons == 2 {
+        for i in 0..STEPS {
+            let from = STEPS + i
+            sample[i].speed = sample[from].speed
+            sample[i].wind = sample[from].wind
+            sample[i].lift = sample[from].lift
+            sample[i].change = sample[from].change
+        }
+        for i in 0..GATES {
+            tape[i] = tape[GATES + i]
+        }
+        lessons = 1
+    }
+    captured = lessons * STEPS
+}
+
+fn saveRecord() {
+    for k in 0..GATES {
+        tape[lessons * GATES + k] = current[k]
+    }
+    captured += STEPS
+    lessons += 1
+    lifted = 0
+    for i in 0..captured {
+        lifted += int(sample[i].lift > 0.0)
+    }
+    missing = lifted < 6 ? 1 : captured - lifted < 6 ? -1 : 0
+}
+
+// Learn the aircraft's response to a command, not a timetable of buttons.
+// The two alternative predictions at a test tick use today's measured gust.
+fn sensors(speed: real, lift: real, breeze: real) {
+    Pilot.input[0] = speed / 5.0
+    Pilot.input[1] = lift
+    Pilot.input[2] = breeze
+}
+
+fn predict(speed: real, lift: real, breeze: real) -> real {
+    sensors(speed, lift, breeze)
+    Pilot.predict()
+    return Pilot.output[0]
+}
+
+fn meanError() -> real {
+    var total = 0.0
+    for i in 0..captured {
+        let estimate = predict(sample[i].speed, sample[i].lift, sample[i].wind)
+        total += abs(estimate - sample[i].change)
+    }
+    return total / real(captured)
+}
+
+fn prepareModel() {
+    Pilot.seed(42)
+    shuffle.seed(731)
+    epoch = 0
+    updates = 0
+    for i in 0..captured {
+        order[i] = i
+    }
+    for i in 0..=EPOCHS {
+        error[i] = 0.0
+    }
+    error[0] = meanError()
+    curvePoint[0].x = 0.0
+    curvePoint[0].y = 0.0
+}
+
+fn teach(i: int) {
+    sensors(sample[i].speed, sample[i].lift, sample[i].wind)
+    Pilot.target[0] = sample[i].change
+    Pilot.train(rate, momentum: 0.35)
+}
+
+fn learn() {
+    for count in 0..captured {
+        let last = captured - count - 1
+        let k = shuffle.int(0, last + 1)
+        let i = order[k]
+        order[k] = order[last]
+        order[last] = i
+        teach(i)
+        updates += 1
+    }
+    epoch += 1
+    error[epoch] = meanError()
+    curvePoint[epoch].x = real(epoch) * 10.0
+    curvePoint[epoch].y = 32.0 * (1.0 - sat(error[epoch] / max(0.001, error[0])))
+}
+
+fn pilotButton(breeze: real) -> bool {
+    // Never rely on a response we have not seen for at least six samples.
+    if missing == 1 {
+        return false
+    }
+    if missing == -1 {
+        return true
+    }
+    let v = plane[1].speed
+    let rise = predict(v, 1.0, breeze)
+    let fall = predict(v, -1.0, breeze)
+    let remaining = GAP - tick % GAP
+    let delta = gate[tick / GAP].y - plane[1].y
+    let target = clamp(delta / real(clamp(remaining, 4, 17)), -3.4, 3.4)
+    return abs(v + rise - target) < abs(v + fall - target)
+}
+
+fn beginTest() {
+    startPlane()
+    winner = 0
+    humanGap = 0.0
+    pilotGap = 0.0
+    waiting = false
+    gusts(trial)
+    replayScore = 0
+    pilotScore = 0
+    recent = 0
+    replayDistance = 0.0
+    pilotDistance = 0.0
+    flight[0].repeated = START_Y
+    flight[0].pilot = START_Y
+    each ring in gate {
+        ring.repeatMove = 0
+        ring.trained = 0
+        ring.replayMiss = 0.0
+        ring.pilotMiss = 0.0
+    }
+}
+
+fn testTick(held: bool) {
+    let k = tick / GAP
+    if racing && !replaying && held {
+        raceButtons[k] |= 1 << (tick % GAP)
+    }
+    let word = racing ? raceButtons[k] : tape[(lessons - 1) * GATES + k]
+    let sameButton = ((word >>> (tick % GAP)) & 1) == 1
+    wind = flight[tick].testWind
+    let chosen = pilotButton(wind)
+    motion = (racing ? sameButton : chosen) ? 1 : -1
+    move(0, sameButton, wind)
+    move(1, chosen, wind)
+    tick += 1
+    flight[tick].repeated = plane[0].y
+    flight[tick].pilot = plane[1].y
+    if tick % GAP == 0 {
+        let oldMiss = plane[0].y - gate[k].y
+        let newMiss = plane[1].y - gate[k].y
+        gate[k].replayMiss = oldMiss
+        gate[k].pilotMiss = newMiss
+        gate[k].repeatMove = mark(oldMiss)
+        gate[k].trained = mark(newMiss)
+        replayScore += int(gate[k].repeatMove == 1)
+        pilotScore += int(gate[k].trained == 1)
+        replayDistance += abs(oldMiss)
+        pilotDistance += abs(newMiss)
+        recent = racing ? gate[k].repeatMove : gate[k].trained
+        gatesSeen = k + 1
+        lastOffset = racing ? oldMiss : newMiss
+    }
+}
+
+// A race never adds training data. Both pilots have identical dynamics.
+// Compare gates first, then mean distance to the centre to a tenth.
+fn verdict() {
+    humanGap = round(replayDistance * 10.0 / real(GATES)) / 10.0
+    pilotGap = round(pilotDistance * 10.0 / real(GATES)) / 10.0
+    if replayScore != pilotScore {
+        winner = replayScore > pilotScore ? 1 : -1
+    } else {
+        winner = humanGap < pilotGap ? 1 : humanGap > pilotGap ? -1 : 0
+    }
+}
+
+// One browser flight and one command-line run share every transition.
+// Stopping the clock or inspecting a frame cannot train the model.
+const READY = 0
+const FLY = 1
+const RECORD = 2
+const TRAIN = 3
+const TEST = 4
+const REPORT = 5
+
+state phase = READY
+state tutor = false
+state paused = false
+state elapsed = 0.0
+state carry = 0.0
+state progress = 0.0
+state attempt = 0
+state tap = false
+
+pub fn reset(route: int = 1) {
+    course = clamp(route, 1, 999)
+    racing = false
+    waiting = false
+    replaying = false
+    winner = 0
+    pilotGap = 0.0
+    humanGap = 0.0
+    rateCode = 35
+    rate = 0.035
+    trial = 1
+    attempt = 0
+    lessons = 0
+    captured = 0
+    lifted = 0
+    missing = 0
+    updates = 0
+    epoch = 0
+    completed = 0
+    recent = 0
+    replayScore = 0
+    pilotScore = 0
+    replayDistance = 0.0
+    pilotDistance = 0.0
+    distance = 0.0
+    phase = READY
+    tap = false
+    tutor = false
+    paused = false
+    carry = 0.0
+    progress = 0.0
+    elapsed = 0.0
+    wind = 0.0
+    for i in 0..tape.len {
+        tape[i] = 0
+    }
+    each point in flight {
+        point.manual = START_Y
+        point.repeated = START_Y
+        point.pilot = START_Y
+    }
+    courseMap()
+    startPlane()
+}
+
+pub fn nextCourse() {
+    reset(course % 999 + 1)
+}
+
+pub fn fly(demo: bool = false) {
+    if demo || tutor {
+        lessons = 0
+        captured = 0
+        lifted = 0
+        attempt = 0
+    }
+    tutor = demo
+    racing = false
+    waiting = false
+    replaying = false
+    trial = 1
+    phase = FLY
+    tap = false
+    paused = false
+    carry = 0.0
+    progress = 0.0
+    elapsed = 0.0
+    epoch = 0
+    updates = 0
+    wind = flight[0].lessonWind
+    beginRecord()
+}
+
+pub fn train() {
+    guard phase == RECORD else {
+        return
+    }
+    prepareModel()
+    carry = 0.0
+    elapsed = 0.0
+    phase = TRAIN
+}
+
+// Retrain from the same initial weights before testing a different rate.
+// A rate of zero is a control with no weight changes.
+pub fn tune(thousandths: int) {
+    guard phase == READY || phase == RECORD || phase == REPORT else {
+        return
+    }
+    let next = clamp(thousandths, 0, 70)
+    if next == rateCode {
+        return
+    }
+    rateCode = next
+    rate = real(next) / 1000.0
+    if phase == REPORT {
+        replaying = racing
+        phase = RECORD
+        train()
+    }
+}
+
+fn checkWind() {
+    beginTest()
+    phase = TEST
+    wind = flight[0].testWind
+    carry = 0.0
+    elapsed = 0.0
+    progress = 0.0
+}
+
+pub fn retest(fresh: bool = true) {
+    guard phase == REPORT else {
+        return
+    }
+    if fresh {
+        trial = trial % 999 + 1
+        racing = false
+    }
+    replaying = racing
+    checkWind()
+}
+
+pub fn lineUp() {
+    guard phase == REPORT else {
+        return
+    }
+    previousRace = racing
+    racing = true
+    replaying = false
+    checkWind()
+    waiting = true
+}
+
+pub fn cancelRace() {
+    guard waiting else {
+        return
+    }
+    // The old buttons are intact until the first live input.
+    racing = previousRace
+    replaying = racing
+    checkWind()
+    repeat STEPS {
+        testTick(false)
+    }
+    verdict()
+    phase = REPORT
+    progress = real(STEPS)
+    elapsed = 1.0
+}
+
+fn listening() -> bool = phase == FLY && !tutor || phase == TEST && racing && !replaying
+
+// Remember presses shorter than one physics tick. They still become a
+// single ordinary command in the recording.
+pub fn press() {
+    if phase == READY {
+        fly(false)
+    }
+    if listening() && !paused {
+        if waiting {
+            for k in 0..GATES {
+                raceButtons[k] = 0
+            }
+        }
+        waiting = false
+        tap = true
+    }
+}
+
+pub fn pause(value: bool) {
+    if !waiting && (phase == FLY || phase == TRAIN || phase == TEST) {
+        paused = value
+        tap = false
+    }
+}
+
+pub fn flightSeconds() -> real = real(STEPS) / RATE
+
+pub fn advance(dt: real, held: bool) {
+    if paused || waiting {
+        return
+    }
+    let seconds = clamp(dt, 0.0, 0.125)
+    elapsed += seconds
+    if phase == FLY {
+        carry += seconds * (tutor ? 2.0 * RATE : RATE)
+        while carry >= 1.0 && tick < STEPS {
+            carry -= 1.0
+            record(tutor ? exampleButton() : held || tap)
+            tap = false
+        }
+        progress = max(0.0, real(tick) - 1.0 + carry)
+        if tick == STEPS {
+            saveRecord()
+            attempt += int(!tutor)
+            phase = RECORD
+            carry = 0.0
+            elapsed = 0.0
+            progress = real(STEPS)
+            if tutor {
+                train()
+            }
+        }
+    } else if phase == TRAIN {
+        carry += seconds * 10.0
+        while carry >= 1.0 && epoch < EPOCHS {
+            carry -= 1.0
+            learn()
+        }
+        if epoch == EPOCHS {
+            checkWind()
+        }
+    } else if phase == TEST {
+        carry += seconds * (listening() ? RATE : 40.0)
+        while carry >= 1.0 && tick < STEPS {
+            carry -= 1.0
+            testTick(held || tap)
+            tap = false
+        }
+        progress = max(0.0, real(tick) - 1.0 + carry)
+        if tick == STEPS {
+            verdict()
+            phase = REPORT
+            carry = 0.0
+            elapsed = 0.0
+            progress = real(STEPS)
+        }
+    }
+}
+
+// Six 30-bit words per flight, oldest first. The bits are just lift
+// commands. No positions, labels or trained weights enter the program.
+pub fn main(route: int = 1, testWind: int = 1, thousandths: int = 35, attempts: int = 0,
+    a0: int = 0, a1: int = 0, a2: int = 0, a3: int = 0, a4: int = 0, a5: int = 0,
+    b0: int = 0, b1: int = 0, b2: int = 0, b3: int = 0,
+    b4: int = 0, b5: int = 0) -> int {
+    reset(route)
+    tune(thousandths)
+    let n = clamp(attempts, 0, 2)
+    if n == 0 {
+        fly(true)
+        repeat STEPS {
+            record(exampleButton())
+        }
+        saveRecord()
+    } else {
+        tape[0] = a0
+        tape[1] = a1
+        tape[2] = a2
+        tape[3] = a3
+        tape[4] = a4
+        tape[5] = a5
+        tape[6] = b0
+        tape[7] = b1
+        tape[8] = b2
+        tape[9] = b3
+        tape[10] = b4
+        tape[11] = b5
+        repeat n {
+            beginRecord()
+            repeat STEPS {
+                let word = tape[lessons * GATES + tick / GAP]
+                record(((word >>> (tick % GAP)) & 1) == 1)
+            }
+            saveRecord()
+        }
+        attempt = n
+    }
+    trial = clamp(testWind, 1, 999)
+    phase = RECORD
+    train()
+    repeat EPOCHS {
+        learn()
+    }
+    checkWind()
+    repeat STEPS {
+        testTick(false)
+    }
+    verdict()
+    phase = REPORT
+    progress = real(STEPS)
+    return pilotScore
+}
+
+// A duel adds six race words before the optional practice flights.
+// Rebuild the pilot from the lesson alone, then replay the race inputs.
+pub fn duel(route: int = 1, testWind: int = 1, thousandths: int = 35, attempts: int = 0,
+    d0: int = 0, d1: int = 0, d2: int = 0, d3: int = 0, d4: int = 0, d5: int = 0,
+    a0: int = 0, a1: int = 0, a2: int = 0, a3: int = 0, a4: int = 0, a5: int = 0,
+    b0: int = 0, b1: int = 0, b2: int = 0, b3: int = 0,
+    b4: int = 0, b5: int = 0) -> int {
+    main(route, testWind, thousandths, attempts,
+        a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, b5)
+    racing = true
+    replaying = true
+    raceButtons[0] = d0
+    raceButtons[1] = d1
+    raceButtons[2] = d2
+    raceButtons[3] = d3
+    raceButtons[4] = d4
+    raceButtons[5] = d5
+    checkWind()
+    repeat STEPS {
+        testTick(false)
+    }
+    verdict()
+    phase = REPORT
+    progress = real(STEPS)
+    return replayScore
+}
+
+test "cancel before takeoff keeps the previous race" {
+    duel(1, 1, 35, 0, 7, 45, 654, 3, 5, 28)
+    let before = humanGap
+    lineUp()
+    assert waiting
+    advance(0.1, true)
+    assert tick == 0
+    cancelRace()
+    assert tick == STEPS
+    assert humanGap == before
+    assert raceButtons[2] == 654
+}
+
+test "four well timed presses beat the pilot in the second wind" {
+    assert duel(1, 2, 35, 0, 16383, 0, 131064, 536870912, 63, 33554416) == 6
+    assert pilotScore == 5
+    assert winner == 1
+    assert humanGap < pilotGap
+}
+
+test "a challenger cannot change the pilot it faces" {
+    assert duel() == 0
+    assert pilotScore == 6
+    assert winner == -1
+    assert lifted == 86
+    assert captured == 180
+    assert updates == 2160
+}
+
+test "the same buttons miss four gates in a new wind" {
+    assert main() == 6
+    assert completed == 6
+    assert replayScore == 2
+    assert captured == 180
+    assert updates == 2160
+    assert error[EPOCHS] < 0.02
+    assert pilotDistance < replayDistance
+}
+
+test "a second unseen wind changes the route through the gates" {
+    assert main(1, 2) == 5
+    assert completed == 6
+    assert replayScore == 0
+}
+
+test "a zero rate freezes the pilot at the initial weights" {
+    assert main(1, 1, 0) == 0
+    assert error[0] == error[EPOCHS]
+    assert replayScore == 2
+}
+
+test "one command cannot teach both responses" {
+    assert main(1, 1, 35, 1) == 0
+    assert lifted == 0
+    assert missing == 1
+}
+
+test "two personal flights can supply both responses" {
+    let up = 1073741823
+    assert main(1, 1, 35, 2, up, up, up, up, up, up) == 6
+    assert captured == 360
+    assert lifted == 180
+    assert missing == 0
+    assert updates == 4320
+}
+
+test "pausing the glider freezes input and time" {
+    reset()
+    press()
+    advance(0.1, false)
+    let before = tick
+    pause(true)
+    advance(0.1, true)
+    assert tick == before
+    pause(false)
+    advance(0.1, false)
+    assert tick > before
+    assert current[0] == 1
+}
