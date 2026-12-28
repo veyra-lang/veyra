@@ -62,30 +62,68 @@ A [big integer](../examples/factorial.vey) has a decimal digit budget. Use a suf
 
 ## Function-local scratch buffers
 
-Use `scratch` for work you can discard as soon as a function returns. Declare all such buffers at the start of a function or test, before executable statements. Give each a scalar storage type and a positive, constant size. They start at zero on **every** call, including after a previous early return or trap.
+A `scratch` buffer is a **local array**. Its length is fixed. Every call starts with zeroes, or `false` for a Boolean array.
+
+Suppose a game gives you one point for each different target you hit in a round. You hit target 2 three times. It earns one point.
 
 ```veyra
-fn histogram(x: int) -> int {
-    scratch bins: int[64]
-    bins[x & 63] += 1
-    return bins[x & 63]
-}
+// Score each target once.
+buffer shots = [2, 0, 2, 1, 2, 0]
 
 pub fn main() -> int {
-    scratch frame: int[4]
-    frame[0] = histogram(7)
-    frame[1] = histogram(7)
-    return 10 * frame[0] + frame[1]
-}
-
-test "each call gets fresh bins" {
-    assert main() == 11
+    scratch hit: bool[4]
+    var score = 0
+    for i in 0..shots.len {
+        let target = shots[i]
+        if !hit[target] {
+            hit[target] = true
+            score += 1
+        }
+    }
+    return score
 }
 ```
 
-Here the two histogram calls reuse 64 integers. The caller needs its four integers throughout both calls. The compiler reserves `(64 + 4) × 4 = 272` temporary bytes. The two calls return one each. The result is 11 even after another call to `main`.
+Read `hit[2]` as “Have I already hit target 2 in this round?” A check mark means yes.
 
-Run the [arena example](../examples/scratch.vey). It counts occupied cells and overlapping projectile hits in a 64 × 64 arena. The wave heatmap and the projectile histogram use the same slots. The four HUD values remain public.
+| Shot | Target 0 | Target 1 | Target 2 | Target 3 | Score |
+| --- | :---: | :---: | :---: | :---: | ---: |
+| Start | · | · | · | · | 0 |
+| 2 | · | · | ✓ | · | 1 |
+| 0 | ✓ | · | ✓ | · | 2 |
+| 2 again | ✓ | · | ✓ | · | 2 |
+| 1 | ✓ | ✓ | ✓ | · | 3 |
+| 2 again | ✓ | ✓ | ✓ | · | 3 |
+| 0 again | ✓ | ✓ | ✓ | · | 3 |
+
+The function returns **3**. Run it again with the same shots and you get **3** again. If you made `hit` a regular module-level `buffer` and left those marks in place, the second round would score **0**.
+
+| What the game needs | What to use |
+| --- | --- |
+| The list of shots, available after the function returns | `buffer shots` |
+| One number that changes as you score | `var score` |
+| A private checklist for just this round | `scratch hit` |
+
+Try [the full example](../examples/targets.vey). Change the last `0` to `3`. All four targets now score. Restore the original list before running the tests.
+
+```sh
+./build/veyra run examples/targets.vey
+./build/veyra test examples/targets.vey
+```
+
+### When does this save memory?
+
+Two functions that run one after the other can share temporary storage. If one calls the other while still using its own array, both arrays need separate space. The compiler calculates the reservation before the program runs. There is no heap allocation on entry. Clearing the elements still takes time. Keep a large map in a regular buffer if you only change a few tiles per frame.
+
+The [larger arena example](../examples/scratch.vey) has two tasks. First count the occupied cells in a wave. Then count repeated projectile hits. Each task uses 4,096 integers. A third array in the calling function keeps the results.
+
+| Array | Time in use | Bytes for elements |
+| --- | --- | ---: |
+| `heat` | First task only | 16,384 |
+| `hits` | Second task only | 16,384 |
+| `frame` | Across both tasks | 64 |
+
+The first two arrays share a slot. The temporary reservation is **16,384 + 64 = 16,448 bytes**. Giving each array its own permanent space would take 32,832 bytes before any alignment. The four public display counters use another 16 bytes either way.
 
 ```sh
 ./build/veyra inspect examples/scratch.vey
@@ -93,10 +131,11 @@ Run the [arena example](../examples/scratch.vey). It counts occupied cells and o
 ./build/veyra test examples/scratch.vey
 ```
 
-The result is `906011`. The inspection report shows `footprint.payload = 16` bytes and `footprint.scratch = 16448` bytes. The scratch field is absent when a build needs no temporary storage. Alignment and unused page tails are counted separately.
+The run counts 906 occupied cells and 11 repeated hits. It combines the two counts as `906 * 1000 + 11`, returning `906011`. Inspection gives `footprint.payload = 16` bytes and `footprint.scratch = 16448` bytes. The scratch field is absent if a build has no temporary arrays. Alignment and unused page tails are counted separately.
 
 ### Lifetime rules
 
+- Declare local arrays at the start of a function or test, before executable statements. Give each a positive constant length. The array starts clear even after an earlier call returned early or trapped.
 - A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. You can return one element. You cannot return the buffer or borrow it from another function.
 - `byte`, `int`, `bool`, `real` and `double` are supported. Initializers and runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
 - The compiler builds a conservative call graph, including helpers and pipelines. A direct or indirect cycle that can re-enter an owner is rejected. Recursion without an owned temporary is permitted. A helper called through that recursion still reserves its own space alongside its active callers.
