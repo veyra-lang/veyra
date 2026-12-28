@@ -1,0 +1,312 @@
+// If all terms are small multiples of the same power of two, even the
+// largest possible subtotal is exact. Only a fully validated group can
+// update the committed sum and index. The checked loop resumes at the
+// first unproved group, without replaying an already validated prefix.
+// All reads are proved before a probe, which may have no side effects.
+const EXTRA_CHECKED_SUM = 1 << 4
+
+state fpExact = false
+
+fn fpExactPlan(count: int) -> bool {
+    if fpType != DOUBLE || fpEach || fpConvert || fpWhen != 0 || trajStage != 0 ||
+        fpStores != 0 || fpFolds == 0 ||
+        fpFolds > (nativeCode ? 2 : 1) || fpTerms > 12 ||
+        count < 128 || count % 8 != 0 {
+        return false
+    }
+    for i in 0..fpSteps {
+        let op = fpStep[i].op
+        if op != 0 && op != 43 && op != 45 {
+            return false
+        }
+    }
+    for i in 1..=fpTerms {
+        let op = fpTerm[i].op
+        if fpAdjacent != 0 && (op == FP_PRIOR || op == 43 || op == 45) {
+            continue
+        }
+        if op != LOAD && op != ABS && op != 42 {
+            return false
+        }
+    }
+    return true
+}
+
+fn fpBias() -> double {
+    var bias = 1024.0f64
+    while bias < double(fpStop - fpFirst) * 1024.0f64 {
+        bias *= 2.0f64
+    }
+    return bias
+}
+
+state fpValid = 0
+state fpLimit = 0
+state fpOffset = 0
+state fpVerified = 0
+state fpPartial = 0
+
+fn fpExactBegin() {
+    intLiteral(1)
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            localGet(fpStep[i].slot)
+            put(0xbd)
+            put(0x50)
+            put(0x71)
+        }
+    }
+    beginIf(0, VOID)
+    fpExactUnits(fpBias())
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            fpStep[i].sum = allocate(VECTOR_LOCAL)
+            fpPartial = fpStep[i].sum
+            vectorConstant(0)
+            localSet(fpPartial)
+        }
+    }
+    fpVerified = allocate(VECTOR_LOCAL)
+    vectorConstant(0)
+    localSet(fpVerified)
+    put(2)
+    put(0x40)
+}
+
+fn fpExactUnits(bias: double) {
+    fpValid = allocate(VECTOR_LOCAL)
+    fpLimit = allocate(VECTOR_LOCAL)
+    fpOffset = allocate(VECTOR_LOCAL)
+    wasmLiteral(DOUBLE, 1024.0f64)
+    simdOp(20)
+    localSet(fpLimit)
+    wasmLiteral(DOUBLE, bias)
+    simdOp(20)
+    localSet(fpOffset)
+}
+
+fn fpExactGroup() {
+    if fpExact {
+        vectorConstant(-1)
+        localSet(fpValid)
+    }
+}
+
+fn fpExactAdd(acc: int, item: int, op: int) {
+    localGet(fpValid)
+    localGet(item)
+    simdOp(236)
+    localGet(fpLimit)
+    simdOp(75)
+    simdOp(78)
+    localGet(item)
+    localGet(fpOffset)
+    simdOp(240)
+    localGet(fpOffset)
+    simdOp(241)
+    localGet(item)
+    simdOp(71)
+    simdOp(78)
+    localSet(fpValid)
+    localGet(acc)
+    localGet(item)
+    simdOp(op == 43 ? 240 : 241)
+    localSet(acc)
+}
+
+fn fpExactCheck() {
+    put(0x0b)
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            for j in 0..2 {
+                localGet(fpVerified)
+                simdOp(33)
+                put(j)
+            }
+            put(0xa0)
+            localSet(fpStep[i].slot)
+        }
+    }
+}
+
+// The smallest spacing within [bias - 1024, bias + 1024] is bias / 2^53.
+// If (bias + x) - bias == x, x lies on that grid. Since |x| <= 1024 and
+// bias >= count * 1024, every signed partial sum fits in 53 bits.
+fn fpExactStart() {
+    append(writeText(output, used, "#if __FLT_RADIX__ == 2 && __DBL_MANT_DIG__ == 53 && __FLT_EVAL_METHOD__ == 0 && !defined(__FAST_MATH__)\nif(1"))
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            append(writeText(output, used, "&&"))
+            reg(fpStep[i].slot)
+            append(writeText(output, used, "==0&&!signbit("))
+            reg(fpStep[i].slot)
+            put(41)
+        }
+    }
+    if fpAdjacent != 0 {
+        append(writeText(output, used, "&&(U)"))
+        reg(fpEdgePrior)
+        put(60)
+        decimal(fpEdgeBound)
+    }
+    append(writeText(output, used, "){typedef int64_t Valid __attribute__((vector_size(16)));Valid good[4];\n"))
+    append(writeText(output, used, "const D bias="))
+    cLiteral(DOUBLE, fpBias())
+    append(writeText(output, used, ";\n"))
+    if fpAdjacent != 0 {
+        fpEdgeCarry()
+    }
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            append(writeText(output, used, "V sums"))
+            decimal(i)
+            append(writeText(output, used, "[4]={0},pending"))
+            decimal(i)
+            append(writeText(output, used, "[4];\n"))
+        }
+    }
+}
+
+fn fpExactStep(i: int, root: int, op: int) {
+    append(writeText(output, used, "{V x="))
+    fpReg(root)
+    append(writeText(output, used, ",mag={fabs(x[0]),fabs(x[1])};good[g]&=(Valid)((x+bias)-bias==x)&(Valid)(mag<=1024.);pending"))
+    decimal(i)
+    append(writeText(output, used, "[g]=sums"))
+    decimal(i)
+    append(writeText(output, used, "[g]"))
+    put(op)
+    append(writeText(output, used, "x;}\n"))
+}
+
+fn fpExactEnd() {
+    append(writeText(output, used, "}Valid test=good[0]&good[1]&good[2]&good[3];if(!(test[0]&test[1]))break;\n"))
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            append(writeText(output, used, "for(I g=0;g<4;g++)sums"))
+            decimal(i)
+            append(writeText(output, used, "[g]=pending"))
+            decimal(i)
+            append(writeText(output, used, "[g];\n"))
+        }
+    }
+    put(125)
+    for i in 0..fpSteps {
+        if fpStep[i].op != 0 {
+            append(writeText(output, used, "{V x="))
+            for j in 0..4 {
+                if j != 0 {
+                    put(43)
+                }
+                append(writeText(output, used, "sums"))
+                decimal(i)
+                put(91)
+                decimal(j)
+                put(93)
+            }
+            put(59)
+            assign(fpStep[i].slot)
+            append(writeText(output, used, "x[0]+x[1];}\n"))
+        }
+    }
+    if fpAdjacent != 0 {
+        append(writeText(output, used, "if("))
+        reg(fpIndex)
+        put(62)
+        decimal(fpFirst)
+        put(41)
+        assign(fpEdgePrior)
+        reg(fpIndex)
+        append(writeText(output, used, "-1;"))
+    }
+    append(writeText(output, used, "}\n#endif\n}\n#endif\n"))
+}
+
+// Exit the loop before publishing an invalid group. The WebAssembly
+// plan accepts one accumulator so the verified value fits one register.
+fn fpExactExit(count: int) {
+    localGet(fpValid)
+    simdOp(77)
+    simdOp(83)
+    put(0x0d)
+    put(1)
+    localGet(fpPartial)
+    localSet(fpVerified)
+    lagAdvance(fpIndex, count)
+}
+
+// In a compacting loop every store must happen exactly once. Save
+// the independent squared terms in registers. A finite, nonnegative
+// seed may consume half the exact range. The other half covers every
+// term up to the static upper bound on the number of iterations.
+fn fpWindowCanCheck() -> bool =
+    fpDynamic && fpNeutral >= 0 && fpTerm[fpStep[fpNeutral].root].op == 42
+
+fn fpWindowCheck() -> int {
+    if !fpWindowCanCheck() {
+        return -1
+    }
+    let seed = fpStep[fpNeutral].slot
+    let valid = allocate(INT)
+    let bias = fpBias() * 2.0f64
+    fpExactUnits(bias)
+    fpPartial = allocate(VECTOR_LOCAL)
+    localGet(seed)
+    put(0xbd)
+    put(0x42)
+    put(0)
+    put(0x59)
+    localGet(seed)
+    wasmLiteral(DOUBLE, bias * 0.5f64)
+    wasmBinary(LE, DOUBLE)
+    put(0x71)
+    localGet(seed)
+    wasmLiteral(DOUBLE, bias)
+    put(0xa0)
+    wasmLiteral(DOUBLE, bias)
+    put(0xa1)
+    localGet(seed)
+    wasmBinary(EQ, DOUBLE)
+    put(0x71)
+    localSet(valid)
+    return valid
+}
+
+fn fpWindowSum(first: int, width: int, valid: int) {
+    let dest = fpStep[fpNeutral].slot
+    put(2)
+    put(0x40)
+    localGet(valid)
+    beginIf(0, VOID)
+    vectorConstant(-1)
+    localSet(fpValid)
+    vectorConstant(0)
+    localSet(fpPartial)
+    for i in 0..width {
+        fpExactAdd(fpPartial, first + i, 43)
+    }
+    localGet(fpValid)
+    simdOp(77)
+    simdOp(83)
+    put(0x45)
+    beginIf(0, VOID)
+    localGet(dest)
+    for i in 0..2 {
+        localGet(fpPartial)
+        simdOp(33)
+        put(i)
+    }
+    put(0xa0)
+    put(0xa0)
+    localSet(dest)
+    put(0x0c)
+    put(2)
+    endIf()
+    // Once a group fails, fold these same terms and all subsequent
+    // groups in source order. No memory access is replayed.
+    intLiteral(0)
+    localSet(valid)
+    endIf()
+    fpNeutralCommit(first, width)
+    put(0x0b)
+}

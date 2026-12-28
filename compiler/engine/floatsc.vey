@@ -12,7 +12,9 @@ fn fpCPos(pos: int, last: int) {
     if fpPos[pos].stride != 0 {
         append(writeText(output, used, "+((U)"))
         reg(fpIndex)
-        if trajStage == 3 {
+        if fpExact {
+            append(writeText(output, used, "+g*L"))
+        } else if trajStage == 3 {
             append(writeText(output, used, "+b*L"))
         }
         if last != 0 {
@@ -47,11 +49,32 @@ fn fpNativeTerm(i: int) {
     let op = fpTerm[i].op
     let x = fpTerm[i].x
     let y = fpTerm[i].y
+    if fpWhen != 0 && (compare(op) || op == LAND || op == LOR) {
+        fpCCondition(i, op, x, y)
+        return
+    }
     if op == MIN || op == MAX {
         fpNativeExtrema(i, op, x, y)
         return
     }
     if op == LOAD && !fpTerm[i].fixed {
+        if fpDynamic && fpPos[y].stride == 2 {
+            fpDeclare(i)
+            append(writeText(output, used, ";{V pairs[2];memcpy(pairs,a"))
+            decimal(x)
+            append(writeText(output, used, "+(2*"))
+            reg(fpIndex)
+            put(43)
+            decimal(fpPos[y].delta & -2)
+            append(writeText(output, used, "),32);"))
+            fpReg(i)
+            if (fpPos[y].delta & 1) != 0 {
+                append(writeText(output, used, "=(V){pairs[0][1],pairs[1][1]};}\n"))
+            } else {
+                append(writeText(output, used, "=(V){pairs[0][0],pairs[1][0]};}\n"))
+            }
+            return
+        }
         if trajStage != 3 {
             fpDeclare(i)
             put(59)
@@ -105,6 +128,22 @@ fn fpNativeTerm(i: int) {
         } else if op == STATE {
             put(103)
             decimal(x)
+        } else if op == FP_ROW_SAMPLE {
+            put(97)
+            decimal(x)
+            append(writeText(output, used, "[("))
+            reg(fpIndex)
+            append(writeText(output, used, "+b*L+l)*"))
+            decimal(trajStride)
+            append(writeText(output, used, "+tick+"))
+            decimal(y)
+            put(93)
+        } else if op == FP_SAMPLE {
+            put(97)
+            decimal(x)
+            append(writeText(output, used, "[tick+"))
+            decimal(y)
+            put(93)
         } else if op == LOAD {
             put(97)
             decimal(x)
@@ -141,7 +180,28 @@ fn fpNativeTerm(i: int) {
     newline()
 }
 
+fn fpCopyPlan() -> bool =
+    !fpEach && fpTerms == 1 && fpSteps == 1 && fpStores == 1 &&
+    fpTerm[1].op == LOAD && !fpTerm[1].fixed
+
 fn fpNative(lanes: int, limit: int) {
+    if fpCopyPlan() {
+        append(writeText(output, used, "memmove(a"))
+        decimal(-1 - fpStep[0].slot)
+        put(43)
+        fpCPos(fpStep[0].pos, 0)
+        append(writeText(output, used, ",a"))
+        decimal(fpTerm[1].x)
+        put(43)
+        fpCPos(fpTerm[1].y, 0)
+        put(44)
+        decimal((fpStop - fpFirst) << (fpType == REAL ? 2 : 3))
+        append(writeText(output, used, ");"))
+        assign(fpIndex)
+        decimal(fpStop)
+        append(writeText(output, used, ";\n"))
+        return
+    }
     append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{typedef "))
     cType(fpType)
     append(writeText(output, used, " V __attribute__((vector_size(16)));enum{L="))
@@ -151,23 +211,69 @@ fn fpNative(lanes: int, limit: int) {
         decimal(trajWidth((limit - fpFirst) / lanes))
     }
     append(writeText(output, used, "};\n"))
+    if fpWhen != 0 {
+        cType(fpType)
+        append(writeText(output, used, " seed="))
+        reg(fpStep[fpSteps - 1].slot)
+        append(writeText(output, used, ";\n"))
+        if fpType == REAL {
+            append(writeText(output, used, "typedef I Mask __attribute__((vector_size(16)));\n"))
+        } else {
+            append(writeText(output, used, "typedef int64_t Mask __attribute__((vector_size(16)));\n"))
+        }
+    }
     for i in 1..=fpTerms {
         if fpTerm[i].fixed {
             fpNativeTerm(i)
         }
     }
+    if fpExtremaPlan() {
+        fpNativePeak()
+        return
+    }
+    if fpConvert {
+        append(writeText(output, used, "typedef U Parts __attribute__((vector_size(4*L)));Parts packed={0};\n"))
+    }
+    if fpExact {
+        fpExactStart()
+    }
+    if fpDynamic {
+        append(writeText(output, used, "if((U)"))
+        reg(fpIndex + 1)
+        append(writeText(output, used, "<=(U)"))
+        decimal(limit)
+        append(writeText(output, used, ")\n#if defined(__clang__)\n#pragma clang loop unroll_count(4)\n#elif defined(__GNUC__)\n#pragma GCC unroll 4\n#endif\n"))
+    }
+    if fpWhen != 0 {
+        append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll_count(2)\n#endif\n"))
+    }
     append(writeText(output, used, "for(;"))
     reg(fpIndex)
     put(60)
-    decimal(limit)
+    if fpDynamic {
+        put(40)
+        reg(fpIndex + 1)
+        append(writeText(output, used, "&-2)"))
+    } else {
+        decimal(limit)
+    }
     put(59)
     reg(fpIndex)
-    if trajStage == 3 {
+    if fpExact {
+        append(writeText(output, used, "+=L*4){\n"))
+        append(writeText(output, used, "#if defined(__clang__)\n#pragma clang loop unroll(full)\n#elif defined(__GNUC__)\n#pragma GCC unroll 4\n#endif\n"))
+        append(writeText(output, used, "for(I g=0;g<4;g++){good[g]=(Valid){-1,-1};\n"))
+        if fpAdjacent != 0 {
+            fpEdgeNativeValues()
+        } else {
+            trajNativeRange(1, fpTerms + 1)
+        }
+    } else if trajStage == 3 {
         append(writeText(output, used, "+=L*G){\n"))
         trajNative()
     } else {
         append(writeText(output, used, "+=L){\n"))
-        trajNativeRange(1, fpTerms + 1)
+        trajNativeRange(1, (fpWhen != 0 ? fpWhenEnd : fpTerms) + 1)
     }
     for i in 0..fpSteps {
         let dest = fpStep[i].slot
@@ -181,8 +287,44 @@ fn fpNative(lanes: int, limit: int) {
             append(writeText(output, used, ",&"))
             fpReg(root)
             append(writeText(output, used, ",16);\n"))
+        } else if fpExact && op != 0 {
+            fpExactStep(i, root, op)
+        } else if fpConvert {
+            fpCConvert(root, op)
         } else if op != 0 {
-            append(writeText(output, used, "for(I l=0;l<L;l++)"))
+            if fpWhen != 0 {
+                fpCActive(lanes)
+                if lanes == 2 && op != MIN && op != MAX {
+                    append(writeText(output, used, "if(__builtin_expect("))
+                    fpReg(fpWhen)
+                    append(writeText(output, used, "[0]=="))
+                    fpReg(fpWhen)
+                    append(writeText(output, used, "[1],1)){"))
+                    for lane in 0..2 {
+                        reg(dest)
+                        put(op)
+                        put(61)
+                        fpReg(root)
+                        put(91)
+                        decimal(lane)
+                        append(writeText(output, used, "];"))
+                    }
+                    append(writeText(output, used, "}else{"))
+                    reg(dest)
+                    put(op)
+                    put(61)
+                    fpReg(root)
+                    put(91)
+                    fpReg(fpWhen)
+                    append(writeText(output, used, "[0]?0:1];}}"))
+                    continue
+                }
+                append(writeText(output, used, "for(I l=0;l<L;l++)if("))
+                fpReg(fpWhen)
+                append(writeText(output, used, "[l])"))
+            } else {
+                append(writeText(output, used, "for(I l=0;l<L;l++)"))
+            }
             reg(dest)
             if op == MIN || op == MAX {
                 if op == MIN {
@@ -202,6 +344,9 @@ fn fpNative(lanes: int, limit: int) {
                 put(41)
             }
             put(59)
+            if fpWhen != 0 {
+                put(125)
+            }
         } else if dest < fpIndex && fpLast(dest) == i {
             assign(dest)
             if fpStep[i].addr {
@@ -213,10 +358,35 @@ fn fpNative(lanes: int, limit: int) {
             put(59)
         }
     }
+    if fpExact {
+        fpExactEnd()
+        return
+    }
     if trajStage == 3 {
         put(125)
     }
-    append(writeText(output, used, "}}\n#endif\n"))
+    put(125)
+    if fpWhen != 0 {
+        // The scalar target can choose a different NaN operand. Replay the
+        // read-only fold on a NaN to preserve that target's original result.
+        let sum = fpStep[fpSteps - 1].slot
+        append(writeText(output, used, "if(isnan("))
+        reg(sum)
+        append(writeText(output, used, ")){"))
+        assign(sum)
+        append(writeText(output, used, "seed;"))
+        assign(fpIndex)
+        decimal(fpFirst)
+        append(writeText(output, used, ";}"))
+    }
+    if fpConvert {
+        append(writeText(output, used, "for(I l=0;l<L;l++)"))
+        assign(fpStep[0].slot)
+        append(writeText(output, used, "(I)((U)"))
+        reg(fpStep[0].slot)
+        append(writeText(output, used, "+packed[l]);"))
+    }
+    append(writeText(output, used, "}\n#endif\n"))
 }
 
 // AArch64 FMIN/FMAX implement the propagating IEEE minimum/maximum.

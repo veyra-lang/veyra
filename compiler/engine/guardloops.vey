@@ -24,9 +24,14 @@ fn beginGuardRange(idx: int, first: int, end: int, inclusive: bool) {
             capturedBound[i].high - first < 128 {
             return
         }
-    } else if end <= first || end - first < 32 || (end - first) % 4 != 0 {
+    } else if end <= first || end - first < 32 {
         return
     }
+    tableKey = -1
+    tableTotal = -1
+    filterCount = 0
+    filterAlias = -1
+    filterFirst = first
     pairStage = 0
     guardDepth = loopDepth
     guardCounter = idx
@@ -38,13 +43,19 @@ fn beginGuardRange(idx: int, first: int, end: int, inclusive: bool) {
 }
 
 fn guardStatement(tag: int) {
-    if pairStage == 5 || guardPending || loopDepth != guardDepth || guardActions >= 6 {
+    if pairStage == 5 || guardPending || loopDepth != guardDepth ||
+        guardActions >= (filterCount > 0 ? 8 : 6) {
         guardDepth = 0
         return
     }
     if (tag == IF || tag == UNLESS) && guardBranches == 0 {
         guardBranches = 1
+        filterToken = cursor
         pairInvert = tag == UNLESS
+    } else if (tag == IF || tag == UNLESS) && guardBranches == 1 &&
+        guardEnd != UNKNOWN_BOUND && pairStage < 2 && guardActions > 0 {
+        guardBranches = 2
+        pairStage = -1
     } else if tag == WORD {
         guardPending = true
     } else {
@@ -68,6 +79,8 @@ fn guardAssignment(first: int, left: int, op: int, rhs: int) {
         guardDepth = 0
         return
     }
+    tableAction(left, op, rhs)
+    filterWrite(left, op, rhs)
     guardPending = false
     guardActions += 1
 }
@@ -90,13 +103,33 @@ fn finishGuardRange() {
     let size = guardStop - guardStart
     let start = optLoop[loopDepth - 1].mark
     let count = used - start
+    if active && tableTotal >= 0 && !guardPending && guardActions == 2 &&
+        guardBranches == 0 && scalarProofs() && vectorDepth == 0 && seriesDepth == 0 &&
+        locals < LOCAL_LIMIT - 16 && used <= outputRoom - 8192 {
+        emitTableFold(start)
+        return
+    }
+    if active && filterCount > 0 && !guardPending && guardActions >= 3 &&
+        guardBranches >= 1 && scalarProofs() && vectorDepth == 0 && seriesDepth == 0 &&
+        filterArm >= guardStart && filterEnd > filterArm && filterEnd <= guardStop &&
+        guardStart >= start && guardStop <= used && count <= 1024 &&
+        locals < LOCAL_LIMIT - 8 && used <= outputRoom - 8192 {
+        emitFilteredRange(start)
+        return
+    }
+    if guardEnd != UNKNOWN_BOUND && (guardEnd - filterFirst) % 4 != 0 {
+        return
+    }
     if active && pairStage == 5 && !guardPending && failure == 0 && count <= 1024 &&
         vectorDepth == 0 && seriesDepth == 0 && locals < LOCAL_LIMIT - 256 &&
         used <= outputRoom - 8192 {
         emitPairs(start, count)
         return
     }
-    if !active || !guardChecked || guardPending || guardBranches != 1 ||
+    let fixed = guardEnd != UNKNOWN_BOUND && guardEnd - filterFirst >= 64 &&
+        guardActions >= (guardBranches == 0 ? 3 : 4) &&
+        guardBranches <= 2 && size <= 144
+    if !active || (!fixed && (!guardChecked || guardBranches != 1)) || guardPending ||
         failure != 0 || vectorDepth != 0 || seriesDepth != 0 ||
         size <= 0 || size > 200 || count > 512 || used > outputRoom - 2048 {
         return
@@ -133,4 +166,210 @@ fn finishGuardRange() {
         }
     }
     recordOptimization(OPT_SHORT)
+}
+
+// A proven range can skip groups in which the only branch is inactive.
+// When a write might alter a later test, a nonempty group runs the whole
+// scalar body in order. Only independent tests allow per-lane selection.
+const EXTRA_FILTERED_RANGE = 1 << 10
+
+field filterTest[2] { base: int, scale: int, col: int, op: int, value: int, ptr: int }
+
+state filterCount = 0
+state filterToken = 0
+state filterAlias = -1
+state filterFirst = 0
+state filterNesting = 0
+state filterArm = 0
+state filterEnd = 0
+state filterIndependent = false
+
+fn filterAddress(i: int, q: int) -> bool {
+    if keyCursor(q) {
+        filterTest[i].base = -1
+        return true
+    }
+    if tree[q].tag != 43 || tree[q].action != 0 {
+        return false
+    }
+    let x = tree[q].x
+    let y = tree[q].y
+    let other = keyCursor(x) ? y : keyCursor(y) ? x : 0
+    var slot = other
+    var scale = 1
+    if tree[other].tag == 42 && tree[other].action == 0 {
+        let a = tree[other].x
+        let b = tree[other].y
+        let factor = tree[a].folded ? a : b
+        if !eventLiteral(factor) {
+            return false
+        }
+        slot = factor == a ? b : a
+        scale = int(tree[factor].value)
+    }
+    if !sweepLocal(slot) || symbol[tree[slot].x].home >= guardCounter {
+        return false
+    }
+    filterTest[i].base = symbol[tree[slot].x].home
+    filterTest[i].scale = scale
+    return true
+}
+
+fn filterTerm(i: int, q: int) -> bool {
+    let a = tree[q].x
+    let b = tree[q].y
+    if !compare(tree[q].tag) || tree[q].action != 0 || !sweepCell(a) ||
+        !eventLiteral(b) || column[tree[a].y].count < guardEnd - filterFirst {
+        return false
+    }
+    let index = tree[a].x
+    if filterAlias >= 0 {
+        if i != 0 || !lagLocal(index, filterAlias) {
+            return false
+        }
+    } else if !filterAddress(i, index) {
+        return false
+    }
+    filterTest[i].col = tree[a].y
+    filterTest[i].op = tree[q].tag
+    filterTest[i].value = int(tree[b].value)
+    return true
+}
+
+fn filterCondition(q: int) {
+    if guardEnd == UNKNOWN_BOUND || pairInvert || pairStage > 0 ||
+        guardActions != int(filterAlias >= 0) || guardPending ||
+        tree[q].folded || tree[q].action != 0 || failure != 0 {
+        return
+    }
+    if tree[q].tag == LAND {
+        if !filterTerm(0, tree[q].x) || !filterTerm(1, tree[q].y) {
+            return
+        }
+        filterCount = 2
+    } else if filterTerm(0, q) {
+        filterCount = 1
+    } else {
+        return
+    }
+    filterArm = 0
+    filterEnd = 0
+    filterIndependent = filterAlias < 0
+}
+
+fn filterWrite(left: int, op: int, rhs: int) {
+    if guardBranches == 0 && guardActions == 0 && op == 61 && sweepLocal(left) &&
+        filterAddress(0, rhs) {
+        let slot = symbol[tree[left].x].home
+        if slot != filterTest[0].base && slot < guardCounter {
+            filterAlias = slot
+        }
+        return
+    }
+    for i in 0..filterCount {
+        if sweepLocal(left) {
+            let slot = symbol[tree[left].x].home
+            if slot == filterTest[i].base || slot == filterAlias {
+                filterCount = 0
+                return
+            }
+        } else if tree[left].y == filterTest[i].col &&
+            (filterTest[i].base >= 0 || !keyCursor(tree[left].x)) {
+            filterIndependent = false
+        }
+    }
+}
+
+fn emitFilteredRange(start: int) {
+    let finish = used
+    let before = locals
+    let lanes = allocate(VECTOR_LOCAL)
+    let span = (guardEnd - filterFirst) & -4
+    // Compute the original wrapping i32 address, then prove a nonwrapping
+    // span by unsigned comparison. A failed test enters the original loop.
+    for i in 0..filterCount {
+        let ptr = allocate(INT)
+        filterTest[i].ptr = ptr
+        localGet(guardCounter)
+        if filterTest[i].base >= 0 {
+            localGet(filterTest[i].base)
+            intLiteral(filterTest[i].scale)
+            put(0x6c)
+            put(0x6a)
+        }
+        put(0x22)
+        unsigned(ptr)
+        intLiteral(column[filterTest[i].col].count - span)
+        put(0x4d)
+        if i != 0 {
+            put(0x71)
+        }
+    }
+    beginIf(0, VOID)
+    for i in 0..filterCount {
+        localGet(filterTest[i].ptr)
+        intLiteral(2)
+        put(0x74)
+        localSet(filterTest[i].ptr)
+    }
+    put(3)
+    put(0x40)
+    for i in 0..filterCount {
+        localGet(filterTest[i].ptr)
+        simdOp(0)
+        put(2)
+        unsigned(column[filterTest[i].col].offset)
+        vectorConstant(filterTest[i].value)
+        simdOp(vectorOpcode(filterTest[i].op))
+        if i != 0 {
+            simdOp(78)
+        }
+    }
+    if filterIndependent {
+        put(0x22)
+        unsigned(lanes)
+    }
+    simdOp(83)
+    beginIf(0, VOID)
+    for lane in 0..4 {
+        if filterIndependent {
+            localGet(lanes)
+            simdOp(27)
+            put(lane)
+            beginIf(0, VOID)
+        }
+        let low = filterIndependent ? filterArm : guardStart
+        let high = filterIndependent ? filterEnd : guardStop
+        for j in low..high {
+            put(output[j])
+        }
+        if filterIndependent {
+            endIf()
+        }
+        lagAdvance(guardCounter, 1)
+    }
+    otherwise()
+    if filterAlias >= 0 {
+        localGet(filterTest[0].ptr)
+        intLiteral(2)
+        put(0x76)
+        intLiteral(3)
+        put(0x6a)
+        localSet(filterAlias)
+    }
+    lagAdvance(guardCounter, 4)
+    endIf()
+    for i in 0..filterCount {
+        lagAdvance(filterTest[i].ptr, 16)
+    }
+    localGet(guardCounter)
+    intLiteral(filterFirst + span)
+    put(0x47)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    endIf()
+    if fpReplace(start, finish, before, true) {
+        recordExtraOptimization(EXTRA_FILTERED_RANGE)
+    }
 }

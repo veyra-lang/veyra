@@ -369,7 +369,8 @@ fn vectorResult(i: int) {
 fn vectorInputs(id: int, live: int) {
     let tag = vTerm[id].op
     let x = vTerm[id].x
-    if tag == V_ACTIVE || tag == NUM || tag == V_INDEX || tag == READ || tag == LOAD || tag == V_REPEAT {
+    if tag == V_ACTIVE || tag == NUM || tag == V_INDEX ||
+        tag == READ || tag == LOAD || tag == V_REPEAT {
         return
     }
     if tag == V_SLOT {
@@ -529,10 +530,20 @@ fn vectorCode(stop: int) {
         // The last full group overlaps the preceding one. Every scratch
         // variable is overwritten before use, no streaming store is live,
         // and only the previously unvisited lanes may update a reduction.
+        // Drain complete groups into the first accumulator stripe, then
+        // issue exactly one masked group for the final one to three rows.
+        let stripes = vBlocks
+        vBlocks = 1
+        repeat (vEnd - stop) / 4 {
+            vectorPass(0)
+            advancePointers()
+            lagAdvance(vIndex, 4)
+        }
         intLiteral(vEnd - 4)
         localSet(vIndex)
         preparePointers(true)
-        vectorPass(vEnd - stop)
+        vectorPass((vEnd - stop) & 3)
+        vBlocks = stripes
         intLiteral(vEnd)
         localSet(vIndex)
         vOptimizations |= OPT_TAIL
@@ -550,6 +561,10 @@ fn vectorFinish() {
         return
     }
     let start = optLoop[loopDepth - 1].mark
+    if nativeCode {
+        nativeSelection(start)
+        return
+    }
     if warmEnd >= 0 && (prefixSlot < 0 || vExtent >= 0 || bestIndex >= 0 ||
             scoreGuards != 0 || vBulk != 0 || used - start > 2048) {
         return
@@ -604,6 +619,9 @@ fn vectorFinish() {
         if !vectorSafe() {
             return
         }
+        if halfCode(start) {
+            return
+        }
         if warmEnd >= 0 {
             emitWarmup(start, scalarEnd)
         }
@@ -615,9 +633,11 @@ fn vectorFinish() {
                     balanceStep(j)
                 }
             }
-            if vGathers == 0 && span >= 128 && (span & 15) == 0 && vTerms <= 40 && vSteps <= 6 {
+            if vGathers == 0 && span >= 128 &&
+                (span & 15) == 0 && vTerms <= 40 && vSteps <= 6 {
                 vBlocks = 4
-            } else if vGathers == 0 && span >= 64 && (span & 7) == 0 && vTerms <= 72 && vSteps <= 9 {
+            } else if vGathers == 0 && span >= 64 &&
+                (span & 7) == 0 && vTerms <= 72 && vSteps <= 9 {
                 vBlocks = 2
             }
             // The carry crosses groups in source order. More copies give
@@ -625,7 +645,13 @@ fn vectorFinish() {
             if historyRead != 0 {
                 vBlocks = min(vBlocks, 2)
             }
-            stop = vEnd - (span & 3)
+            if vGathers == 0 && vWrite < 0 && historyRead == 0 &&
+                vCells == 0 && warmEnd < 0 && scoreGuards == 0 && vReductions == 1 &&
+                span >= 48 && (span & 3) != 0 &&
+                vTerms >= 8 && vTerms <= 40 && vSteps <= 4 {
+                vBlocks = span >= 128 ? 4 : 2
+            }
+            stop = vEnd - span % (4 * vBlocks)
             vectorCode(stop)
             if vWrite < 0 && historyRead == 0 {
                 stop = vEnd

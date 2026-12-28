@@ -1,0 +1,418 @@
+// A branch that only accumulates values can skip entire inactive vectors.
+// All addresses and operands must already be total, even for inactive
+// lanes. Keep the original accumulator for a false lane, including -0.
+const EXTRA_GUARDED_FLOAT = 1 << 1
+const EXTRA_FLOAT_NEIGHBOUR = 1 << 2
+
+state fpWhen = 0
+state fpWhenEnd = 0
+state fpPrevious = 0
+state fpCarry = 0
+
+fn fpPredicate(q: int) -> int {
+    if q == 0 || tree[q].folded || tree[q].action != 0 || tree[q].ty != BOOL {
+        return 0
+    }
+    let op = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    if op == LAND || op == LOR {
+        let high = op == LAND ? symmetricRadius(q) : -1
+        if high >= 0 {
+            let item = fpExpression(tree[x].x)
+            let limit = fpExpression(high)
+            if item == 0 || limit == 0 {
+                return 0
+            }
+            let relation = tree[x].tag == 60 || tree[x].tag == 62 ? 60 : LE
+            return fpNode(relation, fpNode(ABS, item, 0, false), limit, false)
+        }
+        let a = fpPredicate(x)
+        let b = fpPredicate(y)
+        return a == 0 || b == 0 ? 0 : fpNode(op, a, b, false)
+    }
+    if !compare(op) {
+        return 0
+    }
+    let a = fpExpression(x)
+    let b = fpExpression(y)
+    return a == 0 || b == 0 ? 0 : fpNode(op, a, b, false)
+}
+
+fn fpGuardEnd() {
+    if fpPending || fpWhen == 0 || peek() == ELSE || !scalarProofs() ||
+        fpSteps != trajStep + 1 || fpFolds != 1 || fpStep[trajStep].op == 0 {
+        fpDepth = 0
+        return
+    }
+    trajBranch = 0
+}
+
+// A proven left-to-right sweep may depend on the immediately preceding
+// store. Forward that single value and evaluate every other read in order.
+// No SIMD and no motion of a load past an aliasing store in this case.
+fn fpPredecessor() -> int {
+    if nativeCode || fpEach || trajStage != 0 || fpWhen != 0 ||
+        fpStores != 1 || fpFolds != 0 || fpSteps == 0 ||
+        fpStep[fpSteps - 1].slot >= 0 || fpStop - fpFirst < 4 {
+        return 0
+    }
+    let pos = fpStep[fpSteps - 1].pos
+    let col = -1 - fpStep[fpSteps - 1].slot
+    var prev = 0
+    for i in 1..=fpTerms {
+        if fpTerm[i].op != LOAD || fpTerm[i].x != col {
+            continue
+        }
+        if fpTerm[i].fixed {
+            return 0
+        }
+        let a = fpTerm[i].y
+        if fpPos[a].base == fpPos[pos].base && fpPos[a].delta + 1 == fpPos[pos].delta {
+            prev = i
+        }
+    }
+    return prev
+}
+
+// A full four-element transfer for two stride-two rows is safe only
+// when both the even and the odd stream occur in the proved window.
+fn fpWindowPair(col: int, pos: int) -> int {
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == LOAD && fpTerm[i].x == col {
+            let other = fpTerm[i].y
+            if fpPos[other].stride == 2 &&
+                fpPos[other].delta == (fpPos[pos].delta ^ 1) {
+                return i
+            }
+        }
+    }
+    return 0
+}
+
+fn fpGuardedFold(dest: int, root: int, op: int, lanes: int) {
+    for lane in 0..lanes {
+        localGet(fpTerm[fpWhen].reg)
+        simdOp(27)
+        put(lane * (lanes == 2 ? 2 : 1))
+        beginIf(0, VOID)
+        localGet(dest)
+        localGet(fpTerm[root].reg)
+        simdOp(lanes == 2 ? 33 : 31)
+        put(lane)
+        wasmBinary(op, fpType)
+        localSet(dest)
+        endIf()
+    }
+}
+
+fn fpCCondition(i: int, op: int, x: int, y: int) {
+    append(writeText(output, used, "Mask "))
+    fpReg(i)
+    append(writeText(output, used, "=(Mask)("))
+    fpReg(x)
+    if op == LAND || op == LOR {
+        put(op == LAND ? 38 : 124)
+    } else if op == EQ || op == NE {
+        put(op == EQ ? 61 : 33)
+        put(61)
+    } else {
+        put(op == LE || op == 60 ? 60 : 62)
+        if op == LE || op == GE {
+            put(61)
+        }
+    }
+    fpReg(y)
+    append(writeText(output, used, ");\n"))
+}
+
+fn fpCActive(lanes: int) {
+    append(writeText(output, used, "if("))
+    for lane in 0..lanes {
+        if lane != 0 {
+            put(124)
+        }
+        fpReg(fpWhen)
+        put(91)
+        decimal(lane)
+        put(93)
+    }
+    append(writeText(output, used, "){\n"))
+    trajNativeRange(fpWhenEnd + 1, fpTerms + 1)
+}
+
+// A local recurrence cannot run in parallel. It can still share checked
+// addresses, use one load per distinct sample, and unroll the scalar row.
+// Regard an intermediate reduction read as a normal typed assignment of
+// the incoming value combined with the reduction operand.
+const FP_INDEX_VALUE = 937
+
+state fpSequential = false
+state fpUsesIndex = false
+
+fn fpCanSequence() -> bool =
+    !nativeCode && !fpDynamic && !fpEach && fpWhen == 0 && !fpConvert &&
+    fpAdjacent == 0 && trajStage == 0 && fpType == DOUBLE &&
+    fpStores == 0 && fpStop - fpFirst >= 16
+
+fn fpReadFold(step: int) -> int {
+    if !fpCanSequence() || fpStep[step].slot < 0 || fpStep[step].slot >= fpIndex {
+        return 0
+    }
+    let incoming = fpNode(READ, fpStep[step].slot, 0, false)
+    let root = fpBinary(fpStep[step].op, incoming, fpStep[step].root)
+    fpStep[step].root = root
+    fpStep[step].op = 0
+    fpFolds -= 1
+    return root
+}
+
+fn fpSequencePlan() -> bool {
+    if !fpCanSequence() || fpTerms > 40 || fpFolds == 0 || fpRangeClamp() {
+        return false
+    }
+    var dependent = fpUsesIndex
+    for i in 1..=fpTerms {
+        let op = fpTerm[i].op
+        let x = fpTerm[i].x
+        if op == READ && fpLast(x) >= 0 {
+            fpTerm[i].fixed = false
+            dependent = true
+        } else if fpTerm[i].fixed && op != READ &&
+            op != NUM && op != STATE && op != LOAD {
+            let y = fpTerm[i].y
+            fpTerm[i].fixed = fpTerm[x].fixed && (y == 0 || fpTerm[y].fixed)
+        }
+    }
+    return dependent
+}
+
+// An independent quotient can overlap with the next one. Guard the
+// expensive division only when it updates an operand of the difference
+// that feeds it, and its denominator cannot wrap or cross zero.
+fn fpResidual(term: int, x: int, y: int) -> bool {
+    if fpTerm[x].op != 45 || fpTerm[y].op != FP_INDEX_VALUE ||
+        double(fpFirst) + double(fpTerm[y].x) <= 0.0f64 ||
+        double(fpStop - 1) + double(fpTerm[y].x) > 2147483647.0f64 {
+        return false
+    }
+    for side in 0..2 {
+        let v = side == 0 ? fpTerm[x].x : fpTerm[x].y
+        if fpTerm[v].op != READ {
+            continue
+        }
+        let slot = fpTerm[v].x
+        let update = fpLast(slot)
+        if update < 0 {
+            continue
+        }
+        let root = fpStep[update].root
+        let op = fpStep[update].op
+        if op != 0 {
+            return (op == 43 || op == 45) && root == term
+        }
+        let left = fpTerm[root].x
+        return (fpTerm[root].op == 43 || fpTerm[root].op == 45) &&
+            fpTerm[root].y == term && fpTerm[left].op == READ && fpTerm[left].x == slot
+    }
+    return false
+}
+
+fn fpRangeClamp() -> bool {
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == MIN || fpTerm[i].op == MAX {
+            return true
+        }
+    }
+    return false
+}
+
+// Clipping and squared differences often produce runs of positive zero.
+// Save only independent terms. The accumulator cannot be observed within
+// the group, and no store can fail after the range check has passed.
+state fpNeutral = -1
+
+fn fpNeutralSum(count: int) -> int {
+    if fpExact || nativeCode || fpType != DOUBLE || fpEach || fpWhen != 0 ||
+        fpSequential || trajStage != 0 || fpFolds != 1 || count < 64 ||
+        (!fpDynamic && (count % 8 != 0 || fpTerms > 16)) {
+        return -1
+    }
+    for i in 0..fpSteps {
+        if fpStep[i].op != 43 {
+            continue
+        }
+        let root = fpStep[i].root
+        let op = fpTerm[root].op
+        let x = fpTerm[root].x
+        let y = fpTerm[root].y
+        if op == 42 && x == y {
+            return i
+        }
+        if (op == MIN || op == MAX) &&
+            ((fpTerm[x].op == NUM && fpTerm[x].value == 0.0f64) ||
+                (fpTerm[y].op == NUM && fpTerm[y].value == 0.0f64)) {
+            return i
+        }
+    }
+    return -1
+}
+
+// All bits clear excludes negative zero. For any non-NaN seed, adding
+// positive zero once has exactly the same effect as adding a whole run,
+// including the sign change for a negative-zero seed. Keep every operation
+// for a NaN seed or any nonzero term.
+fn fpNeutralCommit(first: int, width: int) {
+    let dest = fpStep[fpNeutral].slot
+    put(2)
+    put(0x40)
+    put(2)
+    put(0x40)
+    // Keep the ordinary path independent of the previous sum until
+    // the first addition. Only an empty block needs to inspect its seed.
+    localGet(first)
+    simdOp(83)
+    put(0x0d)
+    put(0)
+    for part in 1..width {
+        localGet(first + part)
+        if part != 1 {
+            simdOp(80)
+        }
+    }
+    simdOp(83)
+    put(0x0d)
+    put(0)
+    localGet(dest)
+    localGet(dest)
+    wasmBinary(NE, DOUBLE)
+    put(0x0d)
+    put(0)
+    localGet(dest)
+    wasmLiteral(DOUBLE, 0.0f64)
+    put(0xa0)
+    localSet(dest)
+    put(0x0c)
+    put(1)
+    put(0x0b)
+    localGet(dest)
+    for part in 0..width {
+        for lane in 0..2 {
+            localGet(first + part)
+            simdOp(33)
+            put(lane)
+            put(0xa0)
+        }
+    }
+    localSet(dest)
+    put(0x0b)
+}
+
+// A read-only scalar recurrence can forward the current input across
+// the next iteration instead of loading the same memory again.
+state fpNextSample = 0
+
+fn fpShiftedRead() -> int {
+    for i in 1..=fpTerms {
+        if fpTerm[i].op != LOAD || fpTerm[i].fixed {
+            continue
+        }
+        let a = fpTerm[i].y
+        for j in 1..=fpTerms {
+            if fpTerm[j].op != LOAD || fpTerm[j].fixed || fpTerm[j].x != fpTerm[i].x {
+                continue
+            }
+            let b = fpTerm[j].y
+            if fpPos[a].base == fpPos[b].base && fpPos[a].delta + 1 == fpPos[b].delta {
+                fpNextSample = j
+                return i
+            }
+        }
+    }
+    return 0
+}
+
+// In a pure recurrence, a fixed point remains fixed until an input
+// changes. Only the incoming and next samples may vary with the index.
+// Every observed state must have identical finite bits after a step.
+fn fpStationaryPlan() -> bool {
+    if !fpSequential || fpUsesIndex || fpNextSample == 0 ||
+        fpSteps > 6 || fpTerms > 20 {
+        return false
+    }
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == LOAD && !fpTerm[i].fixed &&
+            i != fpPrevious && i != fpNextSample {
+            return false
+        }
+    }
+    for i in 0..fpSteps {
+        if fpStep[i].addr {
+            return false
+        }
+    }
+    return true
+}
+
+fn fpStationaryStart() {
+    put(2)
+    put(0x40)
+    for i in 0..fpSteps {
+        let slot = fpStep[i].slot
+        if slot < fpIndex && fpLast(slot) == i {
+            fpStep[i].sum = allocate(DOUBLE)
+            localGet(slot)
+            localSet(fpStep[i].sum)
+        }
+    }
+}
+
+// Use an integer comparison for signed zero, and only accept finite
+// samples and state. A NaN or infinity fails the subtraction test.
+fn fpUnchanged(before: int, after: int) {
+    localGet(before)
+    put(0xbd)
+    localGet(after)
+    put(0xbd)
+    put(0x51)
+    localGet(before)
+    localGet(after)
+    put(0xa1)
+    wasmLiteral(DOUBLE, 0.0f64)
+    wasmBinary(EQ, DOUBLE)
+    put(0x71)
+}
+
+fn fpStationaryExit(width: int) {
+    let first = fpTerm[fpPrevious].reg
+    fpUnchanged(first, fpCarry)
+    beginIf(0, VOID)
+    let pos = fpTerm[fpNextSample].y
+    let base = fpPos[pos].base
+    let offset = column[fpTerm[fpNextSample].x].offset +
+        ((fpPos[pos].delta - fpBase[base].delta) << 3)
+    for part in 0..(width / 2) {
+        localGet(first)
+        simdOp(20)
+        localGet(fpBase[base].reg)
+        simdOp(0)
+        put(3)
+        unsigned(offset + part * 16)
+        simdOp(81)
+        if part != 0 {
+            simdOp(80)
+        }
+    }
+    simdOp(83)
+    put(0x45)
+    for i in 0..fpSteps {
+        let slot = fpStep[i].slot
+        if slot < fpIndex && fpLast(slot) == i {
+            fpUnchanged(fpStep[i].sum, slot)
+            put(0x71)
+        }
+    }
+    put(0x0d)
+    put(1)
+    endIf()
+}

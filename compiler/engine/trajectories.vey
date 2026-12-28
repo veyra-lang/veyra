@@ -3,6 +3,15 @@
 // carries the local state across steps. Nothing is stored or accumulated
 // outside the row until that row's last step.
 const FP_CARRY = 932
+const FP_SAMPLE = 933
+const FP_ROW_SAMPLE = 936
+
+state trajStride = 0
+
+state trajIndex = 0
+state trajStartAt = 0
+state trajSamples = 0
+
 const EXTRA_TRAJECTORIES = 1 << 25
 
 state trajStage = 0
@@ -15,7 +24,8 @@ state trajBranch = 0
 state trajStep = 0
 
 fn trajCandidate() -> bool {
-    if fpEach || fpPending || fpStores > 0 || fpFolds > 0 || fpBases == 0 ||
+    if fpEach || fpWhen != 0 || fpPending || fpStores > 0 || fpFolds > 0 ||
+        (fpBases == 0 && fpSteps == 1 && (lagDepth != fpDepth || lagPhase != 1)) ||
         fpSteps == 0 || fpSteps > 8 || trajStage != 0 || loopDepth != fpDepth ||
         fpStop - fpFirst < 4 || cursor + 4 >= total ||
         tok[cursor + 1].kind != WORD || tok[cursor + 2].kind != IN {
@@ -26,15 +36,33 @@ fn trajCandidate() -> bool {
             return false
         }
     }
+    if fpBases == 0 && fpSteps > 1 && !trajSeveralFolds() {
+        return false
+    }
     trajStage = 1
     return true
 }
 
-fn trajStart(first: int, end: int, inclusive: bool) -> bool {
+fn trajStart(idx: int, first: int, end: int, inclusive: bool) -> bool {
     if loopDepth != fpDepth + 1 || first < 0 || end <= first ||
         end == 2147483647 || !scalarProofs() {
         return false
     }
+    if fpBases == 0 && fpSteps > 1 && nativeCode && end - first < 24 {
+        return false
+    }
+    if fpBases == 0 && fpSteps == 1 {
+        // A direct inner fold has a cheaper dedicated path.
+        let head = optLoop[loopDepth - 1].head
+        if head <= 0 || head >= total || tok[head].kind != WORD ||
+            symbol[lookup(head)].home == fpStep[0].slot {
+            return false
+        }
+    }
+    trajIndex = idx
+    trajStartAt = first
+    trajSamples = 0
+    trajStride = 0
     trajStage = 2
     trajSteps = end - first + int(inclusive)
     trajFirst = fpTerms + 1
@@ -66,6 +94,18 @@ fn trajClose() {
 // Only straight-line, total, local-only arms can use a bitwise select.
 // Both alternatives are evaluated from the same incoming values.
 fn trajTest(q: int) {
+    if fpAdjacent != 0 {
+        fpEdgeTest(q)
+        return
+    }
+    if trajStage == 0 {
+        fpWhen = failure == 0 ? fpPredicate(q) : 0
+        fpWhenEnd = fpTerms
+        if fpWhen == 0 {
+            fpDepth = 0
+        }
+        return
+    }
     let op = tree[q].tag
     if tree[q].folded || (op != 60 && op != 62 && op != LE && op != GE) ||
         tree[q].action != 0 || failure != 0 {
@@ -82,6 +122,14 @@ fn trajTest(q: int) {
 }
 
 fn trajMerge() {
+    if fpAdjacent != 0 {
+        fpEdgeClose()
+        return
+    }
+    if trajStage == 0 {
+        fpGuardEnd()
+        return
+    }
     if fpPending || trajCondition == 0 || peek() == ELSE || !scalarProofs() {
         fpDepth = 0
         return
@@ -111,7 +159,7 @@ fn trajWidth(blocks: int) -> int =
 
 fn trajGroup(part: int) {
     for i in 1..=fpTerms {
-        if !fpTerm[i].fixed {
+        if !fpTerm[i].fixed && fpTerm[i].op != FP_SAMPLE {
             fpTerm[i].reg = fpTerm[i].base + part
         }
     }
@@ -120,11 +168,23 @@ fn trajGroup(part: int) {
 fn trajWasm(width: int) {
     for part in 0..width {
         trajGroup(part)
-        for i in 1..trajBody {
-            if !fpTerm[i].fixed {
+        for i in 1..=trajEnd {
+            if !fpTerm[i].fixed && (i < trajBody || fpTerm[i].op == LOAD) {
                 fpWasmTerm(i, part * 16)
             }
         }
+    }
+    let offset = allocate(INT)
+    if trajSamples > 0 {
+        intLiteral(0)
+        localSet(offset)
+    }
+    let row = allocate(INT)
+    if trajStride != 0 {
+        localGet(fpBase[0].reg)
+        intLiteral(trajStride)
+        put(0x6c)
+        localSet(row)
     }
     let counter = allocate(INT)
     intLiteral(trajSteps)
@@ -133,13 +193,33 @@ fn trajWasm(width: int) {
     put(0x40)
     put(3)
     put(0x40)
+    if trajSamples > 0 {
+        for i in trajBody..=trajEnd {
+            if fpTerm[i].op == FP_SAMPLE {
+                let col = fpTerm[i].x
+                let shift = column[col].shift
+                localGet(offset)
+                simdOp(fpType == REAL ? 9 : 10)
+                put(shift)
+                unsigned(column[col].offset + (fpTerm[i].y << shift))
+                localSet(fpTerm[i].reg)
+            }
+        }
+        lagAdvance(offset, fpType == REAL ? 4 : 8)
+    }
     for part in 0..width {
         trajGroup(part)
         for i in trajBody..=trajEnd {
-            if !fpTerm[i].fixed {
+            if fpTerm[i].op == FP_ROW_SAMPLE {
+                trajRowPair(i, row, part)
+            } else if !fpTerm[i].fixed && fpTerm[i].op != LOAD &&
+                fpTerm[i].op != FP_SAMPLE {
                 fpWasmTerm(i, part * 16)
             }
         }
+    }
+    if trajStride != 0 {
+        lagAdvance(row, 8)
     }
     // Leave the final iteration's old and new values intact. References
     // to either one may survive in an observed local or in the epilogue.
@@ -180,10 +260,19 @@ fn trajNative() {
     }
     append(writeText(output, used, "\nfor(I b=0;b<G;b++){\n"))
     trajNativeRange(1, trajBody)
+    for i in trajBody..=trajEnd {
+        if fpTerm[i].op == LOAD && !fpTerm[i].fixed {
+            fpNativeTerm(i)
+        }
+    }
     append(writeText(output, used, "}for(I tick=0;tick<"))
     decimal(trajSteps)
     append(writeText(output, used, ";tick++){for(I b=0;b<G;b++){\n"))
-    trajNativeRange(trajBody, trajEnd + 1)
+    for i in trajBody..=trajEnd {
+        if !fpTerm[i].fixed && fpTerm[i].op != LOAD {
+            fpNativeTerm(i)
+        }
+    }
     append(writeText(output, used, "if(tick<"))
     decimal(trajSteps - 1)
     append(writeText(output, used, "){\n"))
@@ -202,4 +291,81 @@ fn trajNative() {
     }
     append(writeText(output, used, "}}}\nfor(I b=0;b<G;b++){\n"))
     trajNativeRange(trajEnd + 1, fpTerms + 1)
+}
+
+// Leave a single reduction to the inner loop planner. This lookahead
+// only chooses which direction to try. All loads, updates and dependences
+// are still validated from the typed expressions by fpAction and fpSafe.
+fn trajSeveralFolds() -> bool {
+    if fpType != DOUBLE || fpSteps > 4 {
+        return false
+    }
+    var updates = 0
+    for i in cursor + 3..min(total, cursor + 128) {
+        let kind = tok[i].kind
+        if kind == 125 {
+            // Several independent outputs after the inner loop usually
+            // signal feedback into the next row. Retain the inner plan.
+            if updates < 2 {
+                return false
+            }
+            var stores = 0
+            for j in i + 1..min(total, i + 96) {
+                let next = tok[j].kind
+                if next == 125 {
+                    return stores == 1
+                }
+                if next == 123 {
+                    return false
+                }
+                if next == 61 || next >= UPDATE {
+                    stores += 1
+                }
+            }
+            return false
+        }
+        if kind == UPDATE + 43 || kind == UPDATE + 45 {
+            updates += 1
+        }
+    }
+    return false
+}
+
+fn trajRowPosition(pos: int, col: int) -> int {
+    let stride = fpPos[pos].stride
+    let offset = trajStartAt + fpPos[pos].delta
+    if fpType != DOUBLE || fpPos[pos].scale != 1 || stride < trajSteps ||
+        (trajStride != 0 && trajStride != stride) || offset < 0 ||
+        double(fpStop - 1) * double(stride) + double(offset) +
+        double(trajSteps) > double(column[col].count) {
+        return 0
+    }
+    if fpBases == 0 {
+        // The group cursor counts outer rows. Its value is scaled by the
+        // physical stride only when preparing the first sample in a row.
+        let row = fpPosition(1, -1, 0, 0)
+        if row == 0 {
+            return 0
+        }
+        fpBase[0].pos = row
+        fpBase[0].delta = 0
+        fpBases = 1
+    }
+    trajStride = stride
+    return pos
+}
+
+fn trajRowPair(i: int, base: int, part: int) {
+    let offset = column[fpTerm[i].x].offset + (fpTerm[i].y + part * 2 * trajStride) * 8
+    localGet(base)
+    simdOp(10)
+    put(3)
+    unsigned(offset)
+    localGet(base)
+    put(0x2b)
+    put(3)
+    unsigned(offset + trajStride * 8)
+    simdOp(34)
+    put(1)
+    localSet(fpTerm[i].reg)
 }

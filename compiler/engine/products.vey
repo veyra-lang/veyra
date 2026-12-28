@@ -24,9 +24,14 @@ fn cProductHeader() {
     append(writeText(output, used, "static inline I vy_product(const uint8_t *a,const uint8_t *b,U n){U i=0,total=0;\n"))
     if fast {
         append(writeText(output, used, "#if defined(__ARM_FEATURE_DOTPROD)\n"))
-        append(writeText(output, used, "int32x4_t sum=vdupq_n_s32(0);for(;i+16<=n;i+=16){\n"))
+        // Divide long rows across independent accumulators. Horizontal
+        // sums are unsigned, so even the longest row wraps modulo 2^32.
+        append(writeText(output, used, "int32x4_t sum=vdupq_n_s32(0);if(n>=128){int32x4_t p[4]={sum,sum,sum,sum};\n"))
+        append(writeText(output, used, "for(;i+64<=n;i+=64)for(U k=0;k<4;k++){U j=i+k*16;\n"))
+        append(writeText(output, used, "p[k]=vdotq_s32(p[k],vreinterpretq_s8_u8(vld1q_u8(a+j)),vreinterpretq_s8_u8(vld1q_u8(b+j)));}\n"))
+        append(writeText(output, used, "for(U k=0;k<4;k++)total+=vaddvq_u32(vreinterpretq_u32_s32(p[k]));}for(;i+16<=n;i+=16){\n"))
         append(writeText(output, used, "int8x16_t x=vreinterpretq_s8_u8(vld1q_u8(a+i)),y=vreinterpretq_s8_u8(vld1q_u8(b+i));\n"))
-        append(writeText(output, used, "sum=vdotq_s32(sum,x,y);}total=vaddvq_u32(vreinterpretq_u32_s32(sum));\n"))
+        append(writeText(output, used, "sum=vdotq_s32(sum,x,y);}total+=vaddvq_u32(vreinterpretq_u32_s32(sum));\n"))
         append(writeText(output, used, "#elif defined(__SSE2__)\n"))
         append(writeText(output, used, "__m128i sum=_mm_setzero_si128(),zero=sum;for(;i+16<=n;i+=16){__m128i x,y;\n"))
         append(writeText(output, used, "memcpy(&x,a+i,16);memcpy(&y,b+i,16);__m128i sx=_mm_cmpgt_epi8(zero,x),sy=_mm_cmpgt_epi8(zero,y);\n"))
@@ -120,6 +125,29 @@ fn productGroup(q: int, a: int, b: int, i: int, delta: int, packed: bool) {
     simdOp(packed ? 0xae : 0xe4)
 }
 
+// Sixteen signed byte products fit individually in signed halfwords,
+// including (-128) * (-128). Widen before adding each pair, because
+// that largest product twice would overflow a signed halfword.
+fn byteProducts(q: int, a: int, b: int, i: int, delta: int, pair: int) {
+    for k in 0..2 {
+        let part = k == 0 ? tree[q].x : tree[q].y
+        localGet(k == 0 ? a : b)
+        localGet(i)
+        put(0x6a)
+        simdOp(0)
+        put(0)
+        unsigned(column[tree[part].y].offset + delta)
+        localSet(pair + k)
+    }
+    for k in 0..2 {
+        localGet(pair)
+        localGet(pair + 1)
+        simdOp(0x9c + k)
+        simdOp(0x7e)
+        simdOp(0xae)
+    }
+}
+
 // Floating products keep four accumulation lanes and (0+1)+(2+3).
 // Signed integer sums wrap modulo 2^32, including very long dot products.
 fn vectorProduct(q: int, a: int, b: int, n: int, packed: bool) -> int {
@@ -132,14 +160,31 @@ fn vectorProduct(q: int, a: int, b: int, n: int, packed: bool) -> int {
     vectorConstant(0)
     localSet(sum)
     let groups = n / width
-    let batch = groups >= 8 ? 4 : 1
+    let wide = packed && groups >= 16 && locals <= LOCAL_LIMIT - 5
+    let batch = wide ? 8 : groups >= 8 ? 4 : 1
     let bulk = groups / batch * batch
-    rawLoop()
-    localGet(sum)
-    for k in 0..batch {
-        productGroup(q, a, b, i, k * width, packed)
+    let chains = wide ? 4 : 1
+    for k in 1..chains {
+        allocate(VECTOR_LOCAL)
+        vectorConstant(0)
+        localSet(sum + k)
     }
-    localSet(sum)
+    rawLoop()
+    if wide {
+        let pair = allocate(VECTOR_LOCAL)
+        allocate(VECTOR_LOCAL)
+        for k in 0..chains {
+            localGet(sum + k)
+            byteProducts(q, a, b, i, k * 16, pair)
+            localSet(sum + k)
+        }
+    } else {
+        localGet(sum)
+        for k in 0..batch {
+            productGroup(q, a, b, i, k * width, packed)
+        }
+        localSet(sum)
+    }
     localGet(i)
     intLiteral(batch * width)
     put(0x6a)
@@ -149,6 +194,16 @@ fn vectorProduct(q: int, a: int, b: int, n: int, packed: bool) -> int {
     put(0x46)
     leaveIf(0)
     rawEnd()
+    if chains > 1 {
+        for k in 0..chains {
+            localGet(sum + k)
+            if (k & 1) != 0 {
+                simdOp(0xae)
+            }
+        }
+        simdOp(0xae)
+        localSet(sum)
+    }
     if groups > bulk {
         localGet(sum)
         for k in bulk..groups {

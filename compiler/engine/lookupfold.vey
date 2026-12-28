@@ -1,0 +1,187 @@
+// A direct integer key can index a small table twice, once per digit.
+// The table is read from the program at runtime. Validate its byte-sum
+// range and all keys of a group before replacing any checked operations.
+const EXTRA_SMALL_TABLE = 1 << 12
+
+state tableKey = -1
+state tableTotal = -1
+state tableOp = 0
+state tableLeft = 0
+state tableRight = 0
+state tableColumn = 0
+state tableShift = 0
+
+fn tableInput(q: int) -> bool =
+    sweepCell(q) && keyCursor(tree[q].x) && guardEnd <= column[tree[q].y].count
+
+fn tablePair(q: int) -> bool {
+    if tree[q].tag != 43 || tree[q].action != 0 {
+        return false
+    }
+    let a = tree[q].x
+    let b = tree[q].y
+    if !sweepCell(a) || !sweepCell(b) || tree[a].y != tree[b].y {
+        return false
+    }
+    tableColumn = tree[a].y
+    let x = tree[a].x
+    let y = tree[b].x
+    let lower = tree[x].tag == 38 ? x : y
+    let upper = lower == x ? y : x
+    if tree[lower].tag != 38 || (tree[upper].tag != SHR && tree[upper].tag != USHR) ||
+        !lagLocal(tree[lower].x, tableKey) || !lagLocal(tree[upper].x, tableKey) ||
+        !eventLiteral(tree[lower].y) || !eventLiteral(tree[upper].y) {
+        return false
+    }
+    tableShift = int(tree[tree[upper].y].value) & 31
+    return tableShift >= 1 && tableShift <= 4 &&
+        int(tree[tree[lower].y].value) == (1 << tableShift) - 1 &&
+        column[tableColumn].count >= 1 << tableShift
+}
+
+fn tableAction(left: int, op: int, rhs: int) {
+    if guardBranches != 0 || guardEnd == UNKNOWN_BOUND || guardEnd - filterFirst < 96 ||
+        !sweepLocal(left) || symbol[tree[left].x].home >= guardCounter {
+        return
+    }
+    let slot = symbol[tree[left].x].home
+    if guardActions == 0 && op == 61 {
+        tableOp = tree[rhs].tag
+        if tableInput(rhs) {
+            tableLeft = tree[rhs].y
+            tableOp = 0
+        } else if (tableOp == 43 || tableOp == 45 || tableOp == 38 ||
+                tableOp == 94 || tableOp == 124) &&
+            tableInput(tree[rhs].x) && tableInput(tree[rhs].y) {
+            tableLeft = tree[tree[rhs].x].y
+            tableRight = tree[tree[rhs].y].y
+        } else {
+            return
+        }
+        tableKey = slot
+    } else if guardActions == 1 && tableKey >= 0 && slot != tableKey &&
+        op == UPDATE + 43 && tablePair(rhs) {
+        tableTotal = slot
+    }
+}
+
+fn tableSource(col: int, part: int) {
+    localGet(guardCounter)
+    intLiteral(2)
+    put(0x74)
+    simdOp(0)
+    put(2)
+    unsigned(column[col].offset + part * 16)
+}
+
+fn emitTableFold(start: int) {
+    let finish = used
+    let before = locals
+    let data = allocate(VECTOR_LOCAL)
+    let key = allocate(VECTOR_LOCAL)
+    let sum = allocate(VECTOR_LOCAL)
+    let words = locals
+    repeat 4 {
+        allocate(VECTOR_LOCAL)
+    }
+    let value = allocate(INT)
+    let limit = 1 << tableShift
+    // A nonempty scalar suffix publishes the final untruncated key.
+    let stop = filterFirst + ((guardEnd - filterFirst - 1) & -16)
+    put(2)
+    put(0x40)
+    vectorConstant(0)
+    localSet(data)
+    for i in 0..limit {
+        localGet(data)
+        intLiteral(0)
+        put(0x28)
+        put(2)
+        unsigned(column[tableColumn].offset + i * 4)
+        put(0x22)
+        unsigned(value)
+        simdOp(23)
+        put(i)
+        localSet(data)
+        localGet(value)
+        if i != 0 {
+            put(0x72)
+        }
+    }
+    intLiteral(127)
+    put(0x4b)
+    put(0x0d)
+    put(0)
+    vectorConstant(0)
+    localSet(sum)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    for i in 0..4 {
+        tableSource(tableLeft, i)
+        if tableOp != 0 {
+            tableSource(tableRight, i)
+            simdOp(vectorOpcode(tableOp))
+        }
+        put(0x22)
+        unsigned(words + i)
+        if i != 0 {
+            simdOp(80)
+        }
+    }
+    vectorConstant(limit * limit - 1)
+    simdOp(60)
+    simdOp(83)
+    put(0x0d)
+    put(1)
+    for i in 0..2 {
+        localGet(words + i * 2)
+        localGet(words + i * 2 + 1)
+        simdOp(13)
+        for j in 0..16 {
+            put((j & 7) * 4)
+        }
+    }
+    simdOp(13)
+    for j in 0..16 {
+        put(j + (j & 8))
+    }
+    localSet(key)
+    localGet(sum)
+    localGet(data)
+    localGet(key)
+    intLiteral(limit - 1)
+    simdOp(15)
+    simdOp(78)
+    simdOp(14)
+    localGet(data)
+    localGet(key)
+    intLiteral(tableShift)
+    simdOp(109)
+    simdOp(14)
+    simdOp(110)
+    simdOp(125)
+    simdOp(127)
+    simdOp(174)
+    localSet(sum)
+    lagAdvance(guardCounter, 16, true)
+    intLiteral(stop)
+    put(0x47)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    localGet(tableTotal)
+    for i in 0..4 {
+        localGet(sum)
+        simdOp(27)
+        put(i)
+        put(0x6a)
+    }
+    localSet(tableTotal)
+    put(0x0b)
+    if fpReplace(start, finish, before, true) {
+        recordExtraOptimization(EXTRA_SMALL_TABLE)
+    }
+}

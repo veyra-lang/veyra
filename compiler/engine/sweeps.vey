@@ -5,7 +5,9 @@ const OPT_DOWN = 1 << 24
 const DOWN_CURRENT = 941
 const DOWN_PRIOR = 942
 const DOWN_FIXED = 943
+
 field downTerm[24] { op: int, x: int, y: int, reg: int }
+
 state sweepDepth = 0
 state sweepMode = 0
 state sweepBegin = 0
@@ -57,6 +59,9 @@ fn beginSweep(q: int, token: int) {
         return
     }
     if tree[q].tag == LE || tree[q].tag == 62 {
+        if beginDescent(q) {
+            return
+        }
         beginBitWalk(q)
         return
     }
@@ -96,7 +101,12 @@ fn beginSweep(q: int, token: int) {
 }
 
 fn sweepStatement(tag: int) {
-    if tag != WORD || sweepPending || sweepDepth != loopDepth || sweepSteps >= (sweepMode == OPT_PAIRED ? 5 : 2) {
+    if sweepMode == EXTRA_DESCENT {
+        descStatement(tag)
+        return
+    }
+    if tag != WORD || sweepPending || sweepDepth != loopDepth ||
+        sweepSteps >= (sweepMode == OPT_PAIRED ? 5 : 2) {
         sweepDepth = 0
         return
     }
@@ -175,6 +185,12 @@ fn sweepAssignment(left: int, op: int, rhs: int) {
     }
     sweepPending = false
     sweepSteps += 1
+    if sweepMode == EXTRA_DESCENT {
+        if !descAction(left, op, rhs) {
+            sweepDepth = 0
+        }
+        return
+    }
     if sweepMode == OPT_PAIRED {
         pairedAssignment(left, op, rhs)
         return
@@ -351,6 +367,10 @@ fn finishSweep() {
     sweepDepth = 0
     if !active || sweepPending || sweepSteps == 0 || failure != 0 ||
         locals > LOCAL_LIMIT - 128 || used > outputRoom - 8192 {
+        return
+    }
+    if sweepMode == EXTRA_DESCENT {
+        finishDescent()
         return
     }
     if sweepMode == OPT_PAIRED {

@@ -1,0 +1,389 @@
+// The host supplies arbitrary floating bit patterns, including signed
+// zeros, NaNs, subnormals and both infinities. Each call starts afresh.
+buffer x: double[272]
+buffer y: double[272]
+buffer z: double[272]
+buffer u: double[272]
+buffer w: real[272]
+state observed = 0
+
+pub fn sumWindow(seed: int) -> double {
+    var total = x[269]
+    for i in 3..267 {
+        total += x[i]
+    }
+    return total
+}
+
+pub fn differenceWindow(seed: int) -> double {
+    var total = y[269]
+    var last = 0.0f64
+    var index = -1
+    for i in 1..=264 {
+        index = i + 1
+        last = x[index] * y[i]
+        total -= last
+    }
+    observed = index
+    z[0] = last
+    return total
+}
+
+pub fn bothSums(seed: int) -> double {
+    var a = x[0]
+    var b = y[0]
+    for i in 1..265 {
+        a += x[i] * x[i]
+        b -= y[i]
+    }
+    z[0] = b
+    return a
+}
+
+pub fn compactPairs(seed: int) -> double {
+    var total = 0.0f64
+    var last = 0.0f64
+    for i in 0..seed {
+        last = x[2 * i + 3] - x[2 * i + 2]
+        total += last * last
+        x[i] = (x[2 * i + 3] + x[2 * i + 2]) * 0.25
+    }
+    z[0] = last
+    return total
+}
+
+// A store to a later index could replace an input of the next row.
+pub fn overlappingPairs(seed: int) -> double {
+    var total = 0.0f64
+    for i in 0..seed {
+        let term = x[i + 1] + x[i]
+        total -= term
+        x[i + 1] = term
+    }
+    return total
+}
+
+pub fn neighbourSweep(seed: int) -> double {
+    for i in 3..270 {
+        x[i] = 0.125 * (x[i - 1] + x[i - 2]) + y[i + 2]
+    }
+    return x[269]
+}
+
+// The second input fails at the very last iteration, after 266 stores.
+pub fn neighbourTrap(seed: int) -> double {
+    for i in 3..270 {
+        x[i] = x[i - 1] * 0.5 + y[i + 3]
+    }
+    return x[269]
+}
+
+pub fn guardedSum(seed: int) -> double {
+    var total = x[0]
+    var d = 0.0f64
+    for i in 3..268 {
+        d = x[i - 2] - x[i + 2]
+        if d >= -2.0 && d <= 2.0 && (y[i] != y[i + 1] || x[0] < 1.0) {
+            total += y[i] / d
+        }
+    }
+    z[0] = d
+    return total
+}
+
+pub fn guardedRead(seed: int) -> double {
+    var total = 0.0f64
+    for i in 0..128 {
+        let d = x[i]
+        if d > 0.0 && y[seed] != 0.0 {
+            total += d / y[seed]
+        }
+    }
+    return total
+}
+
+pub fn sampledRows(seed: int) -> double {
+    var total = 0.0f64
+    var acc = 0.0f64
+    var last = 0.0f64
+    for i in 2..=68 {
+        acc = x[i]
+        for j in 3..=17 {
+            last = y[j - 1] - x[i]
+            if last >= 0.0 {
+                acc -= last * last
+            }
+        }
+        total += acc
+    }
+    z[0] = acc
+    z[1] = last
+    return total
+}
+
+// The outgoing index and temporary are observable even when the last
+// pair fails its outer condition. An invalid incoming index must trap.
+pub fn changedSide(seed: int) -> int {
+    var previous = seed
+    var value = 0.0f64
+    var stateValue = seed
+    let pivot = x[269]
+    for i in 5..=111 {
+        if (x[i] > pivot) != (x[previous] > pivot) {
+            value = y[i] - y[previous]
+            if value < y[113] {
+                stateValue = 7 ^ stateValue
+            }
+        }
+        previous = i
+    }
+    observed = previous
+    z[0] = value
+    return stateValue
+}
+
+pub fn minimumRow(seed: int) -> double {
+    var value = x[0]
+    for i in 3..268 {
+        value = min(value, y[i])
+    }
+    return value
+}
+
+pub fn maximumRow(seed: int) -> double {
+    var value = y[0]
+    for i in 2..=267 {
+        value = max(value, abs(x[i]))
+    }
+    return value
+}
+
+pub fn convertedSum(seed: int) -> int {
+    var total = seed
+    for i in 2..269 {
+        total -= int(x[i] * y[i])
+    }
+    return total
+}
+
+pub fn convertedReal(seed: int) -> int {
+    var total = seed
+    for i in 3..270 {
+        total += int(w[i])
+    }
+    return total
+}
+
+// Successive rows consume their own columns and the same weight.
+// A write into a different offset of the same column would alias.
+pub fn columnWeights(seed: int) -> double {
+    for row in 1..17 {
+        for i in 2..14 {
+            z[i + 1] += x[row * 16 + i] * y[row]
+            u[i + 3] -= x[row * 16 + i]
+        }
+    }
+    return z[7] + u[4]
+}
+
+pub fn columnAlias(seed: int) -> double {
+    for row in 1..17 {
+        for i in 2..14 {
+            z[i + 1] += z[i] * y[row]
+        }
+    }
+    return z[7]
+}
+
+pub fn extraStatement(seed: int) -> double {
+    for row in 1..17 {
+        for i in 2..14 {
+            z[i + 1] += x[row * 16 + i] * y[row]
+        }
+        observed += int(z[3])
+    }
+    return z[4]
+}
+
+pub fn severalRows(seed: int) -> double {
+    var a = 0.0f64
+    var b = 0.0f64
+    var total = 0.0f64
+    for row in 1..14 {
+        a = 0.0f64
+        b = -0.5f64
+        for i in 2..=12 {
+            a += x[row * 17 + i] * y[i]
+            b -= x[row * 17 + i] * z[i]
+        }
+        total += a / b
+    }
+    u[0] = a
+    u[1] = b
+    return total
+}
+
+pub fn adjacentSum(seed: int) -> double {
+    var previous = seed
+    var total = 0.0f64
+    for i in 2..266 {
+        total += x[previous] * y[i] - x[i] * y[previous]
+        previous = i
+    }
+    observed = previous
+    return total
+}
+
+pub fn oddAdjacent(seed: int) -> double {
+    var previous = seed
+    var total = x[269]
+    for i in 5..=111 {
+        total -= y[previous] + y[i]
+        previous = i
+    }
+    observed = previous
+    return total
+}
+
+pub fn recurrence(seed: int) -> double {
+    var previous = 0.25f64
+    var older = -1.0f64
+    var total = 0.0f64
+    for i in 3..=236 {
+        let term = x[i] * 0.25 + previous
+        previous = x[i] - term * 0.125 + older
+        older = x[i] - 0.5 * term
+        total -= term * term
+    }
+    z[0] = previous
+    z[1] = older
+    return total
+}
+
+pub fn runningMean(seed: int) -> double {
+    var mean = 0.0f64
+    var total = 0.0f64
+    for i in 0..172 {
+        let distance = x[i] - mean
+        mean += distance / double(i + 1)
+        total += distance * (x[i] - mean)
+    }
+    z[0] = mean
+    return total
+}
+
+// A whole group can be neutral while the incoming accumulator is -0.
+pub fn clippedTotal(seed: int) -> double {
+    var total = x[269]
+    for i in 2..266 {
+        total += max(0.0, min(0.75, y[i] - x[i]))
+    }
+    return total
+}
+
+pub fn inputDelay(seed: int) -> double {
+    var stateValue = x[269]
+    var total = y[269]
+    for i in 3..267 {
+        stateValue = 0.875 * ((stateValue + x[i]) - x[i - 1])
+        total += abs(stateValue)
+    }
+    z[0] = stateValue
+    return total
+}
+
+// A compacting store overwrites the first input, including in the exact
+// group where one square stops fitting the grid. Re-reading is observable.
+pub fn compactEnergy(seed: int) -> double {
+    var total = y[269]
+    var last = 0.0f64
+    for i in 0..seed {
+        last = x[2 * i] + x[2 * i + 1]
+        total += last * last
+        x[i] = last - x[2 * i]
+    }
+    z[0] = last
+    return total
+}
+
+// A padded recurrence can divide a signed zero by a positive counter.
+// Moving the start or the offset must not turn a zero or negative divisor
+// into the finite positive case.
+pub fn residualSequence(seed: int) -> double {
+    var value = x[1]
+    var total = y[1]
+    for i in 3..267 {
+        let residual = value - x[i]
+        value -= residual / double(i - 2)
+        total += value * residual
+    }
+    z[0] = value
+    return total
+}
+
+pub fn crossingZero(seed: int) -> double {
+    var value = x[0]
+    var total = 0.0f64
+    for i in 1..267 {
+        let residual = x[i] - value
+        value += residual / double(i - 3)
+        total += value * residual
+    }
+    z[0] = value
+    return total
+}
+
+pub fn wrappingCounter(seed: int) -> double {
+    var value = x[0]
+    var total = 0.0f64
+    for i in 1..267 {
+        let residual = x[i] - value
+        value += residual / double(i + 2147483645)
+        total += value * residual
+    }
+    z[0] = value
+    return total
+}
+
+// Distinct accumulators can receive different signed NaNs from the same
+// column. A failure in one lane must preserve all four incoming seeds.
+pub fn severalTotals(seed: int) -> double {
+    var a = x[269]
+    var b = 0.0f64
+    var c = y[269]
+    var d = 0.0f64
+    for i in 1..265 {
+        a += x[i]
+        b -= y[i]
+        c += x[i] * x[i]
+        d += abs(y[i])
+    }
+    z[0] = b
+    z[1] = d
+    return a + c
+}
+
+// A third varying load invalidates the two-sample fixed point, even when
+// the two adjacent inputs and every live local happen to be unchanged.
+pub fn extraInput(seed: int) -> double {
+    var value = x[269]
+    var total = y[269]
+    for i in 3..267 {
+        value += x[i] - x[i - 1]
+        total += value * y[i]
+    }
+    z[0] = value
+    return total
+}
+
+// A counter can change a future result even if the current one is zero.
+pub fn varyingIndex(seed: int) -> double {
+    var value = x[269]
+    var total = y[269]
+    for i in 3..267 {
+        value += x[i] - x[i - 1]
+        total += value * double(i - 3)
+    }
+    z[0] = value
+    return total
+}

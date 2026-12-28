@@ -235,6 +235,9 @@ fn optimizerAssignment(left: int, op: int, rhs: int) {
         return
     }
     let id = symbol[s].home
+    if nativeCode && cursorChecks > 0 && rangeFactDepth == loopDepth && loopDepth > 0 {
+        cursorWrite(id, op, rhs)
+    }
     proofBudget = 64
     let known = op == 61 ? proofTree(rhs) : proofBinary(op - UPDATE, left, rhs)
     trackWrite(id, known)
@@ -278,7 +281,7 @@ fn rangeBound(id: int) -> int {
 }
 
 fn optimizerOpen() {
-    if trajStage != 1 {
+    if trajStage != 1 && trajStage != FP_TILE_HEADER {
         fpDepth = 0
     }
     rangeFactDepth = 0
@@ -313,10 +316,10 @@ fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
     optLoop[depth].slot = idx
     optLoop[depth].low = first
     optLoop[depth].high = inclusive ? end : end - 1
-    if !nativeCode && optimizeLevel >= 2 && first >= 0 &&
+    if (!nativeCode || eventReady()) && optimizeLevel >= 2 && first >= 0 &&
         optLoop[depth].high < 2147483647 {
         vectorOpen(idx, first, optLoop[depth].high + 1)
-        warmAllowed = !inclusive
+        warmAllowed = !inclusive && !nativeCode
     }
 }
 
@@ -374,7 +377,17 @@ fn recordExtraOptimization(kind: int) {
 }
 
 fn describeExtraOptimization(kind: int) {
-    if kind == EXTRA_RUN_FILL {
+    if kind == EXTRA_DESCENT {
+        append(writeText(output, used, "bounded-descent"))
+    } else if kind == EXTRA_SMALL_TABLE {
+        append(writeText(output, used, "packed-table-digits"))
+    } else if kind == EXTRA_HALF_FOLD {
+        append(writeText(output, used, "unsigned-halfword-sum"))
+    } else if kind == EXTRA_FILTERED_RANGE {
+        append(writeText(output, used, "grouped-conditions"))
+    } else if kind == EXTRA_C_SELECTION {
+        append(writeText(output, used, "native-vector-selection"))
+    } else if kind == EXTRA_RUN_FILL {
         append(writeText(output, used, "bounded-run-fill"))
     } else {
         describeFloat(kind)

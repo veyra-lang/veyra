@@ -3,6 +3,7 @@
 // comparisons and the incoming interval survives every possible step.
 // The ceiling form uses the reversed proof.
 state clipDepth = 0
+state clipStart = 0
 state clipPhase = 0
 state clipAt = 0
 state clipNext = 0
@@ -71,6 +72,7 @@ fn clipCondition(t: int, q: int) {
         clipPhase = 3
     } else {
         clipAt = used
+        clipStart = t
         clipPhase = 1
     }
     clipDepth = nesting - i
@@ -213,4 +215,124 @@ fn finishClip() {
     cLiteral(INT, double(clipSecond))
     append(writeText(output, used, ":0)));\n"))
     recordExtendedOptimization(MORE_CLIPPED_COUNTER)
+    if clipStart == eventClipToken && clipStart > 0 && clipFloor &&
+        clipFirst > 0 && clipFirst <= 32767 && clipSecond >= -32767 &&
+        double(clipLimit) + 4.0f64 * double(clipSecond) >= -2147483648.0f64 &&
+        clipSlot != eventCurrent && clipOperand[0].slot == eventCurrent &&
+        clipOperand[2].slot == eventCurrent && clipOperand[1].slot == -1 &&
+        clipOperand[3].slot == -1 && loopDepth > 0 &&
+        optLoop[loopDepth - 1].slot == eventIndex {
+        eventPlan = MORE_CLIPPED_COUNTER
+        eventPhase = EVENT_CLIP_SCORE
+        eventDepth = loopDepth
+        eventNext = following(cursor)
+    }
+}
+
+// Let p[k] be the unbounded prefix of the four local steps, and m[k]
+// its running minimum. After applying a floor after every increment, the
+// exact state at k is max(initial + p[k], floor + p[k] - m[k]). Compute
+// all four states so the high-water mark still sees intermediate peaks.
+fn clippedScan() {
+    if eventProject == 38 && eventArgument >= 0 && eventArgument <= 32767 &&
+        clipFirst <= 2047 && clipSecond >= -2047 &&
+        clipLimit >= -32768 - 8 * clipSecond &&
+        double(clipHigh) + double(clipFirst) * double(eventEnd - eventFirst) <= 32767 &&
+        clipOperand[1].value >= -32768 && clipOperand[1].value <= 32767 &&
+        clipOperand[3].value >= -32768 && clipOperand[3].value <= 32767 {
+        clippedNarrow()
+        return
+    }
+    append(writeText(output, used, "S level=(S){0}+"))
+    reg(clipSlot)
+    append(writeText(output, used, ",top=(S){0}+"))
+    reg(eventPeak)
+    append(writeText(output, used, ";\n#ifdef __clang__\n#pragma clang loop unroll_count(4)\n#endif\nfor(;"))
+    reg(eventIndex)
+    append(writeText(output, used, "<="))
+    decimal(eventEnd - 4)
+    put(59)
+    reg(eventIndex)
+    append(writeText(output, used, "+=4){\n"))
+    eventInput()
+    eventLoad4()
+    for i in 0..2 {
+        if i == 0 {
+            append(writeText(output, used, "V up=(V)((S)v"))
+        } else {
+            append(writeText(output, used, "V down=~up&(V)((S)v"))
+        }
+        eventRelation(clipTest[i])
+        append(writeText(output, used, "(I)"))
+        decimal(clipOperand[2 * i + 1].value)
+        append(writeText(output, used, ");"))
+    }
+    append(writeText(output, used, "S x=(S)((up&(U)"))
+    decimal(clipFirst)
+    append(writeText(output, used, ")|(down&(U)"))
+    decimal(clipSecond)
+    append(writeText(output, used, "));x+=(S){0,x[0],x[1],x[2]};x+=(S){0,0,x[0],x[1]};\n"))
+    append(writeText(output, used, "S m=x,t={0,m[0],m[1],m[2]};m=(m&(m<t))|(t&~(m<t));"))
+    append(writeText(output, used, "t=(S){0,0,m[0],m[1]};m=(m&(m<t))|(t&~(m<t));\n"))
+    append(writeText(output, used, "S y=level+x,z=(x-m)+(I)"))
+    decimal(clipLimit)
+    append(writeText(output, used, ";for(I l=0;l<4;l++){y[l]=high(y[l],z[l]);top[l]=high(top[l],y[l]);}"))
+    append(writeText(output, used, "level=(S){y[3],y[3],y[3],y[3]};"))
+    if eventPersistent {
+        assign(eventCurrent)
+        append(writeText(output, used, "(I)v[3];"))
+    }
+    put(125)
+    assign(clipSlot)
+    append(writeText(output, used, "level[0];"))
+    assign(eventPeak)
+    append(writeText(output, used, "high(high(top[0],top[1]),high(top[2],top[3]));\n"))
+}
+
+// A projected input and its accumulated level may both fit in signed
+// halfwords. The caller's peak is still a full-width signed integer.
+fn clippedNarrow() {
+    append(writeText(output, used, "typedef int16_t T __attribute__((vector_size(16)));T level=(T){0}+(int16_t)"))
+    reg(clipSlot)
+    append(writeText(output, used, ",top=(T){0}+(int16_t)-32768;for(;"))
+    reg(eventIndex)
+    append(writeText(output, used, "<="))
+    decimal(eventEnd - 8)
+    put(59)
+    reg(eventIndex)
+    append(writeText(output, used, "+=8){\n"))
+    eventInput()
+    append(writeText(output, used, "T v={0};for(I l=0;l<8;l++)v[l]=(int16_t)(p[l]&"))
+    decimal(eventArgument)
+    append(writeText(output, used, ");T up=(v"))
+    eventRelation(clipTest[0])
+    append(writeText(output, used, "(int16_t)"))
+    decimal(clipOperand[1].value)
+    append(writeText(output, used, "),down=~up&(v"))
+    eventRelation(clipTest[1])
+    append(writeText(output, used, "(int16_t)"))
+    decimal(clipOperand[3].value)
+    append(writeText(output, used, ");T x=(up&(int16_t)"))
+    decimal(clipFirst)
+    append(writeText(output, used, ")|(down&(int16_t)"))
+    decimal(clipSecond)
+    append(writeText(output, used, ");\n"))
+    append(writeText(output, used, "x+=(T){0,x[0],x[1],x[2],x[3],x[4],x[5],x[6]};x+=(T){0,0,x[0],x[1],x[2],x[3],x[4],x[5]};x+=(T){0,0,0,0,x[0],x[1],x[2],x[3]};\n"))
+    append(writeText(output, used, "T m=x,t={0,m[0],m[1],m[2],m[3],m[4],m[5],m[6]};m=(m&(m<t))|(t&~(m<t));"))
+    append(writeText(output, used, "t=(T){0,0,m[0],m[1],m[2],m[3],m[4],m[5]};m=(m&(m<t))|(t&~(m<t));"))
+    append(writeText(output, used, "t=(T){0,0,0,0,m[0],m[1],m[2],m[3]};m=(m&(m<t))|(t&~(m<t));\n"))
+    append(writeText(output, used, "T y=level+x,z=(x-m)+(int16_t)"))
+    decimal(clipLimit)
+    append(writeText(output, used, ";y=(y&(y>z))|(z&~(y>z));top=(y&(y>top))|(top&~(y>top));level=(T){0}+y[7];"))
+    if eventPersistent {
+        assign(eventCurrent)
+        append(writeText(output, used, "v[7];"))
+    }
+    put(125)
+    assign(clipSlot)
+    append(writeText(output, used, "level[0];for(I l=0;l<8;l++)"))
+    assign(eventPeak)
+    append(writeText(output, used, "high(top[l],"))
+    reg(eventPeak)
+    append(writeText(output, used, ");\n"))
 }

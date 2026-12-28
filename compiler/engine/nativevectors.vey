@@ -1,0 +1,298 @@
+// Native lowering for checked, read-only selections. Use the same typed
+// condition joins and dependency checks as vectorFinish. Only reductions
+// and explicitly proved history transitions may cross a group boundary.
+const EXTRA_C_SELECTION = 1 << 5
+
+buffer cvSeen: bool[VECTOR_TERMS]
+
+state cvPredicates = 0
+
+fn cvName(id: int) {
+    put(116)
+    decimal(id)
+}
+
+fn cvSlot(id: int) {
+    put(115)
+    decimal(id)
+}
+
+fn cvCondition(op: int, x: int, y: int) {
+    append(writeText(output, used, "(V)((S)"))
+    cvName(x)
+    eventRelation(op)
+    append(writeText(output, used, "(S)"))
+    cvName(y)
+    put(41)
+}
+
+fn cvValue(id: int, step: int) -> bool {
+    if id <= 0 || id > vTerms {
+        return false
+    }
+    if cvSeen[id] {
+        return true
+    }
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    let z = vTerm[id].z
+    if op == LOAD {
+        if column[x].shift != 2 || column[x].ty != INT ||
+            double(vFirst) + double(y) < 0 ||
+            double(vEnd) + double(y) > double(column[x].count) {
+            return false
+        }
+    } else if op == READ {
+        if x < 0 || x >= vIndex || y != INT || vectorSlot(x) >= 0 {
+            return false
+        }
+    } else if op == V_SLOT {
+        if x < 0 || x >= step || vStep[x].reduce != 0 || x == edgeSlot {
+            return false
+        }
+    } else if op != NUM {
+        if op != V_COLUMN_SCAN && op != V_INTERVAL && op != CHOOSE &&
+            op != CAST_INT && op != 33 && op != 126 && op != NEG &&
+            (vectorOpcode(op) == 0 || op == MIN || op == MAX) {
+            return false
+        }
+        if !cvValue(x, step) || ((op == CHOOSE || vectorOpcode(op) != 0) &&
+                !cvValue(y, step)) || (op == CHOOSE && !cvValue(z, step)) {
+            return false
+        }
+    }
+    cvSeen[id] = true
+    append(writeText(output, used, "V "))
+    cvName(id)
+    if op == LOAD {
+        append(writeText(output, used, ";memcpy(&"))
+        cvName(id)
+        append(writeText(output, used, ",a"))
+        decimal(x)
+        append(writeText(output, used, "+((U)"))
+        reg(vIndex)
+        append(writeText(output, used, "+(U)"))
+        decimal(y)
+        append(writeText(output, used, "),16);\n"))
+        return true
+    }
+    put(61)
+    if op == NUM || op == READ {
+        append(writeText(output, used, "(V){0}+(U)"))
+        if op == NUM {
+            decimal(x)
+        } else {
+            reg(x)
+        }
+    } else if op == V_SLOT {
+        cvSlot(x)
+    } else if op == V_COLUMN_SCAN {
+        cvName(x)
+        cvPredicates += 2
+    } else if op == V_INTERVAL {
+        append(writeText(output, used, "(V)((("))
+        cvName(x)
+        append(writeText(output, used, "&(U)"))
+        decimal(vTerm[id].low)
+        append(writeText(output, used, ")-(U)"))
+        decimal(y)
+        append(writeText(output, used, ")<=(U)"))
+        decimal(z)
+        put(41)
+        cvPredicates += 1
+    } else if op == CHOOSE {
+        put(40)
+        cvName(x)
+        put(38)
+        cvName(y)
+        append(writeText(output, used, ")|(~"))
+        cvName(x)
+        put(38)
+        cvName(z)
+        put(41)
+    } else if op == CAST_INT || op == NEG || op == 33 || op == 126 {
+        put(op == CAST_INT || op == NEG ? 45 : 126)
+        cvName(x)
+    } else if compare(op) {
+        cvCondition(op, x, y)
+        cvPredicates += 1
+    } else if op == SHL || op == USHR || op == SHR {
+        if op == SHR {
+            append(writeText(output, used, "(V)((S)"))
+        }
+        cvName(x)
+        put(op == SHL ? 60 : 62)
+        put(op == SHL ? 60 : 62)
+        decimal(vTerm[y].x & 31)
+        if op == SHR {
+            put(41)
+        }
+    } else {
+        cvName(x)
+        put(op == LAND ? 38 : op == LOR ? 124 : op)
+        cvName(y)
+    }
+    append(writeText(output, used, ";\n"))
+    return true
+}
+
+fn cvCarryStart() {
+    if edgeSlot >= 0 {
+        append(writeText(output, used, "V prev={0,0,0,0u-(U)("))
+        reg(vStep[edgeSlot].dest)
+        eventRelation(edgeTest == EQ ? NE : EQ)
+        decimal(edgeTest == EQ ? edgeOff : edgeOn)
+        append(writeText(output, used, ")};\n"))
+    }
+    if toggleSlot >= 0 {
+        append(writeText(output, used, "V odd={0};U base=(U)"))
+        reg(vStep[toggleSlot].dest)
+        append(writeText(output, used, ",alternate=(U)"))
+        decimal(toggleConstant)
+        put(toggleOp)
+        append(writeText(output, used, "base;\n"))
+    }
+}
+
+fn cvToggle(i: int) {
+    append(writeText(output, used, "{V x="))
+    cvSlot(i)
+    append(writeText(output, used, ";x^=(V){0,x[0],x[1],x[2]};x^=(V){0,0,x[0],x[1]};x^=odd;odd=(V){x[3],x[3],x[3],x[3]};"))
+    cvSlot(i)
+    append(writeText(output, used, "=(x&alternate)|(~x&base);}\n"))
+}
+
+fn cvEdge(i: int) {
+    append(writeText(output, used, "V sel="))
+    cvSlot(edgeSlot)
+    append(writeText(output, used, ",before={prev[3],sel[0],sel[1],sel[2]};prev=sel;V "))
+    cvSlot(i)
+    append(writeText(output, used, "=(sel&~before)"))
+    if edgeAmount != 1 {
+        append(writeText(output, used, "&(U)"))
+        decimal(edgeAmount)
+    }
+    append(writeText(output, used, ";\n"))
+}
+
+fn cvRows() -> bool {
+    cvPredicates = 0
+    for i in 1..=vTerms {
+        cvSeen[i] = false
+    }
+    for i in 0..vSteps {
+        let root = vStep[i].root
+        let dest = vStep[i].dest
+        let op = vStep[i].reduce
+        if edgeSlot >= 0 && i == edgeSlot + 1 {
+            cvEdge(i)
+        } else {
+            if !cvValue(root, i) {
+                return false
+            }
+            append(writeText(output, used, "V "))
+            cvSlot(i)
+            put(61)
+            cvName(root)
+            put(59)
+        }
+        if i == toggleSlot {
+            cvToggle(i)
+        }
+        if op != 0 {
+            put(104)
+            decimal(i)
+            append(writeText(output, used, "[g]"))
+            put(edgeSlot >= 0 && i == edgeSlot + 1 && edgeAmount == 1 ? 45 : op)
+            put(61)
+            cvSlot(i)
+            put(59)
+        } else if dest < vIndex && vectorSlot(dest) == i {
+            assign(dest)
+            append(writeText(output, used, "(I)"))
+            cvSlot(i)
+            append(writeText(output, used, "[3]"))
+            if i == edgeSlot {
+                put(63)
+                decimal(edgeOn)
+                put(58)
+                decimal(edgeOff)
+            } else if localType[dest] == BOOL {
+                append(writeText(output, used, "&1"))
+            }
+            put(59)
+        }
+        newline()
+    }
+    // Ordinary single comparisons are already vectorized by C compilers.
+    return cvPredicates >= 2 || edgeSlot >= 0 || toggleSlot >= 0
+}
+
+fn nativeSelection(start: int) {
+    if !eventReady() || vWrite >= 0 || vCells != 0 || vExtent >= 0 ||
+        vBulk != 0 || warmEnd >= 0 || forwardSecond >= 0 || rowUpdate ||
+        bestIndex >= 0 || scoreGuards != 0 || activePredicate != 0 ||
+        runPhase != 0 || vSteps > 10 || vTerms > 128 ||
+        vEnd - vFirst < 32 || !vectorSafe() || prefixSlot >= 0 {
+        return
+    }
+    if halfCode(start) {
+        return
+    }
+    let scalarEnd = used
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{"))
+    append(writeText(output, used, "typedef U V __attribute__((vector_size(16)));typedef I S __attribute__((vector_size(16)));\n"))
+    cvCarryStart()
+    let groups = vEnd - vFirst >= 64 && vTerms <= 48 ? 4 : 1
+    append(writeText(output, used, "enum{G="))
+    decimal(groups)
+    append(writeText(output, used, "};\n"))
+    for i in 0..vSteps {
+        let dest = vStep[i].dest
+        let op = vStep[i].reduce
+        if dest < 0 || dest >= LOCAL_LIMIT || vStep[i].exchange ||
+            (op != 0 && op != 43 && op != 45) {
+            used = scalarEnd
+            return
+        }
+        if op != 0 {
+            append(writeText(output, used, "V h"))
+            decimal(i)
+            append(writeText(output, used, "[G]={0};\n"))
+        }
+    }
+    append(writeText(output, used, "for(;"))
+    reg(vIndex)
+    put(60)
+    decimal(vEnd - (vEnd - vFirst) % (groups * 4))
+    append(writeText(output, used, ";){\n#if defined(__clang__)\n#pragma clang loop unroll(full)\n#elif defined(__GNUC__)\n#pragma GCC unroll 4\n#endif\n"))
+    append(writeText(output, used, "for(I g=0;g<G;g++,"))
+    reg(vIndex)
+    append(writeText(output, used, "+=4){\n"))
+    if !cvRows() {
+        used = scalarEnd
+        return
+    }
+    append(writeText(output, used, "}}for(I g=0;g<G;g++){\n"))
+    for i in 0..vSteps {
+        if vStep[i].reduce != 0 {
+            let slot = vStep[i].dest
+            assign(slot)
+            append(writeText(output, used, "(I)((U)"))
+            reg(slot)
+            for lane in 0..4 {
+                append(writeText(output, used, "+h"))
+                decimal(i)
+                append(writeText(output, used, "[g]["))
+                decimal(lane)
+                put(93)
+            }
+            append(writeText(output, used, ");\n"))
+        }
+    }
+    append(writeText(output, used, "}}\n#endif\n"))
+    if fpReplace(start, scalarEnd, locals, true) {
+        recordExtraOptimization(EXTRA_C_SELECTION)
+    }
+}

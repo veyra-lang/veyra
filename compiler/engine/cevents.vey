@@ -20,6 +20,9 @@ const EVENT_ACCEPT = 12
 const EVENT_ADD = 13
 const EVENT_ADVANCE = 14
 const EVENT_FINISHED = 15
+const EVENT_CLIP_SCORE = 16
+
+state eventClipToken = 0
 
 state eventDepth = 0
 state eventPhase = 0
@@ -51,7 +54,9 @@ fn eventReady() -> bool =
 
 fn eventRange(idx: int, first: int, end: int, inclusive: bool) {
     eventDepth = 0
-    if !nativeCode || !eventReady() || inclusive || first < 0 || end <= first || end - first < 32 {
+    eventClipToken = 0
+    if !nativeCode || !eventReady() || inclusive ||
+        first < 0 || end <= first || end - first < 32 {
         return
     }
     eventFirst = first
@@ -237,6 +242,9 @@ fn eventCondition(t: int, q: int) {
         eventDepth = 0
         return
     }
+    if eventPhase == EVENT_CAP && compare(tree[q].tag) {
+        eventClipToken = t
+    }
     if eventPhase == EVENT_CAP && tree[q].tag == LOR {
         let cap = tree[x].tag == NE ? y : x
         if !eventDifferent(cap == x ? y : x) || tree[cap].tag != EQ ||
@@ -377,6 +385,19 @@ fn eventAssignment(left: int, op: int, rhs: int) {
         return
     }
     let next = following(cursor)
+    if eventPhase == EVENT_CLIP_SCORE {
+        if op == 61 && slot != clipSlot && slot != eventCurrent &&
+            tree[rhs].tag == MAX && tree[rhs].action == 0 &&
+            ((lagLocal(tree[rhs].x, slot) && lagLocal(tree[rhs].y, clipSlot)) ||
+                (lagLocal(tree[rhs].x, clipSlot) && lagLocal(tree[rhs].y, slot))) {
+            eventPhase = EVENT_FINISHED
+            eventNext = next
+            eventPeak = slot
+        } else {
+            eventDepth = 0
+        }
+        return
+    }
     if eventPlan == MORE_STREAK ? eventStreakAction(left, slot, op, rhs, next) :
     eventPlan == MORE_CAPPED ? eventCappedAction(left, slot, op, rhs, next) :
     eventPairAction(left, slot, op, rhs, next) {

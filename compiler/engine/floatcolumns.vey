@@ -279,3 +279,128 @@ fn fpColumns(lanes: int, span: int) {
         recordExtraOptimization(lagType == REAL ? EXTRA_F32_COLUMNS : EXTRA_F64_COLUMNS)
     }
 }
+
+// Hold short, disjoint destination ranges in vector locals across rows.
+// Each column sees updates in exactly the original order. Both ranges
+// must be fixed, the outer body must contain only the inner loop and no
+// load may observe a different index of a destination (checked by fpSafe).
+const EXTRA_FLOAT_TILE = 1 << 8
+const FP_TILE_HEADER = 4
+const FP_TILE_READY = 5
+
+state fpTileParent = false
+state fpTileRow = 0
+state fpTileStop = 0
+
+fn fpTilePlan() -> bool {
+    let count = fpStop - fpFirst
+    let lanes = fpType == REAL ? 4 : 2
+    let groups = count / lanes
+    if nativeCode || fpDynamic || fpEach || fpWhen != 0 || fpPrevious != 0 ||
+        trajStage != 0 || fpStores != fpSteps || fpFolds != 0 ||
+        fpStores == 0 || count % lanes != 0 || groups > 8 ||
+        groups * fpStores > 16 || groups * fpTerms > 128 ||
+        loopDepth < 2 || optLoop[loopDepth - 2].slot != fpTileRow ||
+        tok[following(cursor)].kind != 125 {
+        return false
+    }
+    for i in 0..fpSteps {
+        let slot = fpStep[i].slot
+        let pos = fpStep[i].pos
+        if slot >= 0 || fpLast(slot) != i || fpPos[pos].slot >= 0 {
+            return false
+        }
+        var update = false
+        for j in 1..=fpTerms {
+            if fpTerm[j].op == LOAD && fpTerm[j].x == -1 - slot {
+                update = true
+            }
+        }
+        if !update {
+            return false
+        }
+    }
+    return true
+}
+
+fn fpTileMemory(groups: int, shift: int, store: bool) {
+    for i in 0..fpSteps {
+        let col = -1 - fpStep[i].slot
+        let offset = column[col].offset +
+            ((fpFirst + fpPos[fpStep[i].pos].delta) << shift)
+        for part in 0..groups {
+            intLiteral(0)
+            if store {
+                localGet(fpStep[i].sum + part)
+            }
+            simdOp(store ? 11 : 0)
+            put(shift)
+            unsigned(offset + part * 16)
+            if !store {
+                localSet(fpStep[i].sum + part)
+            }
+        }
+    }
+}
+
+fn fpFinishTile() {
+    if !scalarProofs() || used > outputRoom - 16384 ||
+        locals > LOCAL_LIMIT - FP_CAP - 24 {
+        return
+    }
+    let mark = optLoop[loopDepth - 1].mark
+    let finish = used
+    let before = locals
+    let shift = fpType == REAL ? 2 : 3
+    let groups = (fpStop - fpFirst) / (fpType == REAL ? 4 : 2)
+    for i in 0..fpSteps {
+        fpStep[i].sum = locals
+        repeat groups {
+            allocate(VECTOR_LOCAL)
+        }
+    }
+    fpTileMemory(groups, shift, false)
+    put(3)
+    put(0x40)
+    for i in 0..fpBases {
+        fpBase[i].reg = allocate(INT)
+        fpWasmPos(fpBase[i].pos, fpFirst + fpBase[i].delta)
+        intLiteral(shift)
+        put(0x74)
+        localSet(fpBase[i].reg)
+    }
+    for i in 1..=fpTerms {
+        fpTerm[i].reg = allocate(VECTOR_LOCAL)
+        let col = fpTerm[i].x
+        fpTerm[i].base = fpTerm[i].op == LOAD ? fpLast(-1 - col) : -1
+        if fpTerm[i].fixed {
+            fpWasmTerm(i, 0)
+        }
+    }
+    for part in 0..groups {
+        for i in 1..=fpTerms {
+            let at = fpTerm[i].base
+            if at >= 0 {
+                fpTerm[i].reg = fpStep[at].sum + part
+            } else if !fpTerm[i].fixed {
+                fpWasmTerm(i, part * 16)
+            }
+        }
+        for i in 0..fpSteps {
+            localGet(fpTerm[fpStep[i].root].reg)
+        }
+        for i in 1..=fpSteps {
+            localSet(fpStep[fpSteps - i].sum + part)
+        }
+    }
+    lagAdvance(fpTileRow, 1, true)
+    intLiteral(fpTileStop)
+    put(0x47)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    fpTileMemory(groups, shift, true)
+    if fpReplace(mark, finish, before, false) {
+        recordExtraOptimization(EXTRA_FLOAT_TILE)
+    }
+}

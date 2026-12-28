@@ -3,11 +3,13 @@
 // Inner loops and parallel assignments discard the outer summary.
 // No proposed interval is available to the body's own scalar proofs.
 field rangeFact[8] { slot: int, low: int, high: int, valid: bool }
+
 state rangeFactDepth = 0
 state rangeFactCount = 0
 state rangeFactFlow = 0
 
 fn startRangeFacts() {
+    cursorChecks = 0
     rangeFactDepth = loopDepth
     rangeFactCount = 0
     rangeFactFlow = optFlow - 1
@@ -70,4 +72,91 @@ fn finishRangeFacts() {
             cacheRange(rangeFact[i].slot)
         }
     }
+}
+
+// A conditional cursor may advance at most once per iteration. Only the
+// checked reads *before* that update can use the entry value plus at most
+// (trip count - 1) steps. No interval from this speculative proof reaches
+// the scalar fact cache. A nested loop or pair assignment cancels it.
+field cursorCheck[16] {
+    slot: int, start: int, comma: int, close: int, size: int,
+    low: int, high: int, step: double, valid: bool, modified: bool
+}
+
+state cursorChecks = 0
+
+fn cursorSite(q: int, col: int, start: int, comma: int) {
+    if rangeFactDepth == 0 || rangeFactDepth != loopDepth || cursorChecks == 16 ||
+        !eventReady() || traceActive || column[col].flex != 0 || !sweepLocal(q) ||
+        !symbol[tree[q].x].mutable {
+        return
+    }
+    let slot = symbol[tree[q].x].home
+    if slot >= optLoop[loopDepth - 1].slot || !rangeEntry(slot) ||
+        proofLow < 0 || proofHigh >= column[col].count {
+        return
+    }
+    let i = cursorChecks
+    cursorChecks += 1
+    cursorCheck[i].slot = slot
+    cursorCheck[i].start = start
+    cursorCheck[i].comma = comma
+    cursorCheck[i].close = used - 2
+    cursorCheck[i].size = column[col].count
+    cursorCheck[i].low = proofLow
+    cursorCheck[i].high = proofHigh
+    cursorCheck[i].valid = true
+    cursorCheck[i].modified = false
+}
+
+fn cursorWrite(slot: int, op: int, rhs: int) {
+    for i in 0..cursorChecks {
+        if cursorCheck[i].slot != slot {
+            continue
+        }
+        if cursorCheck[i].modified || (op != UPDATE + 43 && op != UPDATE + 45) ||
+            !eventLiteral(rhs) || tree[rhs].action != 0 {
+            cursorCheck[i].valid = false
+        } else {
+            cursorCheck[i].step = op == UPDATE + 43 ? tree[rhs].value : -tree[rhs].value
+            cursorCheck[i].modified = true
+        }
+    }
+}
+
+fn finishCursorChecks() {
+    if rangeFactDepth == 0 || rangeFactDepth != loopDepth ||
+        !eventReady() || traceActive {
+        return
+    }
+    let frame = loopDepth - 1
+    let steps = double(optLoop[frame].high) - double(optLoop[frame].low)
+    if steps < 1 {
+        return
+    }
+    for i in 0..cursorChecks {
+        if !cursorCheck[i].valid || !cursorCheck[i].modified {
+            continue
+        }
+        let drift = steps * cursorCheck[i].step
+        let first = cursorCheck[i].start
+        let comma = cursorCheck[i].comma
+        let stop = cursorCheck[i].close
+        if double(cursorCheck[i].low) + drift < 0 ||
+            double(cursorCheck[i].high) + drift >= double(cursorCheck[i].size) ||
+            first < optLoop[frame].mark || stop >= used || stop <= comma ||
+            !textAt(output, first, "indexOf(") || output[comma] != 44 || output[stop] != 41 {
+            continue
+        }
+        // Keep the surrounding assignment and all subsequent byte offsets
+        // intact. indexOf(vN,count) becomes the parenthesized expression vN.
+        for j in first..first + 7 {
+            output[j] = 32
+        }
+        for j in comma..stop {
+            output[j] = 32
+        }
+        recordOptimization(OPT_BOUNDS)
+    }
+    cursorChecks = 0
 }

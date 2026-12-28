@@ -3,7 +3,9 @@
 // An unsigned OR below the smallest capacity proves both keys valid.
 // On failure replay that same pair in the original checked loop.
 const MORE_KEY_PAIRS = 1 << 28
+
 field scoreTerm[25] { op: int, x: int, y: int }
+
 state scoreTerms = 0
 state pairStage = 0
 state pairSource = 0
@@ -192,12 +194,20 @@ fn emitPairs(start: int, count: int) {
     }
     used = start
     let end = guardCounter + 1
-    let copies = 4
+    let copies = scoreTerms <= 16 ? 8 : 4
     let keys = locals
     repeat copies * 2 {
         allocate(INT)
     }
     let limit = allocate(INT)
+    let delayed = pairParallel()
+    let destination = allocate(INT)
+    let chosen = locals
+    if delayed {
+        repeat copies {
+            allocate(INT)
+        }
+    }
     put(2)
     put(0x40)
     localGet(end)
@@ -221,30 +231,54 @@ fn emitPairs(start: int, count: int) {
     for j in 0..copies * 2 {
         keyLoad(keys + j, 4 * j)
         localGet(keys + j)
-        if j != 0 {
+        // A balanced OR tree shortens the chain preceding the range test.
+        var n = j + 1
+        while (n & 1) == 0 {
             put(0x72)
+            n = n >>> 1
         }
     }
     intLiteral(pairThreshold)
     put(0x4f)
     leaveIf(0)
+    if delayed {
+        localGet(guardCounter)
+        intLiteral(2)
+        put(0x74)
+        localSet(destination)
+    }
     for j in 0..copies {
         localGet(keys + 2 * j)
         localSet(pairLeft)
         localGet(keys + 2 * j + 1)
         localSet(pairRight)
-        downAddress(pairTarget, guardCounter, false)
+        if !delayed {
+            downAddress(pairTarget, guardCounter, false)
+        }
         localGet(pairInvert ? pairOther : pairSelect)
         localGet(pairInvert ? pairSelect : pairOther)
         scoreValue(pairBefore)
         scoreValue(pairAfter)
         wasmBinary(pairCondition, INT)
         put(0x1b)
-        wasmAccess(pairTarget, true)
+        if delayed {
+            localSet(chosen + j)
+        } else {
+            wasmAccess(pairTarget, true)
+        }
         localGet(guardCounter)
         intLiteral(1)
         put(0x6a)
         localSet(guardCounter)
+    }
+    if delayed {
+        for j in 0..copies {
+            localGet(destination)
+            localGet(chosen + j)
+            put(0x36)
+            put(2)
+            unsigned(column[pairTarget].offset + j * 4)
+        }
     }
     localGet(guardCounter)
     localGet(limit)
@@ -257,4 +291,15 @@ fn emitPairs(start: int, count: int) {
         put(vTail[i])
     }
     recordExtendedOptimization(MORE_KEY_PAIRS)
+}
+
+// The keys for the group have already been loaded. A destination that is
+// also read by a score expression must keep its original store schedule.
+fn pairParallel() -> bool {
+    for i in 1..=scoreTerms {
+        if scoreTerm[i].op == LOAD && scoreTerm[i].x == pairTarget {
+            return false
+        }
+    }
+    return true
 }

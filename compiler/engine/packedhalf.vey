@@ -1,0 +1,245 @@
+// Pack the low 16 bits of eight full-width inputs. First compute a mask
+// of possibly nonzero bits. Then walk backwards from the sum and demand
+// the bits that can reach it. A right shift may need discarded high bits
+// even when the final output is masked. Such a shift cancels this plan.
+const EXTRA_HALF_FOLD = 1 << 11
+
+field halfTerm[VECTOR_TERMS] { possible: int, needed: int, reg: int }
+
+fn halfPlan() -> bool {
+    if vSteps < 2 || vSteps > 12 || vTerms > 64 || vWrite >= 0 || vCells != 0 ||
+        vExtent >= 0 || warmEnd >= 0 || vReductions != 1 || historyRead != 0 ||
+        scoreGuards != 0 || vGathers != 0 || vEnd - vFirst < 256 ||
+        vStep[vSteps - 1].reduce != 43 || vStep[vSteps - 1].dest >= vIndex {
+        return false
+    }
+    for i in 0..vSteps {
+        if (i < vSteps - 1 && vStep[i].reduce != 0) ||
+            vStep[i].dest < 0 || vStep[i].dest >= LOCAL_LIMIT ||
+            localType[vStep[i].dest] != INT || vStep[i].exchange {
+            return false
+        }
+    }
+    var shifts = 0
+    for i in 1..=vTerms {
+        let op = vTerm[i].op
+        let x = vTerm[i].x
+        let y = vTerm[i].y
+        halfTerm[i].needed = 0
+        var bitSet = -1
+        if op == LOAD {
+            if column[x].ty != INT || column[x].shift != 2 ||
+                double(vFirst) + double(y) < 0 ||
+                double(vEnd) + double(y) > double(column[x].count) {
+                return false
+            }
+        } else if op == NUM {
+            bitSet = x
+        } else if op == V_SLOT {
+            if x < 0 || x >= vSteps - 1 || vStep[x].root <= 0 || vStep[x].root >= i {
+                return false
+            }
+            bitSet = halfTerm[vStep[x].root].possible
+        } else if x <= 0 || y <= 0 || x >= i || y >= i {
+            return false
+        } else if op == 38 {
+            bitSet = halfTerm[x].possible & halfTerm[y].possible
+        } else if op == 124 || op == 94 {
+            bitSet = halfTerm[x].possible | halfTerm[y].possible
+        } else if op == SHL || op == SHR || op == USHR {
+            let count = vTerm[y].x & 31
+            if count >= 16 || vTerm[y].op != NUM {
+                return false
+            }
+            shifts += 1
+            let a = halfTerm[x].possible
+            bitSet = op == SHL ? a << count : op == SHR ? a >> count : a >>> count
+        } else if op != 43 && op != 45 && op != 42 {
+            return false
+        }
+        halfTerm[i].possible = bitSet
+    }
+    let root = vStep[vSteps - 1].root
+    if shifts < 2 || (halfTerm[root].possible & -65536) != 0 {
+        return false
+    }
+    halfTerm[root].needed = 65535
+    for j in 0..vTerms {
+        let i = vTerms - j
+        let op = vTerm[i].op
+        let x = vTerm[i].x
+        let y = vTerm[i].y
+        let bits = halfTerm[i].needed
+        if (bits & -65536) != 0 {
+            return false
+        }
+        if bits == 0 || op == NUM || op == LOAD {
+            continue
+        }
+        if op == V_SLOT {
+            halfTerm[vStep[x].root].needed |= bits
+        } else if op == 38 {
+            // Require every relevant bit of the right operand. Its
+            // proven zeros can then safely hide bits of the left one.
+            halfTerm[x].needed |= bits & halfTerm[y].possible
+            halfTerm[y].needed |= bits
+        } else if op == SHL {
+            halfTerm[x].needed |= bits >>> vTerm[y].x
+        } else if op == SHR || op == USHR {
+            halfTerm[x].needed |= bits << vTerm[y].x
+        } else {
+            // Addition, subtraction and multiplication can carry from
+            // any lower bit. Bitwise operations cannot.
+            let demanded = op == 124 || op == 94 ? bits : (1 << (32 - clz(bits))) - 1
+            halfTerm[x].needed |= demanded
+            halfTerm[y].needed |= demanded
+        }
+    }
+    return true
+}
+
+fn halfWasm(i: int) {
+    let op = vTerm[i].op
+    let x = vTerm[i].x
+    let y = vTerm[i].y
+    if op == V_SLOT {
+        halfTerm[i].reg = halfTerm[vStep[x].root].reg
+        return
+    }
+    halfTerm[i].reg = allocate(VECTOR_LOCAL)
+    if op == NUM {
+        intLiteral(x)
+        simdOp(16)
+    } else if op == LOAD {
+        for j in 0..2 {
+            localGet(vIndex)
+            if y != 0 {
+                intLiteral(y)
+                put(0x6a)
+            }
+            intLiteral(2)
+            put(0x74)
+            simdOp(0)
+            put(2)
+            unsigned(column[x].offset + j * 16)
+        }
+        simdOp(13)
+        for lane in 0..8 {
+            put(lane * 4)
+            put(lane * 4 + 1)
+        }
+    } else {
+        localGet(halfTerm[x].reg)
+        if op == SHL || op == SHR || op == USHR {
+            intLiteral(vTerm[y].x & 31)
+            simdOp(op == SHL ? 139 : 141)
+        } else {
+            localGet(halfTerm[y].reg)
+            simdOp(op == 43 ? 142 : op == 45 ? 145 : op == 42 ? 149 : vectorOpcode(op))
+        }
+    }
+    localSet(halfTerm[i].reg)
+}
+
+fn halfNative(i: int) {
+    let op = vTerm[i].op
+    let x = vTerm[i].x
+    let y = vTerm[i].y
+    append(writeText(output, used, "H "))
+    cvName(i)
+    if op == LOAD {
+        append(writeText(output, used, ";{V load[2];memcpy(load,a"))
+        decimal(x)
+        append(writeText(output, used, "+((U)"))
+        reg(vIndex)
+        append(writeText(output, used, "+(U)"))
+        decimal(y)
+        append(writeText(output, used, "),32);for(I l=0;l<8;l++)"))
+        cvName(i)
+        append(writeText(output, used, "[l]=(uint16_t)load[l/4][l%4];}"))
+    } else if op == V_SLOT {
+        put(61)
+        cvName(vStep[x].root)
+    } else if op == NUM {
+        append(writeText(output, used, "=(H){0}+(uint16_t)"))
+        decimal(x)
+    } else {
+        put(61)
+        cvName(x)
+        if op == SHL || op == SHR || op == USHR {
+            put(op == SHL ? 60 : 62)
+            put(op == SHL ? 60 : 62)
+            decimal(vTerm[y].x & 31)
+        } else {
+            put(op)
+            cvName(y)
+        }
+    }
+    put(59)
+    newline()
+}
+
+fn halfCode(start: int) -> bool {
+    if !halfPlan() {
+        return false
+    }
+    let finish = used
+    let before = locals
+    let root = vStep[vSteps - 1].root
+    let slot = vStep[vSteps - 1].dest
+    // Keep at least one original iteration to publish every live local,
+    // including the full-width intermediate values of the last row.
+    let stop = vFirst + ((vEnd - vFirst - 1) & -8)
+    if nativeCode {
+        append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{typedef uint16_t H __attribute__((vector_size(16)));typedef U V __attribute__((vector_size(16)));V low={0},high={0};for(;"))
+        reg(vIndex)
+        put(60)
+        decimal(stop)
+        put(59)
+        reg(vIndex)
+        append(writeText(output, used, "+=8){\n"))
+        for i in 1..=vTerms {
+            halfNative(i)
+        }
+        append(writeText(output, used, "H x="))
+        cvName(root)
+        append(writeText(output, used, ";low+=(V){x[0],x[1],x[2],x[3]};high+=(V){x[4],x[5],x[6],x[7]};}low+=high;"))
+        assign(slot)
+        append(writeText(output, used, "(I)((U)"))
+        reg(slot)
+        append(writeText(output, used, "+low[0]+low[1]+low[2]+low[3]);}\n#endif\n"))
+    } else {
+        let sum = allocate(VECTOR_LOCAL)
+        vectorConstant(0)
+        localSet(sum)
+        put(3)
+        put(0x40)
+        for i in 1..=vTerms {
+            halfWasm(i)
+        }
+        localGet(sum)
+        localGet(halfTerm[root].reg)
+        simdOp(127)
+        simdOp(174)
+        localSet(sum)
+        lagAdvance(vIndex, 8, true)
+        intLiteral(stop)
+        put(0x47)
+        put(0x0d)
+        put(0)
+        put(0x0b)
+        localGet(slot)
+        for lane in 0..4 {
+            localGet(sum)
+            simdOp(27)
+            put(lane)
+            put(0x6a)
+        }
+        localSet(slot)
+    }
+    if !fpReplace(start, finish, before, true) {
+        return false
+    }
+    recordExtraOptimization(EXTRA_HALF_FOLD)
+    return true
+}

@@ -1,0 +1,193 @@
+// A positive cursor moves to (cursor - bias) / 2^k, with bias 0 or 1.
+// The new index is nonnegative and strictly smaller. Once the incoming
+// interval fits the array, the entire path fits. Preserve the comparison
+// and break before each store, and keep both visible indices on exit.
+const EXTRA_DESCENT = 1 << 13
+const DESC_INDEX = 1
+const DESC_TEST = 2
+const DESC_BREAK = 3
+const DESC_STORE = 4
+const DESC_UPDATE = 5
+const DESC_TALLY = 6
+const DESC_DONE = 7
+
+state descPhase = 0
+state descNext = 0
+state descBody = 0
+state descParent = 0
+state descShift = 0
+state descBias = 0
+state descRelation = 0
+state descColumn = 0
+state descLimit = 0
+state descValue = 0
+state descCount = 0
+state descDelta = 0
+
+fn beginDescent(q: int) -> bool {
+    let at = tree[q].x
+    let edge = tree[q].y
+    if !nativeCode || optimizeLevel < 2 || shortDepth != 0 ||
+        rangeBody || tree[q].tag != 62 ||
+        tree[q].action != 0 || !sweepLocal(at) || !symbol[tree[at].x].mutable ||
+        !eventLiteral(edge) || tree[edge].value != 0 || peek() != 123 ||
+        cursor + 2 >= total || !proveRange(at) || proofLow < 0 {
+        return false
+    }
+    let head = following(cursor + 1)
+    if head + 1 >= total || tok[head].kind != WORD || tok[head + 1].kind != 61 {
+        return false
+    }
+    sweepHigh = proofHigh
+    sweepKey = tree[at].x
+    sweepSlot = symbol[sweepKey].home
+    sweepMode = EXTRA_DESCENT
+    sweepDepth = loopDepth + 1
+    descPhase = DESC_INDEX
+    descNext = head
+    descCount = -1
+    return true
+}
+
+fn descStatement(tag: int) {
+    if cursor != descNext || sweepPending || sweepDepth != loopDepth {
+        sweepDepth = 0
+        return
+    }
+    if descPhase == DESC_TEST && tag == IF {
+        return
+    }
+    if descPhase == DESC_BREAK && tag == BREAK {
+        descNext = descBody
+        descPhase = DESC_STORE
+        return
+    }
+    if tag != WORD || descPhase == DESC_DONE {
+        sweepDepth = 0
+        return
+    }
+    sweepPending = true
+}
+
+fn descTest(q: int) -> bool {
+    let a = tree[q].x
+    let b = tree[q].y
+    if failure != 0 || descPhase != DESC_TEST || !compare(tree[q].tag) ||
+        tree[q].action != 0 || tree[q].folded || !sweepCell(a) ||
+        !lagLocal(tree[a].x, descParent) || peek() != 123 || cursor + 3 >= total {
+        return false
+    }
+    sweepColumn = tree[a].y
+    if sweepHigh >= column[sweepColumn].count {
+        return false
+    }
+    descRelation = tree[q].tag
+    descColumn = -1
+    descLimit = -1
+    if eventLiteral(b) {
+        descValue = int(tree[b].value)
+    } else if sweepLocal(b) {
+        descLimit = symbol[tree[b].x].home
+    } else if sweepCell(b) && tree[b].y != sweepColumn &&
+        sweepLocal(tree[b].x) && canProveIndex(tree[b].x, column[tree[b].y].count) {
+        descColumn = tree[b].y
+        descLimit = symbol[tree[tree[b].x].x].home
+    } else {
+        return false
+    }
+    if descLimit == sweepSlot || descLimit == descParent {
+        return false
+    }
+    let stop = following(cursor + 1)
+    if stop >= total || tok[stop].kind != BREAK {
+        return false
+    }
+    let close = following(stop + 1)
+    if close >= total || tok[close].kind != 125 {
+        return false
+    }
+    descBody = following(close + 1)
+    descPhase = DESC_BREAK
+    descNext = stop
+    return descBody < total && tok[descBody].kind == WORD
+}
+
+fn descAction(left: int, op: int, rhs: int) -> bool {
+    descNext = following(cursor)
+    if descPhase == DESC_INDEX && op == 61 && sweepLocal(left) &&
+        tree[left].x != sweepKey && tree[rhs].tag == 47 && tree[rhs].action == 0 &&
+        eventLiteral(tree[rhs].y) {
+        let factor = int(tree[tree[rhs].y].value)
+        if factor < 2 || (factor & (factor - 1)) != 0 {
+            return false
+        }
+        let x = tree[rhs].x
+        descBias = 0
+        if !bitRead(x, sweepKey) {
+            if tree[x].tag != 45 || tree[x].action != 0 ||
+                !bitRead(tree[x].x, sweepKey) ||
+                !eventLiteral(tree[x].y) || tree[tree[x].y].value != 1 {
+                return false
+            }
+            descBias = 1
+        }
+        descShift = ctz(factor)
+        descParent = symbol[tree[left].x].home
+        descPhase = DESC_TEST
+        return true
+    }
+    if descPhase == DESC_STORE && op == 61 && sweepCell(left) && sweepCell(rhs) &&
+        tree[left].y == sweepColumn && tree[rhs].y == sweepColumn &&
+        bitRead(tree[left].x, sweepKey) && lagLocal(tree[rhs].x, descParent) {
+        descPhase = DESC_UPDATE
+        return true
+    }
+    if descPhase == DESC_UPDATE && op == 61 && bitRead(left, sweepKey) &&
+        lagLocal(rhs, descParent) {
+        descPhase = tok[descNext].kind == 125 ? DESC_DONE : DESC_TALLY
+        return true
+    }
+    if descPhase == DESC_TALLY && (op == UPDATE + 43 || op == UPDATE + 45) &&
+        sweepLocal(left) && eventLiteral(rhs) && tok[descNext].kind == 125 {
+        descCount = symbol[tree[left].x].home
+        descDelta = int(tree[rhs].value)
+        if op == UPDATE + 45 {
+            descDelta = -descDelta
+        }
+        descPhase = DESC_DONE
+        return descCount != sweepSlot &&
+            descCount != descParent && descCount != descLimit
+    }
+    return false
+}
+
+fn finishDescent() {
+    if descPhase != DESC_DONE || cursor != descNext + 1 || !scalarProofs() {
+        return
+    }
+    used = optLoop[loopDepth - 1].mark
+    let pivot = allocate(INT)
+    let held = allocate(INT)
+    if descColumn >= 0 {
+        writeLocal(pivot, loadCell(descColumn,
+                downAddress(descColumn, descLimit, false)))
+    } else {
+        writeLocal(pivot, descLimit >= 0 ? readLocal(descLimit) : intValue(descValue))
+    }
+    append(writeText(output, used, "for(;;){"))
+    leaveIf(numberOp(LE, readLocal(sweepSlot), 0))
+    let previous = numberOp(45, readLocal(sweepSlot), descBias)
+    writeLocal(descParent, numberOp(USHR, previous, descShift))
+    writeLocal(held, loadCell(sweepColumn, downAddress(sweepColumn, descParent, false)))
+    leaveIf(binary(descRelation, INT, readLocal(held), readLocal(pivot)))
+    storeCell(sweepColumn, downAddress(sweepColumn, sweepSlot, false), readLocal(held))
+    writeLocal(sweepSlot, readLocal(descParent))
+    if descCount >= 0 {
+        writeLocal(descCount, numberOp(43, readLocal(descCount), descDelta))
+    }
+    put(125)
+    // Both exits retain an index in the original proven range.
+    proofSpan(0, sweepHigh)
+    cacheRange(sweepSlot)
+    recordExtraOptimization(EXTRA_DESCENT)
+}

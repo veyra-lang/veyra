@@ -12,7 +12,23 @@ const EXTRA_F32_COLUMNS = 1 << 23
 const EXTRA_F64_COLUMNS = 1 << 24
 
 fn describeFloat(kind: int) {
-    if kind == EXTRA_TRAJECTORIES {
+    if kind == EXTRA_ADJACENT_SUM {
+        append(writeText(output, used, "adjacent-sum"))
+    } else if kind == EXTRA_FLOAT_TILE {
+        append(writeText(output, used, "resident-columns"))
+    } else if kind == EXTRA_CROSSING {
+        append(writeText(output, used, "adjacent-filter"))
+    } else if kind == EXTRA_DYNAMIC_FLOAT {
+        append(writeText(output, used, "bounded-float-window"))
+    } else if kind == EXTRA_CHECKED_SUM {
+        append(writeText(output, used, "exact-vector-sum"))
+    } else if kind == EXTRA_FLOAT_INT {
+        append(writeText(output, used, "packed-float-to-int"))
+    } else if kind == EXTRA_GUARDED_FLOAT {
+        append(writeText(output, used, "conditional-float-fold"))
+    } else if kind == EXTRA_FLOAT_NEIGHBOUR {
+        append(writeText(output, used, "forward-neighbour"))
+    } else if kind == EXTRA_TRAJECTORIES {
         append(writeText(output, used, "parallel-trajectories"))
     } else if kind == EXTRA_F32_ROWS {
         append(writeText(output, used, "f32x4-rows"))
@@ -37,7 +53,7 @@ fn describeFloat(kind: int) {
 
 // Either open or closed intervals work, including a zero radius. Never
 // duplicate a load, a call or a comparison with unequal endpoints.
-fn symmetricBound(q: int) -> int {
+fn symmetricRadius(q: int) -> int {
     let a = tree[q].x
     let b = tree[q].y
     let l = tree[a].tag
@@ -60,6 +76,18 @@ fn symmetricBound(q: int) -> int {
         tree[high].value != -tree[low].value {
         return -1
     }
+    return high
+}
+
+fn symmetricBound(q: int) -> int {
+    let high = symmetricRadius(q)
+    if high < 0 {
+        return -1
+    }
+    let left = tree[tree[q].x].x
+    let ty = tree[left].ty
+    let l = tree[tree[q].x].tag
+    let open = l == 60 || l == 62
     recordExtraOptimization(EXTRA_SYMMETRIC)
     let absolute = unary(ABS, ty, ty, emit(left))
     return binary(open ? 60 : LE, ty, absolute, emit(high))
@@ -73,11 +101,14 @@ field fpTerm[FP_CAP] {
     fixed: bool, predicate: int, base: int
 }
 field fpStep[FP_STEPS] {
-    slot: int, pos: int, root: int, op: int, addr: bool
+    slot: int, pos: int, root: int, op: int, addr: bool, sum: int
 }
 field fpPos[FP_CAP] { stride: int, slot: int, scale: int, delta: int, base: int }
 field fpBase[4] { pos: int, delta: int, reg: int }
 
+const EXTRA_DYNAMIC_FLOAT = 1 << 6
+
+state fpDynamic = false
 state fpDepth = 0
 state fpFirst = 0
 state fpStop = 0
@@ -93,21 +124,29 @@ state fpFolds = 0
 state fpBases = 0
 
 fn fpOpen(idx: int, first: int, end: int, inclusive: bool, rows: bool) {
-    if fpDepth != 0 && trajStage == 1 && trajStart(first, end, inclusive) {
+    if fpDepth != 0 && trajStage == 1 && trajStart(idx, first, end, inclusive) {
         return
+    }
+    fpTileParent = fpDepth != 0 && trajStage == FP_TILE_HEADER &&
+        loopDepth == fpDepth + 1 && idx == fpIndex + 2
+    if fpTileParent {
+        fpTileRow = fpIndex
+        fpTileStop = fpStop
     }
     fpDepth = 0
     trajStage = 0
     trajBranch = 0
+    fpDynamic = first == 0 && end == UNKNOWN_BOUND && !inclusive && !rows
     if checkingKernel || planning || rangeBody || shortDepth != 0 ||
-        !scalarProofs() || first < 0 || end <= first || end == 2147483647 ||
-        (!rows && (optimizeLevel < 2 || end - first < 2)) {
+        !scalarProofs() || first < 0 ||
+        (!fpDynamic && end <= first) || end == 2147483647 ||
+        (!rows && (optimizeLevel < 2 || (!fpDynamic && end - first < 2))) {
         return
     }
     fpDepth = loopDepth
     fpIndex = idx
     fpFirst = first
-    fpStop = end + int(inclusive)
+    fpStop = fpDynamic ? 2147483647 : end + int(inclusive)
     fpType = 0
     fpEach = rows
     fpPending = false
@@ -117,13 +156,47 @@ fn fpOpen(idx: int, first: int, end: int, inclusive: bool, rows: bool) {
     fpStores = 0
     fpFolds = 0
     fpBases = 0
+    fpWhen = 0
+    fpConvert = false
+    fpPrevious = 0
+    fpAdjacent = 0
+    fpSequential = false
+    fpUsesIndex = false
 }
 
 fn fpStatement(tag: int) {
-    if tag == FOR && trajCandidate() {
+    if trajStage == FP_TILE_HEADER || trajStage == FP_TILE_READY {
+        fpDepth = 0
         return
     }
-    if tag == IF && trajStage == 2 && trajBranch == 0 && !fpPending {
+    if fpAdjacent != 0 {
+        fpEdgeStatement(tag)
+        return
+    }
+    if tag == IF && fpSteps == 0 && !fpPending && !fpDynamic && !fpEach &&
+        !nativeCode && trajStage == 0 && fpStop - fpFirst >= 12 {
+        fpAdjacent = EDGE_INITIAL
+        fpEdgePrior = -1
+        fpEdgeBound = 2147483647
+        trajBranch = nesting + 1
+        return
+    }
+    if fpConvert || (fpWhen != 0 && trajBranch == 0) {
+        fpDepth = 0
+        return
+    }
+    if tag == FOR && !nativeCode && !fpDynamic && !fpEach && !fpPending &&
+        fpSteps == 0 && trajStage == 0 && fpDepth == loopDepth &&
+        cursor == optLoop[loopDepth - 1].head && fpStop - fpFirst >= 8 {
+        trajStage = FP_TILE_HEADER
+        return
+    }
+    if tag == FOR && !fpDynamic && trajCandidate() {
+        return
+    }
+    let fold = !fpEach && trajStage == 0 && fpType != 0 &&
+        fpStores == 0 && fpFolds == 0 && fpStop - fpFirst >= 12
+    if tag == IF && (trajStage == 2 || fold) && trajBranch == 0 && !fpPending {
         trajBranch = nesting + 1
         trajStep = fpSteps
         trajCondition = 0
@@ -186,6 +259,9 @@ fn fpAddress(q: int) -> int {
         if prev >= 0 {
             return fpStep[prev].pos
         }
+        if trajStage == 2 && id == trajIndex {
+            return fpPosition(0, id, 1, 0)
+        }
         if symbol[x].mutable || id >= fpIndex {
             return 0
         }
@@ -225,19 +301,38 @@ fn fpSamePos(a: int, b: int) -> bool =
 fn fpCell(q: int, store: bool) -> int {
     let col = tree[q].y
     let pos = fpAddress(tree[q].x)
-    if pos == 0 || tree[q].z != 0 || column[col].flex != 0 ||
-        !canProveIndex(tree[q].x, column[col].count) {
+    if pos == 0 || tree[q].z != 0 || column[col].flex != 0 {
         return 0
     }
-    if fpPos[pos].stride == 0 && !store {
-        return pos
-    }
-    if fpPos[pos].stride != 1 {
-        return 0
+    let stride = fpPos[pos].stride
+    if fpDynamic {
+        // Require an explicit run-time upper bound before touching any
+        // memory. A compacting store to i can never overwrite a later
+        // read of j or 2*j plus a nonnegative displacement, for j > i.
+        let delta = fpPos[pos].delta
+        if fpPos[pos].slot >= 0 || delta < 0 || delta >= column[col].count ||
+            (stride != 1 && stride != 2) || (store && (stride != 1 || delta != 0)) {
+            return 0
+        }
+        fpStop = min(fpStop, (column[col].count - 1 - delta) / stride + 1)
+    } else {
+        if !canProveIndex(tree[q].x, column[col].count) {
+            return 0
+        }
+        if stride == 0 && !store {
+            return pos
+        }
+        if !store && trajStage == 2 && fpPos[pos].slot == trajIndex {
+            return trajRowPosition(pos, col)
+        }
+        if stride != 1 {
+            return 0
+        }
     }
     for i in 0..fpBases {
         let p = fpBase[i].pos
-        if fpPos[pos].slot == fpPos[p].slot && fpPos[pos].scale == fpPos[p].scale {
+        if fpPos[pos].slot == fpPos[p].slot && fpPos[pos].scale == fpPos[p].scale &&
+            fpPos[p].stride == stride {
             fpBase[i].delta = min(fpBase[i].delta, fpPos[pos].delta)
             fpPos[pos].base = i
             return pos
@@ -283,6 +378,20 @@ fn fpLoad(col: int, pos: int) -> int {
     if pos == 0 {
         return 0
     }
+    if trajStage == 2 && fpPos[pos].slot == trajIndex {
+        if fpPos[pos].scale != 1 {
+            return 0
+        }
+        let kind = fpPos[pos].stride == 0 ? FP_SAMPLE : FP_ROW_SAMPLE
+        let offset = trajStartAt + fpPos[pos].delta
+        for i in trajBody..=fpTerms {
+            if fpTerm[i].op == kind && fpTerm[i].x == col && fpTerm[i].y == offset {
+                return i
+            }
+        }
+        trajSamples += int(kind == FP_SAMPLE)
+        return fpNode(kind, col, offset, false)
+    }
     let prev = fpLast(-1 - col)
     if prev >= 0 {
         return fpSamePos(pos, fpStep[prev].pos) ? fpStep[prev].root : 0
@@ -305,9 +414,25 @@ fn fpExpression(q: int) -> int {
     if tree[q].folded {
         return fpLiteral(tree[q].value)
     }
+    if tag == CAST_DOUBLE && tree[x].ty == INT && fpCanSequence() {
+        let pos = fpAddress(x)
+        if pos != 0 && fpPos[pos].slot < 0 && fpPos[pos].stride == 1 {
+            fpUsesIndex = true
+            return fpNode(FP_INDEX_VALUE, fpPos[pos].delta, 0, false)
+        }
+        return 0
+    }
     if tag == LOAD {
-        if trajStage == 2 {
-            return 0
+        if sweepLocal(x) && symbol[tree[x].x].mutable {
+            if fpAdjacent == 0 && fpSteps == 0 && fpType == DOUBLE &&
+                !fpDynamic && !fpEach && trajStage == 0 && fpStop - fpFirst >= 12 {
+                fpAdjacent = EDGE_ADVANCE
+                fpEdgePrior = -1
+                fpEdgeBound = 2147483647
+            }
+            if fpAdjacent != 0 {
+                return fpEdgeLoad(q, symbol[tree[x].x].home)
+            }
         }
         return fpLoad(y, fpCell(q, false))
     }
@@ -322,7 +447,7 @@ fn fpExpression(q: int) -> int {
         }
         let prev = fpLast(slot)
         if prev >= 0 {
-            return fpStep[prev].op == 0 ? fpStep[prev].root : 0
+            return fpStep[prev].op == 0 ? fpStep[prev].root : fpReadFold(prev)
         }
         return slot < fpIndex ? fpNode(READ, slot, 0, true) : 0
     }
@@ -386,6 +511,15 @@ fn fpAction(slot: int, left: int, op: int, rhs: int) {
             return
         }
         dest = symbol[tree[left].x].home
+    }
+    if fpAdjacent != 0 {
+        if cell || !fpEdgeAction(dest, op, rhs) {
+            fpDepth = 0
+        }
+        return
+    }
+    if ty == INT && !cell && fpConversion(dest, op, rhs) {
+        return
     }
     if trajStage == 2 && (ty == INT || cell) {
         fpDepth = 0
@@ -453,6 +587,11 @@ fn fpAction(slot: int, left: int, op: int, rhs: int) {
 }
 
 fn fpSafe() -> bool {
+    // Several live C accumulators can change which NaN survives a later
+    // scalar expression. Keep their original instruction order.
+    if nativeCode && fpStores == 0 && fpFolds > 2 {
+        return false
+    }
     if (lagDepth != 0 && loopDepth == lagDepth + 1 && lagPhase == 4) ||
         (trajStage != 0 && trajStage != 3) || fpPending ||
         fpBases == 0 || (fpStores == 0 && fpFolds == 0) ||
@@ -460,15 +599,39 @@ fn fpSafe() -> bool {
         locals > LOCAL_LIMIT - FP_CAP * 4 - 16 {
         return false
     }
+    if trajStage == 3 && trajStride != 0 &&
+        (fpPos[fpBase[0].pos].slot != -1 || fpBase[0].delta != 0) {
+        return false
+    }
+    if fpDynamic {
+        if fpType != DOUBLE || fpConvert || fpWhen != 0 ||
+            fpStores != 1 || fpFolds == 0 || fpStep[fpSteps - 1].slot >= 0 ||
+            fpStop < 16 || fpTerms > 28 {
+            return false
+        }
+        for i in 0..fpSteps {
+            if fpStep[i].addr && fpStep[i].slot < fpIndex {
+                return false
+            }
+        }
+    }
     for i in 1..=fpTerms {
         let op = fpTerm[i].op
         let x = fpTerm[i].x
-        if op == READ && fpLast(x) >= 0 {
+        if (op == FP_SAMPLE || op == FP_ROW_SAMPLE) && fpLast(-1 - x) >= 0 {
+            return false
+        }
+        if !fpSequential && (op == FP_INDEX_VALUE || (op == READ && fpLast(x) >= 0)) {
             return false
         }
         if op == LOAD {
+            if fpDynamic && fpPos[fpTerm[i].y].stride == 2 &&
+                fpWindowPair(x, fpTerm[i].y) == 0 {
+                return false
+            }
             let write = fpLast(-1 - x)
-            if write >= 0 && !fpSamePos(fpTerm[i].y, fpStep[write].pos) {
+            if write >= 0 && !fpDynamic && fpPrevious == 0 &&
+                !fpSamePos(fpTerm[i].y, fpStep[write].pos) {
                 return false
             }
         }
@@ -498,14 +661,35 @@ fn fpReplace(start: int, scalarEnd: int, before: int, tail: bool) -> bool {
 
 fn fpFinish() {
     fpDepth = 0
-    if !fpSafe() || (vectorDepth != 0 && vBulk != 0 && !fpEach) {
+    if trajStage == FP_TILE_READY {
+        fpFinishTile()
+        return
+    }
+    if fpAdjacent != 0 {
+        fpFinishEdge()
+        return
+    }
+    fpSequential = fpSequencePlan()
+    fpNextSample = 0
+    fpPrevious = fpSequential ? fpShiftedRead() : fpPredecessor()
+    if !fpSafe() || (!nativeCode && vectorDepth != 0 && vBulk != 0 && !fpEach) {
+        return
+    }
+    if fpTileParent && fpTilePlan() {
+        fpDepth = loopDepth - 1
+        trajStage = FP_TILE_READY
+        vectorDepth = 0
         return
     }
     let narrow = fpType == REAL
     let count = fpStop - fpFirst
+    fpExact = fpExactPlan(count)
+    fpNeutral = fpNeutralSum(count)
     // A small ordered sum spends more time extracting lanes than doing
     // arithmetic. Give it consecutive scalar loads and one loop branch.
-    let ordered = !nativeCode && !fpEach && !narrow && trajStage == 0 &&
+    let ordered = fpPrevious != 0 || fpSequential ||
+        fpNeutral < 0 && !fpExact && fpWhen == 0 &&
+        !nativeCode && !fpEach && !narrow && trajStage == 0 &&
         fpStores == 0 && fpFolds > 0 && count >= 64 && fpTerms <= 12
     let lanes = ordered ? 1 : narrow ? 4 : 2
     if count < lanes || optimizeLevel < 2 {
@@ -514,8 +698,9 @@ fn fpFinish() {
         }
         return
     }
-    let blocks = ordered ? count & -8 : count / lanes
-    let limit = fpFirst + blocks * lanes
+    let blocks = fpDynamic || (fpPrevious != 0 && !fpSequential) ?
+        count : ordered ? count & -8 : count / lanes
+    let limit = fpDynamic ? fpStop : fpFirst + blocks * lanes
     let start = optLoop[loopDepth - 1].mark
     let finish = used
     let before = locals
@@ -524,19 +709,34 @@ fn fpFinish() {
     } else {
         fpWasm(lanes, limit, blocks)
     }
-    if !fpReplace(start, finish, before, limit != fpStop) {
+    if !fpReplace(start, finish, before, limit != fpStop || fpExact || fpDynamic) {
         return
     }
     vectorDepth = 0
-    if fpEach {
+    if nativeCode && fpCopyPlan() {
+        recordOptimization(OPT_COPY)
+    } else if fpEach {
         recordExtraOptimization(narrow ? EXTRA_REAL_FIELD : EXTRA_DOUBLE_FIELD)
     } else if !ordered {
         recordExtraOptimization(narrow ? EXTRA_F32_ROWS : EXTRA_F64_ROWS)
     }
-    if trajStage == 3 {
+    if fpDynamic {
+        recordExtraOptimization(EXTRA_DYNAMIC_FLOAT)
+        if fpWindowCanCheck() {
+            recordExtraOptimization(EXTRA_CHECKED_SUM)
+        }
+    } else if fpPrevious != 0 {
+        recordExtraOptimization(EXTRA_FLOAT_NEIGHBOUR)
+    } else if fpWhen != 0 {
+        recordExtraOptimization(EXTRA_GUARDED_FLOAT)
+    } else if trajStage == 3 {
         recordExtraOptimization(EXTRA_TRAJECTORIES)
     }
-    if fpFolds > 0 {
+    if fpExact {
+        recordExtraOptimization(EXTRA_CHECKED_SUM)
+    } else if fpConvert {
+        recordExtraOptimization(EXTRA_FLOAT_INT)
+    } else if fpFolds > 0 && !(nativeCode && fpExtremaPlan()) {
         recordExtraOptimization(EXTRA_ORDERED)
     }
 }

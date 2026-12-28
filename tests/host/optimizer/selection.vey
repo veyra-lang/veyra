@@ -1,0 +1,497 @@
+buffer input: int[269]
+buffer keys: int[269]
+buffer reached: int[269]
+state observed = 0
+state last = 0
+
+pub fn clippedSteps(seed: int) -> int {
+    var depth = 7
+    var peak = seed
+    var item = -1
+    for i in 2..251 {
+        item = input[i + 1] & 31
+        if item < 4 {
+            depth += 3
+        } else if item < 23 {
+            depth = max(-7, depth - 2)
+        }
+        peak = max(depth, peak)
+    }
+    observed = depth
+    last = item
+    return peak
+}
+
+pub fn wideSteps(seed: int) -> int {
+    var depth = 90000
+    var peak = seed
+    for i in 1..260 {
+        let item = input[i] >> 2
+        if item >= 1234 {
+            depth += 2
+        } else {
+            if item <= -456 {
+                depth = max(depth - 990, -9)
+            }
+        }
+        peak = max(peak, depth)
+    }
+    observed = depth
+    return peak
+}
+
+// The incoming value can wrap, so a non-wrapping prefix is unsound.
+pub fn unboundedSteps(seed: int) -> int {
+    var depth = 2147483640
+    var peak = seed
+    for i in 0..260 {
+        let item = input[i] & 3
+        if item != 0 {
+            depth += 5
+        } else if item <= 2 {
+            depth = max(0, depth - 3)
+        }
+        peak = max(peak, depth)
+    }
+    observed = depth
+    return peak
+}
+
+pub fn enterBand(seed: int) -> int {
+    var carry = seed
+    var total = seed
+    var item = 0
+    for i in 3..=263 {
+        item = input[i] & 63
+        if (item >= 3 && item < 11) || (item >= 35 && item < 43) {
+            if carry == -2 {
+                total -= 37
+            }
+            carry = 5
+        } else {
+            carry = -2
+        }
+    }
+    observed = carry
+    last = item
+    return total
+}
+
+pub fn switchBand(seed: int) -> int {
+    var carry = seed
+    var total = 12
+    var item = 0
+    for i in 2..259 {
+        item = input[i] & 7
+        if item > 3 {
+            carry = 7 - carry
+        }
+        if item != 0 && carry < 4 {
+            total += 9
+        }
+    }
+    observed = carry
+    last = item
+    return total
+}
+
+pub fn reverseScan(seed: int) -> int {
+    var total = 5
+    var index = 0
+    for i in 3..36 {
+        index = 6
+        while index >= 0 && input[i + 36 * index] < seed {
+            index -= 1
+        }
+        total += index + 3
+    }
+    observed = index
+    return total
+}
+
+pub fn shiftedBand(seed: int) -> int {
+    var total = seed
+    for i in 1..267 {
+        if input[i] < input[i - 1] && input[i] <= input[i + 1] && input[i] < seed {
+            total += 1
+        }
+    }
+    return total
+}
+
+pub fn mixedWrites(seed: int) -> int {
+    var total = seed
+    for i in 0..260 {
+        if input[i] > seed {
+            total += 1
+            input[i + 1] = i
+        }
+    }
+    return total
+}
+
+// The first range may fail before or during a group. The second load
+// must still obey the source's short-circuit rule in that case.
+pub fn pairedPredicates(seed: int) -> int {
+    var count = 0
+    var total = 0
+    for i in 0..67 {
+        if input[seed * 3 + i] < 19 && keys[i] < 0 {
+            keys[i] = input[i + 1]
+            reached[count] = i
+            count += 1
+            total += keys[i]
+        }
+    }
+    observed = count
+    return total
+}
+
+pub fn skippedRead(seed: int) -> int {
+    var count = 0
+    var total = 0
+    for i in 0..80 {
+        if input[i] < 0 && keys[i + seed] == 1 {
+            reached[count] = i
+            count += 1
+            total += i
+        }
+    }
+    observed = count
+    return total
+}
+
+// A successful row modifies the next condition, so only a wholly
+// inactive group may be skipped. The last calculated position escapes.
+pub fn propagatedChange(seed: int) -> int {
+    var position = 0
+    var count = 0
+    for i in 1..100 {
+        position = seed * 2 + i
+        if input[position] > 4 {
+            input[position] -= 3
+            input[position + 1] += 1
+            count += 1
+        }
+    }
+    observed = position
+    return count
+}
+
+pub fn changedBase(seed: int) -> int {
+    var base = seed
+    var count = 0
+    for i in 0..80 {
+        if input[i + base] != 0 {
+            keys[i] += 3
+            base += 1
+            count += 1
+        }
+    }
+    observed = base
+    return count
+}
+
+// Both cursors may move in different branches. Each read is before its
+// update, so the last possible input index is 268. A second update or a
+// read moved after the update changes that bound.
+pub fn twoCursors(seed: int) -> int {
+    var p = 0
+    var q = 268
+    var total = seed
+    for i in 0..269 {
+        if input[p] < keys[q] {
+            total += input[p]
+            p += 1
+        } else {
+            total -= keys[q]
+            q -= 1
+        }
+    }
+    observed = p
+    last = q
+    return total
+}
+
+pub fn secondUpdate(seed: int) -> int {
+    var p = 0
+    var total = seed
+    for i in 0..269 {
+        total += input[p]
+        p += 1
+        if i == seed {
+            p += 1
+        }
+    }
+    observed = p
+    return total
+}
+
+pub fn readAfterUpdate(seed: int) -> int {
+    var p = 0
+    var total = seed
+    for i in 0..269 {
+        total += input[p]
+        p += 1
+        total -= keys[p]
+    }
+    return total
+}
+
+pub fn reassignedCursor(seed: int) -> int {
+    var p = 0
+    var total = 0
+    for i in 0..269 {
+        total += input[p]
+        p += 1
+        if i == 11 {
+            p = seed
+        }
+    }
+    return total
+}
+
+// The final mask keeps five bits, but those bits also depend on
+// higher inputs. Preserve the last full-width intermediate as well.
+pub fn maskedShifts(seed: int) -> int {
+    var value = 0
+    var total = seed
+    for i in 1..269 {
+        value = input[i]
+        value ^= value >> 3
+        value ^= value >>> 5
+        total += value & 31
+    }
+    observed = value
+    return total
+}
+
+pub fn shiftedPair(seed: int) -> int {
+    var current = 0
+    var total = seed
+    for i in 1..=268 {
+        current = (input[i] << 2) | (keys[i - 1] >>> 7)
+        current = ((current & 255) * 5) + (current >> 3)
+        total += current & 63
+    }
+    observed = current
+    return total
+}
+
+pub fn highBitNeeded(seed: int) -> int {
+    var value = 0
+    var total = seed
+    for i in 0..264 {
+        value = input[i]
+        value ^= value >> 14
+        value ^= value >> 1
+        total += value & 7
+    }
+    observed = value
+    return total
+}
+
+pub fn highCarry(seed: int) -> int {
+    var value = 0
+    var total = seed
+    for i in 0..264 {
+        value = (input[i] >> 9) * (keys[i] >>> 11)
+        total += value & 128
+    }
+    observed = value
+    return total
+}
+
+pub fn digitSums(seed: int) -> int {
+    var total = seed
+    var value = 0
+    for i in 0..16 {
+        reached[i] = (i * 13 + seed) & 127
+    }
+    for i in 1..269 {
+        value = input[i]
+        total += reached[value & 15] + reached[value >> 4]
+    }
+    observed = value
+    return total
+}
+
+pub fn splitInputs(seed: int) -> int {
+    var total = seed
+    var value = 0
+    for i in 0..8 {
+        reached[i] = i * seed
+    }
+    for i in 2..268 {
+        value = input[i] ^ keys[i]
+        total += reached[value >>> 3] + reached[value & 7]
+    }
+    observed = value
+    return total
+}
+
+pub fn scatteredWrite(seed: int) -> int {
+    var count = seed
+    var next = 0
+    for i in 0..256 {
+        if input[i] == 1 {
+            next = (i + 1) & 255
+            if input[next] == 0 {
+                reached[next] = seed
+                count += 1
+            } else {
+                reached[i] = seed
+            }
+        }
+    }
+    observed = next
+    return count
+}
+
+pub fn alignedSize(seed: int) -> int {
+    var total = seed
+    var n = 0
+    for i in 1..269 {
+        n = 1 << (input[i] & 15)
+        total = (total + n - 1) & -n
+        total += keys[i]
+    }
+    observed = n
+    return total
+}
+
+fn changeNext(index: int) -> bool {
+    input[index + 1] = 1
+    return true
+}
+
+pub fn nestedEffect(seed: int) -> int {
+    input.fill(0)
+    input[0] = 1
+    var total = 0
+    var copy = seed
+    for i in 0..256 {
+        if input[i] == 1 {
+            copy = i
+            if changeNext(i) {
+                reached[i] = copy
+                total += 1
+            }
+        }
+    }
+    observed = copy
+    return total
+}
+
+pub fn lostElse(seed: int) -> int {
+    var count = seed
+    for i in 0..256 {
+        if input[i] != 0 {
+        } else if keys[i] < 2 {
+            count += 1
+            reached[i] = 13
+            keys[i] = 5
+        }
+    }
+    return count
+}
+
+// The quotient is strictly below the current cursor. Even if the first
+// comparison succeeds, the computed parent remains visible to the caller.
+pub fn walkToRoot(seed: int) -> int {
+    var position = seed & 255
+    var parent = -1
+    var total = seed
+    let pivot = (seed >>> 8) & 255
+    while position > 0 {
+        parent = (position - 1) / 4
+        if input[parent] >= keys[pivot] {
+            break
+        }
+        input[position] = input[parent]
+        position = parent
+        total -= 3
+    }
+    observed = parent
+    last = position
+    return total + input[position]
+}
+
+pub fn binaryPath(seed: int) -> int {
+    var position = seed & 255
+    var parent = -1
+    while position > 0 {
+        parent = position / 2
+        if input[parent] <= seed {
+            break
+        }
+        input[position] = input[parent]
+        position = parent
+    }
+    observed = parent
+    return position
+}
+
+pub fn sameColumnPivot(seed: int) -> int {
+    var position = seed & 255
+    var parent = -1
+    let pivot = (seed >>> 8) & 255
+    while position > 0 {
+        parent = (position - 1) / 4
+        if input[parent] >= input[pivot] {
+            break
+        }
+        input[position] = input[parent]
+        position = parent
+    }
+    observed = parent
+    return position
+}
+
+pub fn changingPivot(seed: int) -> int {
+    var position = seed & 255
+    var parent = -1
+    var pivot = seed
+    while position > 0 {
+        parent = position / 2
+        if input[parent] < pivot {
+            break
+        }
+        input[position] = input[parent]
+        position = parent
+        pivot += 1
+    }
+    observed = parent
+    last = pivot
+    return position
+}
+
+pub fn uncheckedStart(seed: int) -> int {
+    var position = seed
+    var parent = -1
+    while position > 0 {
+        parent = (position - 1) / 2
+        if input[parent] <= 0 {
+            break
+        }
+        input[position] = input[parent]
+        position = parent
+    }
+    observed = parent
+    return input[position]
+}
+
+pub fn untouchedPivot(seed: int) -> int {
+    var position = 0
+    var parent = -1
+    while position > 0 {
+        parent = position / 2
+        if input[parent] <= keys[seed] {
+            break
+        }
+        input[position] = input[parent]
+        position = parent
+    }
+    observed = parent
+    return position
+}

@@ -10,6 +10,21 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     nodes = 0
     let q = expression(0)
     checkValue(q, want)
+    if guardDepth != 0 && guardBranches == 1 &&
+        token == filterToken && tok[token].kind == IF {
+        filterCondition(q)
+    } else if guardDepth != 0 && filterCount > 0 && guardBranches == 2 {
+        // A nested test might call a helper and modify a column that
+        // controls the next row. Retain the original ordering in that case.
+        proofBudget = 48
+        if !unconditionalValue(q) {
+            filterIndependent = false
+        }
+    }
+    if sweepDepth != 0 && sweepMode == EXTRA_DESCENT &&
+        tok[token].kind == IF && !descTest(q) {
+        sweepDepth = 0
+    }
     if fpDepth != 0 && trajBranch != 0 && tok[token].kind == IF {
         trajTest(q)
     }
@@ -308,8 +323,19 @@ fn branch(tag: int) -> bool {
     }
     beginMerge(tag)
     beginIf(condition, VOID)
+    if guardDepth != 0 && filterCount > 0 && guardBranches == 1 {
+        filterNesting = nesting
+        filterArm = used
+    }
     labels += 1
     let yes = scopedBlock()
+    if guardDepth != 0 && filterCount > 0 && filterNesting == nesting {
+        if peek() == ELSE || tok[following(cursor)].kind != 125 {
+            filterCount = 0
+        } else {
+            filterEnd = used
+        }
+    }
     if fpDepth != 0 && trajBranch == nesting {
         trajMerge()
     }
@@ -406,6 +432,9 @@ fn loopBody() {
 
 fn loopClose() {
     if nativeCode {
+        if cursorChecks > 0 {
+            finishCursorChecks()
+        }
         append(writeText(output, used, "}\n"))
     }
     else {

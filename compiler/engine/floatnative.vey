@@ -1,0 +1,113 @@
+// Minimum and maximum are associative for non-NaN IEEE inputs, including
+// mixed signed zeros. FMIN/FMAX propagate NaNs. When one reaches a lane,
+// replay from the original accumulator and index to keep its exact payload.
+// Limit replay to read-only single-statement loops with proved addresses.
+fn fpExtremaPlan() -> bool =
+    !fpEach && fpWhen == 0 && trajStage == 0 && fpType == DOUBLE &&
+    fpSteps == 1 && (fpStep[0].op == MIN || fpStep[0].op == MAX) &&
+    fpStop - fpFirst >= 16
+
+fn fpExtremeOp(op: int) {
+    if op == MIN {
+        append(writeText(output, used, "fmin "))
+    } else {
+        append(writeText(output, used, "fmax "))
+    }
+}
+
+fn fpExtremeScalar(op: int) {
+    if op == MIN {
+        append(writeText(output, used, "fLow("))
+    } else {
+        append(writeText(output, used, "fHigh("))
+    }
+}
+
+fn fpNativePeak() {
+    let op = fpStep[0].op
+    let dest = fpStep[0].slot
+    let root = fpStep[0].root
+    append(writeText(output, used, "D seed="))
+    reg(dest)
+    append(writeText(output, used, ";V partial[4];for(I g=0;g<4;g++)partial[g]=(V){seed,seed};\nfor(;"))
+    reg(fpIndex)
+    put(60)
+    decimal(fpStop - (fpStop - fpFirst) % 8)
+    append(writeText(output, used, ";){for(I g=0;g<4;g++,"))
+    reg(fpIndex)
+    append(writeText(output, used, "+=2){\n"))
+    trajNativeRange(1, fpTerms + 1)
+    append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON)\n__asm__(\""))
+    fpExtremeOp(op)
+    append(writeText(output, used, "%0.2d,%0.2d,%1.2d\":\"+w\"(partial[g]):\"w\"("))
+    fpReg(root)
+    append(writeText(output, used, "));\n#else\nfor(I l=0;l<2;l++)partial[g][l]="))
+    fpExtremeScalar(op)
+    append(writeText(output, used, "partial[g][l],"))
+    fpReg(root)
+    append(writeText(output, used, "[l]);\n#endif\n}}\n"))
+    append(writeText(output, used, "for(I n=2;n>0;n/=2)for(I g=0;g<n;g++){\n#if defined(__aarch64__) && defined(__ARM_NEON)\n__asm__(\""))
+    fpExtremeOp(op)
+    append(writeText(output, used, "%0.2d,%0.2d,%1.2d\":\"+w\"(partial[g]):\"w\"(partial[g+n]));\n#else\n"))
+    append(writeText(output, used, "for(I l=0;l<2;l++)partial[g][l]="))
+    fpExtremeScalar(op)
+    append(writeText(output, used, "partial[g][l],partial[g+n][l]);\n#endif\n}D best="))
+    fpExtremeScalar(op)
+    append(writeText(output, used, "partial[0][0],partial[0][1]);if(isnan(best))"))
+    assign(fpIndex)
+    decimal(fpFirst)
+    append(writeText(output, used, ";else "))
+    assign(dest)
+    append(writeText(output, used, "best;}\n#endif\n"))
+}
+
+// A saturated integer conversion followed by a modular integer sum.
+// AArch64 converts doubles to signed 64-bit lanes first. Narrowing must
+// saturate too, including values that overflow either destination type.
+const EXTRA_FLOAT_INT = 1 << 3
+
+state fpConvert = false
+
+fn fpConversion(dest: int, op: int, rhs: int) -> bool {
+    if !nativeCode || fpEach || fpSteps != 0 || dest < 0 || dest >= fpIndex ||
+        trajStage != 0 || fpWhen != 0 || (op != UPDATE + 43 && op != UPDATE + 45) ||
+        tree[rhs].tag != CAST_INT || tree[rhs].action != 0 || tree[rhs].folded {
+        return false
+    }
+    let item = tree[rhs].x
+    fpType = tree[item].ty
+    if fpType != DOUBLE && fpType != REAL {
+        return false
+    }
+    let term = fpExpression(item)
+    if term == 0 {
+        return false
+    }
+    fpConvert = true
+    fpStep[0].slot = dest
+    fpStep[0].root = term
+    fpStep[0].op = op - UPDATE
+    fpStep[0].addr = false
+    fpSteps = 1
+    fpFolds = 1
+    return true
+}
+
+fn fpCConvert(root: int, op: int) {
+    append(writeText(output, used, "Parts val;\n#if defined(__aarch64__) && defined(__ARM_NEON)\n"))
+    if fpType == DOUBLE {
+        append(writeText(output, used, "typedef int64_t Wide __attribute__((vector_size(16)));Wide w;\n"))
+        append(writeText(output, used, "__asm__(\"fcvtzs %0.2d,%1.2d\":\"=w\"(w):\"w\"("))
+        fpReg(root)
+        append(writeText(output, used, "));__asm__(\"sqxtn %0.2s,%1.2d\":\"=w\"(val):\"w\"(w));\n"))
+    } else {
+        append(writeText(output, used, "__asm__(\"fcvtzs %0.4s,%1.4s\":\"=w\"(val):\"w\"("))
+        fpReg(root)
+        append(writeText(output, used, "));\n"))
+    }
+    append(writeText(output, used, "#else\nfor(I l=0;l<L;l++)val[l]=(U)toInt("))
+    fpReg(root)
+    append(writeText(output, used, "[l]);\n#endif\npacked"))
+    put(op)
+    append(writeText(output, used, "=val;"))
+}

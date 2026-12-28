@@ -1,0 +1,387 @@
+// A guarded comparison of successive elements may update a temporary
+// and, on a second test, toggle an integer. Accept a complete read-only
+// body ending in previous = index. No names or literal data are assumed.
+// A vector carries the last loaded element into the following group.
+const EXTRA_CROSSING = 1 << 7
+const FP_PRIOR = 934
+const FP_DIFFERENT = 935
+const EXTRA_ADJACENT_SUM = 1 << 9
+const EDGE_INITIAL = 1
+const EDGE_VALUE = 2
+const EDGE_BRANCH = 3
+const EDGE_TEST = 4
+const EDGE_TOGGLE = 5
+const EDGE_CLOSE_INNER = 6
+const EDGE_CLOSE_OUTER = 7
+const EDGE_ADVANCE = 8
+const EDGE_COMPLETE = 9
+
+state fpAdjacent = 0
+state fpEdgePrior = -1
+state fpEdgeBound = 0
+state fpEdgeNested = 0
+state fpEdgeSlot = 0
+state fpEdgeConstant = 0
+state fpEdgeOp = 0
+state fpEdgeSame = false
+
+fn fpEdgeStatement(tag: int) {
+    if fpPending {
+        fpDepth = 0
+        return
+    }
+    if fpAdjacent == EDGE_BRANCH && tag == IF {
+        fpAdjacent = EDGE_TEST
+        trajBranch = nesting + 1
+        return
+    }
+    if (tag == WORD && (fpAdjacent == EDGE_VALUE ||
+                fpAdjacent == EDGE_TOGGLE || fpAdjacent == EDGE_ADVANCE)) ||
+        (fpAdjacent == EDGE_VALUE && (tag == VAR || tag == LET)) {
+        fpPending = true
+        return
+    }
+    fpDepth = 0
+}
+
+fn fpEdgeLoad(q: int, slot: int) -> int {
+    let col = tree[q].y
+    if slot >= fpIndex || (fpEdgePrior >= 0 && slot != fpEdgePrior) ||
+        tree[q].z != 0 || column[col].flex != 0 {
+        return 0
+    }
+    fpEdgePrior = slot
+    fpEdgeBound = min(fpEdgeBound, column[col].count)
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == FP_PRIOR && fpTerm[i].x == col {
+            return i
+        }
+    }
+    return fpNode(FP_PRIOR, col, 0, false)
+}
+
+fn fpEdgeTest(q: int) {
+    if failure != 0 || tree[q].action != 0 || tree[q].folded || fpPending {
+        fpDepth = 0
+        return
+    }
+    if fpAdjacent == EDGE_INITIAL && (tree[q].tag == NE || tree[q].tag == EQ) &&
+        tree[tree[q].x].ty == BOOL {
+        fpType = DOUBLE
+        let a = fpPredicate(tree[q].x)
+        let b = fpPredicate(tree[q].y)
+        if a != 0 && b != 0 {
+            fpEdgeSame = tree[q].tag == EQ
+            fpWhen = fpNode(FP_DIFFERENT, a, b, false)
+            fpAdjacent = EDGE_VALUE
+            return
+        }
+    } else if fpAdjacent == EDGE_TEST {
+        fpEdgeNested = fpPredicate(q)
+        if fpEdgeNested != 0 {
+            fpAdjacent = EDGE_TOGGLE
+            return
+        }
+    }
+    fpDepth = 0
+}
+
+fn fpEdgeAction(slot: int, op: int, rhs: int) -> bool {
+    if fpAdjacent == EDGE_VALUE && op == 61 && tree[rhs].ty == DOUBLE {
+        let term = fpExpression(rhs)
+        if term == 0 {
+            return false
+        }
+        fpStep[0].slot = slot
+        fpStep[0].op = 0
+        fpStep[0].root = term
+        fpSteps = 1
+        fpAdjacent = EDGE_BRANCH
+        return true
+    }
+    if fpAdjacent == EDGE_TOGGLE && op == 61 && tree[rhs].ty == INT && slot < fpIndex &&
+        tree[rhs].action == 0 && (tree[rhs].tag == 45 || tree[rhs].tag == 94) &&
+        tree[tree[rhs].x].folded && lagLocal(tree[rhs].y, slot) {
+        fpEdgeSlot = slot
+        fpEdgeConstant = int(tree[tree[rhs].x].value)
+        fpEdgeOp = tree[rhs].tag
+        fpAdjacent = EDGE_CLOSE_INNER
+        return true
+    }
+    if fpAdjacent == EDGE_ADVANCE && op == 61 && slot == fpEdgePrior &&
+        (fpWhen == 0 || slot != fpEdgeSlot) && lagLocal(rhs, fpIndex) {
+        fpAdjacent = EDGE_COMPLETE
+        return true
+    }
+    return false
+}
+
+fn fpEdgeClose() {
+    if !scalarProofs() || fpPending || peek() == ELSE ||
+        (fpAdjacent != EDGE_CLOSE_INNER && fpAdjacent != EDGE_CLOSE_OUTER) {
+        fpDepth = 0
+        return
+    }
+    fpAdjacent += 1
+    trajBranch = fpAdjacent == EDGE_CLOSE_OUTER ? trajBranch - 1 : 0
+}
+
+fn fpEdgeSafe() -> bool {
+    if fpAdjacent != EDGE_COMPLETE || fpPending || fpEdgePrior < 0 || fpBases != 1 ||
+        fpSteps != 1 || fpStores != 0 || fpType != DOUBLE || fpConvert ||
+        !scalarProofs() || used > outputRoom - 65536 ||
+        locals > LOCAL_LIMIT - FP_CAP * 2 - 8 {
+        return false
+    }
+    if fpWhen == 0 && (fpFolds != 1 ||
+            (fpStep[0].op != 43 && fpStep[0].op != 45) || fpStep[0].slot >= fpIndex) {
+        return false
+    }
+    for i in 1..=fpTerms {
+        let op = fpTerm[i].op
+        let x = fpTerm[i].x
+        let y = fpTerm[i].y
+        if op == FP_INDEX_VALUE || (op == READ && x == fpStep[0].slot) {
+            return false
+        }
+        if op == LOAD && !fpTerm[i].fixed &&
+            (fpPos[y].slot >= 0 || fpPos[y].delta != 0 || fpPos[y].stride != 1) {
+            return false
+        }
+        if op == FP_PRIOR {
+            for j in 1..=fpTerms {
+                if fpTerm[j].op == LOAD && fpTerm[j].x == x && !fpTerm[j].fixed {
+                    fpTerm[i].y = j
+                }
+            }
+            if fpTerm[i].y == 0 {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn fpEdgePart(delta: int, parity: int) {
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == LOAD && !fpTerm[i].fixed {
+            fpWasmTerm(i, delta)
+        }
+    }
+    for i in 1..=fpTerms {
+        let op = fpTerm[i].op
+        if op == FP_PRIOR {
+            let current = fpTerm[fpTerm[i].y].reg
+            localGet(fpTerm[i].base)
+            localGet(current)
+            simdOp(13)
+            for j in 0..16 {
+                put(8 + j)
+            }
+            localSet(fpTerm[i].reg)
+            localGet(current)
+            localSet(fpTerm[i].base)
+        }
+    }
+    for i in 1..=fpTerms {
+        let op = fpTerm[i].op
+        if op == FP_DIFFERENT {
+            localGet(fpTerm[fpTerm[i].x].reg)
+            localGet(fpTerm[fpTerm[i].y].reg)
+            simdOp(81)
+            if fpEdgeSame {
+                simdOp(77)
+            }
+            put(0x22)
+            unsigned(fpTerm[i].reg)
+            simdOp(83)
+            beginIf(0, VOID)
+        } else if op != LOAD && op != FP_PRIOR && !fpTerm[i].fixed {
+            fpWasmTerm(i, delta)
+        }
+    }
+    if fpWhen == 0 {
+        let acc = fpStep[0].slot
+        let root = fpTerm[fpStep[0].root].reg
+        if fpExact {
+            fpExactAdd(fpStep[0].sum, root, fpStep[0].op)
+        } else {
+            localGet(acc)
+            for lane in 0..2 {
+                localGet(root)
+                simdOp(33)
+                put(lane)
+                wasmBinary(fpStep[0].op, DOUBLE)
+            }
+            localSet(acc)
+        }
+        return
+    }
+    if fpStep[0].slot < fpIndex {
+        for lane in 0..2 {
+            localGet(fpTerm[fpStep[0].root].reg)
+            simdOp(33)
+            put(1 - lane)
+        }
+        localGet(fpTerm[fpWhen].reg)
+        simdOp(27)
+        put(2)
+        put(0x1b)
+        localSet(fpStep[0].slot)
+    }
+    localGet(parity)
+    localGet(fpTerm[fpWhen].reg)
+    localGet(fpTerm[fpEdgeNested].reg)
+    simdOp(78)
+    simdOp(81)
+    localSet(parity)
+    endIf()
+}
+
+fn fpFinishEdge() {
+    if !fpEdgeSafe() {
+        return
+    }
+    let start = optLoop[loopDepth - 1].mark
+    let finish = used
+    let before = locals
+    fpExact = fpWhen == 0 && fpExactPlan(fpStop - fpFirst)
+    if nativeCode {
+        if fpExact {
+            fpNative(2, fpStop)
+            if fpReplace(start, finish, before, true) {
+                vectorDepth = 0
+                recordExtraOptimization(EXTRA_CHECKED_SUM | EXTRA_ADJACENT_SUM)
+            }
+        }
+        return
+    }
+    let groups = (fpStop - fpFirst) / 2
+    let width = fpExact ? 4 : groups % 2 == 0 ? 2 : 1
+    let end = fpFirst + groups * 2
+    let p = allocate(INT)
+    let parity = allocate(VECTOR_LOCAL)
+    fpBase[0].reg = p
+    localGet(fpEdgePrior)
+    intLiteral(fpEdgeBound)
+    put(0x49)
+    beginIf(0, VOID)
+    intLiteral(fpFirst * 8)
+    localSet(p)
+    if fpExact {
+        fpExactBegin()
+    } else if fpWhen != 0 {
+        vectorConstant(0)
+        localSet(parity)
+    }
+    for i in 1..=fpTerms {
+        fpTerm[i].reg = allocate(VECTOR_LOCAL)
+        if fpTerm[i].fixed {
+            fpWasmTerm(i, 0)
+        } else if fpTerm[i].op == FP_PRIOR {
+            fpTerm[i].base = allocate(VECTOR_LOCAL)
+            localGet(fpEdgePrior)
+            intLiteral(3)
+            put(0x74)
+            simdOp(10)
+            put(3)
+            unsigned(column[fpTerm[i].x].offset)
+            localSet(fpTerm[i].base)
+        }
+    }
+    put(3)
+    put(0x40)
+    fpExactGroup()
+    for j in 0..width {
+        fpEdgePart(16 * j, parity)
+    }
+    if fpExact {
+        fpExactExit(2 * width)
+    }
+    lagAdvance(p, 16 * width, true)
+    intLiteral(end * 8)
+    put(0x47)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if fpExact {
+        fpExactCheck()
+    } else if fpWhen != 0 {
+        intLiteral(fpEdgeConstant)
+        localGet(fpEdgeSlot)
+        wasmBinary(fpEdgeOp, INT)
+        localGet(fpEdgeSlot)
+        for j in 0..2 {
+            localGet(parity)
+            simdOp(27)
+            put(2 * j)
+        }
+        put(0x73)
+        put(0x1b)
+        localSet(fpEdgeSlot)
+    }
+    if fpExact {
+        localGet(fpIndex)
+        intLiteral(fpFirst)
+        put(0x47)
+        beginIf(0, VOID)
+        localGet(fpIndex)
+        intLiteral(1)
+        put(0x6b)
+        localSet(fpEdgePrior)
+        endIf()
+        endIf()
+    } else {
+        intLiteral(end - 1)
+        localSet(fpEdgePrior)
+        intLiteral(end)
+        localSet(fpIndex)
+    }
+    endIf()
+    if fpReplace(start, finish, before, true) {
+        vectorDepth = 0
+        recordExtraOptimization(fpWhen == 0 ? EXTRA_ADJACENT_SUM : EXTRA_CROSSING)
+        if fpExact {
+            recordExtraOptimization(EXTRA_CHECKED_SUM)
+        }
+    }
+}
+
+fn fpEdgeCarry() {
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == FP_PRIOR {
+            append(writeText(output, used, "V prior"))
+            decimal(i)
+            append(writeText(output, used, "={0,a"))
+            decimal(fpTerm[i].x)
+            put(91)
+            reg(fpEdgePrior)
+            append(writeText(output, used, "]};\n"))
+        }
+    }
+}
+
+fn fpEdgeNativeValues() {
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == LOAD && !fpTerm[i].fixed {
+            fpNativeTerm(i)
+        }
+    }
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == FP_PRIOR {
+            let at = fpTerm[i].y
+            fpDeclare(i)
+            append(writeText(output, used, "={prior"))
+            decimal(i)
+            append(writeText(output, used, "[1],"))
+            fpReg(at)
+            append(writeText(output, used, "[0]};prior"))
+            decimal(i)
+            put(61)
+            fpReg(at)
+            append(writeText(output, used, ";\n"))
+        } else if fpTerm[i].op != LOAD && !fpTerm[i].fixed {
+            fpNativeTerm(i)
+        }
+    }
+}
