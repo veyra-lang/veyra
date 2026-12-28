@@ -60,9 +60,12 @@ Fixed buffers and fields have known storage costs. A `field` stores records in p
 
 A [big integer](../examples/factorial.vey) has a decimal digit budget. Use a suffix `n` to keep a large integer literal exact, including digits beyond machine precision. `./build/veyra run examples/factorial.vey 25 --show product` prints the full number.
 
-## Function-local scratch buffers
+## Local arrays and persistent arrays
 
-A `scratch` buffer is a **local array**. Its length is fixed. Every call starts with zeroes, or `false` for a Boolean array.
+Use `buffer` for either array. **Where you declare it controls how long its values last.**
+
+- Outside a function, the values belong to the program instance and survive the next call.
+- Inside a function, the array is local. Each call starts from the given values, or from zero if no values were supplied.
 
 Suppose a game gives you one point for each different target you hit in a round. You hit target 2 three times. It earns one point.
 
@@ -71,7 +74,7 @@ Suppose a game gives you one point for each different target you hit in a round.
 buffer shots = [2, 0, 2, 1, 2, 0]
 
 pub fn main() -> int {
-    scratch hit: bool[4]
+    buffer hit: bool[4]
     var score = 0
     for i in 0..shots.len {
         let target = shots[i]
@@ -96,13 +99,13 @@ Read `hit[2]` as “Have I already hit target 2 in this round?” A check mark m
 | 2 again | ✓ | ✓ | ✓ | · | 3 |
 | 0 again | ✓ | ✓ | ✓ | · | 3 |
 
-The function returns **3**. Run it again with the same shots and you get **3** again. If you made `hit` a regular module-level `buffer` and left those marks in place, the second round would score **0**.
+The function returns **3**. Run it again with the same shots and you get **3** again. Move the line `buffer hit: bool[4]` above `main` and leave the marks in place. The second round now scores **0**.
 
 | What the game needs | What to use |
 | --- | --- |
 | The list of shots, available after the function returns | `buffer shots` |
 | One number that changes as you score | `var score` |
-| A private checklist for just this round | `scratch hit` |
+| A private checklist for just this round | `buffer hit` inside `main` |
 
 Try [the full example](../examples/targets.vey). Change the last `0` to `3`. All four targets now score. Restore the original list before running the tests.
 
@@ -131,21 +134,21 @@ The first two arrays share a slot. The temporary reservation is **16,384 + 64 = 
 ./build/veyra test examples/scratch.vey
 ```
 
-The run counts 906 occupied cells and 11 repeated hits. It combines the two counts as `906 * 1000 + 11`, returning `906011`. Inspection gives `footprint.payload = 16` bytes and `footprint.scratch = 16448` bytes. The scratch field is absent if a build has no temporary arrays. Alignment and unused page tails are counted separately.
+The run counts 906 occupied cells and 11 repeated hits. It combines the two counts as `906 * 1000 + 11`, returning `906011`. Inspection gives `footprint.payload = 16` bytes and `footprint.scratch = 16448` bytes. The report calls this reusable space `scratch`. It omits the field if a build uses no temporary arrays. Alignment and unused page tails are counted separately.
 
 ### Lifetime rules
 
-- Declare local arrays at the start of a function or test, before executable statements. Give each a positive constant length. The array starts clear even after an earlier call returned early or trapped.
+- Declare local arrays at the start of a function or test, before executable statements. Give each a positive constant length. A call always starts with the declared initial state, even after an earlier call returned early or trapped.
 - A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. You can return one element. You cannot return the buffer or borrow it from another function.
-- `byte`, `int`, `bool`, `real` and `double` are supported. Initializers and runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
+- `byte`, `int`, `bool`, `real` and `double` are supported. For example, `buffer hit = [false; 4]` works in either position. Lists of literal values, explicit element types and repeated constants follow the same rules in both scopes. Runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
 - The compiler builds a conservative call graph, including helpers and pipelines. A direct or indirect cycle that can re-enter an owner is rejected. Recursion without an owned temporary is permitted. A helper called through that recursion still reserves its own space alongside its active callers.
 - The compiler keeps distinct storage for byte, integer/Boolean, real and double elements. For each family it reserves the longest simultaneously active chain, including the owner’s local buffers. The temporary figure sums these family peaks. It can exceed the largest sum along one mixed-type path. This preserves typed native access without unsafe pointer casts.
 - Each slab begins at a 16-byte boundary. Alignment, permanent storage, scratch and the declared upper bounds of growing data must fit `--max-bytes`. The program performs no heap allocation to enter a scratch scope.
-- With metering enabled, entry still costs one unit. Clearing a temporary costs an additional unit per element. A buffer with insufficient fuel fails before its zero-fill. Prior user writes elsewhere are not rolled back.
-- Ordinary test builds validate scratch scopes and initialize them per generated sample. Unpublished test bodies add no storage to a release module. Kernel and flow bodies cannot declare scratch. Give parallel workers disjoint rows of a fixed column.
+- With metering enabled, entry still costs one unit. Initializing a temporary costs one extra unit per element. An insufficient budget stops the call before that array is written. Prior user writes elsewhere are not rolled back.
+- Ordinary test builds validate scratch scopes and initialize them per generated sample. Unpublished test bodies add no storage to a release module. Kernel and flow bodies cannot declare local arrays. Give parallel workers disjoint rows of a fixed column.
 - The same compiled Wasm module may be instantiated multiple times. Give each concurrent native caller its own library state. Serialize access to any one instance, including host callbacks. The standalone C module has a single state.
 
-The generated scratch slots have no public buffer entry. A host with raw access to Wasm linear memory can still inspect or corrupt the bytes. A scratch declaration guarantees initialization for language-level use. It does not cryptographically erase memory on exit or provide a security boundary against a hostile host.
+A local name can shadow an ordinary module buffer. The original module value is still visible outside the function. Duplicate declarations in the same scope are rejected. Local slots do not appear in the public buffer list. A host with raw access to Wasm linear memory can still inspect or corrupt the bytes. A local buffer guarantees initialization for language-level use. It does not cryptographically erase memory on exit or provide a security boundary against a hostile host.
 
 ### Diagnostics
 
@@ -156,7 +159,7 @@ The generated scratch slots have no public buffer entry. A host with raw access 
 | `V2612` | Use fixed, disjoint rows for a kernel, or own the temporary in an ordinary serial function. |
 | `V2613` | Supply a positive compile-time count that fits the supported address range. |
 | `V2614` | Use a named call whose lifetime the compiler can establish. |
-| `V2616` | Specify the scalar storage type and omit an initializer. |
+| `V2616` | Replace the older `scratch` spelling with `buffer` to use an initializer. |
 | `V8013` | Reduce the simultaneous footprint or increase the declared storage budget. |
 
 ## Data-parallel code

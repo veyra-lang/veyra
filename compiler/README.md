@@ -2,6 +2,8 @@
 
 [Veyra source files](engine/) parse programs, resolve names, check types and generate WebAssembly, C11 and WebGPU shaders. A [POSIX driver](driver.c) or [Windows driver](win32.c) handles files and starts local tools. The compiler builds from this repository alone. Browser hosts and project integrations live in [Veyra Labs](https://github.com/veyra-lang/labs).
 
+[Follow one expression through the compiler](../docs/compiler.md) or inspect the [bootstrap provenance](boot/README.md).
+
 ## Build from a checkout
 
 From the repository root, use Make and a C11 toolchain with the system math library. On macOS or Linux, start with these commands.

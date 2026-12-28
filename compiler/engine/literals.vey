@@ -1,6 +1,5 @@
-// An initializer belongs to the storage declaration. Its data is placed
-// before the first call, including calls made by an embedding application.
-// There is no constructor to call and no hidden work on each game tick.
+// Module data is set up once. A function-local array uses the same
+// type and literal parser, but materializes its values on each call.
 const INIT_TYPE = 2601
 const INIT_WIDTH = 2602
 const INIT_EMPTY = 2603
@@ -64,10 +63,14 @@ fn initElement(ty: int, packed: bool) -> double {
     return packed ? double(int(value) & 255) : value
 }
 
-fn newBuffer(key: int) {
+fn newBuffer(key: int, privateArray: bool = false, legacy: bool = false) {
     var ty = INTEGER
     var count = 0
     var packed = false
+    if legacy && peek() != 58 {
+        explainAt(SCRATCH_FORMAT, key, SCRATCH_FORMAT)
+        return
+    }
     if eat(58) {
         let i = tok[cursor].start
         packed = tok[cursor].end - i == 4 && textAt(source, i, "byte")
@@ -80,7 +83,18 @@ fn newBuffer(key: int) {
         if eat(91) {
             if peek() != 93 {
                 count = int(tree[constantValue(INT)].value)
+                if privateArray && (failure == UNKNOWN || failure == CONSTANT || failure == TYPE ||
+                        failure == NUMBER) {
+                    resetIssue()
+                    failure = 0
+                    explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
+                    return
+                }
                 if count <= 0 {
+                    if privateArray {
+                        explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
+                        return
+                    }
                     failAt(BOUNDS, key)
                     return
                 }
@@ -89,6 +103,12 @@ fn newBuffer(key: int) {
         }
     }
     var id = 0
+    var pattern = -1
+    var repeatValue = false
+    if legacy && peek() == 61 {
+        explainAt(SCRATCH_FORMAT, key, SCRATCH_FORMAT)
+        return
+    }
     if eat(61) {
         need(91)
         if peek() == 93 {
@@ -137,7 +157,10 @@ fn newBuffer(key: int) {
             return
         }
         count = filled
-        if !zero {
+        if !zero && privateArray {
+            pattern = start
+            repeatValue = copies
+        } else if !zero {
             if presets >= COLUMN_LIMIT {
                 failAt(LIMIT, key)
                 return
@@ -153,10 +176,18 @@ fn newBuffer(key: int) {
         }
     }
     if count <= 0 {
+        if privateArray {
+            explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
+            return
+        }
         failAt(INIT_EMPTY, key)
         return
     }
     if failure != 0 {
+        return
+    }
+    if privateArray {
+        scratchColumn(key, ty, count, packed, pattern, repeatValue)
         return
     }
     let s = bind(key, BUFFER, ty, columns, false)
@@ -188,30 +219,34 @@ fn cElements(p: int) {
     put(125)
 }
 
+fn cRestorePreset(p: int, onlyFills: bool) {
+    let col = preset[p].col
+    if isBigFill(p) {
+        append(writeText(output, used, "for(I idx=0;idx<"))
+        decimal(column[col].count)
+        append(writeText(output, used, ";++idx)a"))
+        decimal(col)
+        append(writeText(output, used, "[idx]="))
+        cLiteral(column[col].ty, presetValue[preset[p].first])
+        append(writeText(output, used, ";\n"))
+    } else if !onlyFills {
+        append(writeText(output, used, "{static const "))
+        if column[col].shift == 0 {
+            append(writeText(output, used, "uint8_t"))
+        } else {
+            cType(column[col].ty)
+        }
+        append(writeText(output, used, " elements[]="))
+        cElements(p)
+        append(writeText(output, used, ";memcpy(a"))
+        decimal(col)
+        append(writeText(output, used, ",elements,sizeof elements);}\n"))
+    }
+}
+
 fn cPresetReset(onlyFills: bool) {
     for p in 0..presets {
-        let col = preset[p].col
-        if isBigFill(p) {
-            append(writeText(output, used, "for(I idx=0;idx<"))
-            decimal(column[col].count)
-            append(writeText(output, used, ";++idx)a"))
-            decimal(col)
-            append(writeText(output, used, "[idx]="))
-            cLiteral(column[col].ty, presetValue[preset[p].first])
-            append(writeText(output, used, ";\n"))
-        } else if !onlyFills {
-            append(writeText(output, used, "{static const "))
-            if column[col].shift == 0 {
-                append(writeText(output, used, "uint8_t"))
-            } else {
-                cType(column[col].ty)
-            }
-            append(writeText(output, used, " elements[]="))
-            cElements(p)
-            append(writeText(output, used, ";memcpy(a"))
-            decimal(col)
-            append(writeText(output, used, ",elements,sizeof elements);}\n"))
-        }
+        cRestorePreset(p, onlyFills)
     }
 }
 
@@ -261,6 +296,38 @@ fn presetData() {
 
 // Store one value and double the written prefix. A million equal values
 // add logarithmic code, with no million-element data section.
+fn wasmRepeatPreset(p: int) {
+    let col = preset[p].col
+    let base = column[col].offset
+    let n = column[col].count << column[col].shift
+    let ty = column[col].ty
+    let value = presetValue[preset[p].first]
+    intLiteral(base)
+    wasmLiteral(ty, value)
+    if column[col].shift == 0 {
+        intLiteral(n)
+        put(0xfc)
+        put(11)
+        put(0)
+        return
+    }
+    put(ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+    put(column[col].shift)
+    put(0)
+    var done = 1 << column[col].shift
+    while done < n {
+        let len = min(done, n - done)
+        intLiteral(base + done)
+        intLiteral(base)
+        intLiteral(len)
+        put(0xfc)
+        put(10)
+        put(0)
+        put(0)
+        done += len
+    }
+}
+
 fn presetStart() {
     if presetFills == 0 {
         return
@@ -271,35 +338,7 @@ fn presetStart() {
         if !isBigFill(p) {
             continue
         }
-        let col = preset[p].col
-        let base = column[col].offset
-        let n = column[col].count << column[col].shift
-        let ty = column[col].ty
-        let value = presetValue[preset[p].first]
-        intLiteral(base)
-        wasmLiteral(ty, value)
-        if column[col].shift == 0 {
-            intLiteral(n)
-            put(0xfc)
-            put(11)
-            put(0)
-            continue
-        }
-        put(ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
-        put(column[col].shift)
-        put(0)
-        var done = 1 << column[col].shift
-        while done < n {
-            let len = min(done, n - done)
-            intLiteral(base + done)
-            intLiteral(base)
-            intLiteral(len)
-            put(0xfc)
-            put(10)
-            put(0)
-            put(0)
-            done += len
-        }
+        wasmRepeatPreset(p)
     }
     put(11)
     patch(mark)

@@ -21,9 +21,16 @@ buffer scratchSize: int[4]
 buffer scratchOffset: int[4]
 buffer scratchOrigin: int[4]
 
-// Contextual. Existing uses such as 'let scratch = 7' remain ordinary names.
+// Placement gives buffer its lifetime. The previous contextual spelling
+// remains readable, including programs with 'let scratch = 7'.
 fn scratchTag(t: int) -> bool {
-    if t + 1 >= total || tok[t].kind != WORD || tok[t + 1].kind != WORD {
+    if t + 1 >= total || tok[t + 1].kind != WORD {
+        return false
+    }
+    if tok[t].kind == BUFFER {
+        return true
+    }
+    if tok[t].kind != WORD {
         return false
     }
     let i = tok[t].start
@@ -49,41 +56,17 @@ fn scratchType(col: int) -> int {
 fn scratchShift(family: int) -> int = family == 0 ? 0 : family == 3 ? 3 : 2
 
 fn scratchDeclaration() {
+    let legacy = peek() == WORD
     cursor += 1
     let key = name()
     if scratchLimit == COLUMN_LIMIT {
         failAt(LIMIT, key)
         return
     }
-    if !eat(58) {
-        explainAt(SCRATCH_FORMAT, key, SCRATCH_FORMAT)
-        return
-    }
-    let p = tok[cursor].start
-    let packed = tok[cursor].end - p == 4 && textAt(source, p, "byte")
-    let ty = packed ? INT : scalar(false)
-    if packed {
-        cursor += 1
-    }
-    if !eat(91) || peek() == 93 {
-        explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
-        return
-    }
-    let count = int(tree[constantValue(INT)].value)
-    if failure == UNKNOWN || failure == CONSTANT || failure == TYPE || failure == NUMBER {
-        resetIssue()
-        failure = 0
-        explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
-        return
-    }
-    need(93)
-    if failure != 0 {
-        return
-    }
-    if peek() == 61 {
-        explainAt(SCRATCH_FORMAT, key, SCRATCH_FORMAT)
-        return
-    }
+    newBuffer(key, true, legacy)
+}
+
+fn scratchColumn(key: int, ty: int, count: int, packed: bool, first: int, copies: bool) {
     let shift = packed ? 0 : ty == DOUBLE ? 3 : 2
     if count <= 0 || count > (2147418112 >> shift) {
         explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
@@ -96,10 +79,13 @@ fn scratchDeclaration() {
     column[col].count = count
     column[col].shift = shift
     column[col].offset = 0
-    // Persistent initializers are positive IDs. Private descriptors have
-    // no initializer. A negative value retains the end token without
-    // reserving another column-sized buffer in the compiler's own state.
+    // Public initializers occupy the front of the preset table. Local
+    // descriptors start at columns, strictly after the last public entry.
+    // A negative init records where the declaring statement ends.
     column[col].init = -cursor
+    preset[col].col = col
+    preset[col].first = first
+    preset[col].copies = copies
     column[col].cols = 0
     column[col].flex = 0
     shaderOwner[col] = 0
@@ -326,6 +312,46 @@ fn scratchFind(key: int, start: int, stop: int) -> int {
     return a < stop && column[a].key == key ? a : -1
 }
 
+// Materialize literals on every entry. Large repeated values use a single
+// typed store and a doubling copy in Wasm, or one counted native loop.
+fn scratchInit(col: int) {
+    let first = preset[col].first
+    let shift = column[col].shift
+    let ty = column[col].ty
+    if first < 0 {
+        let bytes = column[col].count << shift
+        if nativeCode {
+            append(writeText(output, used, "memset(a"))
+            decimal(col)
+            append(writeText(output, used, ",0,"))
+            decimal(bytes)
+            append(writeText(output, used, ");\n"))
+        } else {
+            intLiteral(column[col].offset)
+            intLiteral(0)
+            intLiteral(bytes)
+            put(0xfc)
+            put(11)
+            put(0)
+        }
+    } else if nativeCode {
+        cRestorePreset(col, false)
+    } else if preset[col].copies {
+        wasmRepeatPreset(col)
+    } else {
+        for i in 0..column[col].count {
+            if failure != 0 {
+                return
+            }
+            intLiteral(column[col].offset + (i << shift))
+            wasmLiteral(ty, presetValue[first + i])
+            put(shift == 0 ? 0x3a : ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+            put(shift)
+            put(0)
+        }
+    }
+}
+
 fn scratchEnter() {
     let start = scratchHead(cursor)
     if !scratchTag(start) {
@@ -358,21 +384,7 @@ fn scratchEnter() {
             writeLocal(amount, emitLiteral(INT, double(column[col].count)))
             debitRange(key, amount)
         }
-        let bytes = column[col].count << column[col].shift
-        if nativeCode {
-            append(writeText(output, used, "memset(a"))
-            decimal(col)
-            append(writeText(output, used, ",0,"))
-            decimal(bytes)
-            append(writeText(output, used, ");\n"))
-        } else {
-            intLiteral(column[col].offset)
-            intLiteral(0)
-            intLiteral(bytes)
-            put(0xfc)
-            put(11)
-            put(0)
-        }
+        scratchInit(col)
         if traceActive {
             traceStep(key, LET)
         }

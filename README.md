@@ -2,9 +2,9 @@
 
 **Veyra is a high-performance, AI-native language for games, simulations, local machine learning and data processing.** Write a typed program once. Build a native executable, a C library or a WebAssembly module. Eligible parallel kernels also produce WebGPU shaders.
 
-[Learn the language](docs/language.md) · [Compiler](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
+[Learn the language](docs/language.md) · [How the compiler works](docs/compiler.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
 
-The [compiler is written in Veyra](compiler/engine/). It runs on its own and builds itself. Make and a C11 toolchain are enough to get started.
+The [compiler core](compiler/engine/) is written in Veyra. It generates WebAssembly directly and emits C11 for native builds. The [command-line driver](compiler/driver.c) and parts of the runtime use C. A [generated C11 snapshot](compiler/boot/) lets you build the compiler with Make and a C toolchain, then rebuild it from its own source.
 
 ## Try it
 

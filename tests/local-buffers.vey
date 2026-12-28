@@ -1,0 +1,55 @@
+buffer shared = [6, 8, 10]
+buffer visits: int[2]
+big credits[40] = 100000000000000001n
+
+fn perCall(n: int) -> int {
+    buffer slots = [false; 6]
+    buffer weights = [5, -2, 9]
+    buffer packed: byte[] = [255, 0, 257]
+    buffer stamina = [1.5; 99]
+    buffer offsets: double[4] = [-.25f64; 4]
+    buffer shadow: int[2]
+    let base = weights[0] + packed[2] + int(stamina[98] * 2.0) + int(offsets[3] * 4.0f64)
+    let result = slots[0] ? -1 : base + shadow[1]
+    slots[0] = true
+    weights[0] = n
+    packed[2] = n
+    stamina[98] = real(n)
+    offsets[3] = double(n)
+    shadow[1] = n
+    return result
+}
+
+fn other() -> int {
+    buffer shared = [2, 4]
+    return shared[0]
+}
+
+pub fn main() -> int {
+    buffer first = [42; 4]
+    visits[0] += 1
+    let x = perCall(55)
+    let y = perCall(11)
+    return x + y + first[1] + shared[0] + other()
+}
+
+test "three kinds of local initializer are fresh on each call" {
+    assert main() == 66
+    assert main() == 66
+    assert visits[0] == 2
+    assert shared[0] == 6
+}
+
+test "old and new local declarations can mix" {
+    buffer sampleCount = [4, 5]
+    scratch spare: int[sampleCount.len]
+    buffer costs: int[spare.len] = [3; 2]
+    assert spare[0] == 0
+    assert sampleCount[0] + costs[1] == 7
+}
+
+test "every generated sample gets fresh local literals" for k in samples(32, seed: 56) {
+    buffer table = [7; 43]
+    assert table[42] == 7
+    table[42] = k
+}

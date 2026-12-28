@@ -1,0 +1,91 @@
+# How Veyra reads a program
+
+Try following this function from source text to a running program.
+
+```veyra
+pub fn score(hp: int, armor: int) -> int {
+    return hp + armor * 2
+}
+
+test "armor counts twice" {
+    assert score(7, 3) == 13
+}
+```
+
+Save the listing as `score.vey` and run `./build/veyra test score.vey`. The compiler source is in [compiler/engine](../compiler/engine/). The [driver](../compiler/driver.c) reads your files, sets options and calls `vx_compile`. The browser calls the same entry in a WebAssembly build.
+
+## Read the expression
+
+1. [Scan](../compiler/engine/scan.vey). `scanFrom` reads the UTF-8 bytes and finds six tokens in the return statement. They are `return`, `hp`, `+`, `armor`, `*` and `2`. A token records its kind and its byte range. Identifiers also get a lookup hash. Comments are skipped, with line breaks retained for the return rule.
+2. [Collect declarations](../compiler/engine/declarations.vey). `signature` remembers that `score` takes two integers and returns an integer. `skipBody` saves the body range. This allows functions to call others declared later in the file.
+3. [Read the body](../compiler/engine/statements.vey). `functionBody` binds the two parameters. `statement` recognizes `return` and asks for an integer expression. [Name lookup](../compiler/engine/symbols.vey) checks the source spelling, so a hash collision cannot turn one identifier into another.
+4. [Group the operators](../compiler/engine/expressions.vey). `expression` reads an operand and then consumes operators by binding strength. The rank for `*` is 11, above the 10 for `+`. The result is `hp + (armor * 2)`. Parentheses in `(hp + armor) * 2` instead make the answer 20.
+5. [Check the result](../compiler/engine/types.vey). `validate` rejects a type mismatch and records the result type on the expression. [Instruction generation](../compiler/engine/lower.vey) uses the checked tree. A native call cannot quietly change the order of effects in a source expression.
+
+The compiler uses recursive descent for statements and precedence climbing for expressions. The [expression storage](../compiler/engine/expressions.vey) is reused across statements. Most of the program does not need to be held as one object tree. The entire token list is retained during a build. See [the main pass order](../compiler/engine/main.vey) and [the actual capacities](../compiler/engine/arena.vey).
+
+## Where the compiler itself comes from
+
+A first checkout needs a C11 toolchain, Make and the system math library.
+
+```text
+compiler/boot/seed.c + stage.c    -- system C compiler --> seed
+compiler/engine/*.vey + library  -- prepare ----------> compiler.vey
+compiler.vey                     -- seed -------------> stage1.c
+stage1.c + stage.c               -- system C compiler --> stage1
+compiler.vey                     -- stage1 -----------> veyra.c and veyra.wasm
+veyra.c + driver.c               -- system C compiler --> veyra
+compiler.vey                     -- veyra ------------> rebuilt.c and rebuilt.wasm
+```
+
+The [seed](../compiler/boot/README.md) is a saved translation of an earlier compiler. That version already knows how to read a scanner written in Veyra. The [source assembler](../compiler/boot/prepare.c) includes `scan.vey` as the third module in the [ordered list](../compiler/engine/order). It joins files and embeds library text. The seed then parses the combined source.
+
+Run [`make verify`](../Makefile) to compare the last two pairs of C and WebAssembly outputs byte for byte. The check concerns those generated files. It does not assert identical executable metadata across operating systems.
+
+### Why there are so many names in seed.c
+
+The generated C file is for the system compiler. Make changes to the Veyra source. The generated names follow the compiler’s numbering.
+
+| Prefix | Example | What it holds | Runtime cost |
+| --- | --- | --- | --- |
+| `a` | `a0` | An array of source bytes or one column of a field | The array reserves storage. The operating system may load pages as they are touched. |
+| `g` | `g0` | Mutable state such as the first error code | Storage in the compiler instance |
+| `f` | `f0` | An internal function | The C optimizer can inline or discard it. |
+| `v` | `v0` | A parameter, a local or a temporary result | The C optimizer can merge values, keep them in registers or use stack space. |
+
+The buffers belong to the compiler. A standalone game built ahead of time includes the game’s buffers. An application that also compiles user code, such as a playground, must separately budget for its compiler instance.
+
+To inspect your own expression, use the commands below. Look for `vx_score` in `build/score.s`. Exact instructions depend on the target and toolchain.
+
+```sh
+./build/veyra build score.vey --module-c -o build/score.c
+cc -std=c11 -O2 -ffp-contract=off -S build/score.c -o build/score.s
+./build/veyra build score.vey --strip -o build/score.wasm
+```
+
+## Design choices
+
+| Question | Current decision | Cost to check | How to check it |
+| --- | --- | --- | --- |
+| How can a function call a later one? | Record signatures and token ranges first | Braced functions must be traversed to find their end | Time the declarations phase on many small functions and large bodies. |
+| How much space does parsing use? | Reuse indexed arrays for the compiler’s tokens and expressions | A small source still needs an instance. A very large one can exceed a limit. | Inspect the [workspace regression tests](../tests/host/workspace.py) and the memory of the compiler separately from the result. |
+| What does a local array cost? | Determine its lifetime from its scope. Reuse disjoint call storage. | Initialization costs work on every entry. Recursive owners and shared parallel access are restricted. | Inspect [the arena example](../examples/scratch.vey) and run [the local array tests](../tests/local-buffers.vey). |
+| How fast is a browser edit? | Emit Wasm bytes directly. Keep the compiler alive in the worker. | Module validation, host data transfer and drawing still cost time. | Measure opening a fresh session separately from edits in the running session. |
+| How fast is a native build? | Generate C11 and reuse the platform toolchain. | A cold build must run an external compiler and linker. | Time the entire build and C generation independently. Repeat with and without a populated object cache. |
+| What does the editor parse? | The compiler supplies build diagnostics. [Labs](https://github.com/veyra-lang/labs) maintains an additional syntax index for formatting, jumps and hints. | Two implementations can disagree on partial input. | Test valid, incomplete and malformed programs, including Unicode ranges and comments. |
+
+## Measure stages
+
+On a POSIX host with Python 3.10 or later and a C11 compiler, run these commands from the repository root.
+
+```sh
+make verify
+python3 tests/host/stages.py --output build/phases.json
+python3 tests/host/stages.py --emit-c --source examples/targets.vey --output build/native-emission.json
+```
+
+The [profiler](../tests/host/stages.py) creates a disposable compiler with five timestamp calls and separately builds an uninstrumented control. The [timer](../tests/host/stages.c) checks the output of **every** invocation against the normal compiler. The timer excludes input copying, process startup, file access, and checking the output. Each process runs two warm-up batches and records every timed batch. Results report medians, in microseconds on the terminal and nanoseconds in JSON.
+
+`scan` is the first pass through the supplied bytes. `declarations` includes any work to expand language features such as worlds and networks. `plan` covers memory planning, trial checks and other preparation. `bodies` combines expression parsing, type checking, optimization and emission. It is not a measurement of parsing alone. The total measured by the ordinary compiler is authoritative for this in-process experiment. The instrumented timing has clock overhead, and phase medians need not sum to the median total.
+
+Related implementations include [Go’s expression parser](https://go.dev/src/cmd/compile/internal/syntax/parser.go#L873), [Clang’s binary expression parser](https://clang.llvm.org/doxygen/ParseExpr_8cpp_source.html#l00316) and [Rust’s scanner and syntax tree](https://rustc-dev-guide.rust-lang.org/the-parser.html). Shared parsing techniques do not imply equal build times or equivalent language features.
