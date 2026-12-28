@@ -28,6 +28,11 @@ test "$("$compiler" run examples/hello.vey)" = 385
 test "$("$compiler" run examples/tour/basin.vey)" = 27
 test "$("$compiler" run examples/factorial.vey 25 --show product)" = 15511210043330985984000000
 test "$("$compiler" run examples/ten/quarry.vey)" = 153
+# The test runner keeps checks that may inhibit optimizations. Exercise
+# the optimized player and the native module emitter independently.
+test "$("$compiler" run tests/population.vey)" = 24777
+"$compiler" build tests/population.vey --module-c -o "$1/population.c"
+"${CC:-cc}" -std=c11 -O2 -c "$1/population.c" -o "$1/population.o"
 
 for invalid in tests/reject/*.vey; do
     if "$compiler" check "$invalid" --json > "$1/rejected.json" 2>&1; then

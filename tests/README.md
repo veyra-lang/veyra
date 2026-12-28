@@ -13,6 +13,7 @@ The native host checks use Python 3 and a C/C++ toolchain. The WebAssembly check
 ```sh
 python3 -B tests/host/library.py
 python3 -B tests/host/ten.py
+python3 -B tests/host/population.py
 python3 -B tests/host/optimizer.py --native --atlas
 python3 -B tests/host/flow.py
 python3 -B tests/host/debug.py

@@ -1,0 +1,88 @@
+// The generated native vector prefix is outside the individual loop body.
+// Only a cursor declared before the loop may be read or written there.
+buffer words: int[167]
+
+pub fn scoped() -> int {
+    var count = 0
+    for i in 7..167 {
+        var rest = words[i]
+        while rest != 0 {
+            rest = rest & (rest - 1)
+            count += 1
+        }
+    }
+    return count
+}
+
+pub fn tailed() -> int {
+    var count = 0
+    for i in 1..134 {
+        var rest = words[i]
+        while rest != 0 {
+            count += 1
+            rest &= rest - 1
+        }
+    }
+    return count
+}
+
+pub fn hiddenReset() -> int {
+    var count = 0
+    for i in 7..167 {
+        var rest = words[i]
+        count += popcnt(rest)
+        rest = 11
+    }
+    return count
+}
+
+pub fn persistent() -> int {
+    var rest = 17
+    var count = 0
+    for i in 7..167 {
+        rest = words[i]
+        while rest != 0 {
+            count += 1
+            rest &= rest - 1
+        }
+    }
+    return count + rest
+}
+
+pub fn resetAfterCount() -> int {
+    var rest = 17
+    var count = 0
+    for i in 7..167 {
+        rest = words[i]
+        count += popcnt(rest)
+        rest = 41
+    }
+    return count + rest
+}
+
+pub fn main() -> int {
+    words.fill(-1)
+    return scoped() + tailed() + persistent() + resetAfterCount() + hiddenReset()
+}
+
+test "partial groups, full groups and live cursors" {
+    words.fill(-1)
+    assert scoped() == 5120
+    assert tailed() == 4256
+    assert persistent() == 5120
+    assert resetAfterCount() == 5161
+    assert hiddenReset() == 5120
+    assert main() == 24777
+
+    words.fill(0)
+    words[0] = -1
+    words[1] = -1
+    words[133] = 3
+    words[134] = 7
+    words[166] = 1
+    assert scoped() == 6
+    assert tailed() == 34
+    assert persistent() == 6
+    assert resetAfterCount() == 47
+    assert hiddenReset() == 6
+}

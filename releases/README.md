@@ -4,6 +4,7 @@ Use the [release page](https://github.com/veyra-lang/veyra/releases) for publish
 
 | Version | Source | Test records | Notes |
 | --- | --- | --- | --- |
+| 0.2.1 | [Population count fix](../tests/population.vey) | [Differential test](../tests/host/population.py) | [Migration notes](0.2.1.md) |
 | 0.2.0 | [a73450a](https://github.com/veyra-lang/veyra/tree/a73450a17450f9e143b6db9f9a0417e432e7f178) | [Six targets](native/0.2.0/verification.json) · [timings](native/0.2.0/timings.json) | [Changes and limits](0.2.0.md) |
 
 ## Upgrade a project

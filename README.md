@@ -2,13 +2,13 @@
 
 **Veyra is a high-performance, AI-native language for games, simulations, local machine learning and data processing.** Write a typed program once. Build a native executable, a C library or a WebAssembly module. Eligible parallel kernels also produce WebGPU shaders.
 
-[Releases](releases/) · [Learn the language](docs/language.md) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
+[Releases](releases/) · [Learn the language](docs/language.md) · [Game engine](https://github.com/veyra-lang/engine) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
 
 The [compiler core](compiler/engine/) is written in Veyra. It generates WebAssembly directly and emits C11 for native builds. The [command-line driver](compiler/driver.c) and parts of the runtime use C. A [generated C11 snapshot](compiler/boot/) lets you build the compiler with Make and a C toolchain, then rebuild it from its own source.
 
 ## Try it
 
-For a prebuilt command, choose a [compiler archive](https://github.com/veyra-lang/veyra/releases) for your operating system and CPU. The [release notes](releases/0.2.0.md) include a first build and the exact platform checks.
+For a prebuilt command, choose a [compiler archive](https://github.com/veyra-lang/veyra/releases) for your operating system and CPU. The [release guide](releases/) covers installation and the platform checks. If 0.2.0 fails to build a population count on ARM64, use the [0.2.1 fix](releases/0.2.1.md).
 
 To build from source on Linux or macOS, run these commands from a terminal. On Windows, use the [LLVM-MinGW instructions](compiler/README.md#windows).
 
@@ -71,12 +71,26 @@ See the [architecture comparison and raw measurements](docs/architecture.md) for
 
 [Train a flight controller](examples/ten/flight.vey) on a recorded trajectory, run [causal attention](examples/attention.vey) or inspect the [quantized decoder](examples/ledger/transformer.vey). To work on one function with a coding assistant, run `./build/veyra focus examples/ten/flight.vey main`. It produces a bounded task with relevant definitions and a revision identifier. [Check a proposed edit](docs/agents.md) locally before accepting it.
 
+## For a game project
+
+[Open a recorded game](https://veyra-lang.github.io/engine/studio/start.html#orchard). The inputs are stored independently of the display frame rate. Try moving the jump by one tick or giving the next pickup a different value. In a terminal agent, [select an observation](https://github.com/veyra-lang/engine/blob/main/manual/agents.md) and replay the edit against the same inputs.
+
+| Task | Veyra | Another approach | Check first |
+| --- | --- | --- | --- |
+| Bootstrap a compiler | A generated C11 snapshot rebuilds the [Veyra implementation](compiler/engine/). | [Rust](https://rustc-dev-guide.rust-lang.org/building/bootstrapping/what-bootstrapping-does.html) starts with a previous compiler. | Toolchain versions and reproducibility on the build host |
+| Update many objects | A [field and kernel](examples/flow.vey) describe independent rows and their data. | [Bevy](https://bevy.org/learn/quick-start/getting-started/ecs/) groups entities through components and systems. | Layout, scheduling and the final incomplete group |
+| Test a level change | A recording and a [fixed input sweep](https://github.com/veyra-lang/engine/blob/main/manual/playtesting.md) identify when a jump works. | [Clay](https://clayengine.com/) offers agent playtesting in a native engine. | Whether the agent can reproduce the specific failed attempt |
+| Ship the same rules | Export WebAssembly or compile C11 for a [platform host](https://github.com/veyra-lang/engine/blob/main/manual/ports.md). | [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/packaging-your-project) builds and stages a complete project. | The target renderer, input devices, SDK and store requirements |
+
+See the [engine comparison](https://veyra-lang.github.io/engine/compare/) for more workflows and [the measured physics examples](https://veyra-lang.github.io/engine/compare/#time) for the cost of the computations alone.
+
 ## Source and community
 
 Run `make sources` to count the Veyra and C implementation directly from this checkout. GitHub's language bar currently omits `.vey` files. The command excludes the generated bootstrap and test fixtures.
 
 - [compiler/engine](compiler/engine/) holds the language implementation, optimizers and code generators. [compiler/boot](compiler/boot/) contains the starting compiler in C. The [native driver](compiler/driver.c) handles files and calls the system toolchain.
 - [library](library/) contains the Veyra sources embedded in the compiler. [tests](tests/) covers language behaviour, errors, interoperability and numerical correctness.
+- [Veyra Engine](https://github.com/veyra-lang/engine) contains the game runtime, renderer, Studio and replay tools. [Edit an island](https://veyra-lang.github.io/engine/) or [inspect a jump](https://veyra-lang.github.io/engine/guide/agents.html#jump-window).
 - [Veyra Labs](https://github.com/veyra-lang/labs) maintains the site, interactive demos, integrations and comparative benchmarks. [Try Veyra in a browser](https://veyra-lang.github.io/veyra/).
 
 This is a pre-1.0 preview. [Contributions](CONTRIBUTING.md), [bug reports](https://github.com/veyra-lang/veyra/issues/new?template=bug.yml) and [language proposals](https://github.com/veyra-lang/veyra/issues/new?template=feature.yml) are welcome.

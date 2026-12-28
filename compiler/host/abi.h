@@ -1,7 +1,7 @@
 #ifndef VEYRA_COMPILER_ABI
 #define VEYRA_COMPILER_ABI
 #include <stdint.h>
-#define VEYRA_VERSION "0.2.0"
+#define VEYRA_VERSION "0.2.1"
 extern uint8_t *vx_source(void);
 extern uint8_t *vx_output(void);
 extern int32_t vx_inputCapacity(void);
