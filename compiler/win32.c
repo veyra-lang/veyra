@@ -16,7 +16,7 @@
 #include "host/abi.h"
 #include "host/messages.h"
 
-enum { INPUT_SIZE = 1048576, OUTPUT_SIZE = 8388608, MAX_UNITS = 256, PATH_CAP = 32768 };
+enum { INPUT_SIZE = 2097152, OUTPUT_SIZE = 8388608, MAX_UNITS = 256, PATH_CAP = 32768 };
 typedef struct {
     const wchar_t *path;
     size_t start;
@@ -185,6 +185,10 @@ static int choose(const wchar_t *name, int limit, int32_t (*apply)(int32_t)) {
 }
 
 int wmain(int argc, wchar_t **argv) {
+    if (vx_inputCapacity() != INPUT_SIZE || vx_outputCapacity() != OUTPUT_SIZE) {
+        fputs("The driver and compiler use different buffer sizes. Rebuild both.\n", stderr);
+        return 2;
+    }
     if (argc == 2 &&
         (!wcscmp(argv[1], L"-h") || !wcscmp(argv[1], L"--help") || !wcscmp(argv[1], L"help")))
         return usage(stdout);

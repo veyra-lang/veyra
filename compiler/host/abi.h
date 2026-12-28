@@ -4,6 +4,9 @@
 #define VEYRA_VERSION "0.2.0"
 extern uint8_t *vx_source(void);
 extern uint8_t *vx_output(void);
+extern int32_t vx_inputCapacity(void);
+extern int32_t vx_outputCapacity(void);
+extern int32_t vx_tokenCapacity(void);
 extern int32_t vx_configure(int32_t level, int32_t budget, int32_t tests);
 extern int32_t vx_tracing(int32_t mode);
 extern int32_t vx_traceUnit(int32_t length, int32_t start);
@@ -19,5 +22,5 @@ extern int32_t vx_headerOffset(void);
 extern int32_t vx_copyManifest(void);
 extern int32_t vx_parallelism(int32_t lanes);
 
-enum { WASM, PROGRAM, MODULE, METADATA, INSPECT, INSPECT_C, LIBRARY };
+enum { WASM, PROGRAM, MODULE, METADATA, INSPECT, INSPECT_C, LIBRARY, DETACHED };
 #endif

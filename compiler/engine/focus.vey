@@ -23,8 +23,9 @@ state afBudget = 0
 state afFinal = 0
 state afChanged = false
 
+// Positive slots point to a declaration token. The declaration itself
+// uses the same slot to store its negative, one-based declaration ID.
 buffer afBinding: int[TOKEN_LIMIT]
-buffer afIndex: int[TOKEN_LIMIT]
 buffer afSeen: int[AF_MAX_DECLARATIONS]
 
 field afPart[AF_MAX_DECLARATIONS] {
@@ -133,9 +134,6 @@ fn afRecord(first: int, after: int) {
     afSeen[i] = -1
     afDeclaration[i].nameMatch = 0
     afDeclaration[i].bodyMatch = 0
-    if role < 2 {
-        afIndex[key] = i + 1
-    }
     if role == 2 {
         afTests += 1
     }
@@ -247,6 +245,11 @@ buffer afCallStart: int[AF_MAX_DECLARATIONS]
 buffer afCallEnd: int[AF_MAX_DECLARATIONS]
 
 fn afEdges() -> int {
+    for i in 0..afCount {
+        if afDeclaration[i].role < 2 {
+            afBinding[afPart[i].key] = -1 - i
+        }
+    }
     var amount = 0
     resetTrialLines()
     for i in 0..afCount {
@@ -267,7 +270,7 @@ fn afEdges() -> int {
             if at < 1 || at > sourceTokens {
                 continue
             }
-            let item = afIndex[at] - 1
+            let item = -afBinding[at] - 1
             if item < 0 || item == i || afSeen[item] == i {
                 continue
             }
@@ -474,10 +477,6 @@ pub fn agentPlan(length: int, primary: int, room: int, mode: int, maximum: int) 
     afWhole = false
     afWitness = -1
     afChanged = false
-    for i in 0..TOKEN_LIMIT {
-        afBinding[i] = 0
-        afIndex[i] = 0
-    }
     tracing(0)
     chooseEntry(0)
     choosePrefix(0)

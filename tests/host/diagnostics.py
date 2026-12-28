@@ -61,11 +61,11 @@ def check(compiler, folder):
             ensure(error["column"] == src.index("push") + 1 and error["length"] == 4, error)
 
     large = folder / "first-large.vey"
-    large.write_bytes(b" " * ((1 << 20) + 1))
+    large.write_bytes(b" " * ((2 << 20) + 1))
     result = invoke(compiler, "check", source, "--with", large, "--json", expected=1)
     problem = json.loads(result.stdout)["diagnostics"][0]
     ensure(problem["code"] == "V8002" and problem["file"] == str(large), problem)
-    ensure(problem["byte"] == 1 << 20, problem)
+    ensure(problem["byte"] == 2 << 20, problem)
 
     program = """list очередь:int[1]
 big счёт[1]=9n

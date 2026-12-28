@@ -18,7 +18,7 @@
 
 #include "host/abi.h"
 
-enum { INPUT_SIZE = 1048576, OUTPUT_SIZE = 8388608, MAX_UNITS = 256 };
+enum { INPUT_SIZE = 2097152, OUTPUT_SIZE = 8388608, MAX_UNITS = 256 };
 typedef struct {
     const char *path;
     size_t start;
@@ -395,6 +395,10 @@ static int looks_like_name(const char *s) {
 #include "host/agent.h"
 
 static int cli(int argc, char **argv) {
+    if (vx_inputCapacity() != INPUT_SIZE || vx_outputCapacity() != OUTPUT_SIZE) {
+        fputs("The driver and compiler use different buffer sizes. Rebuild both.\n", stderr);
+        return 2;
+    }
     if (argc > 1 && (!strcmp(argv[1], "focus") || !strcmp(argv[1], "patch")))
         return agent_cli(argc, argv);
     if (argc == 2 &&

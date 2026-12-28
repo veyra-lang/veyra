@@ -121,7 +121,7 @@ Each `compute[i].range` describes a companion entry for a half-open interval of 
 
 ## Compiler interface
 
-A compiler instance owns all mutable working storage. Do not call one instance concurrently. Copy its output before the next operation. The native seed ABI uses `vx_source()`, `vx_output()` and `vx_` prefixes on function names. The Wasm module exposes its source bytes at offset zero and output at offset `1 << 20`.
+A compiler instance owns all mutable working storage. Do not call one instance concurrently. Copy its output before the next operation. The native seed ABI uses `vx_source()`, `vx_output()` and `vx_` prefixes on function names. The Wasm module exposes its source bytes at offset zero and output at offset `inputCapacity()`. `outputCapacity()` gives the byte limit on the result. `tokenCapacity()` includes sentinel slots. These functions work on the stripped compiler too.
 
 1. Call `configure(level, budget, tests)`. The optimization level is 0 for checked scalar code, 1 for scalar optimizations or 2 for the default speed profile. Zero budget disables metering.
 2. For optional settings, `chooseEntry`, `choosePrefix` and `chooseShow` copy a UTF-8 name from the source buffer. Pass its length in bytes, or zero to clear the setting. `parallelism(1)` restores serial native execution.
@@ -137,6 +137,9 @@ A compiler instance owns all mutable working storage. Do not call one instance c
 | 4 | JSON describing a Wasm build |
 | 5 | JSON describing a native module |
 | 6 | C11 library source followed by its header. `headerOffset()` gives the split byte. |
+| 7 | Stripped Wasm plus an optional detached manifest. Copy the Wasm bytes, then call `copyManifest()` once. |
+
+Target 7 reports the exports and storage of the stripped module. It omits runtime fault flags and row wrappers absent from that file. The compiler retains shader text for the host. A failed compilation invalidates the previous result.
 
 For C targets, copy the code and any header out before calling `copyManifest()`. This optional operation writes the JSON for the completed build into the same output buffer. Read that JSON before another operation. The library version lists exact public symbols and any row-range wrappers. A library reuses the embedded description. For C code without embedded shaders, this request regenerates only the shader bodies needed for the report.
 
@@ -206,9 +209,9 @@ cc -std=c11 -O2 tests/host/unicode.c -o build/check-unicode
 
 | Resource | Bound |
 | --- | ---: |
-| Input including separators and generated helpers | 1 MiB |
+| Input including separators and generated helpers | 2 MiB |
 | Output including optional metadata and header | 8 MiB |
-| Tokens including final marker | 196,606 or fewer |
+| Tokens including final marker | 393,214 or fewer |
 | Functions plus test bodies and generated helpers | 8,192 |
 | Parameters per source function | 128 |
 | Parameter slots across the file | 32,768 |

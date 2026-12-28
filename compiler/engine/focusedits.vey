@@ -1,7 +1,9 @@
 // A revision permits exactly one changed function body followed by optional
 // new tests. The compiler parses the result again and checks the boundary
 // of every old top-level declaration, including those sharing a source line.
-buffer afSaved: byte[SOURCE_LIMIT]
+// The previous compilation has finished. Its output arena is idle through
+// the token scan and edit, until the candidate is submitted for validation.
+// Keep the original in that arena and stop reading it before compile().
 buffer afPrefix: int[24576]
 
 field afHeading[8192] { start: int, end: int }
@@ -90,7 +92,7 @@ fn afSameHeader(n: int) -> bool {
             return false
         }
         for j in 0..size {
-            if afSaved[offset + j] != source[tok[t].start + j] {
+            if output[offset + j] != source[tok[t].start + j] {
                 return false
             }
         }
@@ -154,7 +156,7 @@ fn afPatch(length: int, maximum: int) -> int {
         afHeading[i - first].end = tok[i].end
     }
     for i in 0..length {
-        afSaved[i] = source[i]
+        output[i] = source[i]
     }
     afEnding = 10
     for i in afMain..length {
@@ -199,11 +201,11 @@ fn afPatch(length: int, maximum: int) -> int {
     }
     afWritten = 0
     for i in 0..a {
-        afPut(afSaved[i])
+        afPut(output[i])
     }
     afInsert(left, right, false)
     for i in b..length {
-        afPut(afSaved[i])
+        afPut(output[i])
     }
     if failure != 0 {
         return -failure
@@ -212,7 +214,7 @@ fn afPatch(length: int, maximum: int) -> int {
     afChanged = afDifference != 0
     if !afChanged {
         for i in a..b {
-            if source[i] != afSaved[i] {
+            if source[i] != output[i] {
                 afChanged = true
                 break
             }

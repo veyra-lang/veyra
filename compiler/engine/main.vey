@@ -22,6 +22,7 @@ pub fn configure(level: int, budget: int, tests: bool) -> int {
 // target 4 returns the same metadata as JSON, after checking every body.
 // target 5 describes a native module, including its own optimization choices.
 // target 6 writes a stateful C library and header split by headerOffset().
+// target 7 keeps a detachable manifest for the exact stripped Wasm build.
 pub fn compile(length: int, target: int, maximum: int) -> int {
     resetIssue()
     resetFaults()
@@ -104,7 +105,7 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     if maximum < 0 || maximum > 2147418112 {
         return -MEMORY_LIMIT
     }
-    if target < 0 || target > 6 {
+    if target < 0 || target > 7 {
         return -TARGET
     }
     if libraryBuild && testBuild || requestedPrefix != 0 && !libraryBuild ||
@@ -123,6 +124,11 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
         return -failure
     }
     sourceTokens = total
+    if afActive == 1 {
+        for i in 0..sourceTokens + 1 {
+            afBinding[i] = 0
+        }
+    }
     cursor = 1
     declarations()
     if failure == 0 && target == 1 && !testBuild {
@@ -170,7 +176,7 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     if failure != 0 {
         return -failure
     }
-    if traceMode == 0 && !nativeCode && reportOptimizations {
+    if traceMode == 0 && !nativeCode && reportOptimizations && target != 7 {
         prepareFaults()
     }
     if traceMode != 0 {
@@ -245,7 +251,7 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     if failure != 0 {
         return -failure
     }
-    if target == 1 || target == 2 || target == 6 {
+    if target == 1 || target == 2 || target == 6 || target == 7 {
         nativeSaved = target
     }
     return used

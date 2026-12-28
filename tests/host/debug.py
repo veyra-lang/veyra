@@ -48,16 +48,17 @@ def build(compiler, files, mode, budget=0, tests=False, target=3):
     ensure(vm["configure"](store, 2, budget, int(tests)) == 0, budget)
     data = b"\n;\n".join(text.encode() for _, text in files)
     vm["memory"].write(store, data)
+    offset = vm["inputCapacity"](store)
     start = 0
     for name, text in files:
         if mode:
             encoded = name.encode()
-            vm["memory"].write(store, encoded, 1 << 20)
+            vm["memory"].write(store, encoded, offset)
             ensure(vm["traceUnit"](store, len(encoded), start) == 0, name)
         start += len(text.encode()) + 3
     size = vm["compile"](store, len(data), target, 1 << 28)
     ensure(size > 0, (size, vm["errorOffset"](store)))
-    return bytes(vm["memory"].read(store, 1 << 20, (1 << 20) + size))
+    return bytes(vm["memory"].read(store, offset, offset + size))
 
 
 def evaluate(compiler, code, name, args, stop=0):
@@ -146,7 +147,7 @@ def callbacks(compiler):
     vm, store = compiler.vm, compiler.store
     for invalid in (b"", b"a\0b", b"\xc0\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\x80"):
         vm["tracing"](store, 2)
-        vm["memory"].write(store, invalid, 1 << 20)
+        vm["memory"].write(store, invalid, vm["inputCapacity"](store))
         ensure(vm["traceUnit"](store, len(invalid), 0) == -8020, invalid)
     ensure(build(compiler, FILES, 0) == raw, "Invalid source map leaked into a later build")
 

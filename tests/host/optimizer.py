@@ -37,7 +37,8 @@ class Compiler:
     def build(self, source, level, budget=0, target=0):
         s = self.store
         raw = source.encode()
-        ensure(len(raw) <= 1 << 20, "Oversized test source")
+        limit = self.vm["inputCapacity"](s)
+        ensure(len(raw) <= limit, "Oversized test source")
         ensure(self.vm["configure"](s, level, budget, 0) == 0, "Invalid profile")
         mem = self.vm["memory"]
         mem.write(s, raw, 0)
@@ -45,7 +46,7 @@ class Compiler:
         if n < 0:
             at = self.vm["errorOffset"](s)
             raise ValueError(-n, at, raw[max(at - 12, 0):at + 35])
-        return bytes(mem.read(s, 1 << 20, (1 << 20) + n))
+        return bytes(mem.read(s, limit, limit + n))
 
     def instance(self, code):
         mod = wasm.Module(self.engine, code)

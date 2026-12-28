@@ -1,8 +1,8 @@
 // The first two buffers are the host ABI. Their offsets stay the same even
 // in a stripped compiler rebuilt by this compiler. Slots belong to an instance.
-const SOURCE_LIMIT = 1_048_576
+const SOURCE_LIMIT = 2_097_152
 const OUTPUT_LIMIT = 8_388_608
-const TOKEN_LIMIT = 196_608
+const TOKEN_LIMIT = 393_216
 const NAME_LIMIT = 32_768
 const BUCKETS = 65_536
 const FUNCTION_LIMIT = 8192
@@ -15,6 +15,12 @@ const DEPTH_LIMIT = 96
 
 buffer source: byte[SOURCE_LIMIT]
 buffer output: byte[OUTPUT_LIMIT]
+
+// Hosts query these before constructing views. Source starts at zero and the
+// output follows immediately. All capacities are multiples of a Wasm page.
+pub fn inputCapacity() -> int = SOURCE_LIMIT
+pub fn outputCapacity() -> int = OUTPUT_LIMIT
+pub fn tokenCapacity() -> int = TOKEN_LIMIT
 
 // A negative result is a diagnostic. The offset is measured in source bytes.
 // The caller only owns output[0..result] after a successful call.
@@ -46,7 +52,8 @@ state cursor = 0
 state total = 0
 
 // Position zero in the token, symbol and tree arenas is a null reference.
-field tok[TOKEN_LIMIT] { kind: int, start: int, end: int, hash: int, newline: bool }
+field tok[TOKEN_LIMIT] { kind: int, start: int, end: int, hash: int }
+buffer lineBreak: byte[TOKEN_LIMIT]
 
 fn report(code: int, offset: int) -> int {
     if failure == 0 {

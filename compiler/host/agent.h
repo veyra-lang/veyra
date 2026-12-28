@@ -540,7 +540,7 @@ static int agent_cli(int argc, char **argv) {
     if (!agent_options(argc, argv, e))
         result = agent_error(1001, "input", "Use focus FILE [FUNCTION] or patch FILE FUNCTION --base HASH --replacement FILE.");
     else if (!agent_input(e))
-        result = agent_error(1001, "input", "Use distinct regular UTF-8 files within the 1 MiB source limit.");
+        result = agent_error(1001, "input", "Use distinct regular UTF-8 files within the 2 MiB source limit.");
     else
         result = e->patch ? agent_patch(e) : agent_focus(e);
     free(e);
