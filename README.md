@@ -2,13 +2,15 @@
 
 **Veyra is a high-performance, AI-native language for games, simulations, local machine learning and data processing.** Write a typed program once. Build a native executable, a C library or a WebAssembly module. Eligible parallel kernels also produce WebGPU shaders.
 
-[Learn the language](docs/language.md) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
+[Releases](releases/) · [Learn the language](docs/language.md) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
 
 The [compiler core](compiler/engine/) is written in Veyra. It generates WebAssembly directly and emits C11 for native builds. The [command-line driver](compiler/driver.c) and parts of the runtime use C. A [generated C11 snapshot](compiler/boot/) lets you build the compiler with Make and a C toolchain, then rebuild it from its own source.
 
 ## Try it
 
-On Linux or macOS, run these commands from a terminal. On Windows, use the [LLVM-MinGW instructions](compiler/README.md#windows).
+For a prebuilt command, choose a [compiler archive](https://github.com/veyra-lang/veyra/releases) for your operating system and CPU. The [release notes](releases/0.2.0.md) include a first build and the exact platform checks.
+
+To build from source on Linux or macOS, run these commands from a terminal. On Windows, use the [LLVM-MinGW instructions](compiler/README.md#windows).
 
 ```sh
 git clone https://github.com/veyra-lang/veyra.git
