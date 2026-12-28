@@ -134,6 +134,29 @@ fn cSignature(id: int, exposed: bool, definition: bool = false) {
     put(41)
 }
 
+// An embedding host can change its thread's rounding direction. Keep
+// round(value) tied to the even integer without changing host state.
+fn cRoundHeader() {
+    append(writeText(output, used, "#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))\n"))
+    append(writeText(output, used, "static D vyEven(D a){D b;__asm__(\"frintn %d0,%d1\":\"=w\"(b):\"w\"(a));return b;}\n"))
+    append(writeText(output, used, "static F vyEvenF(F a){F b;__asm__(\"frintn %s0,%s1\":\"=w\"(b):\"w\"(a));return b;}\n"))
+    append(writeText(output, used, "#elif defined(__SSE4_1__) && __has_builtin(__builtin_roundeven) && __has_builtin(__builtin_roundevenf)\n"))
+    append(writeText(output, used, "static D vyEven(D a){return __builtin_roundeven(a);}\n"))
+    append(writeText(output, used, "static F vyEvenF(F a){return __builtin_roundevenf(a);}\n"))
+    append(writeText(output, used, "#else\n"))
+    append(writeText(output, used, "static D vyEven(D a){if(!(fabs(a)<0x1p52))return a;D i=trunc(a),r=fabs(a-i);return r>.5||(r==.5&&((int64_t)i&1))?i+copysign(1.,a):i;}\n"))
+    append(writeText(output, used, "static F vyEvenF(F a){return (F)vyEven(a);}\n#endif\n"))
+}
+
+fn cRoundName(ty: int) {
+    if ty == REAL {
+        append(writeText(output, used, "vyEvenF("))
+    }
+    else {
+        append(writeText(output, used, "vyEven("))
+    }
+}
+
 fn cHeader() {
     append(writeText(output, used, "#include <stdint.h>\n#include <stdlib.h>\n#include <stdio.h>\n#include <string.h>\n#include <errno.h>\n#include <math.h>\n"))
     append(writeText(output, used, "typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;\n"))
@@ -174,12 +197,17 @@ fn cHeader() {
     append(writeText(output, used, "#ifndef __has_builtin\n#define __has_builtin(x) 0\n#endif\n"))
     append(writeText(output, used, "#if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)\n"))
     append(writeText(output, used, "static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}\n"))
+    append(writeText(output, used, "static F rLow(F a,F b){return __builtin_elementwise_minimum(a,b);}\n"))
     append(writeText(output, used, "static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}\n"))
+    append(writeText(output, used, "static F rHigh(F a,F b){return __builtin_elementwise_maximum(a,b);}\n"))
     fpMinMaxHeader()
     append(writeText(output, used, "#else\n"))
     append(writeText(output, used, "static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}\n"))
+    append(writeText(output, used, "static F rLow(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}\n"))
     append(writeText(output, used, "static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}\n"))
+    append(writeText(output, used, "static F rHigh(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}\n"))
     append(writeText(output, used, "#endif\n"))
+    cRoundHeader()
     append(writeText(output, used, "static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}\n"))
     append(writeText(output, used, "static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}\n"))
     if !libraryBuild {
@@ -406,11 +434,8 @@ fn cBinary(op: int, ty: int, a: int, b: int) -> int {
         else if op == MAX && ty == INT {
             append(writeText(output, used, "high("))
         }
-        else if op == MIN {
-            append(writeText(output, used, "fLow("))
-        }
-        else if op == MAX {
-            append(writeText(output, used, "fHigh("))
+        else if op == MIN || op == MAX {
+            cExtrema(op, ty)
         }
         else if op == 47 {
             append(writeText(output, used, "divide("))
@@ -524,7 +549,7 @@ fn cUnary(op: int, ty: int, to: int, a: int) -> int {
         append(writeText(output, used, "trunc("))
     }
     else if op == ROUND {
-        append(writeText(output, used, "nearbyint("))
+        cRoundName(ty)
     }
     else if op == SQRT && ty == REAL {
         append(writeText(output, used, "sqrtf("))

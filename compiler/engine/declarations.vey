@@ -4,32 +4,35 @@
 fn skipBody(id: int) {
     routine[id].body = cursor
     if routine[id].short {
-        while peek() != 0 && peek() != 59 && collectionTag(cursor) == 0 &&
-            !viewTag(cursor) && !curveTag(cursor) &&
-            !flowTag(cursor) && (peek() < FIRST_DECL ||
-                peek() > EXTENSION || tok[cursor - 1].kind == 46) {
-            cursor += 1
+        var at = cursor
+        while true {
+            let tag = tok[at].kind
+            if tag == 0 || tag == 59 ||
+                (tag >= FIRST_DECL && tag <= EXTENSION && tok[at - 1].kind != 46) ||
+                (tag == WORD && (collectionTag(at) != 0 || viewTag(at) || curveTag(at) || flowTag(at))) {
+                break
+            }
+            at += 1
         }
+        cursor = at
     } else {
         need(123)
         if !scratchSyntax && scratchTag(scratchHead(cursor)) {
             scratchSyntax = true
         }
         var depth = 1
+        var at = cursor
         while failure == 0 && depth != 0 {
-            let tag = peek()
+            let tag = tok[at].kind
             if tag == 0 {
+                cursor = at
                 explainAt(SYNTAX, routine[id].body, OPEN_BODY)
                 return
             }
-            if tag == 123 {
-                depth += 1
-            }
-            if tag == 125 {
-                depth -= 1
-            }
-            cursor += 1
+            depth += int(tag == 123) - int(tag == 125)
+            at += 1
         }
+        cursor = at
     }
     routine[id].end = cursor
 }
@@ -82,7 +85,7 @@ fn signature(exposed: bool) {
     if exposed {
         exports += 1
         let i = tok[key].start
-        if tok[key].end - i == 4 && textAt(source, i, "main") {
+        if tokenEnd(key) - i == 4 && textAt(source, i, "main") {
             entry = id
         }
     }
@@ -110,7 +113,7 @@ fn storage(kind: int) {
     while failure == 0 && peek() != 125 {
         let prop = name()
         let i = tok[prop].start
-        if tok[prop].end - i == 5 && textAt(source, i, "index") {
+        if tokenEnd(prop) - i == 5 && textAt(source, i, "index") {
             failAt(DUPLICATE, prop)
             return
         }
@@ -121,6 +124,11 @@ fn storage(kind: int) {
             }
         }
         need(58)
+        if peek() == WORD && tokenLength(cursor) == 4 &&
+            textAt(source, tok[cursor].start, "byte") {
+            explainAt(TYPE, cursor, FIELD_BYTE)
+            return
+        }
         addColumn(prop, scalar(false), count, false)
         if !eat(44) {
             break
@@ -200,7 +208,7 @@ fn trial() {
         need(IN)
         let samples = name()
         let i = tok[samples].start
-        if tok[samples].end - i != 7 || !textAt(source, i, "samples") {
+        if tokenEnd(samples) - i != 7 || !textAt(source, i, "samples") {
             failAt(SYNTAX, samples)
             return
         }
@@ -209,7 +217,7 @@ fn trial() {
         if eat(44) {
             let seed = name()
             let j = tok[seed].start
-            if tok[seed].end - j != 4 || !textAt(source, j, "seed") {
+            if tokenEnd(seed) - j != 4 || !textAt(source, j, "seed") {
                 failAt(SYNTAX, seed)
                 return
             }

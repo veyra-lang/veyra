@@ -1,0 +1,176 @@
+buffer data: int[279]
+buffer other: int[279]
+state observed = 0
+
+pub fn placedMasks(seed: int) -> int {
+    var total = seed
+    var word = 0
+    for row in 0..17 {
+        word = 2
+        for bit in 3..15 {
+            word |= (data[row * 16 + bit] >> 9) << bit
+        }
+        total += word
+    }
+    observed = word
+    return total
+}
+
+pub fn placedUnsigned(seed: int) -> int {
+    var result = seed
+    for bit in 1..13 {
+        result ^= ((data[bit + 1] >>> 7) & 31) << bit
+    }
+    return result
+}
+
+pub fn placedSum(seed: int) -> int {
+    var result = seed
+    for bit in 0..32 {
+        result += data[bit] << bit
+    }
+    return result
+}
+
+pub fn changingAddress(seed: int) -> int {
+    var result = seed & 3
+    for bit in 0..16 {
+        result |= (data[(result & 7) + bit] >> 3) << bit
+    }
+    return result
+}
+
+pub fn unknownAddress(seed: int) -> int {
+    var result = 1
+    for bit in 0..16 {
+        result ^= data[seed + bit] << bit
+    }
+    return result
+}
+
+pub fn changingWord(seed: int) -> int {
+    var result = 0
+    for bit in 0..16 {
+        result |= (data[bit] >> 4) << bit
+        data[bit + 1] = seed + result
+    }
+    return result
+}
+
+pub fn sparseCount(seed: int) -> int {
+    var total = seed
+    var sample = -1
+    for i in 2..267 {
+        sample = data[i]
+        while sample != 0 {
+            sample &= sample - 1
+            total += 1
+        }
+    }
+    observed = sample
+    return total
+}
+
+pub fn directCount(seed: int) -> int {
+    var total = seed
+    for i in 3..270 {
+        total += popcnt(data[i])
+    }
+    return total
+}
+
+pub fn remapBits(seed: int) -> int {
+    var total = seed
+    var bits = 0
+    for i in 2..268 {
+        bits = data[i + 3]
+        bits ^= bits >> 3
+        bits |= bits >>> 2
+        bits ^= bits & 23
+        total += bits
+    }
+    observed = bits
+    return total
+}
+
+pub fn arithmeticShift(seed: int) -> int {
+    var total = seed
+    var bits = 0
+    for i in 2..275 {
+        bits = data[i]
+        bits ^= bits >> 2
+        bits ^= bits >> 4
+        total += bits
+    }
+    observed = bits
+    return total
+}
+
+pub fn fullWidthShift(seed: int) -> int {
+    var total = seed
+    var bits = 0
+    for i in 0..260 {
+        bits = data[i]
+        bits ^= bits >> 2
+        bits ^= bits >> 12
+        total += bits
+    }
+    return total
+}
+
+pub fn complementary(seed: int) -> int {
+    var total = seed
+    var gain = 0
+    for i in 3..271 {
+        gain = i & 63
+        total += (data[i - 1] * gain + other[i + 2] * (63 - gain) + 52) / 127
+    }
+    observed = gain
+    return total
+}
+
+pub fn reversedWeights(seed: int) -> int {
+    var total = seed
+    var gain = 0
+    for i in 2..269 {
+        gain = i & 127
+        total += ((240 - gain) * data[i + 3] + gain * other[i] + 30) / 255
+    }
+    observed = gain
+    return total
+}
+
+pub fn fixedWeights(seed: int) -> int {
+    var total = seed
+    for i in 5..=269 {
+        total += (data[i] * 2 + other[i] + 32) / 31
+    }
+    return total
+}
+
+pub fn weightOverflow(seed: int) -> int {
+    var total = seed
+    for i in 0..256 {
+        let w = i & 255
+        total += (data[i] * w + other[i] * w) / 255
+    }
+    return total
+}
+
+pub fn negativeIntermediate(seed: int) -> int {
+    var total = seed
+    for i in 0..256 {
+        let w = i & 255
+        total += (data[i] * (45 - w) + other[i] * w) / 255
+    }
+    return total
+}
+
+pub fn nonlinearWeight(seed: int) -> int {
+    var total = seed
+    for i in 0..256 {
+        let w = i & 255
+        total += (data[i] * (255 - w) * w) / 255
+    }
+    return total
+}

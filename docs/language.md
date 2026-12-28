@@ -32,6 +32,8 @@ The first command prints `385`. The next one uses your argument and prints `14`.
 - `let` names an immutable value. `var` introduces a mutable local. `state` declares a value that survives the next call.
 - `1..=n` includes `n`. `0..n` stops before `n`. A `repeat` loop takes a count.
 - `int` is a signed 32-bit integer. Addition, subtraction and multiplication wrap. `byte` stores the low eight bits in packed storage. `real` is a 32-bit float, `double` a 64-bit float, and `bool` is true or false. Conversion between typed numerical values is explicit.
+- `round` chooses the nearest integer, breaking ties toward the even integer. For example, `round(2.5)` produces `2.0` and `round(-1.5)` produces `-2.0`. Use the same rule for packet encoding on every host.
+- A `field` groups `int`, `bool`, `real` and `double` columns. For eight-bit data, use a separate `buffer data: byte[16]`. The [host guide](embedding.md) covers byte views and exact 64-bit revisions.
 
 ## Data and memory
 

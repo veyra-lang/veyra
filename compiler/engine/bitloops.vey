@@ -154,29 +154,37 @@ fn finishBitCount() {
 
 // Accumulating byte populations needs only one widening per group.
 // Even sixteen input vectors contribute at most 16 * 8 to any byte.
-fn packedBits() -> bool {
+fn packedBitColumn() -> int {
     if vWrite >= 0 || vCells != 0 || (vSteps != 1 && vSteps != 3) {
-        return false
+        return -1
     }
     let slot = vSteps == 1 ? 0 : 1
     let total = vStep[slot].dest
     let root = vStep[slot].root
     if vStep[slot].reduce != 43 || vTerm[root].op != POPCNT {
-        return false
+        return -1
     }
     var data = vTerm[root].x
     if vSteps == 3 {
         if vTerm[data].op != V_SLOT || vTerm[data].x != 0 ||
             vStep[0].dest == total || vStep[0].dest != vStep[2].dest ||
             vStep[0].reduce != 0 || vStep[2].reduce != 0 || vTerm[vStep[2].root].op != NUM {
-            return false
+            return -1
         }
         data = vStep[0].root
     }
     if vTerm[data].op != LOAD || vTerm[data].y != 0 {
+        return -1
+    }
+    return vTerm[data].x
+}
+
+fn packedBits() -> bool {
+    let col = packedBitColumn()
+    if col < 0 {
         return false
     }
-    let col = vTerm[data].x
+    let slot = vSteps == 1 ? 0 : 1
     let shift = column[col].shift
     let chunks = 8
     let width = chunks * (16 >>> shift)

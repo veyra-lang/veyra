@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import struct
 
 from optimizer import Compiler, ROOT, ensure
 
@@ -130,6 +131,38 @@ def invalid(compiler):
     return len(fixtures)*6
 
 
+def vector_and_shader_agree(compiler):
+    """The CPU lane plan may change without rewriting the WebGPU resource graph."""
+    example = (ROOT / 'examples/flow.vey').read_text()
+    checks = 0
+    for n in (1, 3, 4, 5, 7, 8, 15, 16, 17, 127, 259, 1031, 65539):
+        source = example.replace('65_539', str(n)).replace('65_538', str(n-1))
+        scalar, packed = (json.loads(compiler.build(source, level, target=4))
+                          for level in (0, 2))
+        ensure(scalar['compute'] == packed['compute'], ('changed shader', n))
+        ensure(scalar['flows'] == packed['flows'], ('changed flow', n))
+        ensure(scalar['arrays'] == packed['arrays'], ('changed storage', n))
+        for target in [4, 5]:
+            plan = json.loads(compiler.build(source, 2, target=target))
+            labels = {p["fn"] for p in plan['optimizations'] if p['kind'] == "f32x4"}
+            if n >= 4:
+                ensure({'slide', 'light'} <= labels, ('missing lane plan', target, n, labels))
+        arrays = scalar['arrays']
+        for values in ([.25, 1, -.25], [-0., 0., 4.], [1e-30, -1e-30, .625]):
+            results = []
+            for level in (0, 2):
+                vm = compiler.instance(compiler.build(source, level))
+                for i, a in enumerate(arrays):
+                    floats = (values[(j+i) % 3] for j in range(n))
+                    vm['memory'].write(compiler.store, struct.pack(f'<{n}f', *floats), a['offset'])
+                for dt, gain in ((.1, 1.), (.03125, 1.5), (.25, -.25), (0., -0.)):
+                    vm['frame'](compiler.store, dt, gain)
+                results.append(bytes(vm['memory'].read(compiler.store)))
+            ensure(results[0] == results[1], ('scalar and packed lanes', n, values))
+            checks += 1
+    print(f'{checks} frame comparisons across 13 field sizes passed.')
+
+
 if __name__ == '__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('--build-dir',type=Path,default=ROOT / 'build')
@@ -139,5 +172,6 @@ if __name__ == '__main__':
     group.add_argument('--races',action='store_true')
     options=args.parse_args()
     compiler=Compiler(options.build_dir/'veyra.wasm')
+    vector_and_shader_agree(compiler)
     size=sum(verify(compiler,s,options) for s in (SCENE,MATRIX))
     print(json.dumps({'comparedBytes':size,'diagnostics':invalid(compiler),'threads':[1,2,3,7]}))

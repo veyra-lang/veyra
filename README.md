@@ -2,7 +2,7 @@
 
 **Veyra is a high-performance, AI-native language for games, simulations, local machine learning and data processing.** Write a typed program once. Build a native executable, a C library or a WebAssembly module. Eligible parallel kernels also produce WebGPU shaders.
 
-[Learn the language](docs/language.md) · [How the compiler works](docs/compiler.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
+[Learn the language](docs/language.md) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
 
 The [compiler core](compiler/engine/) is written in Veyra. It generates WebAssembly directly and emits C11 for native builds. The [command-line driver](compiler/driver.c) and parts of the runtime use C. A [generated C11 snapshot](compiler/boot/) lets you build the compiler with Make and a C toolchain, then rebuild it from its own source.
 
@@ -53,6 +53,17 @@ make test
 ```
 
 The native program prints the brightness of the final lamp, about `0.12544`. The interface file contains the shader code and the data each pass reads and writes. The [compiler guide](compiler/) explains the calling convention, memory limits and available targets.
+
+### What to measure
+
+| Need | Use | Check |
+| --- | --- | --- |
+| A small browser game | Stripped WebAssembly | Module bytes, linear memory and time to first frame |
+| Frequent edits in a level editor | A compiler instance in a worker | First compile, repeated edits and memory per worker |
+| A parallel simulation | A field, kernels and an ordered flow | Scalar and parallel outputs, dispatch overhead and frame time |
+| A service with concurrent players | A native library and one state per worker | [Rust host example](examples/host/revision.rs), packed bytes and [failure handling](docs/embedding.md) |
+
+See the [architecture comparison and raw measurements](docs/architecture.md) for what the compiler adds to each phase, including where a larger binary or an object cache costs more.
 
 ## Working with models and coding agents
 

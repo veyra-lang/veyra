@@ -32,6 +32,10 @@ const CURVE_COUNT = 27
 const MISSING_ARGUMENT = 28
 const TOO_MANY_ARGS = 29
 const DUPLICATE_ARGUMENT = 30
+const KEYWORD_AS_NAME = 31
+const FIELD_BYTE = 32
+const UNSUPPORTED_SCALAR = 33
+const WIDE_COUNTER = 34
 
 state issueToken = 0
 state issueReason = 0
@@ -65,7 +69,7 @@ pub fn errorWidth() -> int {
     if failure == 0 || location < 0 || location >= originalSize {
         return 1
     }
-    let end = issueToken == 0 ? location + 1 : min(originalSize, tok[issueToken].end)
+    let end = issueToken == 0 ? location + 1 : min(originalSize, tokenEnd(issueToken))
     var width = 0
     for i in location..end {
         let c = source[i]
@@ -91,7 +95,7 @@ buffer builtinNames: byte[384]
 
 fn readSpelling(t: int, original: bool) -> int {
     var p = tok[t].start
-    let stop = tok[t].end
+    let stop = tokenEnd(t)
     var n = 0
     while p < stop {
         if n == SPELL_LIMIT {
@@ -218,11 +222,12 @@ fn missingName(t: int, callable: bool, routineId: int = -1) -> int {
 }
 
 fn issueName(t: int) {
-    if t == 0 || tok[t].end > originalSize || tok[t].kind != WORD {
+    if t == 0 || tokenEnd(t) > originalSize ||
+        (tok[t].kind != WORD && issueReason != KEYWORD_AS_NAME) {
         return
     }
     let start = tok[t].start
-    let stop = tok[t].end
+    let stop = tokenEnd(t)
     for i in start..stop {
         if i >= start + 192 && (source[i] & 192) != 128 {
             append(writeText(output, used, "..."))
@@ -259,6 +264,22 @@ fn describeIssue() {
         }
         issueName(issueToken)
         put(46)
+    }
+    else if issueReason == KEYWORD_AS_NAME {
+        issueName(issueToken)
+        append(writeText(output, used, " is a keyword. Choose another name."))
+    }
+    else if issueReason == FIELD_BYTE {
+        append(writeText(output, used, "A field column takes int, bool, real or double. Use a separate byte buffer for packed data."))
+    }
+    else if issueReason == WIDE_COUNTER {
+        issueName(issueToken)
+        append(writeText(output, used, " is not a scalar type. Use two int words for a 64-bit value or pass a bounded difference."))
+    }
+    else if issueReason == UNSUPPORTED_SCALAR {
+        append(writeText(output, used, "Unknown scalar type "))
+        issueName(issueToken)
+        append(writeText(output, used, ". Use int, bool, real or double."))
     }
     else if issueReason == SCRATCH_SCOPE {
         append(writeText(output, used, "Declare the local buffer before the first statement of a function or test."))

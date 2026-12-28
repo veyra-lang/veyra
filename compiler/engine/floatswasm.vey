@@ -187,7 +187,8 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
     let ordered = lanes == 1
     let step = ordered ? 1 << shift : 16
     let stationary = fpStationaryPlan()
-    let width = fpDynamic || stationary ? 8 : fpUsesIndex ? 2 : fpSequential ? 4 :
+    let baseValue = fpRoundedStart()
+    let width = fpDynamic || stationary || baseValue >= 0 ? 8 : fpUsesIndex ? 2 : fpSequential ? 4 :
     fpPrevious != 0 ? trajWidth(blocks) : ordered ? 8 : trajectory ? trajWidth(
         blocks) : blocks <= 8 &&
         fpTerms * blocks <= 112 ? blocks :
@@ -342,7 +343,9 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
     if stationary {
         put(0x0b)
     }
-    if exactWindow >= 0 {
+    if baseValue >= 0 {
+        fpRoundedWasm(terms, width, baseValue)
+    } else if exactWindow >= 0 {
         fpWindowSum(terms, width, exactWindow)
     } else if fpNeutral >= 0 {
         fpNeutralCommit(terms, width)

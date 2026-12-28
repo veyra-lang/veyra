@@ -1,0 +1,211 @@
+// With a positive binary64 accumulator in [b, 2b), rounding has constant
+// spacing h = b * 2^-52. An increment rounded away from a midpoint
+// therefore has the same effect at any starting multiple of h in this
+// interval. Monotonicity certifies that *every* prefix stays inside it.
+fn fpNonnegative(root: int) -> bool {
+    let op = fpTerm[root].op
+    let x = fpTerm[root].x
+    let y = fpTerm[root].y
+    if op == MAX {
+        return fpNonnegative(x) || fpNonnegative(y)
+    }
+    if op == MIN {
+        return fpNonnegative(x) && fpNonnegative(y)
+    }
+    return op == ABS || op == SQRT || (op == 42 && x == y) ||
+        (op == NUM && fpTerm[root].value >= 0.0f64)
+}
+
+fn fpRoundedPlan() -> bool {
+    if fpExact || fpEach || fpConvert || fpType != DOUBLE || fpWhen != 0 ||
+        trajStage != 0 || fpFolds != 1 || fpStores != 0 || fpTerms > 20 ||
+        fpSteps == 0 || fpSteps > 6 || fpStep[fpSteps - 1].op != 43 ||
+        fpStop - fpFirst < 128 {
+        return false
+    }
+    if !nativeCode && (fpNeutral < 0 || fpSteps != 1 || (fpStop - fpFirst) % 16 != 0) {
+        return false
+    }
+    return fpNonnegative(fpStep[fpSteps - 1].root)
+}
+
+fn fpRoundedBase() {
+    append(writeText(output, used, "{uint64_t bits;memcpy(&bits,&s,8);bits&=UINT64_C(0x7ff0000000000000);\n"))
+    append(writeText(output, used, "if(bits>=UINT64_C(0x0020000000000000)&&bits<UINT64_C(0x7fe0000000000000))memcpy(&spacing,&bits,8);}\n"))
+}
+
+fn fpRoundedScope(dest: int) {
+    append(writeText(output, used, "#if __FLT_RADIX__ == 2 && __DBL_MANT_DIG__ == 53 && __DBL_MAX_EXP__ == 1024 && __SIZEOF_DOUBLE__ == 8 && __FLT_EVAL_METHOD__ == 0 && !defined(__FAST_MATH__)\n"))
+    append(writeText(output, used, "typedef int64_t Mask __attribute__((vector_size(16)));D spacing=1.,s="))
+    reg(dest)
+    put(59)
+    fpRoundedBase()
+}
+
+fn fpRoundedOpen() {
+    append(writeText(output, used, "V raw[G],plus[4]={0};Mask valid=(Mask){-1,-1},bitsUsed={0};D epsilon=spacing*0x1p-53;\n"))
+    append(writeText(output, used, "#if defined(__clang__)\n#pragma clang loop unroll(full)\n#elif defined(__GNUC__)\n#pragma GCC unroll 8\n#endif\nfor(I g=0;g<G;g++"))
+}
+
+fn fpRoundedEnd() {
+    append(writeText(output, used, ",r=(x+spacing)-spacing,d=r-x;\n"))
+    append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON)\nV eps={epsilon,epsilon};Mask exact;__asm__(\"facgt %0.2d,%1.2d,%2.2d\":\"=w\"(exact):\"w\"(eps),\"w\"(d));valid&=exact;\n#else\n"))
+    append(writeText(output, used, "V mag={fabs(d[0]),fabs(d[1])};valid&=(Mask)(mag<epsilon);\n#endif\n"))
+    append(writeText(output, used, "bitsUsed|=(Mask)x;plus[g&3]+=r;}\n"))
+    append(writeText(output, used, "V z=(plus[0]+plus[1])+(plus[2]+plus[3]);D next=s+(z[0]+z[1]);\n"))
+    append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON)\nU all;__asm__(\"uminv %s0,%1.4s\":\"=w\"(all):\"w\"(valid));\n#else\nU all=(U)(valid[0]&valid[1]);\n#endif\n"))
+    append(writeText(output, used, "if(all&&s>=spacing&&next<2.*spacing"))
+    append(writeText(output, used, "){s=next;}else if(!(bitsUsed[0]|bitsUsed[1])&&s==s){s+=0.;}else{\n"))
+    append(writeText(output, used, "for(I g=0;g<G;g++){s+=raw[g][0];s+=raw[g][1];}"))
+    fpRoundedBase()
+    put(125)
+    put(125)
+}
+
+fn fpRoundedClose(dest: int, index: int, first: int) {
+    append(writeText(output, used, "if(isnan(s))"))
+    assign(index)
+    decimal(first)
+    append(writeText(output, used, ";else "))
+    assign(dest)
+    append(writeText(output, used, "s;\n#endif\n}\n#endif\n"))
+}
+
+fn fpRoundedNative(limit: int) {
+    let last = fpSteps - 1
+    let dest = fpStep[last].slot
+    let root = fpStep[last].root
+    fpRoundedScope(dest)
+    append(writeText(output, used, "enum{G=8};"))
+    append(writeText(output, used, "for(;"))
+    reg(fpIndex)
+    put(60)
+    decimal(limit - (limit - fpFirst) % 16)
+    append(writeText(output, used, ";){"))
+    fpRoundedOpen()
+    put(44)
+    reg(fpIndex)
+    append(writeText(output, used, "+=2){\n"))
+    trajNativeRange(1, fpTerms + 1)
+    for i in 0..last {
+        let slot = fpStep[i].slot
+        if slot < fpIndex && fpLast(slot) == i {
+            assign(slot)
+            if fpStep[i].addr {
+                fpCPos(fpStep[i].pos, 1)
+            } else {
+                fpReg(fpStep[i].root)
+                append(writeText(output, used, "[1]"))
+            }
+            put(59)
+        }
+    }
+    append(writeText(output, used, "V x=raw[g]="))
+    fpReg(root)
+    fpRoundedEnd()
+    fpRoundedClose(dest, fpIndex, fpFirst)
+}
+
+fn fpRoundedStart() -> int {
+    if !fpRoundedPlan() {
+        return -1
+    }
+    let base = allocate(DOUBLE)
+    wasmLiteral(DOUBLE, 1.0f64)
+    localSet(base)
+    return base
+}
+
+fn fpRoundedWasm(terms: int, width: int, base: int) {
+    let dest = fpStep[fpNeutral].slot
+    let offset = allocate(VECTOR_LOCAL)
+    let half = allocate(VECTOR_LOCAL)
+    let next = allocate(DOUBLE)
+    let values = locals
+    put(2)
+    put(0x40)
+    fpTryNeutral(terms, width)
+    localGet(base)
+    simdOp(20)
+    localSet(offset)
+    localGet(base)
+    wasmLiteral(DOUBLE, 1.0f64 / 9007199254740992.0f64)
+    put(0xa2)
+    simdOp(20)
+    localSet(half)
+    for i in 0..width {
+        allocate(VECTOR_LOCAL)
+        localGet(terms + i)
+        localGet(offset)
+        simdOp(240)
+        localGet(offset)
+        simdOp(241)
+        put(0x22)
+        unsigned(values + i)
+        localGet(terms + i)
+        simdOp(241)
+        simdOp(236)
+        localGet(half)
+        simdOp(73)
+        if i != 0 {
+            simdOp(78)
+        }
+    }
+    simdOp(77)
+    simdOp(83)
+    put(0x45)
+    localGet(dest)
+    localGet(base)
+    wasmBinary(GE, DOUBLE)
+    put(0x71)
+    for i in 0..width {
+        localGet(values + i)
+        var k = i
+        while (k & 1) != 0 {
+            simdOp(240)
+            k >>= 1
+        }
+    }
+    localSet(values)
+    localGet(dest)
+    for j in 0..2 {
+        localGet(values)
+        simdOp(33)
+        put(j)
+    }
+    put(0xa0)
+    put(0xa0)
+    put(0x22)
+    unsigned(next)
+    localGet(base)
+    localGet(base)
+    put(0xa0)
+    wasmBinary(60, DOUBLE)
+    put(0x71)
+    beginIf(0, VOID)
+    localGet(next)
+    localSet(dest)
+    put(0x0c)
+    put(1)
+    endIf()
+    fpNeutralOrdered(terms, width)
+    localGet(dest)
+    wasmLiteral(DOUBLE, 0.0f64)
+    wasmBinary(62, DOUBLE)
+    beginIf(0, VOID)
+    // Keep only the exponent, obtaining the power of two at the
+    // bottom of the next accumulation interval.
+    localGet(dest)
+    put(0xbd)
+    put(0x42)
+    put(0xff)
+    put(0x0f)
+    put(0x42)
+    put(52)
+    put(0x86)
+    put(0x83)
+    put(0xbf)
+    localSet(base)
+    endIf()
+    put(0x0b)
+}

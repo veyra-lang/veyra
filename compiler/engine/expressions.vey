@@ -68,7 +68,7 @@ fn precision(hint: int, want: int) -> int {
 // Short decimal literals require only one rounded multiplication or division.
 fn number(t: int) -> int {
     var i = tok[t].start
-    let end = tok[t].end
+    let end = tokenEnd(t)
     var value = 0.0f64
     let d = byte(i + 1)
     if source[i] == 48 && (d == 120 || d == 88 || d == 98 || d == 66) {
@@ -385,7 +385,7 @@ fn reference(t: int) -> int {
     let s = lookup(t)
     if s == 0 {
         let i = tok[t].start
-        let n = tok[t].end - i
+        let n = tokenEnd(t) - i
         if n == 2 && textAt(source, i, "pi") {
             return literal(t, REAL, double(pi))
         }
@@ -434,7 +434,7 @@ fn reference(t: int) -> int {
         let key = name()
         let i = tok[key].start
         let idx = node(READ, t, s, 0, 0, INT)
-        if tok[key].end - i == 5 && textAt(source, i, "index") {
+        if tokenEnd(key) - i == 5 && textAt(source, i, "index") {
             return idx
         }
         let col = member(symbol[s].width, key)
@@ -446,7 +446,7 @@ fn reference(t: int) -> int {
     if eat(46) {
         let key = name()
         let i = tok[key].start
-        if tok[key].end - i != 3 || !textAt(source, i, "len") {
+        if tokenEnd(key) - i != 3 || !textAt(source, i, "len") {
             return failAt(UNKNOWN, key)
         }
         return literal(t, INT, double(column[home].count))
@@ -485,7 +485,7 @@ fn matchValue(t: int) -> int {
         }
         let spot = cursor
         let i = tok[spot].start
-        fallback = peek() == WORD && tok[spot].end - i == 1 && source[i] == 95
+        fallback = peek() == WORD && tokenEnd(spot) - i == 1 && source[i] == 95
         var pattern = 0
         if fallback {
             cursor += 1

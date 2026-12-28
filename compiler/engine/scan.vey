@@ -67,6 +67,32 @@ fn hexDigit(c: int) -> int {
     return -1
 }
 
+// Classes used only by the scanner. All source bytes fit this table.
+// Other consumers may pass the negative end marker to letter or digit.
+buffer scanClass: byte[256]
+
+state scanReady = false
+
+fn prepareScan() {
+    for c in 0..128 {
+        scanClass[c] = letter(c) ? 1 : digit(c) ? 2 : 0
+    }
+    // Parentheses, brackets, braces, commas, separators and unary
+    // complement cannot start a second-byte operator.
+    scanClass[40] = 4
+    scanClass[41] = 4
+    scanClass[44] = 4
+    scanClass[58] = 4
+    scanClass[59] = 4
+    scanClass[63] = 4
+    scanClass[91] = 4
+    scanClass[93] = 4
+    scanClass[123] = 4
+    scanClass[125] = 4
+    scanClass[126] = 4
+    scanReady = true
+}
+
 fn keyword(i: int, n: int) -> int {
     if n == 2 {
         if textAt(source, i, "fn") {
@@ -286,21 +312,33 @@ fn escape(c: int) -> int {
 }
 
 fn scanFrom(first: int) {
+    if !scanReady {
+        prepareScan()
+    }
+    total = scanRange(first, sourceSize, total)
+}
+
+// Generated declarations append to the existing token list. Keep the
+// write cursor local, including when a diagnostic ends scanning early.
+fn scanRange(first: int, limit: int, prior: int) -> int {
+    var count = prior
     var i = first
     var newline = false
-    while i < sourceSize && failure == 0 {
+    while i < limit && failure == 0 {
         let begin = i
         let c = source[i]
-        let d = byte(i + 1)
         if c == 32 || (c >= 9 && c <= 13) {
             if c == 10 || c == 13 {
                 newline = true
             }
             i += 1
+            while i < limit && source[i] == 32 {
+                i += 1
+            }
             continue
         }
-        if c == 35 || c == 47 && d == 47 {
-            while i < sourceSize && source[i] != 10 && source[i] != 13 {
+        if c == 35 || c == 47 && byte(i + 1) == 47 {
+            while i < limit && source[i] != 10 && source[i] != 13 {
                 if source[i] >= 128 {
                     i += scalarWidth(sourceScalar(i))
                 } else {
@@ -309,10 +347,10 @@ fn scanFrom(first: int) {
             }
             continue
         }
-        if c == 47 && d == 42 {
+        if c == 47 && byte(i + 1) == 42 {
             i += 2
             var depth = 1
-            while i < sourceSize && depth > 0 {
+            while i < limit && depth > 0 {
                 let b = source[i]
                 if b == 10 || b == 13 {
                     newline = true
@@ -336,23 +374,33 @@ fn scanFrom(first: int) {
         }
         var kind = c
         var hash = 0
+        var leading = 1
         if c >= 128 {
             let code = sourceScalar(i)
             if spaceScalar(code) {
                 i += scalarWidth(code)
                 continue
             }
+            leading = scalarWidth(code)
             if wordClass(code) != 1 {
                 report(TOKEN, begin)
-                return
+                return count
             }
         }
-        if letter(c) || c >= 128 {
-            hash = 0x811c9dc5
-            while i < sourceSize {
+        let category = scanClass[c]
+        if category == 4 {
+            i += 1
+        } else if category == 1 || c >= 128 {
+            hash = (0x811c9dc5 ^ c) * 16777619
+            i += 1
+            while i < begin + leading {
+                hash = (hash ^ source[i]) * 16777619
+                i += 1
+            }
+            while i < limit {
                 let b = source[i]
                 if b < 128 {
-                    if !letter(b) && !digit(b) {
+                    if (scanClass[b] & 3) == 0 {
                         break
                     }
                     hash = (hash ^ b) * 16777619
@@ -369,29 +417,29 @@ fn scanFrom(first: int) {
                 }
             }
             kind = keyword(begin, i - begin)
-        } else if digit(c) || c == 46 && digit(d) {
+        } else if category == 2 || c == 46 && digit(byte(i + 1)) {
             i = numberEnd(begin)
             if failure != 0 {
-                return
+                return count
             }
             kind = source[i - 1] == 110 ? BIG_NUMBER : NUM
         } else if c == 34 {
             kind = STRING
-            let caption = viewWord(total)
+            let caption = viewWord(count)
             if caption {
                 chartSyntax = true
             }
             i += 1
-            while i < sourceSize && source[i] != 34 {
+            while i < limit && source[i] != 34 {
                 var value = source[i]
                 if value < 32 {
                     report(TOKEN, i)
-                    return
+                    return count
                 }
                 if value >= 128 {
                     let length = scalarWidth(sourceScalar(i))
                     if failure != 0 {
-                        return
+                        return count
                     }
                     repeat length {
                         characters[begin + hash] = source[i]
@@ -405,7 +453,7 @@ fn scanFrom(first: int) {
                     if byte(i) == 117 {
                         let n = unicodeEscape(i, begin + hash, caption ? begin : -1)
                         if failure != 0 {
-                            return
+                            return count
                         }
                         hash += n
                         i += n == 4 ? 11 : 5
@@ -414,24 +462,25 @@ fn scanFrom(first: int) {
                     value = escape(byte(i))
                     if value < 0 {
                         report(TOKEN, i)
-                        return
+                        return count
                     }
                 }
                 characters[begin + hash] = value
                 hash += 1
                 i += 1
             }
-            if i >= sourceSize {
+            if i >= limit {
                 report(TOKEN, begin)
-                return
+                return count
             }
             i += 1
         } else {
             if c < 33 || c == 36 || c == 39 ||
                 c == 64 || c == 92 || c == 96 || c == 127 {
                 report(TOKEN, begin)
-                return
+                return count
             }
+            let d = byte(i + 1)
             i += 1
             if c == 45 && d == 62 {
                 kind = ARROW
@@ -493,24 +542,21 @@ fn scanFrom(first: int) {
                 }
             }
         }
-        if total >= TOKEN_LIMIT - 3 {
+        if count >= TOKEN_LIMIT - 3 {
             report(LIMIT, begin)
-            return
+            return count
         }
-        total += 1
+        count += 1
         if kind == STRING && hash >= 64 {
             longText = true
         }
-        tok[total].kind = kind
-        tok[total].start = begin
-        tok[total].end = i
-        tok[total].hash = hash
-        lineBreak[total] = int(newline)
+        tok[count].kind = kind
+        tok[count].hash = hash
+        storeSpan(count, begin, i, newline)
         newline = false
     }
-    total += 1
-    tok[total].kind = 0
-    tok[total].start = sourceSize
-    tok[total].end = sourceSize
-    lineBreak[total] = int(newline)
+    count += 1
+    tok[count].kind = 0
+    storeSpan(count, limit, limit, newline)
+    return count
 }

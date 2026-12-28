@@ -262,10 +262,8 @@ fn fpNeutralSum(count: int) -> int {
 // positive zero once has exactly the same effect as adding a whole run,
 // including the sign change for a negative-zero seed. Keep every operation
 // for a NaN seed or any nonzero term.
-fn fpNeutralCommit(first: int, width: int) {
+fn fpTryNeutral(first: int, width: int) {
     let dest = fpStep[fpNeutral].slot
-    put(2)
-    put(0x40)
     put(2)
     put(0x40)
     // Keep the ordinary path independent of the previous sum until
@@ -295,6 +293,10 @@ fn fpNeutralCommit(first: int, width: int) {
     put(0x0c)
     put(1)
     put(0x0b)
+}
+
+fn fpNeutralOrdered(first: int, width: int) {
+    let dest = fpStep[fpNeutral].slot
     localGet(dest)
     for part in 0..width {
         for lane in 0..2 {
@@ -305,6 +307,13 @@ fn fpNeutralCommit(first: int, width: int) {
         }
     }
     localSet(dest)
+}
+
+fn fpNeutralCommit(first: int, width: int) {
+    put(2)
+    put(0x40)
+    fpTryNeutral(first, width)
+    fpNeutralOrdered(first, width)
     put(0x0b)
 }
 

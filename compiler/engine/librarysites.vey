@@ -1,33 +1,31 @@
 // Checkpoints bound source-location work even when argument evaluation
 // visits the outer call after a nested call. Columns count UTF-16 units,
 // matching editor diagnostics for supplementary Unicode characters.
-buffer checkpointLine: int[4097]
-buffer checkpointColumn: int[4097]
+const SITE_SHIFT = 8
+const SITE_WIDTH = 1 << SITE_SHIFT
+const SITE_COUNT = (SOURCE_LIMIT + SITE_WIDTH - 1) >> SITE_SHIFT
+
+buffer checkpointLine: int[SITE_COUNT]
+buffer checkpointColumn: int[SITE_COUNT]
 
 state siteLine = 1
 state siteColumn = 1
 
-fn advanceSite(j: int) {
-    let c = source[j]
-    if c == 13 || c == 10 && (j == 0 || source[j - 1] != 13) {
-        siteLine += 1
-        siteColumn = 1
-    }
-    else if c != 10 && (c & 192) != 128 {
-        siteColumn += c >= 240 ? 2 : 1
-    }
-}
+// Keep absolute coordinates apart from siteLine and siteColumn.
+// The debugger adjusts those two outputs to the current source unit.
+// Checkpoints are populated only up to the furthest requested block.
+state indexedBlock = 0
+state recentByte = 0
+state recentLine = 1
+state recentColumn = 1
 
-fn planSites(length: int) {
-    siteLine = 1
-    siteColumn = 1
-    for j in 0..length {
-        if (j & 255) == 0 {
-            checkpointLine[j >> 8] = siteLine
-            checkpointColumn[j >> 8] = siteColumn
-        }
-        advanceSite(j)
-    }
+fn planSites() {
+    indexedBlock = 0
+    checkpointLine[0] = 1
+    checkpointColumn[0] = 1
+    recentByte = 0
+    recentLine = 1
+    recentColumn = 1
 }
 
 fn libraryLocation(t: int) {
@@ -41,12 +39,35 @@ fn libraryLocation(t: int) {
 }
 
 fn positionAt(start: int) {
-    let slot = start >> 8
-    siteLine = checkpointLine[slot]
-    siteColumn = checkpointColumn[slot]
-    for j in slot * 256..start {
-        advanceSite(j)
+    let slot = min(indexedBlock, start >> SITE_SHIFT)
+    var i = slot * SITE_WIDTH
+    var line = checkpointLine[slot]
+    var col = checkpointColumn[slot]
+    if recentByte >= i && recentByte <= start {
+        i = recentByte
+        line = recentLine
+        col = recentColumn
     }
+    while i < start {
+        let c = source[i]
+        if c == 13 || c == 10 && (i == 0 || source[i - 1] != 13) {
+            line += 1
+            col = 1
+        } else if c != 10 && (c & 192) != 128 {
+            col += c >= 240 ? 2 : 1
+        }
+        i += 1
+        if (i & (SITE_WIDTH - 1)) == 0 {
+            indexedBlock = i >> SITE_SHIFT
+            checkpointLine[indexedBlock] = line
+            checkpointColumn[indexedBlock] = col
+        }
+    }
+    recentByte = start
+    recentLine = line
+    recentColumn = col
+    siteLine = line
+    siteColumn = col
 }
 
 fn libraryTrap(status: int, t: int) {

@@ -269,6 +269,9 @@ fn cvRows() -> bool {
 }
 
 fn nativeSelection(start: int) {
+    if placedBits(start) {
+        return
+    }
     if !eventReady() || vWrite >= 0 || vCells != 0 || vExtent >= 0 ||
         vBulk != 0 || warmEnd >= 0 || forwardSecond >= 0 || rowUpdate ||
         bestIndex >= 0 || scoreGuards != 0 || activePredicate != 0 ||
@@ -276,7 +279,7 @@ fn nativeSelection(start: int) {
         vEnd - vFirst < 32 || !vectorSafe() || prefixSlot >= 0 {
         return
     }
-    if halfCode(start) {
+    if nativePopulation(start) || halfCode(start) || byteFold(start) || scaledBytes(start) {
         return
     }
     let scalarEnd = used
@@ -334,4 +337,51 @@ fn nativeSelection(start: int) {
     if fpReplace(start, scalarEnd, locals, true) {
         recordExtraOptimization(EXTRA_C_SELECTION)
     }
+}
+
+// Only a sum of independent population counts can widen after several
+// rows. Eight vectors contribute at most 64 to each byte. The complete
+// result uses the language's unsigned 32-bit modular addition.
+fn nativePopulation(start: int) -> bool {
+    let col = packedBitColumn()
+    if col < 0 || column[col].ty != INT || column[col].shift != 2 ||
+        vFirst < 0 || vEnd > column[col].count || vEnd - vFirst < 128 ||
+        vStep[0].exchange {
+        return false
+    }
+    let slot = vSteps == 1 ? 0 : 1
+    let dest = vStep[slot].dest
+    if dest < 0 || dest >= vIndex || localType[dest] != INT ||
+        (vSteps == 3 && (vStep[1].exchange || vStep[2].exchange ||
+                vStep[0].dest < 0 || vStep[0].dest >= LOCAL_LIMIT)) {
+        return false
+    }
+    let finish = used
+    append(writeText(output, used, "\n#if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD) && (defined(__clang__) || defined(__GNUC__))\n{typedef U V __attribute__((vector_size(16)));typedef uint8_t B __attribute__((vector_size(16)));\nV sum={0};B ones=(B){0}+1;for(;"))
+    reg(vIndex)
+    put(60)
+    decimal(vEnd - (vEnd - vFirst) % 32)
+    put(59)
+    reg(vIndex)
+    append(writeText(output, used, "+=32){B x[8];for(I j=0;j<8;j++){memcpy(&x[j],a"))
+    decimal(col)
+    put(43)
+    reg(vIndex)
+    append(writeText(output, used, "+4*j,16);__asm__(\"cnt %0.16b,%0.16b\":\"+w\"(x[j]));}\n"))
+    append(writeText(output, used, "B bits=((x[0]+x[4])+(x[1]+x[5]))+((x[2]+x[6])+(x[3]+x[7]));\n__asm__(\"udot %0.4s,%1.16b,%2.16b\":\"+w\"(sum):\"w\"(bits),\"w\"(ones));}\n"))
+    assign(dest)
+    append(writeText(output, used, "(I)((U)"))
+    reg(dest)
+    append(writeText(output, used, "+sum[0]+sum[1]+sum[2]+sum[3]);"))
+    if vSteps == 3 {
+        assign(vStep[2].dest)
+        decimal(vTerm[vStep[2].root].x)
+        put(59)
+    }
+    append(writeText(output, used, "}\n#endif\n"))
+    if !fpReplace(start, finish, locals, true) {
+        return false
+    }
+    recordOptimization(OPT_POPULATION | OPT_STRIPES)
+    return true
 }

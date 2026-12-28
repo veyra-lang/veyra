@@ -23,7 +23,11 @@ fn pairedAction(left: int, op: int, rhs: int) -> bool {
         return false
     }
     let count = column[indirectDest].count
-    if count <= 0 || (count & (count - 1)) != 0 {
+    // The WebAssembly prefix checks four complete paired rows by OR.
+    // The native path also handles an exact multi-lane comparison and
+    // uses the original scalar loop for an incomplete final group.
+    if count <= 0 || (!nativeCode && ((count & (count - 1)) != 0 ||
+                (indirectEnd - indirectFirst) % 4 != 0)) {
         return false
     }
     var key = tree[left].x
@@ -54,7 +58,7 @@ fn pairedAction(left: int, op: int, rhs: int) -> bool {
     return true
 }
 
-// Across four rows, upper bits of every key have to vanish. If one
+// Across four rows, every unsigned key must be within bounds. If one
 // fails, no update in that group has committed. The checked loop starts
 // at its first row and retains each store up to the exact failing key.
 fn groupBase(col: int) {
@@ -145,46 +149,87 @@ fn groupSecond() {
     append(writeText(output, used, "};"))
 }
 
-// For identical keys, observations before the addition are an arithmetic
-// progression from old through old + 63 * delta. All arithmetic wraps.
+// A single exclusive upper bound can be checked by OR only if that
+// bound is a power of two. Otherwise each unsigned comparison contributes
+// one bit. Both forms reject negative indices before evaluating a store.
+fn groupGuard(count: int, paired: bool) {
+    if (count & (count - 1)) == 0 {
+        append(writeText(output, used, "if((U)(p[0]|p[1]|p[2]|p[3]"))
+        if paired {
+            append(writeText(output, used, "|q[0]|q[1]|q[2]|q[3]"))
+        }
+        append(writeText(output, used, ")>="))
+        decimal(count)
+        append(writeText(output, used, "u)break;"))
+    } else {
+        append(writeText(output, used, "if("))
+        let lanes = paired ? 8 : 4
+        for j in 0..lanes {
+            if j != 0 {
+                put(124)
+            }
+            append(writeText(output, used, "((U)"))
+            groupKey(j >= 4, j & 3)
+            append(writeText(output, used, ">="))
+            decimal(count)
+            append(writeText(output, used, "u)"))
+        }
+        append(writeText(output, used, ")break;"))
+    }
+}
+
+// Consecutive equal keys share one destination. On the first distinct
+// adjacent pair switch to ordinary groups for the remaining rows. A
+// run may span any number of rows. Starting one cell before a new block
+// compares each item with its predecessor, including the first.
+// For n repeats, adding every old value to an accumulator contributes
+// n * old + delta * n * (n - 1) / 2. Form the triangular number in
+// 64 bits before reducing to the wrapping arithmetic of the source.
 fn groupRepeated(count: int) {
-    append(writeText(output, used, "for(;"))
+    append(writeText(output, used, "while("))
     reg(seriesIndex)
     append(writeText(output, used, "<="))
-    decimal(indirectEnd - 64)
-    append(writeText(output, used, ";"))
-    reg(seriesIndex)
-    append(writeText(output, used, "+=64){const I *p="))
+    decimal(indirectEnd - 2)
+    append(writeText(output, used, "){const I *p="))
     groupBase(indirectSource)
     append(writeText(output, used, ";if(p[0]!=p[1]||(U)p[0]>="))
     decimal(count)
-    append(writeText(output, used, "u||memcmp(p,p+1,63*sizeof(I)))break;U old=(U)dst[p[0]];"))
+    append(writeText(output, used, "u)break;U n=2u,old=(U)dst[p[0]],left="))
+    decimal(indirectEnd)
+    append(writeText(output, used, "u-(U)"))
+    reg(seriesIndex)
+    append(writeText(output, used, ";while(left-n>=64u&&!memcmp(p+n-1,p+n,64*sizeof(I)))n+=64u;"))
+    append(writeText(output, used, "while(left-n>=4u&&!memcmp(p+n-1,p+n,4*sizeof(I)))n+=4u;"))
+    append(writeText(output, used, "while(n<left&&p[n]==p[0])n++;"))
     if indirectSlot >= 0 {
         assign(indirectSlot)
         append(writeText(output, used, "(I)((U)"))
         reg(indirectSlot)
-        append(writeText(output, used, "+old*64u+(U)"))
-        decimal(indirectDelta * 2016)
-        append(writeText(output, used, ");"))
+        append(writeText(output, used, "+old*n+(U)"))
+        decimal(indirectDelta)
+        append(writeText(output, used, "*(U)(((uint64_t)n*(n-1u))>>1));"))
     }
     append(writeText(output, used, "dst[p[0]]=(I)(old+(U)"))
-    decimal(indirectDelta * 64)
-    append(writeText(output, used, ");}"))
+    decimal(indirectDelta)
+    append(writeText(output, used, "*n);"))
+    reg(seriesIndex)
+    append(writeText(output, used, "+=(I)n;}"))
 }
 
 fn nativeGroup() {
     let count = column[indirectDest].count
-    if count <= 0 || (count & (count - 1)) != 0 || used > outputRoom - 8192 {
+    if count <= 0 || used > outputRoom - 8192 {
         return
     }
     let paired = groupedSecond >= 0
-    let repeated = !paired && indirectChange && indirectEnd - indirectFirst >= 512 &&
+    let repeated = !paired && indirectChange &&
         (indirectSlot < 0 || indirectOp == 43 && !indirectAfter)
+    let wide = repeated && indirectEnd - indirectFirst >= 128
     let scalarEnd = used
     append(writeText(output, used, "{I *dst=a"))
     decimal(indirectDest)
     append(writeText(output, used, ";\n"))
-    if repeated {
+    if wide {
         groupRepeated(count)
         put(10)
     }
@@ -202,15 +247,8 @@ fn nativeGroup() {
     put(59)
     if paired {
         groupSecond()
-
     }
-    append(writeText(output, used, "if((U)(p[0]|p[1]|p[2]|p[3]"))
-    if paired {
-        append(writeText(output, used, "|q[0]|q[1]|q[2]|q[3]"))
-    }
-    append(writeText(output, used, ")>="))
-    decimal(count)
-    append(writeText(output, used, "u)break;"))
+    groupGuard(count, paired)
     groupUpdates(false, indirectDelta)
     if paired {
         groupUpdates(true, groupedDelta)
@@ -218,7 +256,7 @@ fn nativeGroup() {
     append(writeText(output, used, "}}\n"))
     cLoopPrefix(optLoop[loopDepth - 1].mark, scalarEnd,
         paired ? MORE_PAIRED_KEYS : MORE_GROUPED_KEYS)
-    if repeated && used > scalarEnd {
+    if wide && used > scalarEnd {
         recordExtendedOptimization(MORE_FREQUENCY)
     }
 }

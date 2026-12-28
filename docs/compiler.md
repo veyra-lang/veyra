@@ -24,6 +24,8 @@ Save the listing as `score.vey` and run `./build/veyra test score.vey`. The comp
 
 The compiler uses recursive descent for statements and precedence climbing for expressions. The [expression storage](../compiler/engine/expressions.vey) is reused across statements. Most of the program does not need to be held as one object tree. The entire token list is retained during a build. See [the main pass order](../compiler/engine/main.vey) and [the actual capacities](../compiler/engine/arena.vey).
 
+A short token stores its byte count and the preceding line break together. Long tokens use [a separate position table](../compiler/engine/arena.vey). [The source locator](../compiler/engine/librarysites.vey) fills checkpoints as needed. [Compare the design and measure the resulting game](architecture.md).
+
 ## Where the compiler itself comes from
 
 A first checkout needs a C11 toolchain, Make and the system math library.

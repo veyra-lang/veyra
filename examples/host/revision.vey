@@ -1,0 +1,35 @@
+// An unsigned 64-bit revision in eight little-endian bytes.
+// The caller supplies the high and low halves without converting to real.
+buffer revision: byte[8]
+
+pub fn putRevision(high: int, low: int) {
+    for i in 0..4 {
+        revision[i] = (low >>> (8 * i)) & 255
+        revision[i + 4] = (high >>> (8 * i)) & 255
+    }
+}
+
+pub fn word(first: int) -> int {
+    var bits = 0
+    for i in 0..4 {
+        bits |= revision[first + i] << (8 * i)
+    }
+    return bits
+}
+
+pub fn quantize(value: double) -> int = int(round(value))
+
+test "all bits survive a write and read" {
+    putRevision(-1, -2)
+    assert word(0) == -2
+    assert word(4) == -1
+    assert revision[0] == 254 && revision[7] == 255
+}
+
+test "halfway values round to the even integer" {
+    assert quantize(0.5) == 0
+    assert quantize(1.5) == 2
+    assert quantize(2.5) == 2
+    assert quantize(-1.5) == -2
+    assert quantize(-2.5) == -2
+}

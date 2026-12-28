@@ -158,6 +158,12 @@ fn productOfPair() {
 
 fn nativeOffsets(lanes: int, width: int, limit: int) {
     let packed = lagStride == 1
+    if width == 8 && lagBackward && !lagTriangle && packed && lagType == DOUBLE &&
+        lagSquare && lagOp == 43 && lagTotal >= 0 && !lagOrder &&
+        lagStore < 0 && lagSeed == 0.0f64 &&
+        lagCutoff >= 3 && lagCutoff <= 16 && lagEnd - lagFirst >= 256 {
+        checkedWindow(limit)
+    }
     append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\nfor(;"))
     reg(lagIndex)
     put(60)
@@ -244,11 +250,8 @@ fn nativeOffsets(lanes: int, width: int, limit: int) {
             append(writeText(output, used, "v=v*v;"))
         }
         assign(lagTotal)
-        if lagOp == MIN {
-            append(writeText(output, used, "fLow("))
-        }
-        else if lagOp == MAX {
-            append(writeText(output, used, "fHigh("))
+        if lagOp == MIN || lagOp == MAX {
+            cExtrema(lagOp, lagType)
         }
         if lagOrder {
             put(118)
@@ -267,4 +270,60 @@ fn nativeOffsets(lanes: int, width: int, limit: int) {
         put(59)
     }
     append(writeText(output, used, "}}\n#endif\n"))
+}
+
+// A normalized stream can use a common power-of-two grid. Prove the
+// input and coefficient grids before any calculation. For K taps, N
+// outputs and q fractional input bits, N*K*K*2^(4q) <= 2^53 bounds
+// every possible squared subtotal, including all intermediate products.
+fn checkedWindow(limit: int) {
+    let count = limit - lagFirst
+    let rowBits = 32 - clz(count - 1)
+    let tapBits = 32 - clz(lagCutoff - 1)
+    let q = (53 - rowBits - 2 * tapBits) / 4
+    if q <= 0 {
+        return
+    }
+    var bias = 1.0f64
+    repeat 52 - q {
+        bias *= 2.0f64
+    }
+    append(writeText(output, used, "\n#if defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__)) && __DBL_MANT_DIG__ == 53 && __FLT_EVAL_METHOD__ == 0 && !defined(__FAST_MATH__)\nif("))
+    reg(lagTotal)
+    append(writeText(output, used, "==0&&!signbit("))
+    reg(lagTotal)
+    append(writeText(output, used, ")){typedef D V __attribute__((vector_size(16)));typedef int64_t M __attribute__((vector_size(16)));\nconst D bias="))
+    cLiteral(DOUBLE, bias)
+    append(writeText(output, used, ";const D *weight=a"))
+    decimal(lagBasis)
+    append(writeText(output, used, ",*sample=a"))
+    decimal(lagSample)
+    append(writeText(output, used, ";enum{K="))
+    decimal(lagCutoff)
+    append(writeText(output, used, ",N="))
+    decimal(count)
+    append(writeText(output, used, "};I proved=0;int good=1;for(int side=0;good&&side<2;side++){const D *p=side?sample+"))
+    decimal(lagFirst - lagCutoff + 1)
+    append(writeText(output, used, ":weight;I n=side?N+K-1:K,i=0;\n"))
+    append(writeText(output, used, "for(;i+16<=n;i+=16){M valid={-1,-1};for(I j=0;j<8;j++){V x;memcpy(&x,p+i+2*j,16);V y={fabs(x[0]),fabs(x[1])};valid&=(M)((y+bias)-bias==y)&(M)(y<=1.);}if(!(valid[0]&valid[1])){good=0;break;}}\n"))
+    append(writeText(output, used, "for(;good&&i<n;i++){D x=fabs(p[i]);if(!(x<=1.&&(x+bias)-bias==x)){good=0;break;}}if(side)proved=i;}\n"))
+    append(writeText(output, used, "if(proved>=K+7){I stop="))
+    decimal(lagFirst)
+    append(writeText(output, used, "+((proved-K+1)&-8);V total[4]={0};D start="))
+    cLiteral(DOUBLE, lagSeed)
+    append(writeText(output, used, ";for(;"))
+    reg(lagIndex)
+    put(60)
+    append(writeText(output, used, "stop;"))
+    reg(lagIndex)
+    append(writeText(output, used, "+=8){V sum[4];for(I j=0;j<4;j++)sum[j]=(V){start,start};for(I k=0;k<K;k++){V x={weight[k],weight[k]};for(I j=0;j<4;j++){V y;memcpy(&y,sample+"))
+    reg(lagIndex)
+    append(writeText(output, used, "-k+2*j,16);__asm__(\"fmla %0.2d,%1.2d,%2.2d\":\"+w\"(sum[j]):\"w\"(x),\"w\"(y));}}\n"))
+    if lagShared {
+        assign(lagAcc)
+        append(writeText(output, used, "sum[3][1];\n"))
+    }
+    append(writeText(output, used, "for(I j=0;j<4;j++)__asm__(\"fmla %0.2d,%1.2d,%1.2d\":\"+w\"(total[j]):\"w\"(sum[j]));}V result=(total[0]+total[1])+(total[2]+total[3]);"))
+    assign(lagTotal)
+    append(writeText(output, used, "result[0]+result[1];}}\n#endif\n"))
 }

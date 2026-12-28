@@ -33,7 +33,7 @@ fn terrainDimension() -> int {
 
 fn hiddenTerrain(t: int, smoothTerrain: bool) -> bool {
     let i = tok[t].start
-    let n = tok[t].end - i
+    let n = tokenLength(t)
     if n == 5 && (textAt(source, i, "plane") || textAt(source, i, "touch") || textAt(source, i, "shift")) {
         return true
     }
@@ -80,7 +80,7 @@ fn terrainDeclaration(kind: int) {
     if peek() == WORD {
         let marker = name()
         let at = tok[marker].start
-        if tok[marker].end - at != 5 || !textAt(source, at, "chunk") {
+        if tokenEnd(marker) - at != 5 || !textAt(source, at, "chunk") {
             failAt(SYNTAX, marker)
             return
         }
@@ -96,7 +96,7 @@ fn terrainDeclaration(kind: int) {
     while failure == 0 && peek() != 125 {
         let fieldName = name()
         let p = tok[fieldName].start
-        if colors == 0 && (tok[fieldName].end - p != 3 || !textAt(source, p, "air")) {
+        if colors == 0 && (tokenEnd(fieldName) - p != 3 || !textAt(source, p, "air")) {
             failAt(TYPE, fieldName)
             return
         }
@@ -156,13 +156,13 @@ fn terrainDeclaration(kind: int) {
     if failure != 0 {
         return
     }
-    let n = tok[key].end - tok[key].start
+    let n = tokenLength(key)
     terrain[id].getter = -1
     terrain[id].setter = -1
     for j in before..functions {
         let t = routine[j].key
         let p = tok[t].start + n + 1
-        if tok[t].end - p == 3 {
+        if tokenEnd(t) - p == 3 {
             if textAt(source, p, "get") {
                 terrain[id].getter = j
             }

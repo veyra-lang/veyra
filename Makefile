@@ -60,7 +60,7 @@ test: verify
 # Normal builds only need a C11 toolchain. The extended suite also needs
 # Python, Wasmtime and a C++17 compiler. All inputs are local fixtures.
 audit: test
-	@for group in diagnostics library ten workspace debug kernel flow grid; do \
+	@for group in diagnostics library ten workspace debug scan_limits scan_tokens embedding kernel flow grid; do \
 		$(PYTHON) -B tests/host/$$group.py --build-dir "$(BUILD)" || exit 1; \
 	done
 	$(PYTHON) -B tests/host/optimizer.py --build-dir "$(BUILD)" --native --atlas

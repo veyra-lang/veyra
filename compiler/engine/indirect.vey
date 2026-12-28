@@ -18,7 +18,7 @@ state indirectPrevious = 0
 
 fn indirectAction(left: int, op: int, rhs: int) -> bool {
     if shortDepth != 0 || indirectFirst < 0 || indirectEnd <= indirectFirst ||
-        indirectEnd - indirectFirst < 32 || (indirectEnd - indirectFirst) % 4 != 0 ||
+        indirectEnd - indirectFirst < 32 ||
         (op != UPDATE + 43 && op != UPDATE + 45) ||
         (seriesSteps != 0 && indirectSource < 0) {
         return false
@@ -61,7 +61,7 @@ fn indirectAction(left: int, op: int, rhs: int) -> bool {
     return true
 }
 
-fn indirectRow(offset: int) {
+fn indirectRow(offset: int, tail: bool) {
     localGet(indirectPointer)
     put(0x28)
     put(2)
@@ -70,10 +70,15 @@ fn indirectRow(offset: int) {
     unsigned(indirectCell)
     intLiteral(column[indirectDest].count)
     put(0x4f)
-    put(0x0d)
-    // An update is inside the alternative arm of the equal-key test.
-    // The trap block is one label further out than in a read-only loop.
-    put(indirectChange ? 2 : 1)
+    if tail {
+        beginIf(0, VOID)
+        put(0)
+        endIf()
+    } else {
+        put(0x0d)
+        // The equal-key test adds one nested block to updates.
+        put(indirectChange ? 2 : 1)
+    }
     if !indirectChange {
         localGet(indirectSlot)
     }
@@ -198,7 +203,7 @@ fn finishIndirect() {
         indirectGroup(width)
     }
     for i in 0..width {
-        indirectRow(i * 4)
+        indirectRow(i * 4, false)
     }
     if indirectChange {
         endIf()
@@ -208,7 +213,8 @@ fn finishIndirect() {
     put(0x6a)
     put(0x22)
     unsigned(indirectPointer)
-    intLiteral(indirectEnd * 4)
+    let tail = length % width
+    intLiteral((indirectEnd - tail) * 4)
     put(0x49)
     put(0x0d)
     put(0)
@@ -218,5 +224,10 @@ fn finishIndirect() {
     put(0x0b)
     put(0)
     put(0x0b)
+    // The cursor now points to the first unprocessed key. As in the
+    // source, an invalid key traps only after every preceding store.
+    for i in 0..tail {
+        indirectRow(i * 4, true)
+    }
     recordExtendedOptimization(MORE_INDIRECT)
 }

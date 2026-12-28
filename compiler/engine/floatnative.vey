@@ -15,11 +15,14 @@ fn fpExtremeOp(op: int) {
     }
 }
 
-fn fpExtremeScalar(op: int) {
+// A real comparison stays in binary32. Use the same width for the
+// scalar tail, the row body and the portable vector fallback.
+fn cExtrema(op: int, ty: int) {
+    put(ty == REAL ? 114 : 102)
     if op == MIN {
-        append(writeText(output, used, "fLow("))
+        append(writeText(output, used, "Low("))
     } else {
-        append(writeText(output, used, "fHigh("))
+        append(writeText(output, used, "High("))
     }
 }
 
@@ -42,7 +45,7 @@ fn fpNativePeak() {
     append(writeText(output, used, "%0.2d,%0.2d,%1.2d\":\"+w\"(partial[g]):\"w\"("))
     fpReg(root)
     append(writeText(output, used, "));\n#else\nfor(I l=0;l<2;l++)partial[g][l]="))
-    fpExtremeScalar(op)
+    cExtrema(op, DOUBLE)
     append(writeText(output, used, "partial[g][l],"))
     fpReg(root)
     append(writeText(output, used, "[l]);\n#endif\n}}\n"))
@@ -50,9 +53,9 @@ fn fpNativePeak() {
     fpExtremeOp(op)
     append(writeText(output, used, "%0.2d,%0.2d,%1.2d\":\"+w\"(partial[g]):\"w\"(partial[g+n]));\n#else\n"))
     append(writeText(output, used, "for(I l=0;l<2;l++)partial[g][l]="))
-    fpExtremeScalar(op)
+    cExtrema(op, DOUBLE)
     append(writeText(output, used, "partial[g][l],partial[g+n][l]);\n#endif\n}D best="))
-    fpExtremeScalar(op)
+    cExtrema(op, DOUBLE)
     append(writeText(output, used, "partial[0][0],partial[0][1]);if(isnan(best))"))
     assign(fpIndex)
     decimal(fpFirst)

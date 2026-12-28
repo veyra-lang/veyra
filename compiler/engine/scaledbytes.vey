@@ -1,0 +1,172 @@
+// A mask on the loop index defines one bounded parameter. Each endpoint
+// below describes an affine lower or upper bound as the parameter moves
+// from zero to that mask. This preserves complementary coefficients such
+// as p and (limit - p) without assuming a particular input distribution.
+field scaledRange[VECTOR_TERMS] { low: int, high: int, endLow: int, endHigh: int }
+
+fn affineLimits(id: int, l: int, h: int, a: int, b: int) -> bool {
+    if l < 0 || a < 0 || h > 65535 || b > 65535 || h < l || b < a {
+        return false
+    }
+    scaledRange[id].low = l
+    scaledRange[id].high = h
+    scaledRange[id].endLow = a
+    scaledRange[id].endHigh = b
+    return true
+}
+
+fn scaledBinary(i: int, op: int, x: int, y: int) -> bool {
+    let a = scaledRange[x].low
+    let b = scaledRange[x].high
+    let c = scaledRange[x].endLow
+    let d = scaledRange[x].endHigh
+    let e = scaledRange[y].low
+    let f = scaledRange[y].high
+    let g = scaledRange[y].endLow
+    let h = scaledRange[y].endHigh
+    if op == 43 {
+        return affineLimits(i, a + e, b + f, c + g, d + h)
+    }
+    if op == 45 {
+        return affineLimits(i, a - f, b - e, c - h, d - g)
+    }
+    // A product is affine only if at least one bound is constant.
+    // Products of two unsigned halfwords cannot overflow an unsigned
+    // word. A rejected signed result cannot silently wrap into range.
+    if op == 42 && ((a == c && b == d) || (e == g && f == h)) {
+        return affineLimits(i, a * e, b * f, c * g, d * h)
+    }
+    return false
+}
+
+fn scaledPlan() -> bool {
+    let last = vSteps - 1
+    if vSteps == 0 || vSteps > 10 || vTerms > 40 || vReductions != 1 ||
+        vEnd - vFirst < 128 || vEnd > 65536 || historyRead != 0 ||
+        vGathers != 0 || vStep[last].reduce != 43 || vStep[last].dest >= vIndex ||
+        vStep[last].root != vTerms || vTerm[vTerms].op != 47 {
+        return false
+    }
+    for k in 0..vSteps {
+        let slot = vStep[k].dest
+        if slot < 0 || slot >= LOCAL_LIMIT || localType[slot] != INT ||
+            vStep[k].exchange || (k < last && vStep[k].reduce != 0) {
+            return false
+        }
+    }
+    var loads = 0
+    var maskValue = -1
+    for i in 1..vTerms {
+        let op = vTerm[i].op
+        let x = vTerm[i].x
+        let y = vTerm[i].y
+        if op == LOAD {
+            if column[x].ty != INT || column[x].shift != 2 ||
+                double(vFirst) + double(y) < 0 ||
+                double(vEnd) + double(y) > double(column[x].count) {
+                return false
+            }
+            loads += 1
+            affineLimits(i, 0, 255, 0, 255)
+        } else if op == NUM {
+            if !affineLimits(i, x, x, x, x) {
+                return false
+            }
+        } else if op == V_INDEX {
+            affineLimits(i, vFirst, vEnd - 1, vFirst, vEnd - 1)
+        } else if op == V_SLOT {
+            if x < 0 || x >= last || vStep[x].root <= 0 || vStep[x].root >= i {
+                return false
+            }
+            let p = vStep[x].root
+            affineLimits(i, scaledRange[p].low, scaledRange[p].high,
+                scaledRange[p].endLow, scaledRange[p].endHigh)
+        } else if op != 38 && op != 43 && op != 45 && op != 42 ||
+            x <= 0 || y <= 0 || x >= i || y >= i {
+            return false
+        } else if op == 38 && vTerm[x].op == V_INDEX && vTerm[y].op == NUM {
+            if maskValue < 0 {
+                maskValue = vTerm[y].x
+            }
+            if maskValue != vTerm[y].x {
+                return false
+            }
+            affineLimits(i, 0, 0, maskValue, maskValue)
+        } else if !scaledBinary(i, op, x, y) {
+            return false
+        }
+    }
+    let numerator = vTerm[vTerms].x
+    let d = vTerm[vTerms].y
+    return loads > 0 && loads <= 3 && d >= 3 && d <= 255 && (d & (d + 1)) == 0 &&
+        max(scaledRange[numerator].high, scaledRange[numerator].endHigh) < d * (d + 1)
+}
+
+fn scaledLoad(i: int) {
+    append(writeText(output, used, "H "))
+    cvName(i)
+    append(writeText(output, used, ";{V load[2];memcpy(load,a"))
+    decimal(vTerm[i].x)
+    append(writeText(output, used, "+((U)"))
+    reg(vIndex)
+    append(writeText(output, used, "+(U)"))
+    decimal(vTerm[i].y)
+    append(writeText(output, used, "),32);bits|=load[0]|load[1];\n"))
+    append(writeText(output, used, "__asm__(\"uzp1 %0.8h,%1.8h,%2.8h\":\"=w\"("))
+    cvName(i)
+    append(writeText(output, used, "):\"w\"(load[0]),\"w\"(load[1]));}\n"))
+}
+
+// For d = 2^k - 1 and 0 <= n < d * 2^k, write n = q*d + r.
+// Then n >> k is q or q-1. Thus (n + 1 + (n >> k)) >> k is q,
+// and the numerator of that last shift still fits a halfword.
+fn scaledBytes(start: int) -> bool {
+    if !scaledPlan() {
+        return false
+    }
+    let finish = used
+    let dest = vStep[vSteps - 1].dest
+    let stop = vFirst + ((vEnd - vFirst - 1) & -8)
+    append(writeText(output, used, "\n#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__AARCH64EL__) && (defined(__clang__) || defined(__GNUC__))\n"))
+    append(writeText(output, used, "{typedef U V __attribute__((vector_size(16)));typedef uint16_t H __attribute__((vector_size(16)));V sum={0};\nfor(;"))
+    reg(vIndex)
+    put(60)
+    decimal(stop)
+    put(59)
+    reg(vIndex)
+    append(writeText(output, used, "+=8){V bits={0};\n"))
+    for i in 1..vTerms {
+        if vTerm[i].op == LOAD {
+            scaledLoad(i)
+        }
+    }
+    append(writeText(output, used, "U top;__asm__(\"umaxv %s0,%1.4s\":\"=w\"(top):\"w\"(bits));if(top>255)break;\n"))
+    for i in 1..vTerms {
+        if vTerm[i].op == V_INDEX {
+            append(writeText(output, used, "H "))
+            cvName(i)
+            append(writeText(output, used, "=(H){0,1,2,3,4,5,6,7}+(uint16_t)"))
+            reg(vIndex)
+            put(59)
+        } else if vTerm[i].op != LOAD {
+            halfNative(i)
+        }
+    }
+    let shift = vTerm[vTerms].z
+    append(writeText(output, used, "H n="))
+    cvName(vTerm[vTerms].x)
+    append(writeText(output, used, ",out=(n+(uint16_t)1+(n>>"))
+    decimal(shift)
+    append(writeText(output, used, "))>>"))
+    decimal(shift)
+    append(writeText(output, used, ";__asm__(\"uadalp %0.4s,%1.8h\":\"+w\"(sum):\"w\"(out));}\n"))
+    assign(dest)
+    append(writeText(output, used, "(I)((U)"))
+    reg(dest)
+    append(writeText(output, used, "+sum[0]+sum[1]+sum[2]+sum[3]);}\n#endif\n"))
+    if !fpReplace(start, finish, locals, true) {
+        return false
+    }
+    recordExtraOptimization(EXTRA_CHECKED_BYTES)
+    return true
+}

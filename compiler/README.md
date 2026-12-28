@@ -60,6 +60,8 @@ Repeat the command to test reuse. The cache holds one local object in a private 
 
 ## Embed a native library
 
+[Pass a 64-bit revision through Rust and WebAssembly](../docs/embedding.md) with checked calls and byte-packed storage.
+
 ```sh
 ./build/veyra build examples/hello.vey --lib --prefix totals -o build/totals.a
 ```

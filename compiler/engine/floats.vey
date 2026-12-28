@@ -137,7 +137,10 @@ fn fpOpen(idx: int, first: int, end: int, inclusive: bool, rows: bool) {
     trajStage = 0
     trajBranch = 0
     fpDynamic = first == 0 && end == UNKNOWN_BOUND && !inclusive && !rows
-    if checkingKernel || planning || rangeBody || shortDepth != 0 ||
+    // A full field kernel has the same lane bounds as a plain each loop.
+    // Shader validation still runs for every statement. The worker's
+    // partial range needs its own dynamic bounds and must stay separate.
+    if checkingKernel && (!rows || usePool()) || planning || rangeBody || shortDepth != 0 ||
         !scalarProofs() || first < 0 ||
         (!fpDynamic && end <= first) || end == 2147483647 ||
         (!rows && (optimizeLevel < 2 || (!fpDynamic && end - first < 2))) {
@@ -717,7 +720,7 @@ fn fpFinish() {
         recordOptimization(OPT_COPY)
     } else if fpEach {
         recordExtraOptimization(narrow ? EXTRA_REAL_FIELD : EXTRA_DOUBLE_FIELD)
-    } else if !ordered {
+    } else if !ordered && !fpNativeOrdered() {
         recordExtraOptimization(narrow ? EXTRA_F32_ROWS : EXTRA_F64_ROWS)
     }
     if fpDynamic {
@@ -732,7 +735,7 @@ fn fpFinish() {
     } else if trajStage == 3 {
         recordExtraOptimization(EXTRA_TRAJECTORIES)
     }
-    if fpExact {
+    if fpExact || fpRoundedPlan() {
         recordExtraOptimization(EXTRA_CHECKED_SUM)
     } else if fpConvert {
         recordExtraOptimization(EXTRA_FLOAT_INT)

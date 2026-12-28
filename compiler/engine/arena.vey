@@ -52,8 +52,43 @@ state cursor = 0
 state total = 0
 
 // Position zero in the token, symbol and tree arenas is a null reference.
-field tok[TOKEN_LIMIT] { kind: int, start: int, end: int, hash: int }
-buffer lineBreak: byte[TOKEN_LIMIT]
+field tok[TOKEN_LIMIT] { kind: int, start: int, hash: int }
+
+// Lengths from one to 127 bytes and the preceding line break fit in
+// one byte. A longer token owns at least 128 bytes, so two such tokens
+// cannot start in the same 128-byte source block. This holds for the
+// appended library source and internal names as well. A zero-length
+// token marks the end of one scanned range and needs no overflow slot.
+buffer extent: byte[TOKEN_LIMIT]
+buffer longEnd: int[(SOURCE_LIMIT + 127) >> 7]
+
+fn storeSpan(t: int, start: int, end: int, newline: bool) {
+    tok[t].start = start
+    var width = end - start
+    if width >= 128 {
+        longEnd[start >> 7] = end
+        width = 0
+    }
+    extent[t] = width | (int(newline) << 7)
+}
+
+fn tokenLength(t: int) -> int {
+    let n = extent[t] & 127
+    if n != 0 || tok[t].kind == 0 {
+        return n
+    }
+    let start = tok[t].start
+    return longEnd[start >> 7] - start
+}
+
+fn tokenEnd(t: int) -> int {
+    let width = extent[t] & 127
+    let start = tok[t].start
+    if width != 0 || tok[t].kind == 0 {
+        return start + width
+    }
+    return longEnd[start >> 7]
+}
 
 fn report(code: int, offset: int) -> int {
     if failure == 0 {
@@ -98,6 +133,9 @@ fn need(kind: int) {
 
 fn name() -> int {
     if peek() != WORD {
+        if peek() >= FIRST_DECL && peek() <= MATCH {
+            return explainAt(SYNTAX, cursor, KEYWORD_AS_NAME)
+        }
         return fail(SYNTAX)
     }
     cursor += 1
@@ -113,8 +151,8 @@ fn same(a: int, b: int) -> bool {
     }
     let i = tok[a].start
     let j = tok[b].start
-    let n = tok[a].end - i
-    if n != tok[b].end - j {
+    let n = tokenEnd(a) - i
+    if n != tokenEnd(b) - j {
         return false
     }
     for k in 0..n {

@@ -1,7 +1,7 @@
 // If all terms are small multiples of the same power of two, even the
 // largest possible subtotal is exact. Only a fully validated group can
-// update the committed sum and index. The checked loop resumes at the
-// first unproved group, without replaying an already validated prefix.
+// update the committed sum and index. For a short native row, check
+// the whole row before publishing. Long rows retain the checked prefix.
 // All reads are proved before a probe, which may have no side effects.
 const EXTRA_CHECKED_SUM = 1 << 4
 
@@ -11,7 +11,8 @@ fn fpExactPlan(count: int) -> bool {
     if fpType != DOUBLE || fpEach || fpConvert || fpWhen != 0 || trajStage != 0 ||
         fpStores != 0 || fpFolds == 0 ||
         fpFolds > (nativeCode ? 2 : 1) || fpTerms > 12 ||
-        count < 128 || count % 8 != 0 {
+        count < 32 || count % 8 != 0 ||
+        (count < 128 && (!nativeCode || fpAdjacent != 0 || fpTerms > 6 || fpFolds != 1)) {
         return false
     }
     for i in 0..fpSteps {
@@ -20,9 +21,14 @@ fn fpExactPlan(count: int) -> bool {
             return false
         }
     }
+    let residual = nativeCode && fpFolds == 1 && fpTerms <= 6 &&
+        fpTerm[fpTerms].op == 42 && fpTerm[fpTerms].x == fpTerm[fpTerms].y
     for i in 1..=fpTerms {
         let op = fpTerm[i].op
         if fpAdjacent != 0 && (op == FP_PRIOR || op == 43 || op == 45) {
+            continue
+        }
+        if residual && (op == READ || op == STATE || op == 43 || op == 45) {
             continue
         }
         if op != LOAD && op != ABS && op != 42 {
@@ -133,7 +139,26 @@ fn fpExactCheck() {
 // If (bias + x) - bias == x, x lies on that grid. Since |x| <= 1024 and
 // bias >= count * 1024, every signed partial sum fits in 53 bits.
 fn fpExactStart() {
-    append(writeText(output, used, "#if __FLT_RADIX__ == 2 && __DBL_MANT_DIG__ == 53 && __FLT_EVAL_METHOD__ == 0 && !defined(__FAST_MATH__)\nif(1"))
+    append(writeText(output, used, "#if __FLT_RADIX__ == 2 && __DBL_MANT_DIG__ == 53 && __FLT_EVAL_METHOD__ == 0 && !defined(__FAST_MATH__)\n"))
+    if fpStop - fpFirst < 128 {
+        // Check a few mantissas before speculating on a complete short
+        // row. The first four cells lie within the proved unit-stride
+        // span. This cost test cannot authorize a change to the result.
+        // Every term still has to pass the spacing and magnitude tests.
+        for i in 1..=fpTerms {
+            if fpTerm[i].op == LOAD && !fpTerm[i].fixed {
+                append(writeText(output, used, "uint64_t sampleBits[4];{I g=0;memcpy(sampleBits,a"))
+                decimal(fpTerm[i].x)
+                put(43)
+                fpCPos(fpTerm[i].y, 0)
+                append(writeText(output, used, ",32);}if(!((sampleBits[0]|sampleBits[1]|sampleBits[2]|sampleBits[3])&"))
+                decimal((1 << (31 - clz(fpStop - fpFirst - 1))) - 1)
+                append(writeText(output, used, "))"))
+                break
+            }
+        }
+    }
+    append(writeText(output, used, "if(1"))
     for i in 0..fpSteps {
         if fpStep[i].op != 0 {
             append(writeText(output, used, "&&"))
@@ -150,6 +175,9 @@ fn fpExactStart() {
         decimal(fpEdgeBound)
     }
     append(writeText(output, used, "){typedef int64_t Valid __attribute__((vector_size(16)));Valid good[4];\n"))
+    if fpStop - fpFirst < 128 {
+        append(writeText(output, used, "for(I g=0;g<4;g++)good[g]=(Valid){-1,-1};"))
+    }
     append(writeText(output, used, "const D bias="))
     cLiteral(DOUBLE, fpBias())
     append(writeText(output, used, ";\n"))
@@ -160,9 +188,14 @@ fn fpExactStart() {
         if fpStep[i].op != 0 {
             append(writeText(output, used, "V sums"))
             decimal(i)
-            append(writeText(output, used, "[4]={0},pending"))
-            decimal(i)
-            append(writeText(output, used, "[4];\n"))
+            append(writeText(output, used, "[4]={0}"))
+            if fpStop - fpFirst >= 128 {
+                append(writeText(output, used, ",pending"))
+                decimal(i)
+                append(writeText(output, used, "[4]"))
+            }
+            put(59)
+            newline()
         }
     }
 }
@@ -170,7 +203,12 @@ fn fpExactStart() {
 fn fpExactStep(i: int, root: int, op: int) {
     append(writeText(output, used, "{V x="))
     fpReg(root)
-    append(writeText(output, used, ",mag={fabs(x[0]),fabs(x[1])};good[g]&=(Valid)((x+bias)-bias==x)&(Valid)(mag<=1024.);pending"))
+    append(writeText(output, used, ",mag={fabs(x[0]),fabs(x[1])};good[g]&=(Valid)((x+bias)-bias==x)&(Valid)(mag<=1024.);"))
+    if fpStop - fpFirst < 128 {
+        append(writeText(output, used, "sums"))
+    } else {
+        append(writeText(output, used, "pending"))
+    }
     decimal(i)
     append(writeText(output, used, "[g]=sums"))
     decimal(i)
@@ -180,9 +218,13 @@ fn fpExactStep(i: int, root: int, op: int) {
 }
 
 fn fpExactEnd() {
-    append(writeText(output, used, "}Valid test=good[0]&good[1]&good[2]&good[3];if(!(test[0]&test[1]))break;\n"))
+    if fpStop - fpFirst < 128 {
+        put(125)
+    } else {
+        append(writeText(output, used, "}Valid test=good[0]&good[1]&good[2]&good[3];if(!(test[0]&test[1]))break;\n"))
+    }
     for i in 0..fpSteps {
-        if fpStep[i].op != 0 {
+        if fpStop - fpFirst >= 128 && fpStep[i].op != 0 {
             append(writeText(output, used, "for(I g=0;g<4;g++)sums"))
             decimal(i)
             append(writeText(output, used, "[g]=pending"))
@@ -191,6 +233,12 @@ fn fpExactEnd() {
         }
     }
     put(125)
+    if fpStop - fpFirst < 128 {
+        append(writeText(output, used, "Valid test=good[0]&good[1]&good[2]&good[3];if(!(test[0]&test[1]))"))
+        assign(fpIndex)
+        decimal(fpFirst)
+        append(writeText(output, used, ";else{"))
+    }
     for i in 0..fpSteps {
         if fpStep[i].op != 0 {
             append(writeText(output, used, "{V x="))
@@ -219,7 +267,13 @@ fn fpExactEnd() {
         reg(fpIndex)
         append(writeText(output, used, "-1;"))
     }
+    if fpStop - fpFirst < 128 {
+        put(125)
+    }
     append(writeText(output, used, "}\n#endif\n}\n#endif\n"))
+    if fpStop - fpFirst < 128 {
+        append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll(full)\n#endif\n"))
+    }
 }
 
 // Exit the loop before publishing an invalid group. The WebAssembly

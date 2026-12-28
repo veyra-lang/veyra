@@ -160,7 +160,7 @@ fn fpNativeTerm(i: int) {
             } else if op == TRUNC {
                 append(writeText(output, used, "trunc("))
             } else if op == ROUND {
-                append(writeText(output, used, "nearbyint("))
+                cRoundName(fpType)
             } else if fpType == REAL {
                 append(writeText(output, used, "sqrtf("))
             } else {
@@ -184,7 +184,28 @@ fn fpCopyPlan() -> bool =
     !fpEach && fpTerms == 1 && fpSteps == 1 && fpStores == 1 &&
     fpTerm[1].op == LOAD && !fpTerm[1].fixed
 
+// Let the native scheduler interleave independent quotients and short
+// ordered reductions. Individual additions retain their input order.
+fn fpNativeOrdered() -> bool {
+    if !nativeCode || fpType != DOUBLE || fpFolds != 1 || fpStores != 0 ||
+        fpExact || fpConvert || fpWhen != 0 || trajStage != 0 || fpEach ||
+        fpSteps == 0 || fpTerms > 24 || fpAdjacent != 0 {
+        return false
+    }
+    let last = fpSteps - 1
+    return fpStep[last].op == 43 &&
+        (fpTerm[fpStep[last].root].op == 47 || fpStop - fpFirst < 128)
+}
+
 fn fpNative(lanes: int, limit: int) {
+    if fpNativeOrdered() {
+        if fpStop - fpFirst < 128 {
+            append(writeText(output, used, "\n#ifdef __clang__\n#pragma clang loop unroll(full)\n#endif\n"))
+        } else {
+            append(writeText(output, used, "\n#ifdef __clang__\n#pragma clang loop unroll_count(8)\n#endif\n"))
+        }
+        return
+    }
     if fpCopyPlan() {
         append(writeText(output, used, "memmove(a"))
         decimal(-1 - fpStep[0].slot)
@@ -212,10 +233,6 @@ fn fpNative(lanes: int, limit: int) {
     }
     append(writeText(output, used, "};\n"))
     if fpWhen != 0 {
-        cType(fpType)
-        append(writeText(output, used, " seed="))
-        reg(fpStep[fpSteps - 1].slot)
-        append(writeText(output, used, ";\n"))
         if fpType == REAL {
             append(writeText(output, used, "typedef I Mask __attribute__((vector_size(16)));\n"))
         } else {
@@ -230,6 +247,24 @@ fn fpNative(lanes: int, limit: int) {
     if fpExtremaPlan() {
         fpNativePeak()
         return
+    }
+    if fpRoundedPlan() {
+        fpRoundedNative(limit)
+        return
+    }
+    var replay = -1
+    if fpWhen != 0 || (fpFolds == 1 && fpStores == 0 && !fpExact &&
+            !fpConvert && fpAdjacent == 0 && trajStage == 0 && !fpEach &&
+            (fpSteps == 1 || fpStop - fpFirst >= 128)) {
+        for i in 0..fpSteps {
+            if fpStep[i].op != 0 {
+                replay = fpStep[i].slot
+            }
+        }
+        cType(fpType)
+        append(writeText(output, used, " seed="))
+        reg(replay)
+        append(writeText(output, used, ";\n"))
     }
     if fpConvert {
         append(writeText(output, used, "typedef U Parts __attribute__((vector_size(4*L)));Parts packed={0};\n"))
@@ -246,6 +281,10 @@ fn fpNative(lanes: int, limit: int) {
     }
     if fpWhen != 0 {
         append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll_count(2)\n#endif\n"))
+    } else if fpExact && fpStop - fpFirst <= 128 {
+        append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll(disable)\n#endif\n"))
+    } else if fpFolds == 1 && fpStores == 0 && !fpExact && trajStage == 0 && !fpEach {
+        append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll_count(8)\n#elif defined(__GNUC__)\n#pragma GCC unroll 8\n#endif\n"))
     }
     append(writeText(output, used, "for(;"))
     reg(fpIndex)
@@ -262,7 +301,11 @@ fn fpNative(lanes: int, limit: int) {
     if fpExact {
         append(writeText(output, used, "+=L*4){\n"))
         append(writeText(output, used, "#if defined(__clang__)\n#pragma clang loop unroll(full)\n#elif defined(__GNUC__)\n#pragma GCC unroll 4\n#endif\n"))
-        append(writeText(output, used, "for(I g=0;g<4;g++){good[g]=(Valid){-1,-1};\n"))
+        append(writeText(output, used, "for(I g=0;g<4;g++){"))
+        if fpStop - fpFirst >= 128 {
+            append(writeText(output, used, "good[g]=(Valid){-1,-1};"))
+        }
+        newline()
         if fpAdjacent != 0 {
             fpEdgeNativeValues()
         } else {
@@ -327,11 +370,8 @@ fn fpNative(lanes: int, limit: int) {
             }
             reg(dest)
             if op == MIN || op == MAX {
-                if op == MIN {
-                    append(writeText(output, used, "=fLow("))
-                } else {
-                    append(writeText(output, used, "=fHigh("))
-                }
+                put(61)
+                cExtrema(op, fpType)
                 reg(dest)
                 put(44)
             } else {
@@ -366,14 +406,13 @@ fn fpNative(lanes: int, limit: int) {
         put(125)
     }
     put(125)
-    if fpWhen != 0 {
+    if replay >= 0 {
         // The scalar target can choose a different NaN operand. Replay the
         // read-only fold on a NaN to preserve that target's original result.
-        let sum = fpStep[fpSteps - 1].slot
         append(writeText(output, used, "if(isnan("))
-        reg(sum)
+        reg(replay)
         append(writeText(output, used, ")){"))
-        assign(sum)
+        assign(replay)
         append(writeText(output, used, "seed;"))
         assign(fpIndex)
         decimal(fpFirst)
@@ -395,42 +434,34 @@ fn fpNative(lanes: int, limit: int) {
 fn fpMinMaxHeader() {
     append(writeText(output, used, "#elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))\n"))
     append(writeText(output, used, "static D fLow(D a,D b){D c;__asm__(\"fmin %d0,%d1,%d2\":\"=w\"(c):\"w\"(a),\"w\"(b));return c;}\n"))
+    append(writeText(output, used, "static F rLow(F a,F b){F c;__asm__(\"fmin %s0,%s1,%s2\":\"=w\"(c):\"w\"(a),\"w\"(b));return c;}\n"))
     append(writeText(output, used, "static D fHigh(D a,D b){D c;__asm__(\"fmax %d0,%d1,%d2\":\"=w\"(c):\"w\"(a),\"w\"(b));return c;}\n"))
+    append(writeText(output, used, "static F rHigh(F a,F b){F c;__asm__(\"fmax %s0,%s1,%s2\":\"=w\"(c):\"w\"(a),\"w\"(b));return c;}\n"))
 }
 
 fn fpNativeExtrema(i: int, op: int, x: int, y: int) {
     fpDeclare(i)
     append(writeText(output, used, "=(V){0};\n"))
-    // The scalar C helpers promote real operands to D before comparing
-    // them. This quiets signalling NaNs and can affect which payload wins
-    // when both arguments are NaNs. Keep exactly those promotions.
+    append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON)\n__asm__(\""))
+    fpExtremeOp(op)
     if fpType == DOUBLE {
-        append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON)\n__asm__(\""))
-        if op == MIN {
-            append(writeText(output, used, "fmin "))
-        } else {
-            append(writeText(output, used, "fmax "))
-        }
-        append(writeText(output, used, "%0.2d,%1.2d,%2.2d\":\"=w\"("))
-        fpReg(i)
-        append(writeText(output, used, "):\"w\"("))
-        fpReg(x)
-        append(writeText(output, used, "),\"w\"("))
-        fpReg(y)
-        append(writeText(output, used, "));\n#else\n"))
+        append(writeText(output, used, "%0.2d,%1.2d,%2.2d"))
+    } else {
+        append(writeText(output, used, "%0.4s,%1.4s,%2.4s"))
     }
+    append(writeText(output, used, "\":\"=w\"("))
+    fpReg(i)
+    append(writeText(output, used, "):\"w\"("))
+    fpReg(x)
+    append(writeText(output, used, "),\"w\"("))
+    fpReg(y)
+    append(writeText(output, used, "));\n#else\n"))
     append(writeText(output, used, "for(I l=0;l<L;l++)"))
     fpReg(i)
-    if op == MIN {
-        append(writeText(output, used, "[l]=fLow("))
-    } else {
-        append(writeText(output, used, "[l]=fHigh("))
-    }
+    append(writeText(output, used, "[l]="))
+    cExtrema(op, fpType)
     fpReg(x)
     append(writeText(output, used, "[l],"))
     fpReg(y)
-    append(writeText(output, used, "[l]);\n"))
-    if fpType == DOUBLE {
-        append(writeText(output, used, "#endif\n"))
-    }
+    append(writeText(output, used, "[l]);\n#endif\n"))
 }

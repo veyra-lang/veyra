@@ -41,11 +41,11 @@ fn printName(t: int) {
     if failure != 0 {
         return
     }
-    if tok[t].end - tok[t].start > OUTPUT_LIMIT - used {
+    if tokenLength(t) > OUTPUT_LIMIT - used {
         failAt(LIMIT, t)
         return
     }
-    for i in tok[t].start..tok[t].end {
+    for i in tok[t].start..tokenEnd(t) {
         put(source[i])
     }
 }
@@ -97,12 +97,12 @@ fn expandAt(owner: int, t: int) {
 
 fn qualifiedMember(owner: int, key: int) -> int {
     let t = symbol[owner].key
-    let length = tok[t].end - tok[t].start
-    let size = tok[key].end - tok[key].start
+    let length = tokenLength(t)
+    let size = tokenLength(key)
     for id in owner + 1..=owner + symbol[owner].width {
         let fieldName = symbol[id].key
         let first = tok[fieldName].start
-        if tok[fieldName].end - first != length + 1 + size ||
+        if tokenEnd(fieldName) - first != length + 1 + size ||
             source[first + length] != 95 {
             continue
         }
@@ -139,7 +139,7 @@ fn namespaceReference(s: int) -> int {
     if symbol[s].kind == NETWORK && expanded != 0 &&
         symbol[lookup(expanded)].kind == BUFFER {
         let p = tok[key].start
-        let n = tok[key].end - p
+        let n = tokenEnd(key) - p
         if n > 1 && (source[p] == 100 || source[p] == 104) || n == 6 && textAt(source, p, "logits") {
             return failAt(UNKNOWN, key)
         }
@@ -173,7 +173,7 @@ fn printedType(ty: int) {
 // applies to literal names starting with the encoding prefix.
 fn cIdentifier(key: int) {
     let first = tok[key].start
-    let end = tok[key].end
+    let end = tokenEnd(key)
     var encoded = end - first >= 3 && textAt(source, first, "u__")
     for j in first..end {
         if source[j] >= 128 || source[j] == 36 {

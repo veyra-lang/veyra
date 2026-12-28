@@ -75,7 +75,7 @@ fn afUnique(start: int, end: int) -> int {
     var right = false
     for t in afPart[afEdit].body..afPart[afEdit].after {
         left = left || tok[t].start == picked
-        right = right || tok[t].end == picked + n
+        right = right || tokenEnd(t) == picked + n
     }
     return left && right ? picked : -1
 }
@@ -88,7 +88,7 @@ fn afSameHeader(n: int) -> bool {
         let t = i + 1
         let offset = afHeading[i].start
         let size = afHeading[i].end - offset
-        if tok[t].end - tok[t].start != size {
+        if tokenLength(t) != size {
             return false
         }
         for j in 0..size {
@@ -153,7 +153,7 @@ fn afPatch(length: int, maximum: int) -> int {
     }
     for i in first..body {
         afHeading[i - first].start = tok[i].start
-        afHeading[i - first].end = tok[i].end
+        afHeading[i - first].end = tokenEnd(i)
     }
     for i in 0..length {
         output[i] = source[i]
@@ -183,14 +183,14 @@ fn afPatch(length: int, maximum: int) -> int {
         while right > left && afReply[right - 1] <= 32 {
             right -= 1
         }
-        if total < 2 || tok[1].start != left || tok[total - 1].end != right {
+        if total < 2 || tok[1].start != left || tokenEnd(total - 1) != right {
             return -AF_BODY
         }
         if tok[total - 1].kind == 59 {
             if total < 3 {
                 return -AF_BODY
             }
-            right = tok[total - 2].end
+            right = tokenEnd(total - 2)
         }
         if tok[1].kind != 61 && tok[1].kind != 123 {
             if !afSameHeader(body - first) {

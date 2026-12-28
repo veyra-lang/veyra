@@ -1,0 +1,143 @@
+// A short fold can place consecutive words at successive bit offsets.
+// Every lane keeps the complete shifted word, including sign extension
+// and overlapping bits, before the final reduction.
+const EXTRA_PLACED_BITS = 1 << 14
+const V_POSITION = 909
+
+fn placedTerm(q: int, code: int) -> bool {
+    if !nativeCode || vSteps != 0 || vFirst < 0 || vEnd > 32 ||
+        (code != 124 && code != 94 && code != 43) ||
+        tree[q].tag != SHL || !vectorCounter(tree[q].y) {
+        return false
+    }
+    proofBudget = 48
+    return unconditionalValue(q)
+}
+
+// Only the checked affine position may contain outer locals. The
+// reduction must not change any component of the address.
+fn placedAddress(id: int, dest: int) -> bool {
+    if id <= 0 || id > vTerms || proofBudget == 0 {
+        return false
+    }
+    proofBudget -= 1
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    if op == V_INDEX {
+        decimal(vFirst)
+    } else if op == NUM {
+        decimal(x)
+    } else if op == READ && x != dest && x >= 0 && x < vIndex && vTerm[id].y == INT {
+        reg(x)
+    } else if op == 43 || op == 45 || op == 42 {
+        append(writeText(output, used, "((U)"))
+        if !placedAddress(x, dest) {
+            return false
+        }
+        put(op)
+        append(writeText(output, used, "(U)"))
+        if !placedAddress(vTerm[id].y, dest) {
+            return false
+        }
+        put(41)
+    } else {
+        return false
+    }
+    return true
+}
+
+fn placedBits(start: int) -> bool {
+    if vSteps != 1 || vWrite >= 0 || vCells != 0 || vExtent >= 0 ||
+        vBulk != 0 || vFirst < 0 || vEnd > 32 || (vEnd - vFirst) % 4 != 0 ||
+        !eventReady() || vStep[0].exchange || historyRead != 0 ||
+        vTerm[vStep[0].root].op != V_POSITION {
+        return false
+    }
+    let dest = vStep[0].dest
+    let code = vStep[0].reduce
+    if dest < 0 || dest >= vIndex || localType[dest] != INT ||
+        (code != 124 && code != 94 && code != 43) {
+        return false
+    }
+    var item = vTerm[vStep[0].root].x
+    var maskValue = -1
+    if vTerm[item].op == 38 {
+        let maskId = vTerm[item].y
+        if vTerm[maskId].op != NUM {
+            return false
+        }
+        maskValue = vTerm[maskId].x
+        item = vTerm[item].x
+    }
+    let op = vTerm[item].op
+    var shift = 0
+    if op == SHR || op == USHR {
+        let amount = vTerm[item].y
+        if vTerm[amount].op != NUM {
+            return false
+        }
+        shift = vTerm[amount].x & 31
+        item = vTerm[item].x
+    }
+    let tag = vTerm[item].op
+    if tag != LOAD && (tag != V_AFFINE || vTerm[item].z != 1) {
+        return false
+    }
+    let col = vTerm[item].x
+    let arg = vTerm[item].y
+    if column[col].ty != INT || column[col].shift != 2 || column[col].flex != 0 ||
+        (tag == LOAD && (double(vFirst) + double(arg) < 0.0f64 ||
+                double(vEnd) + double(arg) > double(column[col].count))) {
+        return false
+    }
+    let finish = used
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{typedef U V __attribute__((vector_size(16)));typedef I S __attribute__((vector_size(16)));\nconst I *p=a"))
+    decimal(col)
+    append(writeText(output, used, "+(U)("))
+    if tag == LOAD {
+        decimal(vFirst + arg)
+    } else {
+        proofBudget = 48
+        if !placedAddress(arg, dest) {
+            used = finish
+            return false
+        }
+    }
+    append(writeText(output, used, ");V result={0};\n"))
+    for j in 0..((vEnd - vFirst) / 4) {
+        append(writeText(output, used, "{V x;memcpy(&x,p+"))
+        decimal(j * 4)
+        append(writeText(output, used, ",16);result"))
+        put(code)
+        append(writeText(output, used, "=((V)(("))
+        put(op == SHR ? 83 : 86)
+        append(writeText(output, used, ")x>>"))
+        decimal(shift)
+        append(writeText(output, used, ")&(U)"))
+        decimal(maskValue)
+        append(writeText(output, used, ")<<(V){"))
+        for k in 0..4 {
+            comma(k)
+            decimal(vFirst + j * 4 + k)
+        }
+        append(writeText(output, used, "};}\n"))
+    }
+    assign(dest)
+    append(writeText(output, used, "(I)((U)"))
+    reg(dest)
+    for k in 0..4 {
+        put(code)
+        append(writeText(output, used, "result["))
+        decimal(k)
+        put(93)
+    }
+    append(writeText(output, used, ");"))
+    assign(vIndex)
+    decimal(vEnd)
+    append(writeText(output, used, ";}\n#endif\n"))
+    if !fpReplace(start, finish, locals, true) {
+        return false
+    }
+    recordExtraOptimization(EXTRA_PLACED_BITS)
+    return true
+}
