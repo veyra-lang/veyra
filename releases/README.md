@@ -4,8 +4,12 @@ Use the [release page](https://github.com/veyra-lang/veyra/releases) for publish
 
 | Version | Source | Test records | Notes |
 | --- | --- | --- | --- |
-| 0.2.1 | [Population count fix](../tests/population.vey) | [Differential test](../tests/host/population.py) | [Migration notes](0.2.1.md) |
+| 0.2.1 | [a95a6a6](https://github.com/veyra-lang/veyra/tree/a95a6a63c4b948f8551ff684a6666b68faf1f44c) | [Six targets](native/0.2.1/verification.json) · [timings](native/0.2.1/timings.json) | [Population count fix](0.2.1.md) |
 | 0.2.0 | [a73450a](https://github.com/veyra-lang/veyra/tree/a73450a17450f9e143b6db9f9a0417e432e7f178) | [Six targets](native/0.2.0/verification.json) · [timings](native/0.2.0/timings.json) | [Changes and limits](0.2.0.md) |
+
+The 0.2.1 checks built each executable twice. All six pairs matched byte for byte. The [binary index](native/0.2.1/binaries.json) and [package index](native/0.2.1/packages.json) identify what was tested. The latter records locally installed packages. Check the registry separately for public availability.
+
+Run the [ARM64 example](../tests/population.vey) and [differential checks](../tests/host/population.py) after upgrading a program that counts set bits. The optimized example returns 24777.
 
 ## Upgrade a project
 
