@@ -1,0 +1,595 @@
+// Facts use local slot numbers, never spellings. An inner declaration can
+// shadow an outer index. Only the slots still in scope can be read.
+// The first two buffers of the compiler remain the host ABI.
+const UNKNOWN_BOUND = -2147483648
+const VECTOR_LOCAL = 901
+
+field optLoop[DEPTH_LIMIT] {
+    slot: int,
+    low: int,
+    high: int,
+    mark: int,
+    head: int,
+    input: int
+}
+field optCache[64] { slot: int, epoch: int, flow: int, low: int, high: int }
+
+state optEpoch = 0
+state optFlow = 1
+state proofLow = 0
+state proofHigh = 0
+state proofBudget = 0
+
+fn scalarProofs() -> bool =
+    optimizeLevel > 0 && meterBudget == 0 && !checkingTrial && failure == 0
+
+fn optimizerStart() {
+    fpDepth = 0
+    repeatHeader = 0
+    repeatPhase = 0
+    repeatSummary = 0
+    eventDepth = 0
+    mergeRoot = 0
+    clipDepth = 0
+    lagDepth = 0
+    lagFrame = -1
+    if reportOptimizations {
+        optKinds[running] = 0
+        optKindsHigh[running] = 0
+        optKindsExtra[running] = 0
+    }
+    guardDepth = 0
+    rememberChecks = false
+    vectorDepth = 0
+    countDepth = 0
+    sweepDepth = 0
+    seriesDepth = 0
+    shiftReady = -1
+    shiftNext = -1
+    shiftWhile = -1
+    rangeFactDepth = 0
+    shortDepth = 0
+    shortBudget = 1024
+    optFlow = 1
+    optEpoch += 1
+    if optEpoch == 0 {
+        for i in 0..64 {
+            optCache[i].epoch = 0
+        }
+        optEpoch = 1
+    }
+}
+
+fn proofSpan(low: int, high: int) -> bool {
+    proofLow = low
+    proofHigh = high
+    return true
+}
+
+fn proofLocal(s: int) -> bool {
+    let kind = symbol[s].kind
+    if kind != LOCAL && kind != ROW {
+        return false
+    }
+    let id = symbol[s].home
+    if shortDepth != 0 {
+        let value = shortValue(id)
+        if value != UNKNOWN_BOUND {
+            return proofSpan(value, value)
+        }
+    }
+    var i = loopDepth
+    while i > 0 {
+        i -= 1
+        if optLoop[i].slot == id {
+            return proofSpan(optLoop[i].low, optLoop[i].high)
+        }
+    }
+    let slot = id & 63
+    if optEpoch != 0 && optCache[slot].epoch == optEpoch && optCache[slot].slot == id &&
+        (!symbol[s].mutable || optCache[slot].flow == optFlow) {
+        return proofSpan(optCache[slot].low, optCache[slot].high)
+    }
+    return false
+}
+
+// Every representable signed i32 result is exact in binary64. A product
+// large enough to lose precision is already outside the accepted interval.
+fn proofExact(low: double, high: double) -> bool {
+    if low < -2147483648.0f64 || high > 2147483647.0f64 {
+        return false
+    }
+    return proofSpan(int(low), int(high))
+}
+
+fn proofTree(q: int) -> bool {
+    if proofBudget == 0 || q == 0 || tree[q].ty != INT {
+        return false
+    }
+    proofBudget -= 1
+    if tree[q].folded {
+        let v = int(tree[q].value)
+        return proofSpan(v, v)
+    }
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    if tag == READ {
+        return proofLocal(x)
+    }
+    if tag == LOAD {
+        return column[y].shift == 0 && proofSpan(0, 255)
+    }
+    if tag == CAST_INT && tree[x].ty == BOOL {
+        return proofSpan(0, 1)
+    }
+    if tag == CLZ || tag == CTZ || tag == POPCNT {
+        return proofSpan(0, 32)
+    }
+    if tag == NEG || tag == POS {
+        if !proofTree(x) {
+            return false
+        }
+        return tag == POS || proofExact(-double(proofHigh), -double(proofLow))
+    }
+    if tag == CLAMP {
+        let z = tree[q].z
+        if tree[y].folded && tree[z].folded && tree[y].value <= tree[z].value {
+            return proofSpan(int(tree[y].value), int(tree[z].value))
+        }
+        return false
+    }
+    return proofBinary(tag, x, y)
+}
+
+fn proofBinary(tag: int, x: int, y: int) -> bool {
+    if tag == 38 {
+        if tree[y].folded && tree[y].value >= 0 {
+            return proofSpan(0, int(tree[y].value))
+        }
+        if tree[x].folded && tree[x].value >= 0 {
+            return proofSpan(0, int(tree[x].value))
+        }
+        return false
+    }
+    if tag == USHR && tree[y].folded {
+        let shift = int(tree[y].value) & 31
+        return shift != 0 && proofSpan(0, -1 >>> shift)
+    }
+    if tag != 43 && tag != 45 && tag != 42 && tag != 47 && tag != 37 &&
+        tag != MIN && tag != MAX && tag != SHR {
+        return false
+    }
+    if !proofTree(x) {
+        return false
+    }
+    let a = proofLow
+    let b = proofHigh
+    if !proofTree(y) {
+        return false
+    }
+    let c = proofLow
+    let d = proofHigh
+    if tag == 43 {
+        return proofExact(double(a) + double(c), double(b) + double(d))
+    }
+    if tag == 45 {
+        return proofExact(double(a) - double(d), double(b) - double(c))
+    }
+    if tag == 42 {
+        let ac = double(a) * double(c)
+        let ad = double(a) * double(d)
+        let bc = double(b) * double(c)
+        let bd = double(b) * double(d)
+        return proofExact(min(min(ac, ad), min(bc, bd)), max(max(ac, ad), max(bc, bd)))
+    }
+    if tag == MIN {
+        return proofSpan(min(a, c), min(b, d))
+    }
+    if tag == MAX {
+        return proofSpan(max(a, c), max(b, d))
+    }
+    if tag == SHR {
+        return c == d && proofSpan(a >> c, b >> c)
+    }
+    if a < 0 || c <= 0 {
+        return false
+    }
+    if tag == 47 {
+        return proofSpan(a / d, b / c)
+    }
+    return proofSpan(0, min(b, d - 1))
+}
+
+fn proveRange(q: int) -> bool {
+    proofBudget = 128
+    return scalarProofs() && proofTree(q)
+}
+
+fn canProveIndex(q: int, size: int) -> bool =
+    proveRange(q) && proofLow >= 0 && proofHigh < size
+
+// Only uninterrupted local assignments can refine mutable facts. A loop
+// back edge, branch join, or parallel write ends that straight-line path.
+// Slots are private to each call. State, buffers and callee effects are
+// never used as persistent facts about the next expression.
+fn forgetFlow() {
+    optFlow += 1
+}
+
+fn cacheRange(id: int) {
+    let slot = id & 63
+    optCache[slot].epoch = optEpoch
+    optCache[slot].flow = optFlow
+    optCache[slot].slot = id
+    optCache[slot].low = proofLow
+    optCache[slot].high = proofHigh
+}
+
+fn optimizerAssignment(left: int, op: int, rhs: int) {
+    if !scalarProofs() || tree[left].tag != READ || tree[left].ty != INT {
+        return
+    }
+    let s = tree[left].x
+    if symbol[s].kind != LOCAL {
+        return
+    }
+    let id = symbol[s].home
+    proofBudget = 64
+    let known = op == 61 ? proofTree(rhs) : proofBinary(op - UPDATE, left, rhs)
+    trackWrite(id, known)
+    if known {
+        cacheRange(id)
+    } else if optCache[id & 63].slot == id {
+        optCache[id & 63].epoch = 0
+    }
+}
+
+fn optimizerBinding(id: int, q: int) {
+    if !scalarProofs() {
+        return
+    }
+    if vectorDepth != 0 {
+        vectorBinding(id, q)
+    }
+    if tree[q].ty != INT {
+        return
+    }
+    proofBudget = 64
+    if proofTree(q) {
+        cacheRange(id)
+    }
+}
+
+// Evaluate each endpoint exactly once. An unknown bound, including the
+// sentinel literal itself, declines the range proof without changing code.
+fn rangeBound(id: int) -> int {
+    let begin = cursor
+    nodes = 0
+    let q = expression(0)
+    checkValue(q, INT)
+    let value = failure == 0 ? shortConstant(q) : UNKNOWN_BOUND
+    if lagDepth != 0 {
+        lagLower(begin, id, q)
+    }
+    captureBound(id, q, value)
+    writeLocal(id, emit(q))
+    return value
+}
+
+fn optimizerOpen() {
+    if trajStage != 1 {
+        fpDepth = 0
+    }
+    rangeFactDepth = 0
+    forgetFlow()
+    vectorDepth = 0
+    optLoop[loopDepth].slot = -1
+    optLoop[loopDepth].head = -1
+    optLoop[loopDepth].input = -1
+    optLoop[loopDepth].mark = used
+}
+
+fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
+    if !scalarProofs() {
+        return
+    }
+    beginGuardRange(idx, first, end, inclusive)
+    beginSeries(idx, inclusive, first, end)
+    optLoop[loopDepth - 1].head = following(cursor + 1)
+    lagRange(idx, first, end, inclusive)
+    if nativeCode {
+        eventRange(idx, first, end, inclusive)
+    }
+    if first == UNKNOWN_BOUND || end == UNKNOWN_BOUND {
+        capturedRange(idx, first, end, inclusive)
+        return
+    }
+    if end < first || (first == end && !inclusive) {
+        return
+    }
+    startRangeFacts()
+    let depth = loopDepth - 1
+    optLoop[depth].slot = idx
+    optLoop[depth].low = first
+    optLoop[depth].high = inclusive ? end : end - 1
+    if !nativeCode && optimizeLevel >= 2 && first >= 0 &&
+        optLoop[depth].high < 2147483647 {
+        vectorOpen(idx, first, optLoop[depth].high + 1)
+        warmAllowed = !inclusive
+    }
+}
+
+// One bit per transformation in a function. Report an actual removed
+// check or a committed replacement, never an attempted analysis.
+state reportOptimizations = false
+
+buffer optKinds: int[FUNCTION_LIMIT]
+buffer optKindsHigh: int[FUNCTION_LIMIT]
+buffer optKindsExtra: int[FUNCTION_LIMIT]
+
+const OPT_BOUNDS = 1
+const OPT_COPY = 2
+const OPT_FILL = 4
+const OPT_SUM = 8
+const OPT_MAP = 16
+const OPT_GATHER = 32
+const OPT_SELECT = 64
+const OPT_DIVIDE = 128
+const OPT_STRIPES = 256
+const OPT_SHORT = 1024
+const OPT_CELLS = 2048
+const OPT_SWAP = 8192
+const OPT_TAIL = 16384
+const OPT_TAPS = 32768
+
+fn recordForFunction(id: int, kind: int) {
+    if reportOptimizations && scalarProofs() && id >= 0 && id < functions {
+        optKinds[id] |= kind
+    }
+}
+
+fn recordOptimization(kind: int) {
+    recordForFunction(running, kind)
+}
+
+fn recordExtendedForFunction(id: int, kind: int) {
+    if reportOptimizations && scalarProofs() && id >= 0 && id < functions {
+        optKindsHigh[id] |= kind
+    }
+}
+
+fn recordExtendedOptimization(kind: int) {
+    recordExtendedForFunction(running, kind)
+}
+
+fn recordExtraForFunction(id: int, kind: int) {
+    if reportOptimizations && scalarProofs() && id >= 0 && id < functions {
+        optKindsExtra[id] |= kind
+    }
+}
+
+fn recordExtraOptimization(kind: int) {
+    recordExtraForFunction(running, kind)
+}
+
+fn describeExtraOptimization(kind: int) {
+    if kind == EXTRA_RUN_FILL {
+        append(writeText(output, used, "bounded-run-fill"))
+    } else {
+        describeFloat(kind)
+    }
+}
+
+fn describeExtendedOptimization(kind: int) {
+    if kind == MORE_DIRECT_CALL {
+        append(writeText(output, used, "native-direct-entry"))
+    }
+    else if kind == MORE_GROUPED_KEYS {
+        append(writeText(output, used, "grouped-indices"))
+    }
+    else if kind == MORE_PAIRED_KEYS {
+        append(writeText(output, used, "paired-indices"))
+    }
+    else if kind == MORE_FREQUENCY {
+        append(writeText(output, used, "frequency-runs"))
+    }
+    else if kind == MORE_STREAK {
+        append(writeText(output, used, "i32x4-streak"))
+    }
+    else if kind == MORE_CAPPED {
+        append(writeText(output, used, "i32x4-capped-runs"))
+    }
+    else if kind == MORE_PAIR_SUM {
+        append(writeText(output, used, "i32x4-pair-sum"))
+    }
+    else if kind == MORE_SIGNED_DOT {
+        append(writeText(output, used, "packed-dot-i8"))
+    }
+    else if kind == MORE_FLOAT_DOT {
+        append(writeText(output, used, "f32x4-dot"))
+    }
+    else if kind == MORE_MASKED_SUM {
+        append(writeText(output, used, "masked-sum"))
+    }
+    else if kind == MORE_STORE_SELECT {
+        append(writeText(output, used, "conditional-select"))
+    }
+    else if kind == MORE_CLIPPED_COUNTER {
+        append(writeText(output, used, "clipped-counter"))
+    }
+    else if kind == MORE_F32_OFFSETS {
+        append(writeText(output, used, "f32x4-offsets"))
+    }
+    else if kind == MORE_F64_OFFSETS {
+        append(writeText(output, used, "f64x2-offsets"))
+    }
+    else if kind == MORE_PRODUCT_ROWS {
+        append(writeText(output, used, "parallel-rows"))
+    }
+    else if kind == MORE_BIT_STEP {
+        append(writeText(output, used, "bit-step"))
+    }
+    else if kind == MORE_UP {
+        append(writeText(output, used, "i32x4-ascending"))
+    }
+    else if kind == MORE_KEY_PAIRS {
+        append(writeText(output, used, "checked-pairs"))
+    }
+    else if kind == MORE_INDEX_FILL {
+        append(writeText(output, used, "i32x4-index-fill"))
+    }
+    else if kind == MORE_BIT_RUNS {
+        append(writeText(output, used, "i32x4-bit-runs"))
+    }
+    else if kind == MORE_ROW_UPDATE {
+        append(writeText(output, used, "i32x4-row-update"))
+    }
+    else if kind == MORE_PREFIX {
+        append(writeText(output, used, "i32x4-prefix"))
+    }
+    else if kind == MORE_FORWARD {
+        append(writeText(output, used, "forward-stores"))
+    }
+    else if kind == MORE_COLUMN_SCAN {
+        append(writeText(output, used, "i32x4-search-rows"))
+    }
+    else if kind == MORE_INDIRECT {
+        append(writeText(output, used, "checked-indirect"))
+    }
+    else if kind == MORE_SERIES {
+        append(writeText(output, used, "integer-series"))
+    }
+    else if kind == MORE_DYNAMIC {
+        append(writeText(output, used, "i32x4-dynamic-range"))
+    }
+}
+
+fn proofIndex(q: int, size: int) -> bool {
+    if !canProveIndex(q, size) {
+        if rememberChecks {
+            checkedRead(q, size)
+        }
+        return false
+    }
+    if reportOptimizations {
+        optKinds[running] |= OPT_BOUNDS
+    }
+    return true
+}
+
+fn describeOptimization(kind: int) {
+    if kind == OPT_BOUNDS {
+        append(writeText(output, used, "proved-bounds"))
+    }
+    else if kind == OPT_COPY {
+        append(writeText(output, used, "bulk-copy"))
+    }
+    else if kind == OPT_FILL {
+        append(writeText(output, used, "bulk-fill"))
+    }
+    else if kind == OPT_SUM {
+        append(writeText(output, used, "i32x4-reduction"))
+    }
+    else if kind == OPT_MAP {
+        append(writeText(output, used, "i32x4-rows"))
+    }
+    else if kind == OPT_GATHER {
+        append(writeText(output, used, "i32x4-gather"))
+    }
+    else if kind == OPT_SELECT {
+        append(writeText(output, used, "i32x4-select"))
+    }
+    else if kind == OPT_DIVIDE {
+        append(writeText(output, used, "i32x4-division"))
+    }
+    else if kind == OPT_STRIPES {
+        append(writeText(output, used, "vector-unroll"))
+    }
+    else if kind == OPT_DOWN {
+        append(writeText(output, used, "i32x4-descending"))
+    }
+    else if kind == OPT_PAIRED {
+        append(writeText(output, used, "paired-guard"))
+    }
+    else if kind == OPT_SHIFT {
+        append(writeText(output, used, "guarded-store"))
+    }
+    else if kind == OPT_CELL_REDUCTION {
+        append(writeText(output, used, "i32x4-cell-reduction"))
+    }
+    else if kind == OPT_ARGMIN {
+        append(writeText(output, used, "argmin"))
+    }
+    else if kind == OPT_ARGMAX {
+        append(writeText(output, used, "argmax"))
+    }
+    else if kind == OPT_INTERVAL {
+        append(writeText(output, used, "interval-test"))
+    }
+    else if kind == OPT_HISTORY {
+        append(writeText(output, used, "i32x4-history"))
+    }
+    else if kind == OPT_POPULATION {
+        append(writeText(output, used, "popcnt"))
+    }
+    else if kind == OPT_SHORT {
+        append(writeText(output, used, "unroll"))
+    }
+    else if kind == OPT_CELLS {
+        append(writeText(output, used, "scalar-slots"))
+    }
+    else if kind == OPT_SWAP {
+        append(writeText(output, used, "compare-exchange"))
+    }
+    else if kind == OPT_TAIL {
+        append(writeText(output, used, "i32x4-last"))
+    }
+    else if kind == OPT_TAPS {
+        append(writeText(output, used, "i32x4-taps"))
+    }
+    else if kind == OPT_SCAN {
+        append(writeText(output, used, "i32x4-scan"))
+    }
+    else if kind == OPT_SCALAR_ENTRY {
+        append(writeText(output, used, "native-scalar-entry"))
+    }
+}
+
+fn describeOptimizations() {
+    put(91)
+    var count = 0
+    if reportOptimizations {
+        for i in 0..functions {
+            let fields = EXTRA_REAL_FIELD | EXTRA_DOUBLE_FIELD | EXTRA_SCALAR_FIELD
+            let fieldFirst = (optKindsExtra[i] & fields) != 0
+            for pass in 0..3 {
+                let bank = fieldFirst ? (pass + 2) % 3 : pass
+                var bitsLeft = bank == 0 ? optKinds[i] :
+                bank == 1 ? optKindsHigh[i] : optKindsExtra[i]
+                while bitsLeft != 0 && failure == 0 {
+                    comma(count)
+                    append(writeText(output, used, "{\"fn\":"))
+                    jsonName(routine[i].key)
+                    append(writeText(output, used, ",\"kind\":\""))
+                    let kind = bitsLeft & (-bitsLeft)
+                    if bank == 0 {
+                        describeOptimization(kind)
+                    } else if bank == 1 {
+                        describeExtendedOptimization(kind)
+                    } else {
+                        describeExtraOptimization(kind)
+                    }
+                    if bank == 1 && kind == MORE_FREQUENCY {
+                        append(writeText(output, used, "\",\"size\":64}"))
+                    } else {
+                        append(writeText(output, used, "\"}"))
+                    }
+                    count += 1
+                    bitsLeft &= bitsLeft - 1
+                }
+            }
+        }
+    }
+    put(93)
+}

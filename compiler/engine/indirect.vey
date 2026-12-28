@@ -1,0 +1,222 @@
+// Indirect scalar updates and reductions have to observe earlier stores,
+// including a repeated key. Share a checked address within each row and
+// keep all dynamic checks in row order before committing its update.
+const MORE_INDIRECT = 1 << 4
+
+state indirectSource = -1
+state indirectDest = -1
+state indirectFirst = 0
+state indirectEnd = 0
+state indirectSlot = -1
+state indirectChange = false
+state indirectDelta = 0
+state indirectOp = 0
+state indirectAfter = false
+state indirectPointer = 0
+state indirectCell = 0
+state indirectPrevious = 0
+
+fn indirectAction(left: int, op: int, rhs: int) -> bool {
+    if shortDepth != 0 || indirectFirst < 0 || indirectEnd <= indirectFirst ||
+        indirectEnd - indirectFirst < 32 || (indirectEnd - indirectFirst) % 4 != 0 ||
+        (op != UPDATE + 43 && op != UPDATE + 45) ||
+        (seriesSteps != 0 && indirectSource < 0) {
+        return false
+    }
+    let add = sweepLocal(left)
+    let cell = add ? rhs : left
+    if !sweepCell(cell) || (!add && (!tree[rhs].folded || tree[rhs].ty != INT)) {
+        return false
+    }
+    let item = tree[cell].x
+    if !sweepCell(item) || !sweepLocal(tree[item].x) ||
+        symbol[tree[tree[item].x].x].home != seriesIndex {
+        return false
+    }
+    let src = tree[item].y
+    let dest = tree[cell].y
+    if src == dest || indirectEnd > column[src].count ||
+        (indirectSource >= 0 && (src != indirectSource || dest != indirectDest)) {
+        return false
+    }
+    if add {
+        if indirectSlot >= 0 {
+            return false
+        }
+        indirectSlot = symbol[tree[left].x].home
+        indirectOp = op - UPDATE
+        indirectAfter = indirectChange
+    } else {
+        if indirectChange {
+            return false
+        }
+        indirectChange = true
+        let delta = int(tree[rhs].value)
+        indirectDelta = op == UPDATE + 43 ? delta : -delta
+    }
+    indirectSource = src
+    indirectDest = dest
+    seriesSteps += 1
+    seriesPending = false
+    return true
+}
+
+fn indirectRow(offset: int) {
+    localGet(indirectPointer)
+    put(0x28)
+    put(2)
+    unsigned(column[indirectSource].offset + offset)
+    put(0x22)
+    unsigned(indirectCell)
+    intLiteral(column[indirectDest].count)
+    put(0x4f)
+    put(0x0d)
+    // An update is inside the alternative arm of the equal-key test.
+    // The trap block is one label further out than in a read-only loop.
+    put(indirectChange ? 2 : 1)
+    if !indirectChange {
+        localGet(indirectSlot)
+    }
+    localGet(indirectCell)
+    intLiteral(2)
+    put(0x74)
+    if indirectChange {
+        put(0x22)
+        unsigned(indirectCell)
+        localGet(indirectCell)
+    }
+    wasmAccess(indirectDest, false)
+    if indirectChange {
+        if indirectSlot >= 0 && !indirectAfter {
+            put(0x22)
+            unsigned(indirectPrevious)
+        }
+        intLiteral(indirectDelta)
+        put(0x6a)
+        if indirectSlot >= 0 && indirectAfter {
+            put(0x22)
+            unsigned(indirectPrevious)
+        }
+        wasmAccess(indirectDest, true)
+        if indirectSlot >= 0 {
+            localGet(indirectSlot)
+            localGet(indirectPrevious)
+        }
+    }
+    if indirectSlot >= 0 {
+        wasmBinary(indirectOp, INT)
+        localSet(indirectSlot)
+    }
+}
+
+// Equal keys alias one cell. Fold a complete group into one wrapping
+// update. If the original loop also accumulates the cell, include every
+// earlier increment in the order dictated by the two source statements.
+fn indirectGroup(width: int) {
+    localGet(indirectPointer)
+    wasmAccess(indirectSource, false)
+    put(0x22)
+    unsigned(indirectCell)
+    localGet(indirectPointer)
+    put(0x28)
+    put(2)
+    unsigned(column[indirectSource].offset + 4)
+    put(0x46)
+    beginIf(0, INT)
+    localGet(indirectPointer)
+    simdOp(0)
+    put(2)
+    unsigned(column[indirectSource].offset)
+    localGet(indirectCell)
+    simdOp(17)
+    simdOp(55)
+    if width == 8 {
+        localGet(indirectPointer)
+        simdOp(0)
+        put(2)
+        unsigned(column[indirectSource].offset + 16)
+        localGet(indirectCell)
+        simdOp(17)
+        simdOp(55)
+        simdOp(78)
+    }
+    simdOp(163)
+    otherwise()
+    intLiteral(0)
+    endIf()
+    beginIf(0, VOID)
+    localGet(indirectCell)
+    intLiteral(column[indirectDest].count)
+    put(0x4f)
+    put(0x0d)
+    put(2)
+    localGet(indirectCell)
+    intLiteral(2)
+    put(0x74)
+    put(0x22)
+    unsigned(indirectCell)
+    localGet(indirectCell)
+    wasmAccess(indirectDest, false)
+    if indirectSlot >= 0 {
+        put(0x22)
+        unsigned(indirectPrevious)
+    }
+    intLiteral(width * indirectDelta)
+    put(0x6a)
+    wasmAccess(indirectDest, true)
+    if indirectSlot >= 0 {
+        localGet(indirectSlot)
+        localGet(indirectPrevious)
+        intLiteral(width == 8 ? 3 : 2)
+        put(0x74)
+        let terms = width * (width + (indirectAfter ? 1 : -1)) / 2
+        intLiteral(indirectDelta * terms)
+        put(0x6a)
+        wasmBinary(indirectOp, INT)
+        localSet(indirectSlot)
+    }
+    otherwise()
+}
+
+fn finishIndirect() {
+    vectorDepth = 0
+    used = optLoop[loopDepth - 1].mark
+    indirectPointer = allocate(INT)
+    indirectCell = allocate(INT)
+    indirectPrevious = indirectSlot >= 0 && indirectChange ? allocate(INT) : -1
+    intLiteral(indirectFirst * 4)
+    localSet(indirectPointer)
+    put(2)
+    put(0x40)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    let length = indirectEnd - indirectFirst
+    let width = length >= 128 && (length & 7) == 0 ? 8 : 4
+    if indirectChange {
+        indirectGroup(width)
+    }
+    for i in 0..width {
+        indirectRow(i * 4)
+    }
+    if indirectChange {
+        endIf()
+    }
+    localGet(indirectPointer)
+    intLiteral(width * 4)
+    put(0x6a)
+    put(0x22)
+    unsigned(indirectPointer)
+    intLiteral(indirectEnd * 4)
+    put(0x49)
+    put(0x0d)
+    put(0)
+    put(0x0c)
+    put(2)
+    put(0x0b)
+    put(0x0b)
+    put(0)
+    put(0x0b)
+    recordExtendedOptimization(MORE_INDIRECT)
+}

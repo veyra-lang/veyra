@@ -1,0 +1,152 @@
+// Library fault recovery is needed if any reachable instruction can ask
+// the host to leave a call. Inspect the final C body after loop rewrites:
+// this includes every scalar tail, conditional arm and fallback. Accept
+// only known, non-throwing direct calls. Unknown helpers, ordinary user
+// calls, checked indexing, explicit traps and metering keep setjmp.
+const MORE_DIRECT_CALL = 1 << 23
+
+buffer noJump: byte[FUNCTION_LIMIT]
+
+state nativeMayTrap = true
+
+// The left operand is evaluated, even for remainder by -1. In C both
+// INT_MIN / -1 and INT_MIN % -1 are undefined. Keep the language trap
+// for the former and return exactly zero for the latter.
+fn nativeDivisor(op: int, q: int) -> bool =
+    nativeCode && scalarProofs() && (op == 47 || op == 37) && tree[q].ty == INT &&
+    tree[q].folded && tree[q].value != 0 && (op != 47 || tree[q].value != -1)
+
+fn divideConstant(op: int, left: int, q: int) -> int {
+    let n = int(tree[q].value)
+    if n == -1 {
+        return intValue(0)
+    }
+    let dest = allocate(INT)
+    assign(dest)
+    reg(left)
+    put(op)
+    decimal(n)
+    put(59)
+    return dest
+}
+
+// Only the exact architecture clauses emitted by our loop generators
+// are eligible. No macro definitions, includes, splices or comments.
+fn directDirective(i: int) -> bool {
+    if i == 0 || output[i - 1] != 10 {
+        return false
+    }
+    return textAt(output, i, "#if defined(__clang__) || defined(__GNUC__)\n") ||
+        textAt(output, i, "#ifdef __clang__\n") || textAt(output, i, "#endif\n") ||
+        textAt(output, i, "#pragma clang loop unroll(full)\n") ||
+        textAt(output, i, "#pragma clang loop unroll_count(4)\n")
+}
+
+fn directCast(end: int, start: int) -> bool {
+    if end - start < 3 || output[end - 3] != 40 {
+        return false
+    }
+    let ty = output[end - 2]
+    return ty == 73 || ty == 85 || ty == 83 || ty == 86 || ty == 68 || ty == 70
+}
+
+fn plainCall(i: int, n: int) -> bool {
+    if n == 2 {
+        return textAt(output, i, "if")
+    }
+    if n == 3 {
+        return textAt(output, i, "for") || textAt(output, i, "low") ||
+            textAt(output, i, "top") || textAt(output, i, "sin") ||
+            textAt(output, i, "cos") || textAt(output, i, "exp") ||
+            textAt(output, i, "log") || textAt(output, i, "pow")
+    }
+    if n == 4 {
+        return textAt(output, i, "high") || textAt(output, i, "fLow") ||
+            textAt(output, i, "iabs") || textAt(output, i, "fabs") ||
+            textAt(output, i, "sqrt") || textAt(output, i, "ceil") ||
+            textAt(output, i, "tanh") || textAt(output, i, "sinf") ||
+            textAt(output, i, "cosf") || textAt(output, i, "expf") ||
+            textAt(output, i, "logf") || textAt(output, i, "powf")
+    }
+    if n == 5 {
+        return textAt(output, i, "fHigh") || textAt(output, i, "toInt") ||
+            textAt(output, i, "floor") || textAt(output, i, "trunc") ||
+            textAt(output, i, "round") || textAt(output, i, "atan2") ||
+            textAt(output, i, "log10") || textAt(output, i, "sqrtf") ||
+            textAt(output, i, "fabsf") || textAt(output, i, "ceilf") ||
+            textAt(output, i, "tanhf") || textAt(output, i, "while")
+    }
+    if n == 6 {
+        return textAt(output, i, "bitsOf") || textAt(output, i, "bottom") ||
+            textAt(output, i, "memcpy") || textAt(output, i, "memcmp") ||
+            textAt(output, i, "memset") || textAt(output, i, "sizeof") ||
+            textAt(output, i, "return") || textAt(output, i, "floorf") ||
+            textAt(output, i, "truncf") || textAt(output, i, "roundf") ||
+            textAt(output, i, "atan2f") || textAt(output, i, "log10f") ||
+            textAt(output, i, "unroll")
+    }
+    if n == 7 {
+        return textAt(output, i, "fromInt") || textAt(output, i, "defined")
+    }
+    if n == 11 {
+        return textAt(output, i, "vector_size")
+    }
+    if n == 12 {
+        return textAt(output, i, "unroll_count")
+    }
+    if n == 13 {
+        return textAt(output, i, "__attribute__")
+    }
+    return n == 18 && textAt(output, i, "__builtin_popcount")
+}
+
+fn safeBody(id: int, start: int) -> int {
+    if nativeMayTrap || optimizeLevel == 0 || !routine[id].exposed ||
+        dispatchRole[id] < 0 || tok[routine[id].key].start >= originalSize ||
+        checkingTrial || planning || failure != 0 {
+        return 0
+    }
+    if meterBudget > 0 {
+        // Only the separately proved scalar entry is eligible with fuel.
+        return 2
+    }
+    return int(plainBody(start))
+}
+
+fn plainBody(start: int) -> bool {
+    // Generated function applications have an ASCII name followed by '('.
+    // There are no indirect C calls in emitted function bodies. The scan
+    // excludes the function signature and the unreachable fallthrough trap.
+    for i in start..used {
+        let ch = output[i]
+        if ch == 35 && !directDirective(i) || ch == 92 || ch == 34 || ch == 39 {
+            return false
+        }
+        if i + 1 < used {
+            let b = output[i + 1]
+            if ch == 47 && (b == 42 || b == 47) || ch == 63 && b == 63 ||
+                ch == 37 && b == 58 {
+                return false
+            }
+        }
+        if ch != 40 {
+            continue
+        }
+        var end = i
+        while end > start && output[end - 1] <= 32 {
+            end -= 1
+        }
+        if end > start && (output[end - 1] == 93 ||
+                output[end - 1] == 41 && !directCast(end, start)) {
+            return false
+        }
+        var from = end
+        while from > start && (letter(output[from - 1]) || digit(output[from - 1])) {
+            from -= 1
+        }
+        if end > from && !plainCall(from, end - from) {
+            return false
+        }
+    }
+    return true
+}

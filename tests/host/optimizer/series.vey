@@ -1,0 +1,188 @@
+buffer band: int[160]
+buffer bias: int[40]
+state observed = 0
+
+pub fn arithmetic(seed: int) -> int {
+    var position = seed
+    var total = 31
+    for i in -11..(seed & 127) {
+        total -= position * seed
+        position += 2147483647
+    }
+    observed = position
+    return total
+}
+
+pub fn reordered(seed: int) -> int {
+    var position = -2147483648
+    var total = seed
+    for i in (seed & 63)..31 {
+        position -= seed
+        total += 17 * position
+    }
+    observed = position
+    return total
+}
+
+pub fn weighted(seed: int) -> int {
+    var total = seed
+    for i in -97..(seed & 31) {
+        total += i * seed
+    }
+    return total
+}
+
+pub fn feedbackSeries(seed: int) -> int {
+    var total = seed
+    var position = 1
+    for i in -11..(seed & 127) {
+        total -= position * seed
+        position += total
+    }
+    return total
+}
+
+pub fn squareSeries(seed: int) -> int {
+    var total = seed
+    for i in -11..(seed & 127) {
+        total += i * i
+    }
+    return total
+}
+
+fn prepareKeys(seed: int) {
+    for i in 0..160 {
+        band[i] = ((i >>> 3) + seed) & 31
+        if (seed & 1) != 0 && (i & 8) != 0 {
+            band[i] = (i + seed) & 31
+        }
+    }
+}
+
+pub fn readThenWrite(seed: int) -> int {
+    prepareKeys(seed)
+    var total = seed
+    for i in 0..160 {
+        total += bias[band[i]]
+        bias[band[i]] += 2147483647
+    }
+    return total
+}
+
+pub fn writeThenRead(seed: int) -> int {
+    prepareKeys(seed)
+    var total = seed
+    for i in 0..160 {
+        bias[band[i]] -= 2147483647
+        total -= bias[band[i]]
+    }
+    return total
+}
+
+pub fn partial(seed: int) -> int {
+    prepareKeys(seed)
+    band[seed & 127] = 40
+    for i in 0..160 {
+        bias[band[i]] += 5
+    }
+    return 0
+}
+
+pub fn repeatedInvalid(seed: int) -> int {
+    for i in 0..160 {
+        band[i] = -1
+    }
+    for i in 0..160 {
+        bias[band[i]] += 1
+    }
+    return seed
+}
+
+pub fn sameArray(seed: int) -> int {
+    prepareKeys(seed)
+    for i in 0..160 {
+        band[band[i]] += 1
+    }
+    return band[0]
+}
+
+pub fn forward(seed: int) -> int {
+    var temp = 0
+    var old = seed
+    for i in 1..129 {
+        temp = band[i]
+        if (bias[1] % 17) == (temp % 17) {
+            band[i] = old + 1
+        } else {
+            band[i] = max(temp, band[i - 1])
+        }
+        old = temp
+    }
+    observed = old
+    return band[128]
+}
+
+pub fn adjust(seed: int) -> int {
+    var total = seed
+    for i in 1..39 {
+        band[i] -= 9
+        if band[i + 0] < seed {
+            band[i] += bias[i]
+            total += 1
+        }
+    }
+    return total
+}
+
+pub fn previousCell(seed: int) -> int {
+    var total = seed
+    for i in 1..39 {
+        band[i] -= 9
+        if band[i - 1] < seed {
+            band[i] += bias[i]
+            total += 1
+        }
+    }
+    return total
+}
+
+pub fn columns(seed: int) -> int {
+    var total = seed
+    var row = 0
+    for i in 0..16 {
+        row = 7
+        while row >= 0 && band[i + row * 16] < seed {
+            row -= 1
+        }
+        total += row + 1
+    }
+    observed = row
+    return total
+}
+
+pub fn shortColumns(seed: int) -> int {
+    var total = seed
+    var row = 0
+    for i in 0..16 {
+        row = 10
+        while row >= 0 && band[i + row * 16] < seed {
+            row -= 1
+        }
+        total += row + 1
+    }
+    return total
+}
+
+pub fn shifts(seed: int) -> int {
+    var total = seed
+    var bits = 0
+    for i in 0..20 {
+        bits = 0
+        for j in 0..8 {
+            bits |= (band[i * 8 + j] >> 7) << j
+        }
+        total += bits
+    }
+    observed = bits
+    return total
+}

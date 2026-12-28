@@ -1,0 +1,162 @@
+buffer band: int[160]
+buffer bias: int[40]
+buffer marks: int[32]
+buffer tiny: byte[160]
+state observed = 0
+
+pub fn collapseStream(seed: int) -> int {
+    var p = seed & 3
+    var value = -9
+    var total = seed
+    while p < 160 {
+        value = band[p] & 31
+        if value == 13 {
+            value = 10
+            if p + 1 < 160 && (band[p + 1] & 31) == 10 {
+                p += 1
+            }
+        }
+        total += value
+        p += 1
+    }
+    observed = value
+    return total
+}
+
+pub fn byteStream(seed: int) -> int {
+    var p = seed
+    var value = 9
+    var total = seed
+    while p < 159 {
+        value = tiny[p]
+        if value == 255 {
+            value = -2147483648
+            if p + 1 < 159 && tiny[p + 1] == 0 {
+                p += 1
+            }
+        }
+        total += value
+        p += 1
+    }
+    observed = value
+    return total
+}
+
+pub fn overlap(seed: int) -> int {
+    var p = seed & 7
+    var value = 0
+    var total = 0
+    while p < 160 {
+        value = band[p]
+        if value == 13 {
+            value = 7
+            if p + 1 < 160 && band[p + 1] == 13 {
+                p += 1
+            }
+        }
+        total += value
+        p += 1
+    }
+    return total
+}
+
+pub fn addTree(seed: int) -> int {
+    var p = 0
+    for i in 0..40 {
+        p = i + 1
+        while p <= 159 {
+            band[p] += bias[i]
+            p += p & -p
+        }
+    }
+    observed = p
+    return band[seed & 127]
+}
+
+pub fn readTree(seed: int) -> int {
+    var p = seed
+    var total = seed
+    while p > 0 {
+        total += band[p]
+        p -= p & -p
+    }
+    observed = p
+    return total
+}
+
+pub fn changeTree(seed: int) -> int {
+    var p = seed
+    var total = seed
+    while p > 0 {
+        total += band[p]
+        band[p] = seed
+        p -= p & -p
+    }
+    return total
+}
+
+pub fn grouped(seed: int) -> int {
+    for i in 0..40 {
+        marks[band[i]] += 2147483647
+        marks[band[i] + bias[i] + 1] -= 3
+    }
+    return marks[seed & 31]
+}
+
+pub fn aliasKeys(seed: int) -> int {
+    for i in 0..32 {
+        marks[band[i]] += 1
+        marks[band[i] + marks[i]] -= 1
+    }
+    return marks[seed & 31]
+}
+
+pub fn expand(seed: int) -> int {
+    var p = 0
+    for i in 0..20 {
+        for j in 0..(1 + (bias[i] & 7)) {
+            band[p] = marks[i]
+            p += 1
+        }
+    }
+    var sum = seed
+    for k in 0..p {
+        sum += band[k]
+    }
+    observed = p
+    return sum
+}
+
+pub fn sparse(seed: int) -> int {
+    var p = seed & 7
+    for i in 0..20 {
+        for j in 1..((bias[i] & 7) - 1) {
+            band[p] = marks[i]
+            p += 1
+        }
+    }
+    return p
+}
+
+pub fn noRoom(seed: int) -> int {
+    var p = 1
+    for i in 0..20 {
+        for j in 0..(1 + (bias[i] & 7)) {
+            band[p] = marks[i]
+            p += 1
+        }
+    }
+    return p + seed
+}
+
+pub fn extraWrite(seed: int) -> int {
+    var p = 0
+    for i in 0..20 {
+        for j in 0..(1 + (bias[i] & 7)) {
+            band[p] = marks[i]
+            p += 1
+        }
+        p = seed
+    }
+    return p
+}

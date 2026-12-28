@@ -1,0 +1,233 @@
+// A causal decoder. Supply shape.vey and the matching packed rows.
+// The UI only needs to give us token IDs, then read the six plan tokens.
+const Q = HEAD * HEADS
+const KV = HEAD * PAIRS
+const BLOCK = 2 * WIDTH * (Q + KV) + 3 * WIDTH * EXPAND
+const ROWS = Q + 2 * KV + 2 * WIDTH + 2 * EXPAND
+const NORMS = 2 * WIDTH + 2 * HEAD
+
+buffer weights: byte[VOCAB * WIDTH + DEPTH * BLOCK + OUTPUTS * WIDTH]
+buffer scale: real[VOCAB + DEPTH * ROWS + OUTPUTS]
+buffer gain: real[DEPTH * NORMS + WIDTH]
+buffer tokens: int[CONTEXT]
+
+buffer hidden: real[WIDTH]
+buffer vector: real[EXPAND]
+buffer packed: byte[EXPAND]
+buffer result: real[2 * EXPAND]
+buffer keys: real[CONTEXT * DEPTH * KV]
+buffer values: real[keys.len]
+buffer scores: real[CONTEXT]
+buffer focusMap: real[HEADS * CONTEXT]
+buffer phaseCos: real[HEAD / 2]
+buffer phaseSin: real[HEAD / 2]
+buffer activation: real[DEPTH]
+buffer logits: real[OUTPUTS]
+buffer plan: int[6]
+buffer likelihood: real[plan.len]
+buffer runnerUp: int[plan.len]
+buffer starts = [0, 14, 18, 23, 27, 31]
+buffer widths = [14, 4, 5, 4, 4, 9]
+
+state cursor = 0
+state row = 0
+state magnitude = 0.0
+state position = 0
+
+fn normalizeHidden(g: int) {
+    let squared = dot(hidden, hidden)
+    let inv = 1.0 / sqrt(squared / real(WIDTH) + 0.000001)
+    for i in 0..WIDTH {
+        vector[i] = hidden[i] * inv * gain[g + i]
+    }
+}
+
+// Quantize the current token once, then reuse it for every output row.
+fn quantize(n: int) {
+    var peak = 0.0
+    for i in 0..n {
+        peak = max(peak, abs(vector[i]))
+    }
+    magnitude = max(peak, 1e-16) / 127.0
+    let multiplier = 1.0 / magnitude
+    for i in 0..n {
+        packed[i] = int(round(vector[i] * multiplier))
+    }
+}
+
+fn project(n: int, rows: int) {
+    quantize(n)
+    for j in 0..rows {
+        let start = cursor + j * n
+        let total = if n == WIDTH {
+            dotI8(weights, start, packed, 0, WIDTH)
+        } else {
+            if n == Q {
+                dotI8(weights, start, packed, 0, Q)
+            } else {
+                dotI8(weights, start, packed, 0, EXPAND)
+            }
+        }
+        result[j] = real(total) * scale[row + j] * magnitude
+    }
+    cursor += n * rows
+    row += rows
+}
+
+// Split each head into two halves. Rotate matching coordinates in place.
+fn rotate(base: int, g: int) {
+    let sum = dot(result, base, result, base, HEAD)
+    let inv = 1.0 / sqrt(sum / real(HEAD) + 0.000001)
+    for j in 0..(HEAD / 2) {
+        let k = j + HEAD / 2
+        let a = result[base + j] * inv * gain[g + j]
+        let b = result[base + k] * inv * gain[g + k]
+        result[base + j] = a * phaseCos[j] - b * phaseSin[j]
+        result[base + k] = a * phaseSin[j] + b * phaseCos[j]
+    }
+}
+
+fn attend(layer: int, g: int) {
+    let base = layer * CONTEXT * KV
+    for h in 0..PAIRS {
+        rotate(Q + h * HEAD, g + HEAD)
+    }
+    for i in 0..KV {
+        keys[base + position * KV + i] = result[Q + i]
+        values[base + position * KV + i] = result[Q + KV + i]
+    }
+    let factor = 1.0 / sqrt(real(HEAD))
+    for h in 0..HEADS {
+        let offset = h * HEAD
+        let memory = base + (h / (HEADS / PAIRS)) * HEAD
+        rotate(offset, g)
+        var highest = -1e30
+        for t in 0..=position {
+            let score = dot(result, offset, keys, memory + t * KV, HEAD) * factor
+            scores[t] = score
+            highest = max(highest, score)
+        }
+        var sum = 0.0
+        for t in 0..=position {
+            scores[t] = exp(scores[t] - highest)
+            sum += scores[t]
+        }
+        vector.fill(0.0, offset, offset + HEAD)
+        for t in 0..=position {
+            let probability = scores[t] / sum
+            focusMap[h * CONTEXT + t] = probability
+            let start = memory + t * KV
+            for i in 0..HEAD {
+                vector[offset + i] += probability * values[start + i]
+            }
+        }
+    }
+}
+
+fn block(layer: int) {
+    let g = layer * NORMS
+    normalizeHidden(g)
+    project(WIDTH, Q + 2 * KV)
+    attend(layer, g + WIDTH)
+    project(Q, WIDTH)
+    for j in 0..WIDTH {
+        hidden[j] += result[j]
+    }
+    normalizeHidden(g + WIDTH + 2 * HEAD)
+    project(WIDTH, 2 * EXPAND)
+    for i in 0..EXPAND {
+        let gate = result[i]
+        vector[i] = (gate / (1.0 + exp(-gate))) * result[i + EXPAND]
+    }
+    project(EXPAND, WIDTH)
+    for j in 0..WIDTH {
+        hidden[j] += result[j]
+    }
+    activation[layer] = sqrt(dot(hidden, hidden) / real(WIDTH))
+}
+
+pub fn reset() {
+    position = 0
+    plan.fill(0)
+    likelihood.fill(0.0)
+    runnerUp.fill(0)
+    activation.fill(0.0)
+    focusMap.fill(0.0)
+    logits.fill(0.0)
+}
+
+pub fn advance(id: int, predict: bool = true) {
+    assert id >= 0 && id < VOCAB && position >= 0 && position < CONTEXT
+    for j in 0..WIDTH {
+        let code = (weights[id * WIDTH + j] ^ 128) - 128
+        hidden[j] = real(code) * scale[id]
+    }
+    for j in 0..(HEAD / 2) {
+        let angle = real(position) * pow(1000000.0, -2.0 * real(j) / real(HEAD))
+        phaseCos[j] = cos(angle)
+        phaseSin[j] = sin(angle)
+    }
+    cursor = VOCAB * WIDTH
+    row = VOCAB
+    for i in 0..DEPTH {
+        block(i)
+    }
+    if predict {
+        normalizeHidden(DEPTH * NORMS)
+        project(WIDTH, OUTPUTS)
+        for j in 0..OUTPUTS {
+            logits[j] = result[j]
+        }
+    }
+    position += 1
+}
+
+// Rewind to an existing prefix before branching to another question.
+pub fn rewind(n: int) {
+    assert n >= 0 && n <= position
+    position = n
+}
+
+pub fn decide(slot: int) -> int {
+    let start = FULL ? 0 : starts[slot]
+    let end = start + widths[slot]
+    var best = start
+    var second = start + 1
+    if logits[second] > logits[best] {
+        best, second = second, best
+    }
+    for j in (start + 2)..end {
+        if logits[j] > logits[best] {
+            second = best
+            best = j
+        } else if logits[j] > logits[second] {
+            second = j
+        }
+    }
+    var mass = 0.0
+    for j in start..end {
+        mass += exp(logits[j] - logits[best])
+    }
+    likelihood[slot] = 1.0 / mass
+    runnerUp[slot] = second - start
+    plan[slot] = best - start
+    return choices[best]
+}
+
+pub fn decode(n: int) -> int {
+    assert n >= 1 && n <= CONTEXT - 5
+    reset()
+    for i in 0..n {
+        advance(tokens[i], i == n - 1)
+    }
+    for slot in 0..6 {
+        let next = decide(slot)
+        if slot == 0 && plan[0] == 0 {
+            return 0
+        }
+        if slot < 5 {
+            advance(next)
+        }
+    }
+    return plan[0]
+}

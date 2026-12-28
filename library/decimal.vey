@@ -1,0 +1,258 @@
+// Four decimal digits per limb. At offset p the first int is a signed limb
+// count. Limbs start at p+1, least significant first. Zero has length zero.
+// Every intermediate of the inner multiply stays below 100,000,000.
+const B_radix = 10_000
+const B_span = B_largest + 3
+const B_arg = B_size
+const B_result = B_arg + B_span
+const B_rem = B_result + B_span
+const B_temp = B_rem + B_span
+
+buffer B_data: int[B_temp + B_span]
+buffer B_live: byte[B_count]
+
+fn B_ptr(i: int) -> int = B_origin(i) + B_live[i] * ((B_max(i) + 3) / 4 + 1)
+
+fn B_trim(p: int, n: int) -> int {
+    var k = n
+    while k > 0 && B_data[p + k] == 0 {
+        k -= 1
+    }
+    return k
+}
+
+fn B_digits(p: int) -> int {
+    let n = abs(B_data[p])
+    if n == 0 {
+        return 1
+    }
+    let top = B_data[p + n]
+    return (n - 1) * 4 + (top >= 1000 ? 4 : top >= 100 ? 3 : top >= 10 ? 2 : 1)
+}
+
+fn B_digit(p: int, place: int) -> int {
+    guard place >= 0 && place < B_digits(p) else {
+        return -1
+    }
+    if B_data[p] == 0 {
+        return 0
+    }
+    let divisor = match place % 4 { 0 => 1, 1 => 10, 2 => 100, _ => 1000 }
+    return (B_data[p + 1 + place / 4] / divisor) % 10
+}
+
+fn B_integer(value: int) -> int {
+    // Staying non-positive keeps the magnitude of the minimum int representable.
+    var n = value > 0 ? -value : value
+    var i = 0
+    while n < 0 {
+        i += 1
+        B_data[B_arg + i] = -(n % B_radix)
+        n /= B_radix
+    }
+    B_data[B_arg] = value >= 0 ? i : -i
+    return B_arg
+}
+
+// Copy into the inactive bank first. A trap cannot expose partial digits.
+fn B_store(id: int, p: int, flip: bool) -> bool {
+    guard B_digits(p) <= B_max(id) else {
+        return false
+    }
+    let bank = 1 - B_live[id]
+    let base = B_origin(id) + bank * ((B_max(id) + 3) / 4 + 1)
+    let size = B_data[p]
+    let n = abs(size)
+    for i in 1..=n {
+        B_data[base + i] = B_data[p + i]
+    }
+    B_data[base] = flip ? -size : size
+    B_live[id] = bank
+    return true
+}
+
+fn B_magnitude(a: int, b: int) -> int {
+    let x = abs(B_data[a])
+    let y = abs(B_data[b])
+    if x != y {
+        return x < y ? -1 : 1
+    }
+    var i = x
+    while i > 0 {
+        let u = B_data[a + i]
+        let v = B_data[b + i]
+        if u != v {
+            return u < v ? -1 : 1
+        }
+        i -= 1
+    }
+    return 0
+}
+
+fn B_compare(a: int, b: int) -> int {
+    let negA = B_data[a] < 0
+    let negB = B_data[b] < 0
+    if negA != negB {
+        return negA ? -1 : 1
+    }
+    let order = B_magnitude(a, b)
+    return negA ? -order : order
+}
+
+fn B_add(a: int, b: int, subtract: bool) {
+    let negA = B_data[a] < 0
+    let negB = (B_data[b] < 0) != subtract
+    let swap = B_magnitude(a, b) < 0
+    let left = swap ? b : a
+    let right = swap ? a : b
+    let n = abs(B_data[left])
+    let m = abs(B_data[right])
+    let sign = negA == negB ? 1 : -1
+    var carry = 0
+    for i in 1..=n {
+        var value = B_data[left + i] + carry
+        if i <= m {
+            value += sign * B_data[right + i]
+        }
+        carry = value < 0 ? -1 : value >= B_radix ? 1 : 0
+        B_data[B_result + i] = value - carry * B_radix
+    }
+    B_data[B_result + n + 1] = carry
+    let length = B_trim(B_result, n + 1)
+    B_data[B_result] = (swap ? negB : negA) ? -length : length
+}
+
+fn B_multiply(a: int, b: int) -> bool {
+    let n = abs(B_data[a])
+    let m = abs(B_data[b])
+    if n == 0 || m == 0 {
+        B_data[B_result] = 0
+        return true
+    }
+    guard n + m <= B_largest + 1 else {
+        return false
+    }
+    for i in 1..=n + m {
+        B_data[B_result + i] = 0
+    }
+    for i in 1..=n {
+        let factor = B_data[a + i]
+        var carry = 0
+        for j in 1..=m {
+            let at = B_result + i + j - 1
+            let value = B_data[at] + carry + factor * B_data[b + j]
+            B_data[at] = value % B_radix
+            carry = value / B_radix
+        }
+        B_data[B_result + i + m] = carry
+    }
+    let length = B_trim(B_result, n + m)
+    B_data[B_result] = (B_data[a] < 0) != (B_data[b] < 0) ? -length : length
+    return true
+}
+
+fn B_trial(b: int, f: int) {
+    let n = abs(B_data[b])
+    var carry = 0
+    for j in 1..=n {
+        let value = carry + B_data[b + j] * f
+        B_data[B_temp + j] = value % B_radix
+        carry = value / B_radix
+    }
+    B_data[B_temp + n + 1] = carry
+    B_data[B_temp] = n + int(carry > 0)
+}
+
+fn B_subtractTrial() {
+    var borrow = 0
+    let n = B_data[B_rem]
+    for j in 1..=n {
+        var v = B_data[B_rem + j] - borrow
+        if j <= B_data[B_temp] {
+            v -= B_data[B_temp + j]
+        }
+        borrow = int(v < 0)
+        B_data[B_rem + j] = v + borrow * B_radix
+    }
+    B_data[B_rem] = B_trim(B_rem, n)
+}
+
+fn B_divide(a: int, b: int) {
+    let x = B_data[a]
+    let y = B_data[b]
+    let n = abs(x)
+    let m = abs(y)
+    var i = n
+    B_data[B_rem] = 0
+    if m == 1 {
+        let d = B_data[b + 1]
+        var rest = 0
+        while i > 0 {
+            let v = rest * B_radix + B_data[a + i]
+            B_data[B_result + i] = v / d
+            rest = v % d
+            i -= 1
+        }
+        B_data[B_rem + 1] = rest
+        B_data[B_rem] = int(rest != 0)
+    } else {
+        while i > 0 {
+            var j = B_data[B_rem]
+            while j > 0 {
+                B_data[B_rem + j + 1] = B_data[B_rem + j]
+                j -= 1
+            }
+            B_data[B_rem + 1] = B_data[a + i]
+            B_data[B_rem] = B_trim(B_rem, B_data[B_rem] + 1)
+            var lo = 0
+            var hi = B_radix
+            if B_data[B_rem] >= m {
+                while lo + 1 < hi {
+                    let mid = (lo + hi) / 2
+                    B_trial(b, mid)
+                    if B_magnitude(B_temp, B_rem) <= 0 {
+                        lo = mid
+                    } else {
+                        hi = mid
+                    }
+                }
+            }
+            if lo > 0 {
+                B_trial(b, lo)
+                B_subtractTrial()
+            }
+            B_data[B_result + i] = lo
+            i -= 1
+        }
+    }
+    let digits = B_trim(B_result, n)
+    B_data[B_result] = (x < 0) != (y < 0) ? -digits : digits
+    if x < 0 {
+        B_data[B_rem] = -B_data[B_rem]
+    }
+}
+
+fn B_apply(id: int, a: int, op: int, b: int) -> bool {
+    if op == 0 {
+        return B_store(id, b, false)
+    }
+    if op == 6 {
+        return B_store(id, b, true)
+    }
+    if op == 1 || op == 2 {
+        B_add(a, b, op == 2)
+    } else if op == 3 {
+        guard B_multiply(a, b) else {
+            return false
+        }
+    } else {
+        guard B_data[b] != 0 else {
+            return false
+        }
+        B_divide(a, b)
+        if op == 5 {
+            return B_store(id, B_rem, false)
+        }
+    }
+    return B_store(id, B_result, false)
+}

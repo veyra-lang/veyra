@@ -1,0 +1,46 @@
+// The gateway allows a fixed number of requests in any 16 ticks.
+rng traffic = 731
+
+buffer incoming: int[256]
+buffer recent: int[256]
+buffer excess: int[256]
+
+view "Requests in the last 16 ticks" = plot(recent)
+view "Arrivals each tick" = bars(incoming)
+view "Requests above the limit" = plot(excess)
+
+fn measure(limit: int) -> int {
+    var count = 0
+    var over = 0
+    for i in 0..incoming.len {
+        count += incoming[i]
+        if i >= 16 {
+            count -= incoming[i - 16]
+        }
+        recent[i] = count
+        excess[i] = max(0, count - limit)
+        over += int(count > limit)
+    }
+    return over
+}
+
+pub fn main(limit: int = 120, seed: int = 731) -> int {
+    traffic.seed(seed)
+    for i in 0..incoming.len {
+        let burst = i >= 48 && i < 62 || i >= 180 && i < 204
+        incoming[i] = traffic.int(1, 8) + (burst ? 7 : 0)
+    }
+    return measure(max(0, limit))
+}
+
+test "the first tick is evicted at tick 16" {
+    for i in 0..incoming.len {
+        incoming[i] = 3
+    }
+    incoming[0] = 10
+    assert measure(48) == 3
+    assert recent[15] == 55
+    assert recent[16] == 48
+    assert excess[15] == 7
+    assert excess[16] == 0
+}

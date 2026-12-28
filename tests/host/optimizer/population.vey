@@ -1,0 +1,96 @@
+buffer words: int[261]
+buffer bytes: byte[261]
+state observed = 0
+
+pub fn countWords(seed: int) -> int {
+    var count = seed
+    var word = -1
+    for i in 3..259 {
+        word = words[i]
+        while word != 0 {
+            word &= word - 1
+            count += 1
+        }
+    }
+    observed = word
+    return count
+}
+
+pub fn countBytes(seed: int) -> int {
+    var count = seed
+    for i in 3..259 {
+        count += popcnt(bytes[i])
+    }
+    return count
+}
+
+pub fn scaled(seed: int) -> int {
+    var term = 0
+    var sum = seed
+    for i in 1..131 {
+        term = words[i]
+        while term != 0 {
+            sum -= 2147483647
+            term -= term & (-term)
+        }
+    }
+    observed = term
+    return sum
+}
+
+pub fn plain(seed: int) -> int {
+    var word = seed
+    var count = 0
+    while 0 != word {
+        count = count + 1
+        word = (word - 1) & word
+    }
+    observed = word
+    return count
+}
+
+pub fn signed(seed: int) -> int {
+    var word = seed
+    var count = 0
+    while word > 0 {
+        word = word & (word - 1)
+        count += 1
+    }
+    observed = word
+    return count
+}
+
+pub fn dependent(seed: int) -> int {
+    var word = seed
+    var count = 0
+    while word != 0 {
+        count += word
+        word &= word - 1
+    }
+    return count
+}
+
+pub fn effect(seed: int) -> int {
+    var word = seed
+    var count = 0
+    while word != 0 {
+        word &= word - 1
+        count += 1
+        observed += word
+    }
+    return count
+}
+
+pub fn early(seed: int) -> int {
+    var word = seed
+    var count = 0
+    while word != 0 {
+        word &= word - 1
+        if word == 2 {
+            break
+        }
+        count += 1
+    }
+    observed = word
+    return count
+}

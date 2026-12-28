@@ -1,0 +1,29 @@
+// Separate streams keep decorative weather from changing the player's reward.
+rng loot = 42
+rng weather = 71
+
+buffer deck: int[12]
+
+pub fn main(seed: int = 42) -> int {
+    loot.seed(seed)
+    for i in 0..deck.len {
+        deck[i] = i + 1
+    }
+    loot.shuffle(deck)
+    return 100 * deck[0] + loot.roll(6)
+}
+
+test "rain does not change the deck" {
+    let first = main(23)
+    repeat 30 {
+        weather.chance(0.3)
+    }
+    assert main(23) == first
+}
+
+test "repeat the last draw" {
+    let saved = loot.state
+    let throw = loot.int(1, 7)
+    loot.seed(saved)
+    assert loot.int(1, 7) == throw
+}

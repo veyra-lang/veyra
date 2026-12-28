@@ -1,0 +1,266 @@
+// Use unaligned-safe transfers. Coefficients and index arithmetic wrap
+// in unsigned C integers, just as on the Wasm backend.
+fn fpCPos(pos: int, last: int) {
+    append(writeText(output, used, "(I)((U)"))
+    decimal(fpPos[pos].delta)
+    if fpPos[pos].slot >= 0 {
+        append(writeText(output, used, "+(U)"))
+        reg(fpPos[pos].slot)
+        append(writeText(output, used, "*(U)"))
+        decimal(fpPos[pos].scale)
+    }
+    if fpPos[pos].stride != 0 {
+        append(writeText(output, used, "+((U)"))
+        reg(fpIndex)
+        if trajStage == 3 {
+            append(writeText(output, used, "+b*L"))
+        }
+        if last != 0 {
+            put(43)
+            decimal(last)
+        }
+        put(41)
+        if fpPos[pos].stride != 1 {
+            append(writeText(output, used, "*(U)"))
+            decimal(fpPos[pos].stride)
+        }
+    }
+    put(41)
+}
+
+fn fpReg(n: int) {
+    put(112)
+    decimal(n)
+    if trajStage == 3 && !fpTerm[n].fixed {
+        append(writeText(output, used, "[b]"))
+    }
+}
+
+fn fpDeclare(i: int) {
+    if trajStage != 3 || fpTerm[i].fixed {
+        append(writeText(output, used, "V "))
+    }
+    fpReg(i)
+}
+
+fn fpNativeTerm(i: int) {
+    let op = fpTerm[i].op
+    let x = fpTerm[i].x
+    let y = fpTerm[i].y
+    if op == MIN || op == MAX {
+        fpNativeExtrema(i, op, x, y)
+        return
+    }
+    if op == LOAD && !fpTerm[i].fixed {
+        if trajStage != 3 {
+            fpDeclare(i)
+            put(59)
+        }
+        append(writeText(output, used, "memcpy(&"))
+        fpReg(i)
+        append(writeText(output, used, ",a"))
+        decimal(x)
+        put(43)
+        fpCPos(y, 0)
+        append(writeText(output, used, ",16);\n"))
+        return
+    }
+    fpDeclare(i)
+    if op == FP_CARRY {
+        put(61)
+        fpReg(x)
+    } else if op == 43 || op == 45 || op == 42 || op == 47 {
+        put(61)
+        fpReg(x)
+        put(op)
+        fpReg(y)
+    } else if op == NEG {
+        put(61)
+        put(45)
+        fpReg(x)
+    } else {
+        append(writeText(output, used, "=(V){0};for(I l=0;l<L;l++)"))
+        fpReg(i)
+        append(writeText(output, used, "[l]="))
+        if op == CHOOSE {
+            fpReg(fpTerm[i].predicate)
+            append(writeText(output, used, "[l]?"))
+            fpReg(x)
+            append(writeText(output, used, "[l]:"))
+            fpReg(y)
+            append(writeText(output, used, "[l]"))
+        } else if compare(op) {
+            fpReg(x)
+            append(writeText(output, used, "[l]"))
+            put(op == LE || op == 60 ? 60 : 62)
+            if op == LE || op == GE {
+                put(61)
+            }
+            fpReg(y)
+            append(writeText(output, used, "[l]"))
+        } else if op == NUM {
+            cLiteral(fpType, fpTerm[i].value)
+        } else if op == READ {
+            reg(x)
+        } else if op == STATE {
+            put(103)
+            decimal(x)
+        } else if op == LOAD {
+            put(97)
+            decimal(x)
+            put(91)
+            fpCPos(y, 0)
+            put(93)
+        } else {
+            if op == ABS {
+                append(writeText(output, used, "fabs("))
+            } else if op == CEIL {
+                append(writeText(output, used, "ceil("))
+            } else if op == FLOOR {
+                append(writeText(output, used, "floor("))
+            } else if op == TRUNC {
+                append(writeText(output, used, "trunc("))
+            } else if op == ROUND {
+                append(writeText(output, used, "nearbyint("))
+            } else if fpType == REAL {
+                append(writeText(output, used, "sqrtf("))
+            } else {
+                append(writeText(output, used, "sqrt("))
+            }
+            fpReg(x)
+            append(writeText(output, used, "[l]"))
+            if y != 0 {
+                put(44)
+                fpReg(y)
+                append(writeText(output, used, "[l]"))
+            }
+            put(41)
+        }
+    }
+    put(59)
+    newline()
+}
+
+fn fpNative(lanes: int, limit: int) {
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{typedef "))
+    cType(fpType)
+    append(writeText(output, used, " V __attribute__((vector_size(16)));enum{L="))
+    decimal(lanes)
+    if trajStage == 3 {
+        append(writeText(output, used, ",G="))
+        decimal(trajWidth((limit - fpFirst) / lanes))
+    }
+    append(writeText(output, used, "};\n"))
+    for i in 1..=fpTerms {
+        if fpTerm[i].fixed {
+            fpNativeTerm(i)
+        }
+    }
+    append(writeText(output, used, "for(;"))
+    reg(fpIndex)
+    put(60)
+    decimal(limit)
+    put(59)
+    reg(fpIndex)
+    if trajStage == 3 {
+        append(writeText(output, used, "+=L*G){\n"))
+        trajNative()
+    } else {
+        append(writeText(output, used, "+=L){\n"))
+        trajNativeRange(1, fpTerms + 1)
+    }
+    for i in 0..fpSteps {
+        let dest = fpStep[i].slot
+        let root = fpStep[i].root
+        let op = fpStep[i].op
+        if dest < 0 {
+            append(writeText(output, used, "memcpy(a"))
+            decimal(-1 - dest)
+            put(43)
+            fpCPos(fpStep[i].pos, 0)
+            append(writeText(output, used, ",&"))
+            fpReg(root)
+            append(writeText(output, used, ",16);\n"))
+        } else if op != 0 {
+            append(writeText(output, used, "for(I l=0;l<L;l++)"))
+            reg(dest)
+            if op == MIN || op == MAX {
+                if op == MIN {
+                    append(writeText(output, used, "=fLow("))
+                } else {
+                    append(writeText(output, used, "=fHigh("))
+                }
+                reg(dest)
+                put(44)
+            } else {
+                put(op)
+                put(61)
+            }
+            fpReg(root)
+            append(writeText(output, used, "[l]"))
+            if op == MIN || op == MAX {
+                put(41)
+            }
+            put(59)
+        } else if dest < fpIndex && fpLast(dest) == i {
+            assign(dest)
+            if fpStep[i].addr {
+                fpCPos(fpStep[i].pos, lanes - 1)
+            } else {
+                fpReg(root)
+                append(writeText(output, used, "[L-1]"))
+            }
+            put(59)
+        }
+    }
+    if trajStage == 3 {
+        put(125)
+    }
+    append(writeText(output, used, "}}\n#endif\n"))
+}
+
+// AArch64 FMIN/FMAX implement the propagating IEEE minimum/maximum.
+// C's fmin/fmax suppress one NaN, and a pairwise reduction first needs
+// two moves to pack unrelated scalars. Keep the portable branch in c.vey.
+fn fpMinMaxHeader() {
+    append(writeText(output, used, "#elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))\n"))
+    append(writeText(output, used, "static D fLow(D a,D b){D c;__asm__(\"fmin %d0,%d1,%d2\":\"=w\"(c):\"w\"(a),\"w\"(b));return c;}\n"))
+    append(writeText(output, used, "static D fHigh(D a,D b){D c;__asm__(\"fmax %d0,%d1,%d2\":\"=w\"(c):\"w\"(a),\"w\"(b));return c;}\n"))
+}
+
+fn fpNativeExtrema(i: int, op: int, x: int, y: int) {
+    fpDeclare(i)
+    append(writeText(output, used, "=(V){0};\n"))
+    // The scalar C helpers promote real operands to D before comparing
+    // them. This quiets signalling NaNs and can affect which payload wins
+    // when both arguments are NaNs. Keep exactly those promotions.
+    if fpType == DOUBLE {
+        append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON)\n__asm__(\""))
+        if op == MIN {
+            append(writeText(output, used, "fmin "))
+        } else {
+            append(writeText(output, used, "fmax "))
+        }
+        append(writeText(output, used, "%0.2d,%1.2d,%2.2d\":\"=w\"("))
+        fpReg(i)
+        append(writeText(output, used, "):\"w\"("))
+        fpReg(x)
+        append(writeText(output, used, "),\"w\"("))
+        fpReg(y)
+        append(writeText(output, used, "));\n#else\n"))
+    }
+    append(writeText(output, used, "for(I l=0;l<L;l++)"))
+    fpReg(i)
+    if op == MIN {
+        append(writeText(output, used, "[l]=fLow("))
+    } else {
+        append(writeText(output, used, "[l]=fHigh("))
+    }
+    fpReg(x)
+    append(writeText(output, used, "[l],"))
+    fpReg(y)
+    append(writeText(output, used, "[l]);\n"))
+    if fpType == DOUBLE {
+        append(writeText(output, used, "#endif\n"))
+    }
+}

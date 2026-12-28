@@ -1,0 +1,54 @@
+// A row may be overwritten and then adjusted under a predicate. Keep
+// its first value in a register until the corrected store is committed.
+// No subsequent action may observe the delayed store.
+const CURRENT_ROW = LOCAL_LIMIT + 9
+state vCorrecting = false
+state vCorrected = false
+
+fn beginCorrection() {
+    if vArms == 0 && vSteps == 1 && vStep[0].dest == -1 && vWrite >= 0 {
+        vStep[0].dest = CURRENT_ROW
+        vCorrecting = true
+    }
+}
+
+fn correctionStore(col: int) -> bool {
+    if vWrite != col || vArms != 1 {
+        return false
+    }
+    if vCorrecting {
+        return vSteps == 1 && vArm[0].split < 0
+    }
+    return vSteps > 0 && vArm[0].split == vSteps &&
+        vArm[0].first == vSteps - 1 && vStep[vSteps - 1].dest == -1
+}
+
+fn correctionValue() -> int {
+    if vSteps != 1 {
+        return 0
+    }
+    return vectorNode(V_SLOT, 0, 0, 0)
+}
+
+fn finishCorrection(predicate: int, split: int) -> bool {
+    if predicate == 0 || split >= 0 || vArms != 0 || (vSteps != 2 && vSteps != 3) ||
+        vStep[1].dest != -1 || vStep[1].reduce != 0 || vTerms > VECTOR_TERMS - 7 {
+        return false
+    }
+    let testValue = vArm[0].invert ? vectorNode(33, predicate, 0, 0) : predicate
+    let original = vectorNode(V_SLOT, 0, 0, 0)
+    vStep[1].root = vectorNode(CHOOSE, testValue, vStep[1].root, original)
+    if vSteps == 3 {
+        let op = vStep[2].reduce
+        if !vectorReduction(op) || vStep[2].dest < 0 || vStep[2].dest >= LOCAL_LIMIT {
+            return false
+        }
+        let identity = op == MIN ? 2147483647 : op == MAX ? -2147483648 :
+        op == 38 ? -1 : op == 42 ? 1 : 0
+        let absent = vectorNode(NUM, identity, 0, 0)
+        vStep[2].root = vectorNode(CHOOSE, testValue, vStep[2].root, absent)
+    }
+    vCorrecting = false
+    vCorrected = true
+    return true
+}

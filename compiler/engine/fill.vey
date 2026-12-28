@@ -1,0 +1,247 @@
+// A whole-buffer write takes place after all three operands have been
+// evaluated, checked and charged. Empty ranges are allowed at either end.
+const FILL_RANGE = 2606
+const FILL_ARGS = 2607
+
+fn debitRange(site: int, amount: int) {
+    if meterBudget == 0 {
+        return
+    }
+    if nativeCode {
+        append(writeText(output, used, "if(vy_fuel<"))
+        reg(amount)
+        append(writeText(output, used, "){vy_fuel=0;stop(3);}vy_fuel-="))
+        reg(amount)
+        put(59)
+        return
+    }
+    put(0x23)
+    unsigned(states)
+    localGet(amount)
+    put(0x48)
+    beginIf(0, VOID)
+    intLiteral(0)
+    put(0x24)
+    unsigned(states)
+    if traceActive {
+        traceTrap(traceSite(site, 3004))
+    }
+    put(0)
+    endIf()
+    put(0x23)
+    unsigned(states)
+    localGet(amount)
+    put(0x6b)
+    put(0x24)
+    unsigned(states)
+}
+
+fn cFill(col: int, value: int, start: int, end: int, amount: int) {
+    if column[col].shift == 0 {
+        append(writeText(output, used, "memset(a"))
+        decimal(col)
+        put(43)
+        reg(start)
+        put(44)
+        reg(value)
+        put(44)
+        reg(amount)
+        append(writeText(output, used, ");"))
+        return
+    }
+    append(writeText(output, used, "for(I ix="))
+    reg(start)
+    append(writeText(output, used, ";ix<"))
+    reg(end)
+    append(writeText(output, used, ";++ix)a"))
+    decimal(col)
+    append(writeText(output, used, "[ix]="))
+    reg(value)
+    put(59)
+}
+
+fn wasmFill(col: int, value: int, start: int, amount: int) {
+    let base = allocate(INT)
+    intLiteral(column[col].offset)
+    localGet(start)
+    let shift = column[col].shift
+    if shift != 0 {
+        intLiteral(shift)
+        put(0x74)
+    }
+    put(0x6a)
+    localSet(base)
+    if shift == 0 {
+        localGet(base)
+        localGet(value)
+        localGet(amount)
+        put(0xfc)
+        put(11)
+        put(0)
+        return
+    }
+    // A typed store preserves all the bits, including signed zero.
+    // Copy only the already filled prefix. Even the last, partial copy
+    // stays inside [start, end). No buffer-sized temporary is needed.
+    let bytes = allocate(INT)
+    let done = allocate(INT)
+    let next = allocate(INT)
+    localGet(amount)
+    beginIf(0, VOID)
+    localGet(base)
+    localGet(value)
+    let ty = column[col].ty
+    put(ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+    put(shift)
+    put(0)
+    localGet(amount)
+    intLiteral(shift)
+    put(0x74)
+    localSet(bytes)
+    intLiteral(1 << shift)
+    localSet(done)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    localGet(done)
+    localGet(bytes)
+    put(0x4f)
+    put(0x0d)
+    put(1)
+    localGet(bytes)
+    localGet(done)
+    put(0x6b)
+    localSet(next)
+    localGet(next)
+    localGet(done)
+    localGet(next)
+    localGet(done)
+    put(0x49)
+    put(0x1b)
+    localSet(next)
+    localGet(base)
+    localGet(done)
+    put(0x6a)
+    localGet(base)
+    localGet(next)
+    put(0xfc)
+    put(10)
+    put(0)
+    put(0)
+    localGet(done)
+    localGet(next)
+    put(0x6a)
+    localSet(done)
+    put(0x0c)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    endIf()
+}
+
+fn fillCheck(col: int, site: int, start: int, end: int) {
+    let n = column[col].count
+    if nativeCode {
+        append(writeText(output, used, "if((U)"))
+        reg(end)
+        put(62)
+        decimal(n)
+        append(writeText(output, used, "||(U)"))
+        reg(start)
+        append(writeText(output, used, ">(U)"))
+        reg(end)
+        nativeMayTrap = true
+        append(writeText(output, used, ")stop(1);"))
+        return
+    }
+    // Unsigned comparisons catch negative endpoints before subtraction.
+    localGet(end)
+    intLiteral(n)
+    put(0x4b)
+    localGet(start)
+    localGet(end)
+    put(0x4b)
+    put(0x72)
+    beginIf(0, VOID)
+    if traceActive {
+        traceTrap(traceSite(site, 3001, col, -1), start, end)
+    }
+    put(0)
+    endIf()
+}
+
+// Only ordinary source buffers qualify. Namespaces such as world.fill
+// have their own method resolution and cannot access this operation.
+fn bufferFill() -> bool {
+    let t = cursor
+    if peek() != WORD || t + 3 >= total || tok[t + 1].kind != 46 ||
+        tok[t + 2].kind != WORD || tok[t + 3].kind != 40 {
+        return false
+    }
+    let i = tok[t + 2].start
+    if tok[t + 2].end - i != 4 || !textAt(source, i, "fill") {
+        return false
+    }
+    let s = lookup(t)
+    if s == 0 || symbol[s].kind != BUFFER || symbol[s].width != 1 {
+        return false
+    }
+    if checkingKernel || currentFlow >= 0 {
+        fail(currentFlow >= 0 ? FLOW_STAGE : 2505)
+        return true
+    }
+    cursor += 4
+    let col = symbol[s].home
+    let n = column[col].count
+    let ty = column[col].ty
+    if peek() == 41 {
+        fail(FILL_ARGS)
+        return true
+    }
+    let q = expression(0)
+    let x = eat(44) && peek() != 41 ? expression(0) : literal(t, INT, 0.0f64)
+    let y = eat(44) && peek() != 41 ? expression(0) : literal(t, INT, double(n))
+    if eat(44) && peek() != 41 {
+        fail(FILL_ARGS)
+        return true
+    }
+    need(41)
+    checkValue(q, ty)
+    checkValue(x, INT)
+    checkValue(y, INT)
+    if failure != 0 {
+        return true
+    }
+    let a = int(tree[x].value)
+    let b = int(tree[y].value)
+    if tree[x].folded && (a < 0 || a > n) ||
+        tree[y].folded && (b < 0 || b > n) ||
+        tree[x].folded && tree[y].folded && a > b {
+        failAt(FILL_RANGE, t + 2)
+        return true
+    }
+    if traceActive {
+        traceStep(t, TRACE_CALL)
+    }
+    let value = allocate(ty)
+    let from = allocate(INT)
+    let until = allocate(INT)
+    let amount = allocate(INT)
+    writeLocal(value, emit(q))
+    writeLocal(from, emit(x))
+    writeLocal(until, emit(y))
+    if !tree[x].folded || !tree[y].folded {
+        fillCheck(col, t + 2, from, until)
+    }
+    writeLocal(amount, binary(45, INT, readLocal(until), readLocal(from)))
+    debitRange(t + 2, amount)
+    if nativeCode {
+        cFill(col, value, from, until, amount)
+    }
+    else {
+        wasmFill(col, value, from, amount)
+    }
+    forgetFlow()
+    return true
+}

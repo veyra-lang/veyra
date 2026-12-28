@@ -1,0 +1,147 @@
+// For a run-time extent, the proven interval limits legal addresses
+// but says nothing about the exact trip count. Leave the checked loop
+// in place for an empty range, a short range and the final suffix.
+const OPT_CELL_REDUCTION = 1 << 28
+const MORE_DYNAMIC = 1
+state vBound = -1
+state vExtent = -1
+state vLimit = -1
+state vNegativeEnd = false
+state vAnchor = -1
+
+fn openDynamic(idx: int, first: int, end: int, dynamicEnd: bool) {
+    if nativeCode || optimizeLevel < 2 || first < 0 || checkingKernel ||
+        rangeBody || end - first < 16 {
+        return
+    }
+    let i = (idx + 1) & 1
+    vectorOpen(idx, first, end)
+    vNegativeEnd = dynamicEnd && capturedBound[i].low < 0
+    vExtent = idx + 1
+    if dynamicEnd {
+        vBound = capturedBound[i].input
+    }
+}
+
+// For j in start..k, a cell indexed by k is disjoint from all cells
+// indexed by j + d for d <= 0. No update may change k or consume an
+// earlier value of the accumulator outside the reduction operator.
+fn boundaryCell(q: int) -> bool =
+    sweepCell(q) && sweepLocal(tree[q].x) &&
+    symbol[tree[tree[q].x].x].home == vBound
+
+fn boundaryReduction(left: int, op: int, rhs: int) -> bool {
+    if vBound < 0 || vSteps != 0 || vWrite >= 0 || vCells != 0 ||
+        !boundaryCell(left) || !canProveIndex(tree[left].x, column[tree[left].y].count) {
+        return false
+    }
+    let col = tree[left].y
+    var action = op - UPDATE
+    var term = rhs
+    if op == 61 {
+        action = tree[rhs].tag
+        let prior = tree[rhs].x
+        if !vectorReduction(action) || !boundaryCell(prior) || tree[prior].y != col {
+            return false
+        }
+        term = tree[rhs].y
+    }
+    if !vectorReduction(action) {
+        return false
+    }
+    vAnchor = col
+    vectorAppend(LOCAL_LIMIT + 8, vectorExpression(term), action)
+    return true
+}
+
+fn safeBoundary() -> bool {
+    if vSteps != 1 || vStep[0].reduce == 0 || vCells != 0 || vWrite >= 0 {
+        return false
+    }
+    for i in 1..=vTerms {
+        if vTerm[i].x == vAnchor {
+            let tag = vTerm[i].op
+            if tag == V_REPEAT || tag == V_AFFINE || (tag == LOAD && vTerm[i].y > 0) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// Replaying a row cannot change an idempotent reduction. The last
+// vector may overlap the previous one when every local is overwritten
+// before use, no row is stored and all folds are min, max, AND or OR.
+fn repeatableTail() -> bool {
+    if vWrite >= 0 || vCells != 0 || vTerms > 48 || vSteps > 6 {
+        return false
+    }
+    for i in 0..vSteps {
+        let op = vStep[i].reduce
+        if op != 0 && op != MIN && op != MAX && op != 38 && op != 124 {
+            return false
+        }
+    }
+    return true
+}
+
+fn replayLast() {
+    localGet(vIndex)
+    localGet(vExtent)
+    put(0x47)
+    beginIf(0, VOID)
+    localGet(vExtent)
+    intLiteral(4 * vBlocks)
+    put(0x6b)
+    localSet(vIndex)
+    preparePointers(true)
+    vectorPass(0)
+    localGet(vExtent)
+    localSet(vIndex)
+    endIf()
+    vOptimizations |= OPT_TAIL
+}
+
+fn dynamicVector() -> bool {
+    if vBulk != 0 || bestIndex >= 0 || !vectorSafe() || historyRead != 0 ||
+        (vAnchor >= 0 && !safeBoundary()) {
+        return false
+    }
+    let width = vEnd - vFirst
+    vBlocks = width >= 128 && vGathers == 0 && vTerms <= 16 && vSteps <= 3 &&
+        repeatableTail() ? 2 : 1
+    vLimit = allocate(INT)
+    localGet(vExtent)
+    if vNegativeEnd {
+        // A nonnegative start makes every negative end an empty range.
+        // Clamp the comparison only, before subtracting the vector width.
+        intLiteral(0)
+        localGet(vExtent)
+        intLiteral(0)
+        put(0x4e)
+        put(0x1b)
+    }
+    intLiteral(4 * vBlocks - 1)
+    put(0x6b)
+    localSet(vLimit)
+    localGet(vIndex)
+    localGet(vLimit)
+    put(0x48)
+    beginIf(0, VOID)
+    if vAnchor >= 0 {
+        let reg = allocate(INT)
+        downAddress(vAnchor, vExtent, false)
+        wasmAccess(vAnchor, false)
+        localSet(reg)
+        vStep[0].dest = reg
+        vOptimizations |= OPT_CELL_REDUCTION
+    }
+    vectorCode(vEnd)
+    if vAnchor >= 0 {
+        downAddress(vAnchor, vExtent, false)
+        localGet(vStep[0].dest)
+        wasmAccess(vAnchor, true)
+    }
+    endIf()
+    return true
+}

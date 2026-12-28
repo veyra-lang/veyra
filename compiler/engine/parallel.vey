@@ -1,0 +1,83 @@
+// An explicit native build mode. Scalar programs remain independent of
+// the threading runtime, as do metered and isolated library calls.
+state workerCount = 1
+state poolProgram = false
+
+pub fn parallelism(lanes: int) -> int {
+    if lanes < 1 || lanes > 64 {
+        return -TARGET
+    }
+    workerCount = lanes
+    return 0
+}
+
+fn usePool() -> bool = poolProgram && dispatches > 0
+
+fn cPool() {
+    if !usePool() {
+        return
+    }
+    append(writeText(output, used, "#define VY_LANES "))
+    decimal(workerCount)
+    newline()
+    let bytes = read_pool()
+    if bytes < 0 || bytes > libraryBytes.len {
+        fail(LIMIT)
+        return
+    }
+    for i in 0..bytes {
+        put(libraryBytes[i])
+    }
+    newline()
+}
+
+fn jobName(id: int) {
+    append(writeText(output, used, "vy_job_"))
+    decimal(id)
+}
+
+// Reuse the checked range routine, even when only one thread was available.
+// The serial body has already passed every type and ownership check.
+fn emitParallelKernel(start: int, slot: int) {
+    let id = dispatch[slot].owner
+    let companion = dispatch[slot].companion
+    var rows = shaderRows
+    let op = dispatch[slot].matrix
+    if op >= 0 {
+        rows = rowsOf(operation[op].tag == AFFINE ? operation[op].d : operation[op].c)
+    }
+    if failure != 0 || rows < 1 || companion < 0 {
+        failAt(GPU_SHAPE, routine[id].key)
+        return
+    }
+    used = start
+    append(writeText(output, used, "static void "))
+    jobName(id)
+    append(writeText(output, used, "(I lo,I hi,const F *p){f"))
+    decimal(companion)
+    append(writeText(output, used, "(lo,hi"))
+    let count = routine[id].arity
+    for j in 0..count {
+        append(writeText(output, used, ",p["))
+        decimal(j)
+        put(93)
+    }
+    append(writeText(output, used, ");}\n"))
+    cSignature(id, false)
+    append(writeText(output, used, "{vy_submit("))
+    decimal(rows)
+    put(44)
+    jobName(id)
+    if count > 0 {
+        append(writeText(output, used, ",(const F[]){"))
+        for j in 0..count {
+            comma(j)
+            reg(j)
+        }
+        put(125)
+    }
+    else {
+        append(writeText(output, used, ",NULL"))
+    }
+    append(writeText(output, used, ");}\n"))
+}

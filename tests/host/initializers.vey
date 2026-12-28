@@ -1,0 +1,56 @@
+const D = 4
+buffer order = [
+    D, D + 1,
+    6, 7,
+]
+buffer reserved: int[order.len]
+buffer flags = [false, true, false]
+buffer amount = [1, 1.5, 3]
+buffer precise = [0.0f64, 2.5f64, -0.0f64]
+buffer numbers = [-3.25f64; 1_000_000]
+buffer alpha: byte[] = [255; 25_001]
+buffer labels: int[200_001] = [9; 200_001]
+state calls = 0
+
+fn next() -> int {
+    calls += 1
+    return calls
+}
+
+pub fn main() -> int {
+    return order[3] + reserved[0] + alpha[25000] + labels[200_000]
+}
+
+pub fn change() {
+    order.fill(next(), next(), next())
+    flags.fill(true, 1)
+    amount.fill(3.5)
+    alpha.fill(256)
+    numbers.fill(0.0f64, 999_990)
+    labels.fill(999, 200_000, 200_001)
+}
+
+pub fn span(first: int, end: int) {
+    labels.fill(-7, first, end)
+}
+
+test "initial values survive calls" {
+    assert main() == 271
+    assert numbers[0] == -3.25f64 && numbers[999_999] == -3.25f64
+    assert 1.0f64 / precise[2] < 0.0f64
+    change()
+    assert calls == 3 && order[1] == 5 && order[2] == 1 && order[3] == 7
+    assert !flags[0] && flags[1] && flags[2]
+    assert amount[0] == 3.5 && amount[2] == 3.5
+    assert numbers[999_989] == -3.25f64 && numbers[999_990] == 0.0f64
+    assert main() == 1006
+}
+
+test "a fresh test has fresh storage" {
+    assert main() == 271
+    assert calls == 0 && order[2] == 6
+    span(labels.len, labels.len)
+    assert labels[200_000] == 9
+    span(7, 11)
+    assert labels[6] == 9 && labels[7] == -7 && labels[10] == -7 && labels[11] == 9
+}

@@ -1,0 +1,229 @@
+// Only a local variable can carry a private copy between rows. Limit the
+// proof to a short straight suffix. In particular a pair can overwrite
+// either target, and parentheses do not make a local read-only.
+const MORE_MASKED_SUM = 1 << 11
+const MORE_STORE_SELECT = 1 << 12
+const MORE_CLIPPED_COUNTER = 1 << 13
+
+state laterArrayStore = false
+
+fn readsOnlyAfter(key: int, from: int) -> bool {
+    laterArrayStore = false
+    var parens = 0
+    let end = min(total, from + 192)
+    for t in from..end {
+        let tag = tok[t].kind
+        if tag == 125 {
+            return true
+        }
+        if tag == 123 || tag == ELSE || tag == BREAK || tag == CONTINUE ||
+            tag == RETURN || (tag == 44 && parens == 0) || tag == GUARD {
+            return false
+        }
+        if tag == 40 {
+            parens += 1
+        } else if tag == 41 {
+            parens -= 1
+        }
+        if tag == 93 && (tok[t + 1].kind == 61 || tok[t + 1].kind >= UPDATE) {
+            laterArrayStore = true
+        }
+        if tag == WORD && same(t, key) {
+            var next = t + 1
+            while next < end && tok[next].kind == 41 {
+                next += 1
+            }
+            if next >= end || tok[next].kind == 61 || tok[next].kind >= UPDATE {
+                return false
+            }
+        }
+    }
+    return false
+}
+
+// A mask of the lowest k bits commutes with the final truncation of
+// an i32 sum. The second operand still sees the previous masked value.
+// Put the hidden sum outside the loop, after evaluation of the bounds.
+// When the step reads the counter, the mask remains on the critical path.
+fn maskedUpdate(first: int, target: int, rhs: int) -> bool {
+    if nativeCode || optimizeLevel < 2 || !scalarProofs() || checkingKernel ||
+        planning || rangeBody || shortDepth != 0 ||
+        sweepDepth != 0 || countDepth != 0 || seriesDepth != 0 ||
+        loopDepth == 0 || locals > LOCAL_LIMIT - 32 || used > outputRoom - 1024 ||
+        first != optLoop[loopDepth - 1].head || !sweepLocal(target) ||
+        tree[rhs].tag != 38 || tree[rhs].folded || !tree[tree[rhs].y].folded {
+        return false
+    }
+    let maskValue = int(tree[tree[rhs].y].value)
+    let change = tree[rhs].x
+    let op = tree[change].tag
+    let s = tree[target].x
+    let slot = symbol[s].home
+    if maskValue <= 0 || (maskValue & (maskValue + 1)) != 0 ||
+        (op != 43 && op != 45) || !lagLocal(tree[change].x, slot) ||
+        slot >= optLoop[loopDepth - 1].slot || !readsOnlyAfter(symbol[s].key, cursor) {
+        return false
+    }
+    // A pure masked prefix with no stores may use a wider vector plan.
+    if vectorDepth != 0 && op == 43 && !laterArrayStore {
+        return false
+    }
+    mergeBudget = 24
+    if !mergeSafe(tree[change].y, slot) {
+        return false
+    }
+    vectorDepth = 0
+    let start = optLoop[loopDepth - 1].mark
+    let at = used
+    let carry = allocate(INT)
+    writeLocal(carry, readLocal(slot))
+    let size = used - at
+    for i in 0..size {
+        vTail[i] = output[at + i]
+    }
+    for i in 0..at - start {
+        output[used - 1 - i] = output[at - 1 - i]
+    }
+    for i in 0..size {
+        output[start + i] = vTail[i]
+    }
+    binary(op, INT, readLocal(carry), emit(tree[change].y))
+    put(0x22)
+    unsigned(carry)
+    writeSymbol(s, numberOp(38, 0, maskValue))
+    optimizerAssignment(target, 61, rhs)
+    recordExtendedOptimization(MORE_MASKED_SUM)
+    return true
+}
+
+// Both arms must have the same proven destination. The condition, even
+// a call with effects, has already run before either operand is read.
+state mergeRoot = 0
+state mergeNext = 0
+state mergeArm = 0
+state mergeSlot = 0
+state mergeColumn = 0
+state mergeMark = 0
+state mergeBudget = 0
+
+field mergeCode[2] { start: int, size: int }
+
+fn mergeSafe(q: int, exclude: int = -1) -> bool {
+    if q <= 0 || mergeBudget <= 0 || tree[q].ty != INT && tree[q].ty != BOOL {
+        return false
+    }
+    mergeBudget -= 1
+    let tag = tree[q].tag
+    if tree[q].folded {
+        return true
+    }
+    if tree[q].action != 0 {
+        return false
+    }
+    if tag == READ {
+        return exclude < 0 || !lagLocal(q, exclude)
+    }
+    let x = tree[q].x
+    if tag == LOAD {
+        let col = tree[q].y
+        return tree[q].z == 0 && column[col].flex == 0 &&
+            canProveIndex(x, column[col].count) && mergeSafe(x, exclude)
+    }
+    if tag == POS || tag == NEG || tag == 33 || tag == 126 || tag == ABS ||
+        tag == SQR || tag >= CAST_INT && tag <= CAST_DOUBLE {
+        return mergeSafe(x, exclude)
+    }
+    if tag == 43 || tag == 45 || tag == 42 || tag == MIN || tag == MAX ||
+        tag != 37 && bits(tag) || compare(tag) {
+        return mergeSafe(x, exclude) && mergeSafe(tree[q].y, exclude)
+    }
+    return false
+}
+
+fn beginMerge(tag: int) {
+    mergeRoot = 0
+    if nativeCode || tag == GUARD || !scalarProofs() ||
+        checkingKernel || planning || rangeBody ||
+        shortDepth != 0 || vectorDepth != 0 || countDepth != 0 || sweepDepth != 0 ||
+        peek() != 123 || cursor + 1 >= total {
+        return
+    }
+    let head = following(cursor + 1)
+    if tok[head].kind != WORD || tok[head + 1].kind != 91 {
+        return
+    }
+    mergeRoot = nesting
+    mergeMark = used
+    mergeNext = head
+    mergeArm = 0
+    mergeBudget = 12
+}
+
+fn mergeAssignment(first: int, left: int, op: int, rhs: int) -> bool {
+    if first != mergeNext || nesting != mergeRoot || mergeArm > 1 || op != 61 ||
+        tree[left].tag != LOAD || tree[left].z != 0 || tree[left].action != 0 {
+        return false
+    }
+    let idx = tree[left].x
+    let col = tree[left].y
+    if !sweepLocal(idx) || column[col].flex != 0 ||
+        !canProveIndex(idx, column[col].count) || !mergeSafe(rhs) {
+        return false
+    }
+    let slot = symbol[tree[idx].x].home
+    let end = following(cursor)
+    if tok[end].kind != 125 {
+        return false
+    }
+    if mergeArm == 0 {
+        if end + 3 >= total || tok[end + 1].kind != ELSE || tok[end + 2].kind != 123 {
+            return false
+        }
+        mergeSlot = slot
+        mergeColumn = col
+        mergeNext = following(end + 3)
+    } else {
+        if slot != mergeSlot || col != mergeColumn {
+            return false
+        }
+        mergeNext = end + 1
+    }
+    return true
+}
+
+fn rememberMerge(start: int) {
+    mergeCode[mergeArm].start = start
+    mergeCode[mergeArm].size = used - start
+    mergeArm += 1
+}
+
+fn finishMerge() {
+    mergeRoot = 0
+    if mergeArm != 2 || cursor != mergeNext || failure != 0 ||
+        locals >= LOCAL_LIMIT || used > outputRoom - 1024 {
+        return
+    }
+    let size = mergeCode[0].size + mergeCode[1].size
+    if size > vTail.len {
+        return
+    }
+    var n = 0
+    for arm in 0..2 {
+        for j in 0..mergeCode[arm].size {
+            vTail[n] = output[mergeCode[arm].start + j]
+            n += 1
+        }
+    }
+    used = mergeMark
+    let condition = allocate(BOOL)
+    localSet(condition)
+    localGet(mergeSlot)
+    wasmAddress(mergeColumn, true)
+    for i in 0..size {
+        put(vTail[i])
+    }
+    localGet(condition)
+    put(0x1b)
+    wasmAccess(mergeColumn, true)
+    recordExtendedOptimization(MORE_STORE_SELECT)
+}

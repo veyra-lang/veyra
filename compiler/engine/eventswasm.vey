@@ -1,0 +1,103 @@
+// Only adjacent, distinct values form a removable pair. The previous
+// head mask includes the last lane of the preceding vector. Leave two
+// samples to the loop so its final cursor and scratch local stay visible.
+fn wasmEventGroup(offset: int, values: int, heads: int, carry: int, sum: int) {
+    let shift = column[eventCol].shift
+    localGet(eventIndex)
+    if shift != 0 {
+        intLiteral(shift)
+        put(0x74)
+    }
+    simdOp(shift == 0 ? 92 : 0)
+    put(shift)
+    unsigned(column[eventCol].offset + (offset << shift))
+    if shift == 0 {
+        simdOp(137)
+        simdOp(169)
+    }
+    if eventProject == 38 {
+        vectorConstant(eventArgument)
+        simdOp(78)
+    }
+    put(0x22)
+    unsigned(values)
+    vectorConstant(eventValue)
+    simdOp(55)
+    localSet(heads)
+    localGet(sum)
+    vectorConstant(eventChange)
+    localGet(values)
+    localGet(heads)
+    simdOp(82)
+    localGet(carry)
+    localGet(heads)
+    simdOp(13)
+    for i in 0..16 {
+        put(12 + i)
+    }
+    localGet(values)
+    vectorConstant(eventLimit)
+    simdOp(55)
+    simdOp(78)
+    simdOp(79)
+    simdOp(174)
+    localSet(sum)
+    localGet(heads)
+    localSet(carry)
+}
+
+fn emitPairSum() {
+    let values = allocate(VECTOR_LOCAL)
+    let heads = allocate(VECTOR_LOCAL)
+    let carry = allocate(VECTOR_LOCAL)
+    let sum = allocate(VECTOR_LOCAL)
+    let groups = 2
+    let edge = eventEnd - groups * 4 - 2
+    localGet(eventIndex)
+    intLiteral(edge)
+    put(0x4d)
+    beginIf(0, VOID)
+    vectorConstant(0)
+    localSet(carry)
+    vectorConstant(0)
+    localSet(sum)
+    put(3)
+    put(0x40)
+    for i in 0..groups {
+        wasmEventGroup(4 * i, values, heads, carry, sum)
+    }
+    localGet(eventIndex)
+    intLiteral(4 * groups)
+    put(0x6a)
+    put(0x22)
+    unsigned(eventIndex)
+    intLiteral(edge)
+    put(0x4d)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    localGet(eventPeak)
+    for i in 0..4 {
+        localGet(sum)
+        simdOp(27)
+        put(i)
+        put(0x6a)
+    }
+    localSet(eventPeak)
+    localGet(eventIndex)
+    localGet(carry)
+    simdOp(27)
+    put(3)
+    downAddress(eventCol, eventIndex, false)
+    wasmAccess(eventCol, false)
+    if eventProject == 38 {
+        intLiteral(eventArgument)
+        put(0x71)
+    }
+    intLiteral(eventLimit)
+    put(0x46)
+    put(0x71)
+    put(0x6a)
+    localSet(eventIndex)
+    endIf()
+}

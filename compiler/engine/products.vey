@@ -1,0 +1,181 @@
+// Packed signed dot products for quantized inference. The user keeps
+// byte storage. Only the arithmetic reinterprets 128..255 as -128..-1.
+const MORE_SIGNED_DOT = 1 << 16
+const MORE_FLOAT_DOT = 1 << 17
+
+fn needsByteProducts() -> bool {
+    for t in 1..total {
+        if tok[t].kind == WORD && tok[t].end - tok[t].start == 5 &&
+            textAt(source, tok[t].start, "dotI8") {
+            return true
+        }
+    }
+    return false
+}
+
+fn cProductHeader() {
+    if !needsByteProducts() {
+        return
+    }
+    let fast = optimizeLevel >= 2 && meterBudget == 0
+    if fast {
+        append(writeText(output, used, "#if defined(__ARM_FEATURE_DOTPROD)\n#include <arm_neon.h>\n#elif defined(__SSE2__)\n#include <emmintrin.h>\n#endif\n"))
+    }
+    append(writeText(output, used, "static inline I vy_product(const uint8_t *a,const uint8_t *b,U n){U i=0,total=0;\n"))
+    if fast {
+        append(writeText(output, used, "#if defined(__ARM_FEATURE_DOTPROD)\n"))
+        append(writeText(output, used, "int32x4_t sum=vdupq_n_s32(0);for(;i+16<=n;i+=16){\n"))
+        append(writeText(output, used, "int8x16_t x=vreinterpretq_s8_u8(vld1q_u8(a+i)),y=vreinterpretq_s8_u8(vld1q_u8(b+i));\n"))
+        append(writeText(output, used, "sum=vdotq_s32(sum,x,y);}total=vaddvq_u32(vreinterpretq_u32_s32(sum));\n"))
+        append(writeText(output, used, "#elif defined(__SSE2__)\n"))
+        append(writeText(output, used, "__m128i sum=_mm_setzero_si128(),zero=sum;for(;i+16<=n;i+=16){__m128i x,y;\n"))
+        append(writeText(output, used, "memcpy(&x,a+i,16);memcpy(&y,b+i,16);__m128i sx=_mm_cmpgt_epi8(zero,x),sy=_mm_cmpgt_epi8(zero,y);\n"))
+        append(writeText(output, used, "sum=_mm_add_epi32(sum,_mm_madd_epi16(_mm_unpacklo_epi8(x,sx),_mm_unpacklo_epi8(y,sy)));\n"))
+        append(writeText(output, used, "sum=_mm_add_epi32(sum,_mm_madd_epi16(_mm_unpackhi_epi8(x,sx),_mm_unpackhi_epi8(y,sy)));}\n"))
+        append(writeText(output, used, "U lane[4];memcpy(lane,&sum,16);total=lane[0]+lane[1]+lane[2]+lane[3];\n#endif\n"))
+    }
+    append(writeText(output, used, "for(;i<n;++i)total+=(U)(((a[i]^128)-128)*((b[i]^128)-128));return (I)total;}\n"))
+}
+
+fn signedProduct(q: int, a: int, b: int, n: int) -> int {
+    if meterBudget > 0 {
+        let cost = allocate(INT)
+        writeLocal(cost, intValue((n + 15) / 16))
+        debitRange(tree[q].spot, cost)
+    }
+    if nativeCode {
+        let slot = allocate(INT)
+        assign(slot)
+        append(writeText(output, used, "vy_product(a"))
+        decimal(tree[tree[q].x].y)
+        put(43)
+        reg(a)
+        append(writeText(output, used, ",a"))
+        decimal(tree[tree[q].y].y)
+        put(43)
+        reg(b)
+        put(44)
+        decimal(n)
+        append(writeText(output, used, ");"))
+        if optimizeLevel >= 2 && n >= 16 {
+            recordExtendedOptimization(MORE_SIGNED_DOT)
+        }
+        return slot
+    }
+    if n >= 8 && optimizeLevel >= 2 && scalarProofs() {
+        return vectorProduct(q, a, b, n, true)
+    }
+    let dst = allocate(INT)
+    let i = allocate(INT)
+    intLiteral(0)
+    localSet(dst)
+    intLiteral(0)
+    localSet(i)
+    rawLoop()
+    localGet(dst)
+    signedPair(q, a, b, i, 0)
+    put(0x6a)
+    localSet(dst)
+    localGet(i)
+    intLiteral(1)
+    put(0x6a)
+    put(0x22)
+    unsigned(i)
+    intLiteral(n)
+    put(0x46)
+    leaveIf(0)
+    rawEnd()
+    return readLocal(dst)
+}
+
+fn signedPair(q: int, a: int, b: int, i: int, delta: int) {
+    for k in 0..2 {
+        localGet(k == 0 ? a : b)
+        localGet(i)
+        put(0x6a)
+        put(0x2c)
+        put(0)
+        let part = k == 0 ? tree[q].x : tree[q].y
+        unsigned(column[tree[part].y].offset + delta)
+    }
+    put(0x6c)
+}
+
+fn productGroup(q: int, a: int, b: int, i: int, delta: int, packed: bool) {
+    for k in 0..2 {
+        localGet(k == 0 ? a : b)
+        localGet(i)
+        put(0x6a)
+        if !packed {
+            intLiteral(2)
+            put(0x74)
+        }
+        // load8x8_s sign-extends exactly eight cells to eight i16 lanes.
+        simdOp(packed ? 1 : 0)
+        put(packed ? 0 : 2)
+        let part = k == 0 ? tree[q].x : tree[q].y
+        unsigned(column[tree[part].y].offset + (packed ? delta : delta * 4))
+    }
+    simdOp(packed ? 0xba : 0xe6)
+    simdOp(packed ? 0xae : 0xe4)
+}
+
+// Floating products keep four accumulation lanes and (0+1)+(2+3).
+// Signed integer sums wrap modulo 2^32, including very long dot products.
+fn vectorProduct(q: int, a: int, b: int, n: int, packed: bool) -> int {
+    recordExtendedOptimization(packed ? MORE_SIGNED_DOT : MORE_FLOAT_DOT)
+    let width = packed ? 8 : 4
+    let i = allocate(INT)
+    let sum = allocate(VECTOR_LOCAL)
+    intLiteral(0)
+    localSet(i)
+    vectorConstant(0)
+    localSet(sum)
+    let groups = n / width
+    let batch = groups >= 8 ? 4 : 1
+    let bulk = groups / batch * batch
+    rawLoop()
+    localGet(sum)
+    for k in 0..batch {
+        productGroup(q, a, b, i, k * width, packed)
+    }
+    localSet(sum)
+    localGet(i)
+    intLiteral(batch * width)
+    put(0x6a)
+    put(0x22)
+    unsigned(i)
+    intLiteral(bulk * width)
+    put(0x46)
+    leaveIf(0)
+    rawEnd()
+    if groups > bulk {
+        localGet(sum)
+        for k in bulk..groups {
+            productGroup(q, a, b, i, (k - bulk) * width, packed)
+        }
+        localSet(sum)
+        intLiteral(groups * width)
+        localSet(i)
+    }
+    let add = packed ? 0x6a : 0x92
+    for lane in 0..4 {
+        localGet(sum)
+        simdOp(packed ? 0x1b : 0x1f)
+        put(lane)
+        if (lane & 1) != 0 {
+            put(add)
+        }
+    }
+    put(add)
+    for tail in 0..(n % width) {
+        if packed {
+            signedPair(q, a, b, i, tail)
+        }
+        else {
+            dotPair(q, a, b, i, tail)
+        }
+        put(add)
+    }
+    return 0
+}

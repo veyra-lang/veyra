@@ -1,0 +1,119 @@
+// The first two buffers are the host ABI. Their offsets stay the same even
+// in a stripped compiler rebuilt by this compiler. Slots belong to an instance.
+const SOURCE_LIMIT = 1_048_576
+const OUTPUT_LIMIT = 8_388_608
+const TOKEN_LIMIT = 196_608
+const NAME_LIMIT = 32_768
+const BUCKETS = 65_536
+const FUNCTION_LIMIT = 8192
+const PARAM_LIMIT = 32_768
+const ARITY_LIMIT = 128
+const LOCAL_LIMIT = 32_768
+const COLUMN_LIMIT = 8192
+const TREE_LIMIT = 8192
+const DEPTH_LIMIT = 96
+
+buffer source: byte[SOURCE_LIMIT]
+buffer output: byte[OUTPUT_LIMIT]
+
+// A negative result is a diagnostic. The offset is measured in source bytes.
+// The caller only owns output[0..result] after a successful call.
+const UNSUPPORTED = 8001
+const LIMIT = 8002
+const TOKEN = 8003
+const SYNTAX = 8004
+const DUPLICATE = 8005
+const UNKNOWN = 8006
+const TYPE = 8007
+const IMMUTABLE = 8008
+const ARITY = 8009
+const CONTROL = 8010
+const CONSTANT = 8011
+const BOUNDS = 8012
+const MEMORY_LIMIT = 8013
+const ENTRY = 8014
+const NUMBER = 8015
+const TARGET = 8016
+
+state failure = 0
+state location = 0
+state sourceSize = 0
+state used = 0
+state nativeCode = false
+state memoryLimit = 0
+state storageSize = 0
+state cursor = 0
+state total = 0
+
+// Position zero in the token, symbol and tree arenas is a null reference.
+field tok[TOKEN_LIMIT] { kind: int, start: int, end: int, hash: int, newline: bool }
+
+fn report(code: int, offset: int) -> int {
+    if failure == 0 {
+        failure = code
+        location = min(offset, originalSize)
+    }
+    return 0
+}
+
+fn failAt(code: int, at: int) -> int {
+    if failure == 0 && at > 0 && at <= total && tok[at].start < originalSize {
+        issueToken = at
+    }
+    let spot = at > 0 && at <= total ? tok[at].start : sourceSize
+    return report(code, spot)
+}
+
+fn fail(code: int) -> int = failAt(code, cursor)
+
+fn byte(i: int) -> int {
+    if i < 0 || i >= sourceSize {
+        return -1
+    }
+    return source[i]
+}
+
+fn peek() -> int = tok[cursor].kind
+
+fn eat(kind: int) -> bool {
+    if peek() != kind {
+        return false
+    }
+    cursor += 1
+    return true
+}
+
+fn need(kind: int) {
+    if !eat(kind) {
+        fail(SYNTAX)
+    }
+}
+
+fn name() -> int {
+    if peek() != WORD {
+        return fail(SYNTAX)
+    }
+    cursor += 1
+    return cursor - 1
+}
+
+fn same(a: int, b: int) -> bool {
+    if a == b {
+        return true
+    }
+    if tok[a].hash != tok[b].hash {
+        return false
+    }
+    let i = tok[a].start
+    let j = tok[b].start
+    let n = tok[a].end - i
+    if n != tok[b].end - j {
+        return false
+    }
+    for k in 0..n {
+        if source[i + k] != source[j + k] {
+            return false
+        }
+    }
+    return true
+}

@@ -1,0 +1,78 @@
+// After the test succeeds a local compared with a literal has this
+// interval, until a subsequent assignment, branch or loop header.
+fn bodyInterval(q: int) {
+    if !scalarProofs() || !compare(tree[q].tag) || tree[q].folded {
+        return
+    }
+    let left = tree[q].x
+    let right = tree[q].y
+    if !sweepLocal(left) || !tree[right].folded || tree[right].ty != INT ||
+        !symbol[tree[left].x].mutable {
+        return
+    }
+    let op = tree[q].tag
+    let n = int(tree[right].value)
+    if op == 62 && n < 2147483647 {
+        proofSpan(n + 1, 2147483647)
+    } else if op == GE {
+        proofSpan(n, 2147483647)
+    } else if op == 60 && n > -2147483648 {
+        proofSpan(-2147483648, n - 1)
+    } else if op == LE {
+        proofSpan(-2147483648, n)
+    } else if op == EQ {
+        proofSpan(n, n)
+    } else {
+        return
+    }
+    cacheRange(symbol[tree[left].x].home)
+}
+
+// A range snapshots two consecutive local slots before evaluating its
+// body. Their intervals remain valid even if the body changes the source
+// locals. Never replace a run-time extent with a fixed trip count.
+field capturedBound[2] { slot: int, low: int, high: int, input: int }
+
+fn captureBound(id: int, q: int, value: int) {
+    let i = id & 1
+    capturedBound[i].slot = -1
+    if value == UNKNOWN_BOUND && !tree[q].folded && proveRange(q) {
+        capturedBound[i].slot = id
+        capturedBound[i].input = sweepLocal(q) ? symbol[tree[q].x].home : -1
+        capturedBound[i].low = proofLow
+        capturedBound[i].high = proofHigh
+    }
+}
+
+fn capturedRange(idx: int, start: int, stop: int, inclusive: bool) {
+    if rangeBody && loopDepth == 1 {
+        return
+    }
+    var first = start
+    var end = stop
+    if first == UNKNOWN_BOUND {
+        if capturedBound[idx & 1].slot != idx {
+            return
+        }
+        first = capturedBound[idx & 1].low
+        optLoop[loopDepth - 1].input = capturedBound[idx & 1].input
+    }
+    if end == UNKNOWN_BOUND {
+        let i = (idx + 1) & 1
+        if capturedBound[i].slot != idx + 1 {
+            return
+        }
+        end = capturedBound[i].high
+    }
+    if end < first || (first == end && !inclusive) {
+        return
+    }
+    startRangeFacts()
+    let depth = loopDepth - 1
+    optLoop[depth].slot = idx
+    optLoop[depth].low = first
+    optLoop[depth].high = inclusive ? end : end - 1
+    if !inclusive {
+        openDynamic(idx, first, end, stop == UNKNOWN_BOUND)
+    }
+}

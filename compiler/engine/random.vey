@@ -1,0 +1,311 @@
+// A stream is one signed i32 state. The stream name is also its Wasm export.
+// Source code reads the state through .state and mutates it through methods.
+const STREAM = 298
+const SEED = 490
+const NEXT = 491
+const DRAW_REAL = 492
+const DRAW_INT = 493
+const CHANCE = 494
+const SIGNED_DRAW = 495
+const ROLL = 496
+const PICK = 497
+const SHUFFLE = 498
+
+fn streamDeclaration() {
+    let key = name()
+    need(61)
+    let i = tok[cursor].start
+    let legacy = peek() == WORD && tok[cursor].end - i == 10 && textAt(source, i, "xorshift32")
+    if legacy {
+        cursor += 1
+        need(40)
+    }
+    let q = constantValue(INT)
+    if legacy {
+        need(41)
+    }
+    let s = bind(key, STREAM, INT, states, false)
+    if failure != 0 {
+        return
+    }
+    symbol[s].width = int(legacy)
+    let seed = tree[q].value
+    symbol[s].value = legacy && seed == 0 ? 1.0f64 : seed
+    globals[states] = s
+    states += 1
+}
+
+fn streamReference(t: int, stream: int, input: int = 0) -> int {
+    need(46)
+    if input == 0 && eat(STATE) {
+        return node(READ, t, stream, 0, 0, INT)
+    }
+    let property = name()
+    let i = tok[property].start
+    let n = tok[property].end - i
+    var tag = 0
+    var ty = INT
+    if n == 4 && textAt(source, i, "next") {
+        tag = NEXT
+    }
+    if n == 4 && textAt(source, i, "real") {
+        tag = DRAW_REAL
+        ty = REAL
+    }
+    if n == 4 && textAt(source, i, "seed") {
+        tag = SEED
+        ty = VOID
+    }
+    if n == 3 && textAt(source, i, "int") {
+        tag = DRAW_INT
+    }
+    if n == 6 && textAt(source, i, "chance") {
+        tag = CHANCE
+        ty = BOOL
+    }
+    if n == 6 && textAt(source, i, "signed") {
+        tag = SIGNED_DRAW
+        ty = REAL
+    }
+    if n == 4 && textAt(source, i, "roll") {
+        tag = ROLL
+    }
+    if n == 4 && textAt(source, i, "pick") {
+        tag = PICK
+    }
+    if n == 7 && textAt(source, i, "shuffle") {
+        tag = SHUFFLE
+        ty = VOID
+    }
+    if tag == 0 {
+        return failAt(UNKNOWN, property)
+    }
+    need(40)
+    var left = 0
+    var right = 0
+    if tag == PICK || tag == SHUFFLE {
+        let key = input == 0 ? nameArgument() : tree[input].spot
+        let bufferId = input == 0 ? lookup(key) : storageOperand(input)
+        if symbol[bufferId].kind != BUFFER {
+            return failAt(TYPE, key)
+        }
+        right = symbol[bufferId].home
+        if tag == PICK {
+            ty = column[right].ty
+        }
+        if input == 0 {
+            eat(44)
+        }
+    }
+    if tag == DRAW_INT || tag == SEED || tag == CHANCE || tag == ROLL {
+        left = input == 0 ? expression(0) : input
+        if tag == DRAW_INT {
+            if input == 0 {
+                need(44)
+            }
+            right = expression(0)
+        }
+        if input == 0 || tag == DRAW_INT {
+            eat(44)
+        }
+    }
+    if input != 0 && left == 0 && tag != PICK && tag != SHUFFLE {
+        return failAt(ARITY, t)
+    }
+    need(41)
+    return node(tag, t, left, right, stream, ty)
+}
+
+fn numberOp(op: int, left: int, n: int) -> int =
+    binary(op, INT, left, emitLiteral(INT, double(n)))
+
+fn xorShift(slot: int, op: int, bits: int) -> int {
+    let a = readLocal(slot)
+    let b = numberOp(op, readLocal(slot), bits)
+    return binary(94, INT, a, b)
+}
+
+// A checkpoint can restore the exported state without calling .seed().
+// Zero would keep every subsequent xorshift output at zero.
+fn primeLegacy(slot: int) {
+    beginIf(numberOp(EQ, readLocal(slot), 0), VOID)
+    writeLocal(slot, emitLiteral(INT, 1.0f64))
+    endIf()
+}
+
+fn nextNumber(stream: int) -> int {
+    let saved = allocate(INT)
+    let old = readSymbol(stream)
+    if symbol[stream].width != 0 {
+        writeLocal(saved, old)
+        primeLegacy(saved)
+        writeLocal(saved, xorShift(saved, SHL, 13))
+        writeLocal(saved, xorShift(saved, USHR, 17))
+        writeLocal(saved, xorShift(saved, SHL, 5))
+        writeSymbol(stream, readLocal(saved))
+        return readLocal(saved)
+    }
+    let product = numberOp(42, old, 747796405)
+    writeLocal(saved, numberOp(45, product, 1403630843))
+    writeSymbol(stream, readLocal(saved))
+    let lhs = readLocal(saved)
+    let bits = numberOp(43, numberOp(USHR, readLocal(saved), 28), 4)
+    let shifted = binary(USHR, INT, lhs, bits)
+    let mixed = binary(94, INT, shifted, readLocal(saved))
+    writeLocal(saved, numberOp(42, mixed, 277803737))
+    return xorShift(saved, USHR, 22)
+}
+
+fn nextFraction(stream: int) -> int {
+    let mantissa = numberOp(USHR, nextNumber(stream), 8)
+    let fraction = unary(CAST_REAL, INT, REAL, mantissa)
+    return binary(42, REAL, fraction, emitLiteral(REAL, 1.0f64 / 16777216.0f64))
+}
+
+fn spin() {
+    if nativeCode {
+        append(writeText(output, used, "for(;;){"))
+    }
+    else {
+        put(2)
+        put(0x40)
+        put(3)
+        put(0x40)
+    }
+}
+
+fn endSpin() {
+    if nativeCode {
+        put(125)
+    }
+    else {
+        put(0x0c)
+        put(0)
+        put(0x0b)
+        put(0x0b)
+    }
+}
+
+// For intervals wider than INT_MAX, rejection operates directly on the
+// signed sample. Smaller widths discard the prefix that would bias modulo.
+fn nextInteger(stream: int, lo: int, hi: int, spot: int =
+        0, tag: int = DRAW_INT) -> int {
+    let invalid = binary(LE, INT, readLocal(hi), readLocal(lo))
+    beginIf(invalid, VOID)
+    if nativeCode && nativeSites && spot != 0 {
+        libraryTrap(7, spot)
+    }
+    else if nativeCode {
+        nativeMayTrap = true
+        append(writeText(output, used, "stop(5);"))
+    }
+    else {
+        if traceActive && spot > 0 {
+            traceTrap(traceSite(spot, 3006, stream, tag), hi, lo)
+        }
+        else if streamFlag >= 0 && spot > 0 {
+            intLiteral(addFaultSite(spot, 3006, stream, tag))
+            setFaultFlag(streamFlag)
+        }
+        put(0)
+    }
+    endIf()
+    let width = allocate(INT)
+    let value = allocate(INT)
+    writeLocal(width, binary(45, INT, readLocal(hi), readLocal(lo)))
+    beginIf(numberOp(60, readLocal(width), 0), VOID)
+    spin()
+    debit()
+    writeLocal(value, nextNumber(stream))
+    let lower = binary(GE, INT, readLocal(value), readLocal(lo))
+    let upper = binary(60, INT, readLocal(value), readLocal(hi))
+    leaveIf(binary(38, INT, lower, upper))
+    endSpin()
+    otherwise()
+    let threshold = allocate(INT)
+    let maximum = emitLiteral(INT, 2147483647.0f64)
+    let plusOne = numberOp(43, binary(37, INT, maximum, readLocal(width)), 1)
+    writeLocal(threshold, binary(37, INT, plusOne, readLocal(width)))
+    spin()
+    debit()
+    writeLocal(value, numberOp(USHR, nextNumber(stream), 1))
+    leaveIf(binary(GE, INT, readLocal(value), readLocal(threshold)))
+    endSpin()
+    let base = readLocal(lo)
+    let remainder = binary(37, INT, readLocal(value), readLocal(width))
+    writeLocal(value, binary(43, INT, base, remainder))
+    endIf()
+    return readLocal(value)
+}
+
+fn streamAddress(col: int, slot: int) -> int {
+    let pos = readLocal(slot)
+    if !nativeCode {
+        wasmAddress(col, true)
+    }
+    return pos
+}
+
+fn streamBuffer(tag: int, stream: int, col: int) -> int {
+    let ty = column[col].ty
+    let zero = allocate(INT)
+    let end = allocate(INT)
+    writeLocal(zero, emitLiteral(INT, 0.0f64))
+    writeLocal(end, emitLiteral(INT, double(column[col].count)))
+    if tag == PICK {
+        let chosen = allocate(INT)
+        writeLocal(chosen, nextInteger(stream, zero, end))
+        return loadCell(col, streamAddress(col, chosen))
+    }
+    spin()
+    leaveIf(numberOp(LE, readLocal(end), 1))
+    debit()
+    let selected = allocate(INT)
+    writeLocal(selected, nextInteger(stream, zero, end))
+    writeLocal(end, numberOp(45, readLocal(end), 1))
+    let saved = allocate(ty)
+    writeLocal(saved, loadCell(col, streamAddress(col, end)))
+    let target = streamAddress(col, end)
+    storeCell(col, target, loadCell(col, streamAddress(col, selected)))
+    storeCell(col, streamAddress(col, selected), readLocal(saved))
+    endSpin()
+    return 0
+}
+
+fn emitStream(q: int) -> int {
+    let tag = tree[q].tag
+    let stream = tree[q].z
+    if tag == SHUFFLE || tag == PICK {
+        return streamBuffer(tag, stream, tree[q].y)
+    }
+    if tag == SIGNED_DRAW {
+        let twice = binary(42, REAL, nextFraction(stream), emitLiteral(REAL, 2.0f64))
+        return binary(45, REAL, twice, emitLiteral(REAL, 1.0f64))
+    }
+    if tag == NEXT {
+        return nextNumber(stream)
+    }
+    if tag == DRAW_REAL {
+        return nextFraction(stream)
+    }
+    let arg = allocate(tag == CHANCE ? REAL : INT)
+    writeLocal(arg, emit(tree[q].x))
+    if tag == CHANCE {
+        return binary(60, REAL, nextFraction(stream), readLocal(arg))
+    }
+    if tag == SEED {
+        if symbol[stream].width != 0 {
+            primeLegacy(arg)
+        }
+        writeSymbol(stream, readLocal(arg))
+        return 0
+    }
+    if tag == ROLL {
+        let zero = allocate(INT)
+        writeLocal(zero, emitLiteral(INT, 0.0f64))
+        return numberOp(43, nextInteger(stream, zero, arg, tree[q].spot, ROLL), 1)
+    }
+    let high = allocate(INT)
+    writeLocal(high, emit(tree[q].y))
+    return nextInteger(stream, arg, high, tree[q].spot)
+}

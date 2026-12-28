@@ -1,0 +1,82 @@
+// For a conditional sum, inactive rows contribute zero and preserve
+// their original cell. The guarded temporary becomes the value from
+// the last active lane, or stays at its incoming value if no lane ran.
+const MORE_PREFIX = 1 << 5
+const V_ACTIVE = 908
+state delayedPrefix = false
+state activePredicate = 0
+state activeMask = 0
+state activeSaved = 0
+state activeLanes = 0
+state activeBits = 0
+
+fn conditionalPrefix(slot: int) -> bool =
+    slot == 1 && vSteps == 3 && vArms == 2 && vCells == 0 &&
+    vWrite >= 0 && vStep[2].dest == -1 && vStep[0].reduce == 0 &&
+    vArm[0].first == 0 && vArm[0].split < 0 && vArm[1].first == 3 &&
+    vArm[1].split < 0 && vArm[0].predicate != 0 && vArm[1].predicate != 0
+
+fn finishActive(predicate: int, split: int) -> bool {
+    if vSteps != 4 || split >= 0 || vArm[0].invert || predicate == 0 ||
+        vTerms > VECTOR_TERMS - 9 || vStep[3].reduce == 0 ||
+        vStep[0].dest < 0 || vStep[0].dest >= LOCAL_LIMIT ||
+        localType[vStep[0].dest] != INT || vStep[3].dest < 0 ||
+        vStep[3].dest >= LOCAL_LIMIT || vStep[0].dest == vStep[1].dest ||
+        vStep[3].dest == vStep[0].dest || vStep[3].dest == vStep[1].dest {
+        return false
+    }
+    activePredicate = predicate
+    let chosen = vectorNode(V_ACTIVE, 0, 0, 0)
+    let zero = vectorNode(NUM, 0, 0, 0)
+    let cell = vectorNode(LOAD, vWrite, 0, 0)
+    let op = vStep[3].reduce
+    let identity = op == MIN ? 2147483647 : op == MAX ? -2147483648 :
+    op == 38 ? -1 : op == 42 ? 1 : 0
+    let initial = vectorNode(NUM, identity, 0, 0)
+    vStep[1].root = vectorNode(CHOOSE, chosen, vStep[1].root, zero)
+    vStep[2].root = vectorNode(CHOOSE, chosen, vStep[2].root, cell)
+    vStep[3].root = vectorNode(CHOOSE, chosen, vStep[3].root, initial)
+    return true
+}
+
+fn startActive() {
+    activeMask = allocate(VECTOR_LOCAL)
+    activeSaved = allocate(VECTOR_LOCAL)
+    activeLanes = allocate(INT)
+    activeBits = allocate(INT)
+    localGet(vStep[0].dest)
+    simdOp(17)
+    localSet(activeSaved)
+    intLiteral(0)
+    localSet(activeLanes)
+}
+
+fn rememberActive(reg: int) {
+    localGet(activeMask)
+    simdOp(164)
+    put(0x22)
+    unsigned(activeBits)
+    beginIf(0, VOID)
+    localGet(reg)
+    localSet(activeSaved)
+    localGet(activeBits)
+    localSet(activeLanes)
+    endIf()
+}
+
+fn publishActive(id: int) {
+    localGet(activeSaved)
+    simdOp(27)
+    put(0)
+    for i in 1..4 {
+        localGet(activeSaved)
+        simdOp(27)
+        put(i)
+        localGet(activeLanes)
+        intLiteral(1 << i)
+        put(0x71)
+        put(0x45)
+        put(0x1b)
+    }
+    localSet(id)
+}

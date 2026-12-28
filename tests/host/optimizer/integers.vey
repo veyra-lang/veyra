@@ -1,0 +1,98 @@
+// Fixed-width sums and maps, including live scratch values on a short tail.
+buffer a: int[276]
+buffer b: int[276]
+buffer bytes: byte[276]
+buffer flags: bool[276]
+state observed = 0
+state second = 0
+state third = 0
+
+pub fn totals(seed: int) -> int {
+    var total = seed
+    var parity = seed
+    var low = 2147483647
+    var high = -2147483648
+    var sample = seed
+    for i in 3..259 {
+        sample = a[i] - b[i]
+        total += sqr(sample)
+        parity ^= popcnt(sample)
+        low = min(low, sample)
+        high = max(high, sample)
+    }
+    observed = sample
+    second = low
+    third = high
+    return total ^ parity
+}
+
+pub fn shifts(seed: int) -> int {
+    var sample = seed
+    var total = seed
+    var bits = seed
+    for i in 2..69 {
+        sample = (a[i] ^ b[i]) + bytes[i]
+        sample ^= sample >>> 7
+        sample ^= sample >> 3
+        total -= abs(sample)
+        bits |= (sample << 12) & 3855
+    }
+    observed = sample
+    return total + bits
+}
+
+pub fn masked(seed: int) -> int {
+    var total = seed
+    var product = seed | 1
+    var maskValue = -1
+    for i in 1..=130 {
+        let condition = (a[i - 1] < seed && b[i + 1] >= 0) || flags[i]
+        total += condition ? a[i] : int(!flags[i])
+        product *= b[i] | 1
+        maskValue &= sampleBits(i, seed)
+    }
+    observed = product
+    second = maskValue
+    return total
+}
+
+fn sampleBits(i: int, seed: int) -> int = a[i] ^ seed
+
+pub fn decisions(seed: int) -> int {
+    var total = seed
+    var product = seed | 1
+    var maskValue = -1
+    for i in 1..=130 {
+        let condition = (a[i - 1] < seed && b[i + 1] >= 0) || flags[i]
+        total += condition ? a[i] : int(!flags[i])
+        product *= b[i] | 1
+        maskValue &= a[i] ^ seed
+    }
+    observed = product
+    second = maskValue
+    return total
+}
+
+pub fn update(seed: int) -> int {
+    for i in 4..68 {
+        a[i] += b[i] + i - seed
+    }
+    for i in 2..33 {
+        b[i] = (a[i + 1] & seed) + bytes[i]
+    }
+    for i in 0..127 {
+        bytes[i] = 378
+    }
+    return b[4]
+}
+
+pub fn shortTail(seed: int) -> int {
+    var total = seed
+    var value = 0
+    for i in 1..258 {
+        value = (a[i] + b[i + 1]) ^ b[i - 1]
+        total += value
+    }
+    observed = value
+    return total
+}

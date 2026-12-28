@@ -1,0 +1,685 @@
+// Emit only committed vector plans. A short tail always retains the final locals.
+fn simdOp(op: int) {
+    put(0xfd)
+    unsigned(op)
+}
+
+fn vectorConstant(value: int) {
+    intLiteral(value)
+    simdOp(17)
+}
+
+fn vectorPointer(col: int, delta: int) {
+    localGet(vIndex)
+    if delta != 0 {
+        intLiteral(delta)
+        put(0x6a)
+    }
+    if column[col].shift != 0 {
+        intLiteral(2)
+        put(0x74)
+    }
+}
+
+fn vectorPosition(id: int) {
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    if tag == V_INDEX {
+        localGet(vIndex)
+        if vBlock != 0 {
+            intLiteral(4 * vBlock)
+            put(0x6a)
+        }
+    } else if tag == V_SLOT {
+        localGet(vStep[x].reg)
+        simdOp(27)
+        put(0)
+    } else if tag == NUM {
+        intLiteral(x)
+    } else if tag == READ {
+        localGet(x)
+    } else {
+        vectorPosition(x)
+        vectorPosition(vTerm[id].y)
+        wasmBinary(tag, INT)
+    }
+}
+
+fn vectorCells(term: int, col: int, pos: int, step: int) {
+    if step < 0 {
+        // An interval can still prove all four subscript values when
+        // their exact stride depends on a minimum, maximum, or bit mask.
+        let indices = allocate(VECTOR_LOCAL)
+        vectorValue(pos)
+        localSet(indices)
+        for i in 0..4 {
+            localGet(indices)
+            simdOp(27)
+            put(3 - i)
+            intLiteral(2)
+            put(0x74)
+        }
+        simdOp(92)
+        put(2)
+        unsigned(column[col].offset)
+        for i in 1..4 {
+            simdOp(86)
+            put(2)
+            unsigned(column[col].offset)
+            put(i)
+        }
+        if column[col].ty == BOOL {
+            vectorConstant(0)
+            simdOp(56)
+        }
+        vOptimizations |= OPT_GATHER
+        return
+    }
+    let base = vectorBase(term, col, pos)
+    if step == 0 {
+        wasmAccess(col, false)
+        simdOp(17)
+    } else if step != 1 {
+        vOptimizations |= OPT_GATHER
+        let ptr = allocate(INT)
+        put(0x22)
+        unsigned(ptr)
+        repeat 3 {
+            localGet(ptr)
+        }
+        simdOp(92)
+        put(2)
+        unsigned(base)
+        for i in 1..4 {
+            simdOp(86)
+            put(2)
+            unsigned(base + i * step * 4)
+            put(i)
+        }
+    } else if column[col].shift == 0 {
+        simdOp(92)
+        put(0)
+        unsigned(base)
+        simdOp(137)
+        simdOp(169)
+    } else {
+        simdOp(0)
+        put(2)
+        unsigned(base)
+    }
+    if column[col].ty == BOOL {
+        vectorConstant(0)
+        simdOp(56)
+    }
+}
+
+// ceil(2^(31+k) / divisor), computed exactly using bounded remainders.
+// The last shift may set the sign bit. The high product below compensates
+// for interpreting this bit pattern as a signed multiplier.
+fn vectorReciprocal(divisor: int, k: int) -> int {
+    var rem = 1
+    var value = 0
+    repeat 31 + k {
+        value = value << 1
+        if rem >= divisor - rem {
+            rem -= divisor - rem
+            value += 1
+        } else {
+            rem += rem
+        }
+    }
+    return value + int(rem != 0)
+}
+
+fn vectorQuotient(d: int, k: int, remainder: bool) {
+    if remainder {
+        duplicate(VECTOR_LOCAL)
+    }
+    if (d & (d - 1)) == 0 {
+        duplicate(VECTOR_LOCAL)
+        intLiteral(31)
+        simdOp(172)
+        intLiteral(32 - k)
+        simdOp(173)
+        simdOp(174)
+        intLiteral(k)
+        simdOp(172)
+    } else {
+        let value = allocate(VECTOR_LOCAL)
+        let factor = allocate(VECTOR_LOCAL)
+        localSet(value)
+        vectorConstant(vectorReciprocal(d, k))
+        localSet(factor)
+        for i in 0..2 {
+            localGet(value)
+            localGet(factor)
+            simdOp(220 + i)
+        }
+        simdOp(13)
+        for j in 0..16 {
+            put((j >> 2) * 8 + 4 + (j & 3))
+        }
+        localGet(value)
+        simdOp(174)
+        intLiteral(k - 1)
+        simdOp(172)
+        localGet(value)
+        intLiteral(31)
+        simdOp(173)
+        simdOp(174)
+    }
+    if remainder {
+        vectorConstant(d)
+        simdOp(181)
+        simdOp(177)
+    }
+}
+
+fn vectorValue(id: int) {
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    if tag == V_ACTIVE {
+        localGet(activeMask)
+        return
+    }
+    if tag == V_COLUMN_SCAN {
+        vExtended |= MORE_COLUMN_SCAN
+        vectorValue(x)
+        return
+    }
+    if tag == V_INTERVAL {
+        intervalMask(id)
+        return
+    }
+    if tag == NUM {
+        vectorConstant(x)
+        return
+    }
+    if tag == READ {
+        localGet(x)
+        if y == BOOL {
+            intLiteral(-1)
+            put(0x6c)
+        }
+        simdOp(17)
+        return
+    }
+    if tag == V_INDEX {
+        localGet(vIndex)
+        if vBlock != 0 {
+            intLiteral(4 * vBlock)
+            put(0x6a)
+        }
+        simdOp(17)
+        simdOp(12)
+        for i in 0..4 {
+            little(i)
+        }
+        simdOp(174)
+        return
+    }
+    if tag == V_SLOT {
+        localGet(vStep[x].reg)
+        return
+    }
+    if tag == V_AFFINE {
+        vectorCells(id, x, y, vTerm[id].z)
+        return
+    }
+    if tag == LOAD || tag == V_REPEAT {
+        if tag == V_REPEAT {
+            intLiteral(y << column[x].shift)
+            wasmAccess(x, false)
+            simdOp(17)
+        } else {
+            vectorPointer(x, min(y, 0))
+            let displacement = max(y, 0) + vBlock * 4
+            if column[x].shift == 0 {
+                simdOp(92)
+                put(0)
+                unsigned(column[x].offset + displacement)
+                simdOp(137)
+                simdOp(169)
+            } else {
+                simdOp(0)
+                put(2)
+                unsigned(column[x].offset + displacement * 4)
+            }
+        }
+        if column[x].ty == BOOL {
+            vectorConstant(0)
+            simdOp(56)
+        }
+        return
+    }
+    if tag == CHOOSE {
+        vOptimizations |= OPT_SELECT
+        vectorValue(y)
+        vectorValue(vTerm[id].z)
+        vectorValue(x)
+        simdOp(82)
+        return
+    }
+    vectorValue(x)
+    if tag == 47 || tag == 37 {
+        vOptimizations |= OPT_DIVIDE
+        vectorQuotient(y, vTerm[id].z, tag == 37)
+    } else if tag == 33 || tag == 126 {
+        simdOp(77)
+    } else if tag == ABS {
+        simdOp(160)
+    } else if tag == NEG || tag == CAST_INT {
+        simdOp(161)
+    } else if tag == CAST_BOOL {
+        vectorConstant(0)
+        simdOp(56)
+    } else if tag == SQR {
+        duplicate(VECTOR_LOCAL)
+        simdOp(181)
+    } else if tag == POPCNT {
+        vOptimizations |= OPT_POPULATION
+        simdOp(98)
+        simdOp(125)
+        simdOp(127)
+    } else {
+        if tag == SHL || tag == SHR || tag == USHR {
+            intLiteral(vTerm[y].x)
+        } else {
+            vectorValue(y)
+        }
+        simdOp(vectorOpcode(tag))
+    }
+}
+
+fn vectorResult(i: int) {
+    let id = vStep[i].dest
+    if id < 0 || id == CURRENT_ROW {
+        return
+    }
+    let reg = vStep[i].reg
+    let op = vStep[i].reduce
+    if activePredicate != 0 && i == 0 {
+        publishActive(id)
+        return
+    }
+    if i == edgeSlot {
+        intLiteral(edgeOn)
+        intLiteral(edgeOff)
+        localGet(reg)
+        simdOp(27)
+        put(3)
+        put(0x1b)
+        localSet(id)
+        return
+    }
+    if op == 0 {
+        if vectorSlot(id) == i {
+            if id >= LOCAL_LIMIT {
+                intLiteral(vCell[id - LOCAL_LIMIT].pos << 2)
+                localGet(reg)
+                simdOp(27)
+                put(3)
+                wasmAccess(vCell[id - LOCAL_LIMIT].col, true)
+                return
+            }
+            localGet(reg)
+            simdOp(27)
+            put(3)
+            if localType[id] == BOOL {
+                intLiteral(1)
+                put(0x71)
+            }
+            localSet(id)
+        }
+        return
+    }
+    // Independent stripes only reassociate exact integer operations.
+    // Subtractions already contributed a negative lane to the sum.
+    var distance = vBlocks >>> 1
+    while distance > 0 {
+        for j in 0..distance {
+            localGet(reg + j)
+            localGet(reg + j + distance)
+            simdOp(vectorOpcode(op == 45 ? 43 : op))
+            localSet(reg + j)
+        }
+        distance = distance >>> 1
+    }
+    if op == MIN || op == MAX {
+        horizontalBest(reg, op)
+        localGet(reg)
+        simdOp(27)
+        put(0)
+    } else {
+        localGet(id)
+        for j in 0..4 {
+            localGet(reg)
+            simdOp(27)
+            put(j)
+            wasmBinary(op == 45 ? 43 : op, INT)
+        }
+    }
+    localSet(id)
+}
+
+// Compute separate live sets for the repeated groups and the final one.
+// A pointer prepared from immutable scalar slots no longer consumes the
+// vector that would have carried the same index to an ordinary gather.
+fn vectorInputs(id: int, live: int) {
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    if tag == V_ACTIVE || tag == NUM || tag == V_INDEX || tag == READ || tag == LOAD || tag == V_REPEAT {
+        return
+    }
+    if tag == V_SLOT {
+        vStep[x].live |= live
+        return
+    }
+    if tag == V_AFFINE {
+        let group = pointerTerm[id].group
+        if group == 0 || pointerGroup[group].uses < 2 {
+            vectorInputs(vTerm[id].y, live)
+        }
+        return
+    }
+    vectorInputs(x, live)
+    if tag == CHOOSE || vectorOpcode(tag) != 0 {
+        vectorInputs(vTerm[id].y, live)
+    }
+    if tag == CHOOSE {
+        vectorInputs(vTerm[id].z, live)
+    }
+}
+
+fn vectorLiveness(tail: bool) {
+    for i in 0..vSteps {
+        let dest = vStep[i].dest
+        let always = dest < 0 || vStep[i].reduce != 0
+        vStep[i].live = always ? 3 : vectorSlot(dest) == i ? (tail ? 2 : 1) : 0
+    }
+    var i = vSteps
+    while i > 0 {
+        i -= 1
+        if vStep[i].live != 0 {
+            vectorInputs(vStep[i].root, vStep[i].live)
+        }
+    }
+}
+
+fn vectorPass(tail: int) {
+    for group in 0..vBlocks {
+        vBlock = group
+        if activePredicate != 0 {
+            vectorValue(activePredicate)
+            localSet(activeMask)
+        }
+        for i in 0..vSteps {
+            if (vStep[i].live & (tail != 0 ? 2 : 1)) == 0 {
+                continue
+            }
+            if vStep[i].exchange {
+                vOptimizations |= OPT_SWAP
+            }
+            let op = vStep[i].reduce
+            let write = vStep[i].dest < 0
+            let reg = vStep[i].reg + (op == 0 ? 0 : group)
+            if edgeSlot >= 0 && i == edgeSlot + 1 {
+                countEdge(reg)
+                continue
+            }
+            if i == toggleSlot {
+                toggleValue(reg)
+                continue
+            }
+            if i == prefixSlot {
+                emitPrefixStep(reg)
+                continue
+            }
+            if write {
+                vectorPointer(vWrite, 0)
+            } else if op != 0 {
+                localGet(reg)
+            }
+            let term = vStep[i].root
+            let countMask = (op == 43 || op == 45) && vTerm[term].op == CAST_INT
+            if countMask {
+                vOptimizations |= OPT_SELECT
+            }
+            vectorValue(countMask ? vTerm[term].x : term)
+            if tail != 0 && op != 0 {
+                let identity = op == MIN ? 2147483647 : op == MAX ? -2147483648 :
+                op == 38 ? -1 : op == 42 ? 1 : 0
+                if identity != 0 {
+                    vectorConstant(identity)
+                }
+                simdOp(12)
+                for j in 0..4 {
+                    little(j < 4 - tail ? 0 : -1)
+                }
+                simdOp(identity == 0 ? 78 : 82)
+            }
+            if write {
+                simdOp(11)
+                put(2)
+                unsigned(column[vWrite].offset + group * 16)
+            } else {
+                if countMask {
+                    simdOp(op == 43 ? 177 : 174)
+                } else if op != 0 {
+                    simdOp(vectorOpcode(op))
+                }
+                localSet(reg)
+                if activePredicate != 0 && i == 0 {
+                    rememberActive(reg)
+                }
+            }
+        }
+    }
+}
+
+fn vectorCode(stop: int) {
+    vectorLiveness(stop != vEnd && vWrite < 0 && historyRead == 0)
+    for i in 0..vSteps {
+        if vStep[i].live == 0 {
+            continue
+        }
+        let op = vStep[i].reduce
+        if vStep[i].dest < 0 {
+            continue
+        }
+        vStep[i].reg = locals
+        let count = op == 0 ? 1 : vBlocks
+        repeat count {
+            let reg = allocate(VECTOR_LOCAL)
+            if op != 0 {
+                if op == MAX || op == MIN {
+                    localGet(vStep[i].dest)
+                    simdOp(17)
+                } else {
+                    vectorConstant(op == 42 ? 1 : op == 38 ? -1 : 0)
+                }
+                localSet(reg)
+            }
+        }
+    }
+    startHistory()
+    preparePointers(false)
+    put(3)
+    put(0x40)
+    vectorPass(0)
+    advancePointers()
+    localGet(vIndex)
+    intLiteral(4 * vBlocks)
+    put(0x6a)
+    put(0x22)
+    unsigned(vIndex)
+    if vExtent >= 0 {
+        localGet(vLimit)
+    } else {
+        intLiteral(stop)
+    }
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if vExtent >= 0 && repeatableTail() {
+        replayLast()
+    } else if stop != vEnd && vWrite < 0 && historyRead == 0 {
+        // The last full group overlaps the preceding one. Every scratch
+        // variable is overwritten before use, no streaming store is live,
+        // and only the previously unvisited lanes may update a reduction.
+        intLiteral(vEnd - 4)
+        localSet(vIndex)
+        preparePointers(true)
+        vectorPass(vEnd - stop)
+        intLiteral(vEnd)
+        localSet(vIndex)
+        vOptimizations |= OPT_TAIL
+    }
+    for i in 0..vSteps {
+        vectorResult(i)
+    }
+}
+
+fn vectorFinish() {
+    let active = vectorDepth == loopDepth
+    vectorDepth = 0
+    if !active || vPending || vArms != 0 || failure != 0 || used > outputRoom - 65536 ||
+        locals > LOCAL_LIMIT - 6 * VECTOR_TERMS - 4 * VECTOR_ACTIONS - POINTERS {
+        return
+    }
+    let start = optLoop[loopDepth - 1].mark
+    if warmEnd >= 0 && (prefixSlot < 0 || vExtent >= 0 || bestIndex >= 0 ||
+            scoreGuards != 0 || vBulk != 0 || used - start > 2048) {
+        return
+    }
+    if runPhase == 3 {
+        runCode(start)
+        return
+    }
+    if indexFill(start) {
+        return
+    }
+    if rowUpdate {
+        rowCode(start)
+        return
+    }
+    if forwardPlan() {
+        forwardCode(start)
+        return
+    }
+    if forwardSecond >= 0 {
+        return
+    }
+    let scalarEnd = used
+    let savedLocals = locals
+    var stop = vEnd
+    if scoreGuards != 0 {
+        if bestIndex < 0 || bestScratch < 0 || vExtent >= 0 {
+            return
+        }
+        scoreChecks()
+    }
+    if vExtent >= 0 {
+        if !dynamicVector() {
+            return
+        }
+        stop = vFirst
+    } else if vBulk != 0 {
+        let shift = column[vWrite].shift
+        intLiteral(vDestination)
+        intLiteral(vSource)
+        intLiteral((vEnd - vFirst) << shift)
+        put(0xfc)
+        put(vBulk)
+        put(0)
+        if vBulk == 10 {
+            put(0)
+        }
+    } else if bestIndex >= 0 {
+        stop = vEnd - ((vEnd - vFirst) & 3)
+        emitExtremum(stop)
+    } else {
+        if !vectorSafe() {
+            return
+        }
+        if warmEnd >= 0 {
+            emitWarmup(start, scalarEnd)
+        }
+        vBlocks = 1
+        if !packedBits() {
+            let span = vEnd - vFirst
+            if vSteps >= 6 {
+                for j in 0..vSteps {
+                    balanceStep(j)
+                }
+            }
+            if vGathers == 0 && span >= 128 && (span & 15) == 0 && vTerms <= 40 && vSteps <= 6 {
+                vBlocks = 4
+            } else if vGathers == 0 && span >= 64 && (span & 7) == 0 && vTerms <= 72 && vSteps <= 9 {
+                vBlocks = 2
+            }
+            // The carry crosses groups in source order. More copies give
+            // little extra parallelism on a serial dependency.
+            if historyRead != 0 {
+                vBlocks = min(vBlocks, 2)
+            }
+            stop = vEnd - (span & 3)
+            vectorCode(stop)
+            if vWrite < 0 && historyRead == 0 {
+                stop = vEnd
+            }
+        }
+    }
+    if scoreGuards != 0 {
+        put(0x0b)
+    }
+    let length = used - scalarEnd
+    if length > 4096 {
+        used = scalarEnd
+        locals = savedLocals
+        return
+    }
+    if reportOptimizations {
+        if vBulk != 0 {
+            optKinds[running] |= vBulk == 10 ? OPT_COPY : OPT_FILL
+        } else {
+            if vWrite != -1 {
+                vOptimizations |= OPT_MAP
+            }
+            if vCells != 0 {
+                vOptimizations |= OPT_CELLS
+            }
+            if vExtent >= 0 {
+                vExtended |= MORE_DYNAMIC
+            }
+            if vReductions != 0 && vAnchor < 0 {
+                vOptimizations |= OPT_SUM
+            }
+            if vBlocks > 1 {
+                vOptimizations |= OPT_STRIPES
+            }
+            optKinds[running] |= vOptimizations
+            optKindsHigh[running] |= vExtended
+        }
+    }
+    if stop == vEnd && scoreGuards == 0 {
+        for i in 0..length {
+            output[start + i] = output[scalarEnd + i]
+        }
+        used = start + length
+        return
+    }
+    // Run the checked scalar loop at its original control depth, with
+    // the counter advanced through all complete groups of four.
+    for i in 0..length {
+        vTail[i] = output[scalarEnd + i]
+    }
+    for j in 0..scalarEnd - start {
+        output[used - j - 1] = output[scalarEnd - j - 1]
+    }
+    for i in 0..length {
+        output[start + i] = vTail[i]
+    }
+}

@@ -1,0 +1,20 @@
+# Running the checks
+
+Run `make test` from the repository root on macOS or Linux. This verifies the compiler's fixed point, checks the sample programs, executes native test blocks, checks invalid programs and compares threaded and sequential output. It also builds a library, a shader manifest and two WebAssembly modules. Make, a C11 compiler, an archiver and the standard shell tools are sufficient.
+
+The [rejection cases](reject/) are intentionally invalid. The [ticket example with a bad edit](../examples/ten/tickets-wrong.vey) illustrates how changing an expected result can conceal a bug. The separate host test verifies the original contract.
+
+## Deeper tests
+
+The native host checks use Python 3 and a C/C++ toolchain. The WebAssembly checks also use the `wasmtime` Python package. They run test files in temporary directories.
+
+```sh
+python3 -B tests/host/library.py
+python3 -B tests/host/ten.py
+python3 -B tests/host/optimizer.py --native --atlas
+python3 -B tests/host/flow.py
+python3 -B tests/host/debug.py
+python3 -B tests/host/kernel.py
+```
+
+The [Atlas corpus](atlas/) compares returned values and memory across compilation modes. It checks correctness only. The [portable compiler guide](../compiler/README.md#windows) covers the Windows host.

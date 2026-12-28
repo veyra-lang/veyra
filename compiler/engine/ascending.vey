@@ -1,0 +1,82 @@
+// For an ascending map, no load of the destination may refer to an
+// earlier row. The original loop handles a suffix shorter than four,
+// preserving both the cursor and the element order at the endpoint.
+const MORE_UP = 1 << 29
+
+fn beginAscending(edge: int) -> bool {
+    if nativeCode || optimizeLevel != 2 || !tree[edge].folded ||
+        tree[edge].ty != INT || tree[edge].value < 0 || sweepLow != sweepHigh ||
+        int(tree[edge].value) - sweepLow < 16 {
+        return false
+    }
+    sweepHigh = int(tree[edge].value) - 1
+    sweepMode = MORE_UP
+    downTerms = 0
+    sweepDepth = loopDepth + 1
+    return true
+}
+
+fn nextAddress(q: int, col: int) -> int {
+    if tree[q].tag != 43 || !bitRead(tree[q].x, sweepKey) {
+        return 0
+    }
+    let right = tree[q].y
+    if !tree[right].folded || tree[right].value < 0 ||
+        tree[right].value >= double(column[col].count) - double(sweepHigh) {
+        return 0
+    }
+    return downNode(DOWN_CURRENT, col, int(tree[right].value))
+}
+
+fn finishAscending() {
+    let first = optLoop[loopDepth - 1].mark
+    let size = used - first
+    let length = sweepHigh + 1 - sweepLow
+    let tail = length & 3
+    if sweepSteps != 2 || size > 2048 {
+        return
+    }
+    if tail != 0 {
+        for j in 0..size {
+            vTail[j] = output[first + j]
+        }
+    }
+    used = first
+    downRight = allocate(INT)
+    broadcastTerms()
+    let width = length - tail
+    let copies = (width & 15) == 0 && downTerms <= 8 && width >= 64 ? 4 : 1
+    put(3)
+    put(0x40)
+    localGet(sweepSlot)
+    intLiteral(2)
+    put(0x74)
+    localSet(downRight)
+    for i in 0..copies {
+        localGet(downRight)
+        downVector(downRoot, i * 16)
+        simdOp(11)
+        put(2)
+        unsigned(column[sweepColumn].offset + i * 16)
+    }
+    localGet(sweepSlot)
+    intLiteral(copies * 4)
+    put(0x6a)
+    put(0x22)
+    unsigned(sweepSlot)
+    intLiteral(sweepLow + width)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if tail != 0 {
+        for i in 0..size {
+            put(vTail[i])
+        }
+    }
+    recordExtendedOptimization(MORE_UP)
+    recordOptimization(OPT_BOUNDS)
+    if copies > 1 {
+        recordOptimization(OPT_STRIPES)
+    }
+}

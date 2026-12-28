@@ -1,0 +1,180 @@
+// Kernel metadata uses the exact names and byte offsets of manifest.arrays.
+// A width of zero means the entire read-only input is shared by every row.
+// Each writable slice has a positive number of elements per row.
+fn describeColumn(col: int) {
+    put(34)
+    if shaderOwner[col] != 0 {
+        printName(shaderOwner[col])
+        put(46)
+    }
+    printName(column[col].key)
+    put(34)
+}
+
+fn jsonFlag(value: bool) {
+    if value {
+        append(writeText(output, used, "true"))
+    }
+    else {
+        append(writeText(output, used, "false"))
+    }
+}
+
+fn describeSlice(col: int) {
+    append(writeText(output, used, "{\"name\":"))
+    describeColumn(col)
+    append(writeText(output, used, ",\"width\":"))
+    decimal(shaderSpan[col])
+    append(writeText(output, used, ",\"read\":"))
+    jsonFlag(shaderReadsColumn(col))
+    append(writeText(output, used, ",\"write\":"))
+    jsonFlag(shaderWritesColumn(col))
+    put(125)
+}
+
+fn describeRange(id: int) {
+    let key = routine[id].key
+    append(writeText(output, used, ",\"range\":{\"name\":"))
+    jsonName(key)
+    append(writeText(output, used, ",\"cName\":\""))
+    if libraryBuild {
+        libraryName(key)
+    }
+    else {
+        cName(key)
+    }
+    append(writeText(output, used, "\",\"axis\":\"row\",\"rows\":"))
+    decimal(shaderRows)
+    append(writeText(output, used, ",\"slices\":["))
+    for j in 0..shaderReads {
+        comma(j)
+        describeSlice(shaderRead[j])
+    }
+    var count = shaderReads
+    for j in 0..shaderWrites {
+        let col = shaderWrite[j]
+        if !shaderReadsColumn(col) {
+            comma(count)
+            describeSlice(col)
+            count += 1
+        }
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn describeBindings() {
+    append(writeText(output, used, ",\"reads\":["))
+    for j in 0..shaderReads {
+        comma(j)
+        describeColumn(shaderRead[j])
+    }
+    append(writeText(output, used, "],\"writes\":["))
+    for j in 0..shaderWrites {
+        comma(j)
+        describeColumn(shaderWrite[j])
+    }
+    append(writeText(output, used, "],\"params\":["))
+    for j in 0..shaderParams {
+        comma(j)
+        let s = shaderParam[j]
+        if symbol[s].kind == STATE {
+            append(writeText(output, used, "{\"global\":"))
+        }
+        else {
+            append(writeText(output, used, "{\"arg\":"))
+        }
+        jsonName(symbol[s].key)
+        put(125)
+    }
+    put(93)
+}
+
+fn pointShader(gx: int) {
+    if shaderParams > 0 {
+        append(writeText(output, used, "@group(0) @binding(1) var<uniform> params: array<vec4<f32>, "))
+        decimal((shaderParams + 3) >> 2)
+        append(writeText(output, used, ">;\\n"))
+    }
+    append(writeText(output, used, "@compute @workgroup_size(128)\\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) {\\n"))
+    append(writeText(output, used, "  let index = gid.x + gid.y * "))
+    decimal(gx * 128)
+    append(writeText(output, used, "u;\\n  if (index >= "))
+    decimal(shaderRows)
+    append(writeText(output, used, "u) { return; }\\n  "))
+    takeShader(shaderStart)
+    put(125)
+}
+
+fn finishShader(i: int) {
+    let id = dispatch[i].owner
+    let op = dispatch[i].matrix
+    if op < 0 && shaderRows == 0 {
+        failAt(GPU_SHAPE, routine[id].key)
+        return
+    }
+    if op < 0 && shaderWrites == 0 {
+        failAt(GPU_WRITE, routine[id].key)
+        return
+    }
+    if !shaderBuild {
+        return
+    }
+    let mark = used
+    comma(i)
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(routine[id].key)
+    append(writeText(output, used, ",\"kind\":\""))
+    var gx = 0
+    var gy = 0
+    if op < 0 {
+        append(writeText(output, used, "each"))
+        let groups = (shaderRows + 127) >> 7
+        gx = min(groups, 65535)
+        gy = (groups + gx - 1) / gx
+    } else {
+        let affineOp = operation[op].tag == AFFINE
+        if affineOp {
+            append(writeText(output, used, "affine"))
+        }
+        else {
+            append(writeText(output, used, "matmul"))
+        }
+        let a = operation[op].a
+        let b = operation[op].b
+        let out = affineOp ? operation[op].d : operation[op].c
+        readColumn(symbol[a].home, symbol[a].width)
+        // When A and B alias, every partition needs A in full as B.
+        readColumn(symbol[b].home, 0)
+        if affineOp {
+            readColumn(symbol[operation[op].c].home, 0)
+        }
+        writeColumn(symbol[out].home, symbol[out].width)
+        shaderRows = rowsOf(out)
+        gx = (symbol[out].width + 7) >> 3
+        gy = (shaderRows + 7) >> 3
+    }
+    append(writeText(output, used, "\",\"groups\":["))
+    decimal(gx)
+    put(44)
+    decimal(gy)
+    append(writeText(output, used, ",1]"))
+    describeBindings()
+    if nativeSaved != 1 && dispatch[i].companion >= 0 {
+        describeRange(dispatch[i].companion)
+    }
+    append(writeText(output, used, ",\"wgsl\":\"@group(0) @binding(0) var<storage, read_write> data: array<f32>;\\n"))
+    if op < 0 {
+        pointShader(gx)
+    }
+    else {
+        matrixShader(op)
+    }
+    append(writeText(output, used, "\"}"))
+    saveShader(mark)
+}
+
+fn describeCompute() {
+    append(writeText(output, used, ",\"compute\":["))
+    takeShader(OUTPUT_LIMIT)
+    put(93)
+}

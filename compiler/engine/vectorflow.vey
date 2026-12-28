@@ -1,0 +1,321 @@
+// Merge the selected terms, never the loop-carried accumulator. Both
+// branches must be safe to evaluate before a vector select, including every
+// index and every division. Nested conditions have separate incoming slots.
+fn vectorBranch(tag: int) {
+    if vPending || vArms == 8 || (tag != IF && tag != UNLESS) {
+        vectorDepth = 0
+        return
+    }
+    beginCorrection()
+    vArm[vArms].first = vSteps
+    vArm[vArms].split = -1
+    vArm[vArms].predicate = 0
+    vArm[vArms].invert = tag == UNLESS
+    vArms += 1
+}
+
+fn vectorCondition(q: int) {
+    if vArms == 0 || failure != 0 || vArm[vArms - 1].predicate != 0 {
+        vectorDepth = 0
+        return
+    }
+    let testValue = vectorExpression(q)
+    if testValue == 0 {
+        vectorDepth = 0
+        return
+    }
+    vArm[vArms - 1].predicate = testValue
+}
+
+fn vectorElse() {
+    if vArms == 0 || vPending {
+        vectorDepth = 0
+        return
+    }
+    vArm[vArms - 1].split = vSteps
+}
+
+// Only a scratch variable used solely by this exchange may disappear.
+// Count the declaration and both uses, rejecting even unrelated shadows.
+fn vectorPrivate(key: int) -> bool {
+    if key == 0 || routine[running].end - routine[running].body > 1024 {
+        return false
+    }
+    if key == vPrivate {
+        return true
+    }
+    var occurrences = 0
+    var declared = false
+    for i in routine[running].body..routine[running].end {
+        if tok[i].kind == WORD && same(i, key) {
+            occurrences += 1
+            if tok[i - 1].kind == VAR {
+                declared = true
+            }
+        }
+    }
+    if !declared || occurrences != 3 {
+        return false
+    }
+    vPrivate = key
+    return true
+}
+
+fn vectorUses(action: int, slot: int) -> bool {
+    let root = vStep[action].root
+    return vStep[action].reduce == 0 && vTerm[root].op == V_SLOT && vTerm[root].x == slot
+}
+
+fn vectorExchange(at: int, predicate: int) -> bool {
+    let testOp = vTerm[predicate].op
+    let a = vTerm[predicate].x
+    let b = vTerm[predicate].y
+    if (testOp != 60 && testOp != 62) || vTerm[a].op != V_SLOT || vTerm[b].op != V_SLOT {
+        return false
+    }
+    let left = vTerm[a].x
+    let right = vTerm[b].x
+    if left >= at || right >= at || left == right ||
+        !vectorUses(at, left) || !vectorUses(at + 1, right) || !vectorUses(at + 2, at) ||
+        vStep[at + 1].dest != vStep[left].dest || vStep[at + 2].dest != vStep[right].dest ||
+        vStep[at].dest < 0 || vStep[at].dest >= LOCAL_LIMIT ||
+        !vectorPrivate(vStep[at].token) {
+        return false
+    }
+    let first = vectorNode(testOp == 62 ? MIN : MAX, a, b, 0)
+    let second = vectorNode(testOp == 62 ? MAX : MIN, a, b, 0)
+    if first == 0 || second == 0 {
+        return false
+    }
+    vStep[at].dest = vStep[left].dest
+    vStep[at].root = first
+    vStep[at + 1].dest = vStep[right].dest
+    vStep[at + 1].root = second
+    vSteps = at + 2
+    vStep[at].exchange = true
+    vStep[at + 1].exchange = true
+    return true
+}
+
+fn vectorMerge() {
+    if vArms == 0 || vPending || failure != 0 {
+        vectorDepth = 0
+        return
+    }
+    vArms -= 1
+    let at = vArm[vArms].first
+    let split = vArm[vArms].split
+    let predicate = vArm[vArms].predicate
+    if runPhase == 2 {
+        finishRun(split)
+        return
+    }
+    runPhase = 0
+    if vArms == 0 && delayedPrefix {
+        if !finishActive(predicate, split) {
+            vectorDepth = 0
+        }
+        return
+    }
+    if vCorrecting {
+        if !finishCorrection(predicate, split) {
+            vectorDepth = 0
+        }
+        return
+    }
+    if bestIndex >= 0 {
+        if vArms != 0 || at != 0 || split >= 0 || predicate != bestFilter {
+            vectorDepth = 0
+        }
+        return
+    }
+    if predicate != 0 && (extremumPlan(at, split, predicate) || computedExtremum(at, split, predicate)) {
+        return
+    }
+    if predicate != 0 && togglePlan(at, split, predicate) {
+        return
+    }
+    if predicate != 0 && split >= 0 && edgePlan(at, split, predicate) {
+        return
+    }
+    if predicate != 0 && split < 0 && vSteps == at + 3 && !vArm[vArms].invert &&
+        vectorExchange(at, predicate) {
+        return
+    }
+    if predicate == 0 || (split >= 0 && (split != at + 1 || vSteps != split + 1)) ||
+        (split < 0 && vSteps != at + 1) {
+        vectorDepth = 0
+        return
+    }
+    let dest = vStep[at].dest
+    let op = vStep[at].reduce
+    let yes = vStep[at].root
+    var no = 0
+    vSteps = at
+    if split >= 0 {
+        if vStep[split].dest != dest || vStep[split].reduce != op {
+            vectorDepth = 0
+            return
+        }
+        no = vStep[split].root
+        if op != 0 {
+            vReductions -= 1
+        }
+    } else if op != 0 {
+        let identity = op == MIN ? 2147483647 : op == MAX ? -2147483648 :
+        op == 38 ? -1 : op == 42 ? 1 : 0
+        no = vectorNode(NUM, identity, 0, 0)
+    } else if dest < 0 {
+        no = vectorNode(LOAD, vWrite, 0, 0)
+    } else {
+        let prior = vectorSlot(dest)
+        if prior >= 0 && vStep[prior].reduce == 0 {
+            no = vectorNode(V_SLOT, prior, 0, 0)
+        }
+    }
+    if no == 0 {
+        vectorDepth = 0
+        return
+    }
+    let invert = vArm[vArms].invert
+    let a = invert ? no : yes
+    let b = invert ? yes : no
+    var choiceValue = 0
+    if warmTest == predicate {
+        choiceValue = vTerm[predicate].op == GE ? a : b
+    } else if vTerm[a].op == NUM && vTerm[a].x == 1 && vTerm[b].op == NUM && vTerm[b].x == 0 {
+        choiceValue = vectorNode(CAST_INT, predicate, 0, 0)
+    } else {
+        choiceValue = vectorNode(CHOOSE, predicate, a, b)
+    }
+    if choiceValue == 0 {
+        vectorDepth = 0
+        return
+    }
+    vStep[at].root = choiceValue
+    vSteps += 1
+    combineSeries()
+}
+
+// Independent additive lanes can be combined in any order modulo 2^32.
+// Preserve every earlier definition and replace only the final expression.
+buffer foldItem: int[16]
+state foldBudget = 0
+
+fn sameVectorTerm(a: int, b: int) -> bool {
+    if foldBudget == 0 {
+        return false
+    }
+    foldBudget -= 1
+    if a == b {
+        return true
+    }
+    let op = vTerm[a].op
+    let x = vTerm[a].x
+    let y = vTerm[a].y
+    let u = vTerm[b].x
+    let v = vTerm[b].y
+    if op == V_SLOT {
+        return sameVectorTerm(vStep[x].root, b)
+    }
+    if vTerm[b].op == V_SLOT {
+        return sameVectorTerm(a, vStep[u].root)
+    }
+    if op != vTerm[b].op {
+        return false
+    }
+    if op == V_AFFINE {
+        return pointerTerm[a].group != 0 && pointerTerm[a].group == pointerTerm[b].group &&
+            pointerTerm[a].delta == pointerTerm[b].delta
+    }
+    if op == NUM || op == READ || op == LOAD || op == V_REPEAT || op == V_INDEX {
+        return x == u && y == v
+    }
+    if vectorOpcode(op) == 0 {
+        return false
+    }
+    return sameVectorTerm(x, u) && sameVectorTerm(y, v)
+}
+
+fn balanceStep(i: int) {
+    let dest = vStep[i].dest
+    if vWrite >= 0 || dest < 0 || vStep[i].reduce != 0 || vectorSlot(dest) != i {
+        return
+    }
+    var item = vStep[i].root
+    var remove = 0
+    if vTerm[item].op == 45 && vTerm[vTerm[item].x].op == V_SLOT {
+        remove = vTerm[item].y
+        item = vStep[vTerm[vTerm[item].x].x].root
+    }
+    var count = 0
+    var matched = false
+    foldBudget = 64
+    while count < 15 && vTerm[item].op == 43 {
+        let a = vTerm[item].x
+        if vTerm[a].op != V_SLOT || vStep[vTerm[a].x].dest != dest {
+            break
+        }
+        let b = vTerm[item].y
+        if !matched && remove != 0 && sameVectorTerm(b, remove) {
+            matched = true
+        } else {
+            foldItem[count] = b
+            count += 1
+        }
+        item = vStep[vTerm[a].x].root
+    }
+    if count < 4 || (remove != 0 && !matched) || vTerms + count >= VECTOR_TERMS {
+        return
+    }
+    if vTerm[item].op != NUM || vTerm[item].x != 0 {
+        foldItem[count] = item
+        count += 1
+    }
+    while count > 1 {
+        let pairs = count >>> 1
+        for j in 0..pairs {
+            foldItem[j] = vectorNode(43, foldItem[2 * j], foldItem[2 * j + 1], 0)
+        }
+        if (count & 1) != 0 {
+            foldItem[pairs] = foldItem[count - 1]
+        }
+        count = pairs + (count & 1)
+    }
+    vStep[i].root = foldItem[0]
+}
+fn vectorSafe() -> bool {
+    if vSteps == 0 || vEnd - vFirst < 12 || (vWrite == -1 && (vLoads == 0 || vReductions == 0)) {
+        return false
+    }
+    planPrefix()
+    if !validPrefix() {
+        return false
+    }
+    for i in 0..vCells {
+        if vCell[i].col == vWrite {
+            return false
+        }
+    }
+    for i in 1..=vTerms {
+        let tag = vTerm[i].op
+        let x = vTerm[i].x
+        // Reads before a local's first assignment would consume a previous
+        // iteration. Only explicitly named additive/bitwise folds may do so.
+        if tag == READ && i != historyRead && vectorSlot(x) >= 0 {
+            return false
+        }
+        if tag == LOAD || tag == V_REPEAT || tag == V_AFFINE {
+            for j in 0..vCells {
+                if vCell[j].col == x && (tag != V_REPEAT || vCell[j].pos == vTerm[i].y) {
+                    return false
+                }
+            }
+        }
+        if (tag == LOAD || tag == V_REPEAT || tag == V_AFFINE) && x == vWrite &&
+            (tag != LOAD || vTerm[i].y != 0) {
+            return false
+        }
+    }
+    return true
+}

@@ -1,0 +1,307 @@
+// A strict comparison carries the first winning index. Each SIMD lane
+// preserves earlier ties and the horizontal merge takes the smallest index
+// among lanes with the best value. INT_MAX is not an index in an exclusive
+// signed range ending at or below INT_MAX.
+const OPT_ARGMIN = 1 << 22
+const OPT_ARGMAX = 1 << 23
+state bestIndex = -1
+state bestScore = -1
+state bestValues = 0
+state bestFilter = 0
+state bestLower = false
+
+fn scoreComparison(q: int) -> bool =
+    (vTerm[q].op == 60 || vTerm[q].op == 62) &&
+    vTerm[vTerm[q].x].op == LOAD && vTerm[vTerm[q].y].op == READ
+
+fn extremumPlan(at: int, split: int, predicate: int) -> bool {
+    if vArms != 0 || vArm[0].invert || at != 0 || split >= 0 || vSteps != 2 ||
+        vWrite >= 0 || vCells != 0 || vEnd - vFirst < 32 ||
+        vStep[0].dest == vStep[1].dest || vStep[0].reduce != 0 || vStep[1].reduce != 0 {
+        return false
+    }
+    let position = vTerm[vStep[0].root].op == V_INDEX ? 0 : 1
+    let value = vStep[1 - position].root
+    if vTerm[vStep[position].root].op != V_INDEX || vTerm[value].op != LOAD {
+        return false
+    }
+    var relation = predicate
+    var filter = 0
+    if vTerm[predicate].op == LAND {
+        let a = vTerm[predicate].x
+        let b = vTerm[predicate].y
+        let first = scoreComparison(a)
+        relation = first ? a : b
+        filter = first ? b : a
+        if (vTerm[filter].op != EQ && vTerm[filter].op != NE) ||
+            vTerm[vTerm[filter].x].op != LOAD || vTerm[vTerm[filter].y].op != NUM {
+            return false
+        }
+    }
+    if !scoreComparison(relation) {
+        return false
+    }
+    let cell = vTerm[relation].x
+    if vTerm[cell].x != vTerm[value].x || vTerm[cell].y != vTerm[value].y ||
+        vTerm[vTerm[relation].y].x != vStep[1 - position].dest {
+        return false
+    }
+    bestIndex = vStep[position].dest
+    bestScore = vStep[1 - position].dest
+    bestValues = value
+    bestFilter = filter
+    bestLower = vTerm[relation].op == 60
+    return true
+}
+
+fn horizontalBest(reg: int, op: int) {
+    for delta in 1..=2 {
+        localGet(reg)
+        localGet(reg)
+        localGet(reg)
+        simdOp(13)
+        for j in 0..16 {
+            put(j ^ (delta * 4))
+        }
+        simdOp(vectorOpcode(op))
+        localSet(reg)
+    }
+}
+
+fn emitExtremum(stop: int) {
+    let score = allocate(VECTOR_LOCAL)
+    let positions = allocate(VECTOR_LOCAL)
+    let next = allocate(VECTOR_LOCAL)
+    let current = allocate(VECTOR_LOCAL)
+    let action = bestLower ? MIN : MAX
+    vOptimizations |= bestLower ? OPT_ARGMIN : OPT_ARGMAX
+    let span = stop - vFirst
+    let computed = bestScratch >= 0
+    vBlocks = !computed && (span & 7) == 0 ? 2 : 1
+    let raw = computed ? allocate(VECTOR_LOCAL) : -1
+    let active = computed ? allocate(VECTOR_LOCAL) : -1
+    let last = computed ? allocate(VECTOR_LOCAL) : -1
+    let seen = computed ? allocate(VECTOR_LOCAL) : -1
+    if computed {
+        localGet(bestScratch)
+        simdOp(17)
+        localSet(last)
+        vectorConstant(-1)
+        localSet(seen)
+        preparePointers(false)
+    }
+    localGet(bestScore)
+    simdOp(17)
+    localSet(score)
+    vectorConstant(2147483647)
+    localSet(positions)
+    simdOp(12)
+    for lane in 0..4 {
+        little(vFirst + lane)
+    }
+    localSet(current)
+    put(3)
+    put(0x40)
+    for j in 0..vBlocks {
+        vBlock = j
+        vectorValue(bestValues)
+        if computed {
+            put(0x22)
+            unsigned(raw)
+        }
+        if bestFilter != 0 {
+            vectorConstant(bestLower ? 2147483647 : -2147483648)
+            vectorValue(bestFilter)
+            if computed {
+                put(0x22)
+                unsigned(active)
+            }
+            simdOp(82)
+        }
+        localSet(next)
+        if computed {
+            localGet(current)
+            localGet(seen)
+            localGet(active)
+            simdOp(82)
+            localSet(seen)
+            localGet(raw)
+            localGet(last)
+            localGet(active)
+            simdOp(82)
+            localSet(last)
+        }
+        localGet(current)
+        localGet(positions)
+        localGet(next)
+        localGet(score)
+        simdOp(bestLower ? 57 : 59)
+        simdOp(82)
+        localSet(positions)
+        localGet(next)
+        localGet(score)
+        simdOp(vectorOpcode(action))
+        localSet(score)
+        localGet(current)
+        vectorConstant(4)
+        simdOp(174)
+        localSet(current)
+    }
+    if computed {
+        advancePointers()
+    }
+    localGet(vIndex)
+    intLiteral(4 * vBlocks)
+    put(0x6a)
+    put(0x22)
+    unsigned(vIndex)
+    intLiteral(stop)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if computed {
+        // Publish the last eligible score, even if another row won.
+        // No matches leave every lane at the caller's original value.
+        let lane = allocate(INT)
+        horizontalBest(seen, MAX)
+        localGet(seen)
+        simdOp(27)
+        put(0)
+        intLiteral(vFirst)
+        put(0x6b)
+        intLiteral(3)
+        put(0x71)
+        localSet(lane)
+        localGet(last)
+        simdOp(27)
+        put(0)
+        for i in 1..4 {
+            localGet(last)
+            simdOp(27)
+            put(i)
+            localGet(lane)
+            intLiteral(i)
+            put(0x47)
+            put(0x1b)
+        }
+        localSet(bestScratch)
+    }
+    localGet(score)
+    localSet(next)
+    horizontalBest(score, action)
+    localGet(score)
+    simdOp(27)
+    put(0)
+    localSet(bestScore)
+    localGet(positions)
+    vectorConstant(2147483647)
+    localGet(next)
+    localGet(score)
+    simdOp(55)
+    simdOp(82)
+    localSet(positions)
+    horizontalBest(positions, MIN)
+    localGet(positions)
+    simdOp(27)
+    put(0)
+    localGet(bestIndex)
+    localGet(positions)
+    simdOp(27)
+    put(0)
+    intLiteral(2147483647)
+    put(0x47)
+    put(0x1b)
+    localSet(bestIndex)
+}
+
+state bestScratch = -1
+field scoreGuard[4] { slot: int, size: int }
+state scoreGuards = 0
+
+// A cell indexed by an unchanged local can be broadcast to all rows.
+// If the guard fails, the original checked loop still runs: a false
+// filter must not start reading an out-of-range cell.
+fn guardedBroadcast(pos: int, col: int) -> int {
+    if vArms != 1 || vSteps != 0 || pos == 0 || vTerm[pos].op != READ ||
+        vTerm[pos].y != INT {
+        return 0
+    }
+    let id = vTerm[pos].x
+    var i = 0
+    while i < scoreGuards && scoreGuard[i].slot != id {
+        i += 1
+    }
+    if i == 4 {
+        return 0
+    }
+    if i == scoreGuards {
+        scoreGuard[i].slot = id
+        scoreGuard[i].size = column[col].count
+        scoreGuards += 1
+    } else {
+        scoreGuard[i].size = min(scoreGuard[i].size, column[col].count)
+    }
+    let nodeId = vectorNode(V_AFFINE, col, pos, 0)
+    pointerTerm[nodeId].group = 0
+    return nodeId
+}
+
+fn scoreChecks() {
+    put(2)
+    put(0x40)
+    for i in 0..scoreGuards {
+        localGet(scoreGuard[i].slot)
+        intLiteral(scoreGuard[i].size)
+        put(0x4f)
+        put(0x0d)
+        put(0)
+    }
+}
+
+fn computedExtremum(at: int, split: int, predicate: int) -> bool {
+    if vArms != 1 || at != 1 || split >= 0 || vArm[0].invert || vArm[1].invert ||
+        vArm[0].first != 0 || vArm[0].split >= 0 || vSteps != 3 ||
+        vWrite >= 0 || vCells != 0 || vEnd - vFirst < 32 ||
+        vStep[0].reduce != 0 || vStep[1].reduce != 0 || vStep[2].reduce != 0 {
+        return false
+    }
+    let flag = vArm[0].predicate
+    if (vTerm[flag].op != EQ && vTerm[flag].op != NE) ||
+        vTerm[vTerm[flag].x].op != LOAD || vTerm[vTerm[flag].y].op != NUM {
+        return false
+    }
+    let left = vTerm[predicate].x
+    let right = vTerm[predicate].y
+    if (vTerm[predicate].op != 60 && vTerm[predicate].op != 62) ||
+        vTerm[left].op != V_SLOT || vTerm[left].x != 0 || vTerm[right].op != READ {
+        return false
+    }
+    let position = vTerm[vStep[1].root].op == V_INDEX ? 1 : 2
+    let value = vStep[3 - position].root
+    let key = vStep[position].dest
+    let best = vStep[3 - position].dest
+    let scratch = vStep[0].dest
+    if vTerm[vStep[position].root].op != V_INDEX || vTerm[value].op != V_SLOT ||
+        vTerm[value].x != 0 || vTerm[right].x != best ||
+        best == key || best == scratch || key == scratch {
+        return false
+    }
+    // Apart from the strict ranking test, no operand may read prior
+    // scores, the temporary, or the index selected so far.
+    for i in 1..=vTerms {
+        if i != right && vTerm[i].op == READ {
+            let id = vTerm[i].x
+            if id == best || id == key || id == scratch {
+                return false
+            }
+        }
+    }
+    bestIndex = key
+    bestScore = best
+    bestValues = vStep[0].root
+    bestFilter = flag
+    bestLower = vTerm[predicate].op == 60
+    bestScratch = scratch
+    return true
+}

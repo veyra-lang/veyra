@@ -1,0 +1,125 @@
+// Checkpoints bound source-location work even when argument evaluation
+// visits the outer call after a nested call. Columns count UTF-16 units,
+// matching editor diagnostics for supplementary Unicode characters.
+buffer checkpointLine: int[4097]
+buffer checkpointColumn: int[4097]
+
+state siteLine = 1
+state siteColumn = 1
+
+fn advanceSite(j: int) {
+    let c = source[j]
+    if c == 13 || c == 10 && (j == 0 || source[j - 1] != 13) {
+        siteLine += 1
+        siteColumn = 1
+    }
+    else if c != 10 && (c & 192) != 128 {
+        siteColumn += c >= 240 ? 2 : 1
+    }
+}
+
+fn planSites(length: int) {
+    siteLine = 1
+    siteColumn = 1
+    for j in 0..length {
+        if (j & 255) == 0 {
+            checkpointLine[j >> 8] = siteLine
+            checkpointColumn[j >> 8] = siteColumn
+        }
+        advanceSite(j)
+    }
+}
+
+fn libraryLocation(t: int) {
+    let start = tok[t].start
+    if start >= originalSize {
+        siteLine = 0
+        siteColumn = 0
+        return
+    }
+    positionAt(start)
+}
+
+fn positionAt(start: int) {
+    let slot = start >> 8
+    siteLine = checkpointLine[slot]
+    siteColumn = checkpointColumn[slot]
+    for j in slot * 256..start {
+        advanceSite(j)
+    }
+}
+
+fn libraryTrap(status: int, t: int) {
+    nativeMayTrap = true
+    libraryLocation(t)
+    append(writeText(output, used, "stopped("))
+    if libraryBuild {
+        append(writeText(output, used, "ctx,"))
+    }
+    decimal(status)
+    put(44)
+    decimal(siteLine)
+    put(44)
+    decimal(siteColumn)
+    append(writeText(output, used, ");"))
+}
+
+// Public operations such as list.push or big.add call private helpers.
+// Preserve the caller's location across any helper-to-helper calls.
+fn librarySite(status: int, t: int) {
+    nativeMayTrap = true
+    libraryLocation(t)
+    if libraryBuild {
+        append(writeText(output, used, "ctx->site="))
+    }
+    else {
+        append(writeText(output, used, "vy_site="))
+    }
+    decimal(status)
+    if libraryBuild {
+        append(writeText(output, used, ";ctx->row="))
+    }
+    else {
+        append(writeText(output, used, ";vy_row="))
+    }
+    decimal(siteLine)
+    if libraryBuild {
+        append(writeText(output, used, ";ctx->col="))
+    }
+    else {
+        append(writeText(output, used, ";vy_col="))
+    }
+    decimal(siteColumn)
+    put(59)
+}
+
+fn libraryCall(q: int) -> bool {
+    let t = tree[q].spot
+    if tok[t].start >= originalSize {
+        return false
+    }
+    let key = routine[tree[q].y].key
+    let pos = tok[key].start
+    if pos < originalSize {
+        return false
+    }
+    if textAt(source, pos, "_seq_") || textAt(source, pos, "__vtransfer") {
+        let token = tok[t].kind == COPY_CALL ? traceTransfer[tree[q].y].token : t
+        librarySite(6, token)
+        return true
+    }
+    if textAt(source, pos, "_wide_") {
+        librarySite(8, t)
+        return true
+    }
+    return false
+}
+
+fn endLibraryCall() {
+    if libraryBuild {
+        append(writeText(output, used, "ctx->site=0;"))
+    }
+    else {
+        append(writeText(output, used, "vy_site=0;"))
+    }
+}

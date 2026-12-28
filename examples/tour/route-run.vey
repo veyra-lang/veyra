@@ -1,0 +1,61 @@
+const WIDTH = 12
+const CELLS = 96
+const GOAL = CELLS - 1
+
+buffer walls: byte[CELLS]
+buffer distance: int[CELLS]
+buffer previous: int[CELLS]
+buffer path: int[CELLS]
+buffer queue: int[CELLS]
+
+state tail = 0
+
+fn visit(here: int, next: int) {
+    if walls[next] == 0 && distance[next] < 0 {
+        distance[next] = distance[here] + 1
+        previous[next] = here
+        queue[tail] = next
+        tail += 1
+    }
+}
+
+pub fn main() -> int {
+    for cell in 0..CELLS {
+        let x = cell % WIDTH
+        let y = cell / WIDTH
+        walls[cell] = int((x == 3 && y < 6) || (x == 7 && y > 1))
+        distance[cell] = -1
+    }
+
+    // Visit every open cell in order of distance from the start.
+    queue[0] = 0
+    distance[0] = 0
+    tail = 1
+    var head = 0
+    while head < tail {
+        let here = queue[head]
+        head += 1
+        let x = here % WIDTH
+        if x + 1 < WIDTH {
+            visit(here, here + 1)
+        }
+        if here + WIDTH < CELLS {
+            visit(here, here + WIDTH)
+        }
+        if x > 0 {
+            visit(here, here - 1)
+        }
+        if here >= WIDTH {
+            visit(here, here - WIDTH)
+        }
+    }
+
+    // Follow the first arrival at each cell back to the start.
+    var cursor = GOAL
+    while distance[cursor] > 0 {
+        path[distance[cursor]] = cursor
+        cursor = previous[cursor]
+    }
+    path[0] = 0
+    return distance[GOAL]
+}

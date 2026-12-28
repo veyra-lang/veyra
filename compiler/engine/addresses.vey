@@ -1,0 +1,186 @@
+// Canonicalize proven affine loads. A base comprises the running index,
+// immutable external local slots and a displacement in elements. Only
+// matching coefficients can share a pointer. All arithmetic wraps as i32.
+const POINTERS = 8
+const COEFFICIENTS = 4
+field pointerTerm[VECTOR_TERMS] { group: int, delta: int }
+field pointerGroup[POINTERS + 1] {
+    col: int, stride: int, delta: int, uses: int, reg: int
+}
+field pointerPart[(POINTERS + 1) * COEFFICIENTS] { slot: int, scale: int }
+state pointerCount = 0
+state pointerDelta = 0
+state pointerBudget = 0
+
+fn pointerParts(id: int, scale: int) -> bool {
+    if pointerBudget == 0 {
+        return false
+    }
+    pointerBudget -= 1
+    let op = vTerm[id].op
+    let a = vTerm[id].x
+    let b = vTerm[id].y
+    if op == V_INDEX {
+        return true
+    }
+    if op == NUM {
+        pointerDelta += a * scale
+        return true
+    }
+    if op == V_SLOT {
+        return pointerParts(vStep[a].root, scale)
+    }
+    if op == READ {
+        for j in 0..COEFFICIENTS {
+            if pointerPart[j].slot == -1 || pointerPart[j].slot == a {
+                pointerPart[j].slot = a
+                pointerPart[j].scale += scale
+                return true
+            }
+        }
+        return false
+    }
+    if op == 43 || op == 45 {
+        return pointerParts(a, scale) && pointerParts(b, op == 43 ? scale : -scale)
+    }
+    if op == 42 {
+        if vTerm[a].op == NUM {
+            return pointerParts(b, scale * vTerm[a].x)
+        }
+        if vTerm[b].op == NUM {
+            return pointerParts(a, scale * vTerm[b].x)
+        }
+    }
+    return false
+}
+
+fn pointerMatches(group: int, col: int, stride: int) -> bool {
+    if pointerGroup[group].col != col || pointerGroup[group].stride != stride {
+        return false
+    }
+    for i in 0..COEFFICIENTS {
+        let q = group * COEFFICIENTS + i
+        if pointerPart[q].slot != pointerPart[i].slot ||
+            pointerPart[q].scale != pointerPart[i].scale {
+            return false
+        }
+    }
+    return true
+}
+
+fn planPointer(term: int, col: int, pos: int, stride: int) {
+    pointerTerm[term].group = 0
+    if stride <= 0 || term == 0 {
+        return
+    }
+    for j in 0..COEFFICIENTS {
+        pointerPart[j].slot = -1
+        pointerPart[j].scale = 0
+    }
+    pointerBudget = 80
+    pointerDelta = 0
+    if !pointerParts(pos, 1) {
+        return
+    }
+    var group = 1
+    while group <= pointerCount && !pointerMatches(group, col, stride) {
+        group += 1
+    }
+    if group > POINTERS {
+        return
+    }
+    if group > pointerCount {
+        pointerCount = group
+        pointerGroup[group].col = col
+        pointerGroup[group].stride = stride
+        pointerGroup[group].delta = pointerDelta
+        pointerGroup[group].uses = 0
+        for i in 0..COEFFICIENTS {
+            let q = group * COEFFICIENTS + i
+            pointerPart[q].slot = pointerPart[i].slot
+            pointerPart[q].scale = pointerPart[i].scale
+        }
+    }
+    pointerGroup[group].delta = min(pointerGroup[group].delta, pointerDelta)
+    pointerGroup[group].uses += 1
+    pointerTerm[term].group = group
+    pointerTerm[term].delta = pointerDelta
+}
+
+fn preparePointers(tail: bool) {
+    for group in 1..=pointerCount {
+        if pointerGroup[group].uses < 2 {
+            continue
+        }
+        if !tail {
+            pointerGroup[group].reg = allocate(INT)
+        }
+        localGet(vIndex)
+        if pointerGroup[group].stride != 1 {
+            intLiteral(pointerGroup[group].stride)
+            put(0x6c)
+        }
+        for i in 0..COEFFICIENTS {
+            let q = group * COEFFICIENTS + i
+            if pointerPart[q].slot < 0 {
+                break
+            }
+            localGet(pointerPart[q].slot)
+            if pointerPart[q].scale != 1 {
+                intLiteral(pointerPart[q].scale)
+                put(0x6c)
+            }
+            put(0x6a)
+        }
+        let displacement = pointerGroup[group].delta
+        if displacement != 0 {
+            intLiteral(displacement)
+            put(0x6a)
+        }
+        if column[pointerGroup[group].col].shift != 0 {
+            intLiteral(2)
+            put(0x74)
+        }
+        localSet(pointerGroup[group].reg)
+    }
+}
+
+fn advancePointers() {
+    for group in 1..=pointerCount {
+        if pointerGroup[group].uses < 2 {
+            continue
+        }
+        let reg = pointerGroup[group].reg
+        localGet(reg)
+        intLiteral((pointerGroup[group].stride * 4 * vBlocks) << column[pointerGroup[group].col].shift)
+        put(0x6a)
+        localSet(reg)
+    }
+}
+
+// Both the base and each destination are proven cells below 2 GiB.
+// A signed displacement crossing zero needs an explicit addition because
+// a Wasm memory instruction accepts only unsigned offsets.
+fn vectorBase(term: int, col: int, pos: int) -> int {
+    let group = pointerTerm[term].group
+    let shift = column[col].shift
+    let base = column[col].offset
+    if group == 0 || pointerGroup[group].uses < 2 {
+        vectorPosition(pos)
+        if shift == 2 {
+            intLiteral(2)
+            put(0x74)
+        }
+        return base
+    }
+    vOptimizations |= OPT_TAPS
+    localGet(pointerGroup[group].reg)
+    let lanes = vBlock * 4 * pointerGroup[group].stride
+    let delta = (pointerTerm[term].delta - pointerGroup[group].delta + lanes) << shift
+    if delta >= 0 {
+        return base + delta
+    }
+    intLiteral(delta)
+    put(0x6a)
+    return base
+}

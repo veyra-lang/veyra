@@ -1,0 +1,172 @@
+// A flow is both an exported CPU function and an ordered plan of checked
+// kernel calls. A host may keep the intermediate values on the same device.
+const FLOW_SIGNATURE = 2510
+const FLOW_STAGE = 2511
+const FLOW_ARGUMENT = 2512
+const FLOW_EMPTY = 2513
+
+field pipelines[256] { fnId: int, first: int, count: int }
+field flowPass[2048] { fnId: int, first: int }
+field uniform[8192] { position: int, value: real }
+
+buffer flowSlot: int[FUNCTION_LIMIT]
+state pipelineCount = 0
+state passCount = 0
+state uniformCount = 0
+state currentFlow = -1
+
+fn resetFlows() {
+    for i in 0..pipelineCount {
+        flowSlot[pipelines[i].fnId] = 0
+    }
+    pipelineCount = 0
+    passCount = 0
+    uniformCount = 0
+    currentFlow = -1
+}
+
+// Contextual, so an existing field named flow still works.
+fn flowTag(t: int) -> bool {
+    if t + 2 >= total || tok[t].kind != WORD || tok[t + 1].kind != WORD ||
+        tok[t + 2].kind != 40 {
+        return false
+    }
+    let i = tok[t].start
+    return tok[t].end - i == 4 && textAt(source, i, "flow")
+}
+
+fn flowDeclaration() {
+    cursor += 1
+    let id = functions
+    signature(true)
+    if failure != 0 {
+        return
+    }
+    let key = routine[id].key
+    if routine[id].short || routine[id].result != VOID {
+        failAt(FLOW_SIGNATURE, key)
+        return
+    }
+    if pipelineCount >= 256 {
+        failAt(LIMIT, key)
+        return
+    }
+    for j in 0..routine[id].arity {
+        let p = routine[id].first + j
+        if param[p].ty != REAL {
+            failAt(FLOW_SIGNATURE, param[p].key)
+            return
+        }
+        let v = param[p].value
+        if param[p].optional && v - v != 0.0 {
+            failAt(FLOW_ARGUMENT, param[p].key)
+            return
+        }
+    }
+    pipelines[pipelineCount].fnId = id
+    pipelines[pipelineCount].count = 0
+    pipelineCount += 1
+    flowSlot[id] = pipelineCount
+}
+
+fn flowStep() {
+    let spot = cursor
+    if peek() != WORD {
+        failAt(FLOW_STAGE, spot)
+        return
+    }
+    nodes = 0
+    let q = expression(0)
+    if failure != 0 {
+        return
+    }
+    if tree[q].tag != CALL || dispatchRole[tree[q].y] <= 0 {
+        failAt(FLOW_STAGE, spot)
+        return
+    }
+    validate(q, INTEGER, true)
+    if failure != 0 {
+        return
+    }
+    let id = tree[q].y
+    let arity = routine[id].arity
+    if passCount >= 2048 || uniformCount + arity > 8192 {
+        failAt(LIMIT, spot)
+        return
+    }
+    let first = uniformCount
+    for j in 0..arity {
+        let k = first + j
+        let p = routine[id].first + j
+        uniform[k].position = -1
+        uniform[k].value = param[p].optional ? real(param[p].value) : 0.0
+    }
+    var item = tree[q].x
+    while item != 0 {
+        let k = first + tree[item].argument
+        if tree[item].folded {
+            uniform[k].value = real(tree[item].value)
+        }
+        else if tree[item].tag == READ && symbol[tree[item].x].kind == LOCAL {
+            uniform[k].position = symbol[tree[item].x].home
+        }
+        else {
+            failAt(FLOW_ARGUMENT, tree[item].spot)
+            return
+        }
+        item = tree[item].next
+    }
+    for i in first..first + arity {
+        let v = uniform[i].value
+        if uniform[i].position == -1 && v - v != 0.0 {
+            failAt(FLOW_ARGUMENT, spot)
+            return
+        }
+    }
+    if pipelines[currentFlow].count == 0 {
+        pipelines[currentFlow].first = passCount
+    }
+    flowPass[passCount].fnId = id
+    flowPass[passCount].first = first
+    passCount += 1
+    uniformCount += arity
+    pipelines[currentFlow].count += 1
+    emit(q)
+}
+
+fn describeFlows() {
+    if pipelineCount == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"flows\":["))
+    for i in 0..pipelineCount {
+        comma(i)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(routine[pipelines[i].fnId].key)
+        append(writeText(output, used, ",\"stages\":["))
+        for j in 0..pipelines[i].count {
+            let at = pipelines[i].first + j
+            let id = flowPass[at].fnId
+            comma(j)
+            append(writeText(output, used, "{\"kernel\":"))
+            jsonName(routine[id].key)
+            append(writeText(output, used, ",\"args\":["))
+            for k in 0..routine[id].arity {
+                let u = flowPass[at].first + k
+                comma(k)
+                if uniform[u].position < 0 {
+                    append(writeText(output, used, "{\"value\":"))
+                    jsonDefault(REAL, double(uniform[u].value))
+                }
+                else {
+                    append(writeText(output, used, "{\"index\":"))
+                    decimal(uniform[u].position)
+                }
+                put(125)
+            }
+            append(writeText(output, used, "]}"))
+        }
+        append(writeText(output, used, "]}"))
+    }
+    put(93)
+}

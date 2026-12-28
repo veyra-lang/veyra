@@ -1,0 +1,431 @@
+// The first two numeric hints delay choosing the precision of literals until
+// the parent expression is known.
+const INTEGER = 0
+const INT = 1
+const BOOL = 2
+const REAL = 3
+const DOUBLE = 4
+const VOID = 5
+const DECIMAL = 6
+
+const LOCAL = 400
+const ROW = 401
+const CAST_INT = 410
+const CAST_BOOL = 411
+const CAST_REAL = 412
+const CAST_DOUBLE = 413
+const ABS = 414
+const MIN = 415
+const MAX = 416
+const CLAMP = 417
+const SQR = 418
+const CLZ = 419
+const CTZ = 420
+const POPCNT = 421
+const FLOAT_BITS = 422
+const FROM_BITS = 423
+const SQRT = 424
+const FLOOR = 425
+const CEIL = 426
+const TRUNC = 427
+const ROUND = 428
+const UTF8_LEN = 429
+const BYTE_AT = 430
+const TEXT_AT = 431
+const WRITE_TEXT = 432
+const RESERVED = 433
+const MIX = 434
+const SAT = 435
+const SMOOTH = 436
+const FRACT = 437
+const SIN = 470
+const COS = 471
+const TAN = 472
+const TANH = 473
+const ASIN = 474
+const ACOS = 475
+const ATAN = 476
+const ATAN2 = 477
+const POW = 478
+const EXP = 479
+const LOG = 480
+const LOG2 = 481
+const LOG10 = 482
+
+field symbol[NAME_LIMIT] {
+    key: int, link: int, kind: int, ty: int, home: int, value: double,
+    mutable: bool, width: int
+}
+
+buffer heads: int[BUCKETS]
+buffer globals: int[NAME_LIMIT]
+
+field routine[FUNCTION_LIMIT] {
+    key: int, first: int, arity: int, result: int, body: int, end: int,
+    exposed: bool, short: bool, reserve: int, motion: int
+}
+
+field param[PARAM_LIMIT] { key: int, ty: int, optional: bool, value: double }
+
+field column[COLUMN_LIMIT] {
+    key: int,
+    ty: int,
+    count: int,
+    shift: int,
+    offset: int,
+    cols: int,
+    init: int,
+    flex: int
+}
+
+buffer localType: int[LOCAL_LIMIT]
+
+state symbols = 0
+state scope = 0
+state functions = 0
+state parameters = 0
+state columns = 0
+state states = 0
+state exports = 0
+state entry = -1
+state running = 0
+state locals = 0
+
+fn builtin(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 2 && textAt(source, i, "pi") {
+        return RESERVED
+    }
+    if n == 3 {
+        if textAt(source, i, "int") {
+            return CAST_INT
+        }
+        if textAt(source, i, "abs") {
+            return ABS
+        }
+        if textAt(source, i, "min") {
+            return MIN
+        }
+        if textAt(source, i, "max") {
+            return MAX
+        }
+        if textAt(source, i, "sqr") {
+            return SQR
+        }
+        if textAt(source, i, "clz") {
+            return CLZ
+        }
+        if textAt(source, i, "ctz") {
+            return CTZ
+        }
+
+        if textAt(source, i, "sin") {
+            return SIN
+        }
+        if textAt(source, i, "cos") {
+            return COS
+        }
+        if textAt(source, i, "tan") {
+            return TAN
+        }
+        if textAt(source, i, "pow") {
+            return POW
+        }
+        if textAt(source, i, "exp") {
+            return EXP
+        }
+        if textAt(source, i, "log") {
+            return LOG
+        }
+        if textAt(source, i, "mix") {
+            return MIX
+        }
+        if textAt(source, i, "sat") {
+            return SAT
+        }
+        if textAt(source, i, "dot") {
+            return DOT
+        }
+        if textAt(source, i, "tau") {
+            return RESERVED
+        }
+    }
+    if n == 4 {
+        if textAt(source, i, "real") {
+            return CAST_REAL
+        }
+        if textAt(source, i, "bool") {
+            return CAST_BOOL
+        }
+        if textAt(source, i, "sqrt") {
+            return SQRT
+        }
+        if textAt(source, i, "ceil") {
+            return CEIL
+        }
+        if textAt(source, i, "asin") {
+            return ASIN
+        }
+        if textAt(source, i, "acos") {
+            return ACOS
+        }
+        if textAt(source, i, "atan") {
+            return ATAN
+        }
+        if textAt(source, i, "tanh") {
+            return TANH
+        }
+        if textAt(source, i, "log2") {
+            return LOG2
+        }
+    }
+    if n == 5 {
+        if textAt(source, i, "dotI8") {
+            return DOT
+        }
+        if textAt(source, i, "clamp") {
+            return CLAMP
+        }
+        if textAt(source, i, "floor") {
+            return FLOOR
+        }
+        if textAt(source, i, "round") {
+            return ROUND
+        }
+        if textAt(source, i, "trunc") {
+            return TRUNC
+        }
+        if textAt(source, i, "atan2") {
+            return ATAN2
+        }
+        if textAt(source, i, "log10") {
+            return LOG10
+        }
+        if textAt(source, i, "fract") {
+            return FRACT
+        }
+        if textAt(source, i, "count") {
+            return MASK_COUNT
+        }
+    }
+    if n == 6 {
+        if textAt(source, i, "double") {
+            return CAST_DOUBLE
+        }
+        if textAt(source, i, "popcnt") {
+            return POPCNT
+        }
+        if textAt(source, i, "byteAt") {
+            return BYTE_AT
+        }
+        if textAt(source, i, "textAt") {
+            return TEXT_AT
+        }
+        if textAt(source, i, "smooth") {
+            return SMOOTH
+        }
+        if textAt(source, i, "memory") {
+            return RESERVED
+        }
+    }
+    if n == 7 && textAt(source, i, "utf8len") {
+        return UTF8_LEN
+    }
+    if n == 8 && textAt(source, i, "fromBits") {
+        return FROM_BITS
+    }
+    if n == 9 {
+        if textAt(source, i, "floatBits") {
+            return FLOAT_BITS
+        }
+        if textAt(source, i, "writeText") {
+            return WRITE_TEXT
+        }
+    }
+    return 0
+}
+
+fn scalar(optionalVoid: bool) -> int {
+    let t = name()
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 3 {
+        if textAt(source, i, "int") || textAt(source, i, "i32") {
+            return INT
+        }
+        if textAt(source, i, "f32") {
+            return REAL
+        }
+        if textAt(source, i, "f64") {
+            return DOUBLE
+        }
+    }
+    if n == 4 {
+        if textAt(source, i, "real") {
+            return REAL
+        }
+        if textAt(source, i, "bool") {
+            return BOOL
+        }
+        if optionalVoid && textAt(source, i, "void") {
+            return VOID
+        }
+    }
+    if n == 6 && textAt(source, i, "double") {
+        return DOUBLE
+    }
+    return failAt(TYPE, t)
+}
+
+fn lookup(t: int) -> int {
+    var s = heads[tok[t].hash & (BUCKETS - 1)]
+    while s != 0 {
+        if same(t, symbol[s].key) {
+            if afActive == 1 && t > 0 && t <= sourceTokens {
+                afBinding[t] = symbol[s].key
+            }
+            return s
+        }
+        s = symbol[s].link
+    }
+    return 0
+}
+
+// Objects disappearing before scalar name resolution can share a spelling
+// with an intrinsic. For example text log and log(x) have different syntax.
+// A generated identifier itself always remains private.
+fn reservedBinding(t: int, kind: int) -> bool {
+    let i = tok[t].start
+    let size = tok[t].end - i
+    if i < originalSize && (size >= 6 && textAt(source, i, "_wide_") ||
+            size >= 5 && (textAt(source, i, "_seq_") || textAt(source, i, "_rnd_"))) {
+        return true
+    }
+    if kind == LOCAL || kind == ROW || kind == BIG || kind == CURVE ||
+        kind >= TEXT && kind <= LIST {
+        return false
+    }
+    if i < originalSize && (size >= 3 && textAt(source, i, "__v") ||
+            size >= 7 && textAt(source, i, "_textOp")) {
+        return true
+    }
+    let op = builtin(t)
+    if kind == PACKET || kind == WORLD || kind == VOLUME || kind == NETWORK {
+        return op >= UTF8_LEN && op <= WRITE_TEXT || kind == NETWORK && tensorOp(t) != 0
+    }
+    return op != 0 || tensorOp(t) != 0
+}
+
+fn privateReference(t: int) -> bool {
+    let p = tok[t].start
+    if p >= originalSize || source[p] != 95 {
+        return false
+    }
+    let n = tok[t].end - p
+    if n >= 6 && textAt(source, p, "_wide_") ||
+        n >= 5 && (textAt(source, p, "_seq_") || textAt(source, p, "_rnd_")) {
+        return true
+    }
+    if n >= 3 && textAt(source, p, "__v") {
+        let s = lookup(t)
+        return s == 0 || tok[symbol[s].key].start >= originalSize
+    }
+    return false
+}
+
+fn bind(t: int, kind: int, ty: int, home: int, mutable: bool) -> int {
+    if failure != 0 {
+        return 0
+    }
+    let i = tok[t].start
+    let existing = lookup(t)
+    if afActive == 1 && t > 0 && t <= sourceTokens {
+        afBinding[t] = 0
+    }
+    if reservedBinding(t, kind) || existing > scope {
+        return failAt(DUPLICATE, t)
+    }
+    if (scope == 0 || i < originalSize) &&
+        (symbol[existing].kind == STREAM || symbol[existing].kind == PACKET ||
+            symbol[existing].kind == TENSOR || symbol[existing].kind == NETWORK ||
+            symbol[existing].kind == WORLD || symbol[existing].kind == VOLUME ||
+            symbol[existing].kind == BIG ||
+            symbol[existing].kind == CURVE || sequenceKind(existing) ||
+            symbol[existing].kind == BUFFER && symbol[existing].width == 0) {
+        return explainAt(DUPLICATE, t, NAME_SHADOW)
+    }
+    if symbols + 1 >= NAME_LIMIT {
+        return failAt(LIMIT, t)
+    }
+    symbols += 1
+    let bucket = tok[t].hash & (BUCKETS - 1)
+    symbol[symbols].link = heads[bucket]
+    heads[bucket] = symbols
+    symbol[symbols].key = t
+    symbol[symbols].kind = kind
+    symbol[symbols].ty = ty
+    symbol[symbols].home = home
+    symbol[symbols].mutable = mutable
+    symbol[symbols].width = 0
+    return symbols
+}
+
+// Restore shadowed names as the innermost scope exits. Reusing an instance
+// touches only the buckets that were actually populated in its last build.
+fn unwind(mark: int) {
+    while symbols > mark {
+        let t = symbol[symbols].key
+        heads[tok[t].hash & (BUCKETS - 1)] = symbol[symbols].link
+        symbols -= 1
+    }
+}
+
+fn allocate(ty: int) -> int {
+    if locals == LOCAL_LIMIT {
+        return fail(LIMIT)
+    }
+    let id = locals
+    locals += 1
+    localType[id] = ty
+    if nativeCode {
+        cLocal(ty, id)
+    }
+    return id
+}
+
+fn member(s: int, key: int) -> int {
+    let first = symbol[s].home
+    for j in first..first + symbol[s].width {
+        if same(column[j].key, key) {
+            return j
+        }
+    }
+    return failAt(UNKNOWN, key)
+}
+
+fn addColumn(t: int, ty: int, count: int, packed: bool) {
+    if failure != 0 {
+        return
+    }
+    if columns >= COLUMN_LIMIT {
+        failAt(LIMIT, t)
+        return
+    }
+    let offset = (storageSize + 15) & -16
+    let shift = packed ? 0 : ty == DOUBLE ? 3 : 2
+    if offset > memoryLimit || count > ((memoryLimit - offset) >> shift) {
+        failAt(MEMORY_LIMIT, t)
+        return
+    }
+    column[columns].key = t
+    column[columns].ty = ty
+    column[columns].count = count
+    column[columns].cols = 0
+    column[columns].init = 0
+    column[columns].flex = 0
+    column[columns].shift = shift
+    column[columns].offset = offset
+    columns += 1
+    storageSize = offset + (count << shift)
+}

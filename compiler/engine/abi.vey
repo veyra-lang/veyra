@@ -1,0 +1,285 @@
+// Optional native ABI settings are copied before the caller writes source.
+// A zero length clears a setting. Prefix bytes can only form C identifiers.
+// Decimal names are matched against declarations, never interpolated into C.
+const BAD_PREFIX = 8017
+const BAD_SHOW = 8018
+const BAD_NATIVE = 8019
+
+buffer libraryPrefix: byte[128]
+buffer decimalName: byte[1024]
+
+state requestedPrefix = 0
+state requestedShow = 0
+state shownValue = -1
+state libraryBuild = false
+state libraryCut = 0
+
+pub fn choosePrefix(length: int) -> int {
+    requestedPrefix = 0
+    if length < 0 || length > libraryPrefix.len {
+        return -BAD_PREFIX
+    }
+    for i in 0..length {
+        let c = source[i]
+        if c == 95 {
+            if i == 0 || i + 1 == length || source[i - 1] == 95 {
+                return -BAD_PREFIX
+            }
+        } else if !letter(c) && (i == 0 || !digit(c)) {
+            return -BAD_PREFIX
+        }
+        libraryPrefix[i] = c
+    }
+    if length != 2 || !textAt(libraryPrefix, 0, "vy") {
+        requestedPrefix = length
+    }
+    return 0
+}
+
+pub fn chooseShow(length: int) -> int {
+    requestedShow = 0
+    if length < 0 || length > decimalName.len {
+        return -BAD_SHOW
+    }
+    for i in 0..length {
+        decimalName[i] = source[i]
+    }
+    requestedShow = length
+    return 0
+}
+
+// In target 6 the C translation unit ends at this byte, and the companion
+// header fills the remainder. No separator or NUL byte belongs to either.
+pub fn headerOffset() -> int = libraryCut
+
+fn selectDecimal() {
+    if requestedShow == 0 {
+        return
+    }
+    for i in 0..wideCount {
+        let key = wide[i].key
+        let first = tok[key].start
+        if tok[key].end - first != requestedShow {
+            continue
+        }
+        var sameName = true
+        for j in 0..requestedShow {
+            if source[first + j] != decimalName[j] {
+                sameName = false
+                break
+            }
+        }
+        if sameName {
+            shownValue = i
+            return
+        }
+    }
+    failAt(BAD_SHOW, 1)
+}
+
+fn cShowDecimal() {
+    // Decimal arithmetic commits by flipping one active-bank byte. Read
+    // it after the entry returns so failed try* operations stay invisible.
+    append(writeText(output, used, "I *digits=a"))
+    decimal(wideColumn)
+    put(43)
+    decimal(wide[shownValue].offset)
+    append(writeText(output, used, "+a"))
+    decimal(wideColumn + 1)
+    put(91)
+    decimal(shownValue)
+    append(writeText(output, used, "]*"))
+    decimal(wide[shownValue].span)
+    append(writeText(output, used, ";I count=*digits;if(count<0){putchar('-');count=-count;}"))
+    append(writeText(output, used, "if(!count)putchar('0');else{printf(\"%d\",(int)digits[count]);"))
+    append(writeText(output, used, "while(--count)printf(\"%04d\",(int)digits[count]);}putchar('\\n');"))
+}
+
+fn prefixName() {
+    if requestedPrefix == 0 {
+        append(writeText(output, used, "vy"))
+    }
+    else {
+        for j in 0..requestedPrefix {
+            put(libraryPrefix[j])
+        }
+    }
+}
+
+fn libraryType() {
+    prefixName()
+    append(writeText(output, used, "_state"))
+}
+
+fn libraryName(key: int) {
+    prefixName()
+    append(writeText(output, used, "_call_"))
+    cIdentifier(key)
+}
+
+fn publicCType(ty: int) {
+    if ty == REAL {
+        append(writeText(output, used, "float"))
+    }
+    else if ty == DOUBLE {
+        append(writeText(output, used, "double"))
+    }
+    else {
+        append(writeText(output, used, "int32_t"))
+    }
+}
+
+fn librarySignature(i: int) {
+    append(writeText(output, used, "int "))
+    libraryName(routine[i].key)
+    put(40)
+    libraryType()
+    append(writeText(output, used, " *ctx"))
+    for j in 0..routine[i].arity {
+        append(writeText(output, used, ", "))
+        publicCType(param[routine[i].first + j].ty)
+        put(32)
+        reg(j)
+    }
+    if routine[i].result != VOID {
+        append(writeText(output, used, ", "))
+        publicCType(routine[i].result)
+        append(writeText(output, used, " *out"))
+    }
+    put(41)
+}
+
+fn libraryGuard() {
+    append(writeText(output, used, "VEYRA_"))
+    if requestedPrefix != 0 {
+        prefixName()
+        put(95)
+    }
+    append(writeText(output, used, "MODULE_H"))
+}
+
+fn libraryTypedef() {
+    append(writeText(output, used, "typedef struct "))
+    libraryType()
+    put(32)
+    libraryType()
+    append(writeText(output, used, ";\n"))
+}
+
+fn libraryHeader() {
+    append(writeText(output, used, "#ifndef "))
+    libraryGuard()
+    append(writeText(output, used, "\n#define "))
+    libraryGuard()
+    append(writeText(output, used, "\n#include <stdint.h>\n#include <stddef.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n"))
+    libraryTypedef()
+    libraryType()
+    append(writeText(output, used, " *"))
+    prefixName()
+    append(writeText(output, used, "_new(void);\nvoid "))
+    prefixName()
+    append(writeText(output, used, "_free("))
+    libraryType()
+    append(writeText(output, used, " *);\nvoid "))
+    prefixName()
+    append(writeText(output, used, "_reset("))
+    libraryType()
+    append(writeText(output, used, " *);\nvoid *"))
+    prefixName()
+    append(writeText(output, used, "_buffer("))
+    libraryType()
+    append(writeText(output, used, " *, const char *name, size_t *bytes);\nvoid *"))
+    prefixName()
+    append(writeText(output, used, "_global("))
+    libraryType()
+    append(writeText(output, used, " *, const char *name);\nint "))
+    prefixName()
+    append(writeText(output, used, "_error_line(const "))
+    libraryType()
+    append(writeText(output, used, " *);\nint "))
+    prefixName()
+    append(writeText(output, used, "_error_column(const "))
+    libraryType()
+    append(writeText(output, used, " *);\nconst char *"))
+    prefixName()
+    append(writeText(output, used, "_manifest(void);\n"))
+    append(writeText(output, used, "/* Return 0 on success, 1 bounds, 2 arithmetic, 3 fuel, 4 bad arguments, 5 assertion,\n"))
+    append(writeText(output, used, "   6 collection, 7 invalid random range, 8 big integer, 9 recursive call limit. */\n"))
+    for i in 0..functions {
+        if routine[i].exposed && routine[i].reserve == 0 {
+            librarySignature(i)
+            append(writeText(output, used, ";\n"))
+        }
+    }
+    append(writeText(output, used, "#ifdef __cplusplus\n}\n#endif\n#endif\n"))
+}
+
+// The normal native command needs only code. A host requesting metadata
+// can copy that code, then reuse the same checked symbols and layout.
+// The new bytes replace the old output, so this is a single-use operation.
+state nativeSaved = 0
+state libraryTextStart = 0
+state libraryTextEnd = 0
+
+fn unpackLibraryText() -> int {
+    // The encoder writes either a plain byte or a three-digit octal escape.
+    // Forward decoding is safe because the destination starts before the
+    // literal and every decoded character takes at most its original width.
+    var pos = libraryTextStart
+    while pos < libraryTextEnd {
+        var b = output[pos]
+        pos += 1
+        if b == 92 {
+            if pos + 3 > libraryTextEnd {
+                return -TARGET
+            }
+            b = 0
+            repeat 3 {
+                let value = output[pos] - 48
+                if value < 0 || value > 7 {
+                    return -TARGET
+                }
+                b = b * 8 + value
+                pos += 1
+            }
+            if b > 255 {
+                return -TARGET
+            }
+        }
+        put(b)
+    }
+    return used
+}
+
+pub fn copyManifest() -> int {
+    if nativeSaved == 0 || failure != 0 {
+        return -TARGET
+    }
+    used = 0
+    if nativeSaved == 6 {
+        nativeSaved = 0
+        libraryCut = 0
+        return unpackLibraryText()
+    }
+    inspectBuild = true
+    if dispatches > 0 {
+        // Plain C has no embedded shader text. Reconstruct only those
+        // small bodies and leave the original optimization report intact.
+        reportOptimizations = false
+        poolProgram = false
+        shaderBuild = true
+        for i in 0..dispatches {
+            computeFunction(dispatch[i].owner)
+            used = 0
+            serial = 0
+            if failure != 0 {
+                nativeSaved = 0
+                return -failure
+            }
+        }
+        reportOptimizations = true
+    }
+    manifest()
+    nativeSaved = 0
+    return failure == 0 ? used : -failure
+}

@@ -1,0 +1,327 @@
+// Library mode passes an explicit state pointer through every call. The
+// generated data aliases are per-function expressions, never global storage.
+// Two threads can run different instances without switching a default state.
+fn libraryState() {
+    append(writeText(output, used, "#include <setjmp.h>\n"))
+    libraryTypedef()
+    append(writeText(output, used, "typedef "))
+    libraryType()
+    append(writeText(output, used, " VState;\nstruct "))
+    libraryType()
+    append(writeText(output, used, " {jmp_buf jump;int error,line,column,site,row,col;\n"))
+    if meterBudget > 0 {
+        append(writeText(output, used, "I depth,fuel;\n#define vy_depth (ctx->depth)\n#define vy_fuel (ctx->fuel)\n"))
+    }
+    for i in 0..states {
+        cType(symbol[globals[i]].ty)
+        append(writeText(output, used, " scalar"))
+        decimal(i)
+        append(writeText(output, used, ";\n#define g"))
+        decimal(i)
+        append(writeText(output, used, " (ctx->scalar"))
+        decimal(i)
+        append(writeText(output, used, ")\n"))
+    }
+    for i in 0..columns {
+        let flex = column[i].flex != 0
+        if !flex {
+            append(writeText(output, used, "_Alignas(16) "))
+        }
+        if column[i].shift == 0 {
+            append(writeText(output, used, "uint8_t"))
+        }
+        else {
+            cType(column[i].ty)
+        }
+        put(32)
+        if flex {
+            put(42)
+        }
+        append(writeText(output, used, "data"))
+        decimal(i)
+        if !flex {
+            put(91)
+            decimal(column[i].count)
+            put(93)
+        }
+        append(writeText(output, used, ";\n#define a"))
+        decimal(i)
+        append(writeText(output, used, " (ctx->data"))
+        decimal(i)
+        append(writeText(output, used, ")\n"))
+    }
+    append(writeText(output, used, "};\n"))
+    append(writeText(output, used, "static _Noreturn void stopped(VState *ctx,int n,int row,int col){\n"))
+    append(writeText(output, used, "ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}\n"))
+    append(writeText(output, used, "static _Noreturn void failed(VState *ctx,int n){\n"))
+    append(writeText(output, used, "if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}\n"))
+    append(writeText(output, used, "#define stop(n) failed(ctx,n)\n"))
+}
+
+fn libraryChecks() {
+    append(writeText(output, used, "static I checkedIndex(VState *ctx,I a,U n){if((U)a>=n)stop(1);return a;}\n"))
+    append(writeText(output, used, "static I quotient(VState *ctx,I a,I b){if(!b||(a==INT32_MIN&&b==-1))stop(2);return a/b;}\n"))
+    append(writeText(output, used, "static I remainderInt(VState *ctx,I a,I b){if(!b)stop(2);return b==-1?0:a%b;}\n"))
+    append(writeText(output, used, "#define indexOf(a,n) checkedIndex(ctx,a,n)\n#define divide(a,b) quotient(ctx,a,b)\n"))
+    append(writeText(output, used, "#define remain(a,b) remainderInt(ctx,a,b)\n"))
+}
+
+fn libraryLifetime() {
+    append(writeText(output, used, "static void releaseData(VState *ctx){\n"))
+    for j in 0..dynamicCount {
+        let id = flexible[j]
+        append(writeText(output, used, "free(a"))
+        decimal(sequence[id].col)
+        append(writeText(output, used, ");\n"))
+    }
+    append(writeText(output, used, "}\nvoid "))
+    prefixName()
+    append(writeText(output, used, "_reset(VState *ctx){if(!ctx)return;releaseData(ctx);memset(ctx,0,sizeof(*ctx));\n"))
+    cPresetReset(false)
+    if imageCount > 0 {
+        append(writeText(output, used, "static const I initial[]"))
+        imageC()
+        append(writeText(output, used, ";memcpy(a"))
+        decimal(wideColumn)
+        append(writeText(output, used, ",initial,sizeof initial);\n"))
+    }
+    for i in 0..states {
+        let s = globals[i]
+        put(103)
+        decimal(i)
+        put(61)
+        cLiteral(symbol[s].ty, symbol[s].value)
+        append(writeText(output, used, ";\n"))
+    }
+    if meterBudget > 0 {
+        append(writeText(output, used, "vy_fuel="))
+        decimal(meterBudget)
+        append(writeText(output, used, ";\n"))
+    }
+    append(writeText(output, used, "}\nVState *"))
+    prefixName()
+    append(writeText(output, used, "_new(void){VState *ctx=calloc(1,sizeof *ctx);if(ctx)"))
+    prefixName()
+    append(writeText(output, used, "_reset(ctx);return ctx;}\nvoid "))
+    prefixName()
+    append(writeText(output, used, "_free(VState *ctx){if(ctx){releaseData(ctx);free(ctx);}}\nint "))
+    prefixName()
+    append(writeText(output, used, "_error_line(const VState *ctx){return ctx?ctx->line:0;}\nint "))
+    prefixName()
+    append(writeText(output, used, "_error_column(const VState *ctx){return ctx?ctx->column:0;}\n"))
+}
+
+fn libraryBuffer(owner: int, col: int) {
+    append(writeText(output, used, "if(!strcmp(name,"))
+    let mark = used
+    if symbol[owner].kind == FIELD {
+        printName(symbol[owner].key)
+        put(46)
+    }
+    printName(column[col].key)
+    cTrialString(mark)
+    append(writeText(output, used, ")){if(bytes)*bytes="))
+    let flex = column[col].flex
+    if flex != 0 {
+        append(writeText(output, used, "(size_t)g"))
+        decimal(symbol[sequence[flex - 1].room].home)
+        append(writeText(output, used, "*sizeof(*a"))
+    } else {
+        append(writeText(output, used, "sizeof(a"))
+    }
+    decimal(col)
+    append(writeText(output, used, ");return a"))
+    decimal(col)
+    append(writeText(output, used, ";}\n"))
+}
+
+// A host can borrow the data and logical state. Allocation bookkeeping
+// stays private; mutating a capacity behind the allocator is never valid.
+fn libraryHidden(s: int) -> bool {
+    for j in 0..dynamicCount {
+        let id = flexible[j]
+        if sequence[id].room == s || sequence[id].start == s {
+            return true
+        }
+    }
+    return false
+}
+
+fn libraryAccessors() {
+    append(writeText(output, used, "void *"))
+    prefixName()
+    append(writeText(output, used, "_buffer(VState *ctx,const char *name,size_t *bytes){\n"))
+    append(writeText(output, used, "if(bytes)*bytes=0;if(!ctx||!name)return NULL;\n"))
+    for s in 1..=symbols {
+        if symbol[s].kind == FIELD {
+            let from = symbol[s].home
+            for col in from..from + symbol[s].width {
+                libraryBuffer(s, col)
+            }
+        } else if symbol[s].kind == BUFFER || symbol[s].kind == MASK ||
+            symbol[s].kind == TENSOR {
+            libraryBuffer(s, symbol[s].home)
+        }
+        if failure != 0 {
+            return
+        }
+    }
+    append(writeText(output, used, "return NULL;}\nvoid *"))
+    prefixName()
+    append(writeText(output, used, "_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;\n"))
+    for i in 0..states {
+        let s = globals[i]
+        if libraryHidden(s) {
+            continue
+        }
+        append(writeText(output, used, "if(!strcmp(name,"))
+        let mark = used
+        printName(symbol[s].key)
+        cTrialString(mark)
+        append(writeText(output, used, "))return &g"))
+        decimal(i)
+        append(writeText(output, used, ";\n"))
+        if failure != 0 {
+            return
+        }
+    }
+    if meterBudget > 0 {
+        append(writeText(output, used, "if(!strcmp(name,\"$fuel\"))return &vy_fuel;\n"))
+    }
+    append(writeText(output, used, "return NULL;}\n"))
+}
+
+const OPT_SCALAR_ENTRY = 1 << 25
+
+// A straight-line scalar calculation has one entry charge. Its public
+// wrapper starts with a fresh positive budget and zero depth. Keep the
+// recovery point unless every token proves there are no other traps.
+// In particular no indexing, division, user calls, pipelines or generated
+// storage helpers can take this path.
+fn libraryLeaf(id: int) -> bool {
+    if optimizeLevel == 0 || tok[routine[id].key].start >= originalSize {
+        return false
+    }
+    for t in routine[id].body..routine[id].end {
+        let tag = tok[t].kind
+        if tag == NUM || tag == TRUE || tag == FALSE || tag == EQ || tag == NE ||
+            tag == LE || tag == GE || tag == LAND || tag == LOR || tag == SHL ||
+            tag == SHR || tag == USHR || tag == 40 || tag == 41 || tag == 44 ||
+            tag == 43 || tag == 45 || tag == 42 || tag == 33 || tag == 126 ||
+            tag == 38 || tag == 124 || tag == 94 || tag == 60 || tag == 62 ||
+            tag == 63 || tag == 58 {
+            continue
+        }
+        if tag == 123 || tag == 125 || tag == 59 || tag == 61 || tag == RETURN ||
+            tag == IF || tag == ELSE || tag == UNLESS || tag == GUARD ||
+            tag == UPDATE + 43 || tag == UPDATE + 45 || tag == UPDATE + 42 ||
+            tag == UPDATE + 38 || tag == UPDATE + 124 || tag == UPDATE + 94 {
+            continue
+        }
+        if tag != WORD {
+            return false
+        }
+        if tok[t + 1].kind == 40 {
+            let op = builtin(t)
+            if op < CAST_INT || op > ROUND {
+                return false
+            }
+            continue
+        }
+        var argument = false
+        for j in 0..routine[id].arity {
+            if same(t, param[routine[id].first + j].key) {
+                argument = true
+                break
+            }
+        }
+        if !argument && symbol[lookup(t)].kind != STATE {
+            return false
+        }
+    }
+    return true
+}
+
+fn libraryWrapper(id: int) {
+    librarySignature(id)
+    append(writeText(output, used, "{\nif(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;\n"))
+    if routine[id].result != VOID {
+        append(writeText(output, used, "if(!out)return 4;\n"))
+    }
+    if meterBudget > 0 {
+        append(writeText(output, used, "vy_depth=0;vy_fuel="))
+        decimal(meterBudget)
+        append(writeText(output, used, ";\n"))
+    }
+    if noJump[id] != 0 && libraryLeaf(id) {
+        if reportOptimizations {
+            // The narrow scalar proof also works under a positive budget.
+            optKinds[id] |= OPT_SCALAR_ENTRY
+        }
+    } else if noJump[id] == 1 && meterBudget == 0 {
+        recordExtendedForFunction(id, MORE_DIRECT_CALL)
+    } else {
+        append(writeText(output, used, "if(setjmp(ctx->jump))return ctx->error;\n"))
+    }
+    if routine[id].result != VOID {
+        append(writeText(output, used, "*out="))
+    }
+    put(102)
+    decimal(id)
+    append(writeText(output, used, "(ctx"))
+    for j in 0..routine[id].arity {
+        put(44)
+        reg(j)
+    }
+    append(writeText(output, used, ");return 0;}\n"))
+}
+
+fn describeLibrary() {
+    append(writeText(output, used, ",\"library\":{\"abi\":1,\"prefix\":\""))
+    prefixName()
+    append(writeText(output, used, "\",\"functions\":["))
+    var count = 0
+    for i in 0..functions {
+        if routine[i].exposed && routine[i].reserve == 0 && dispatchRole[i] >= 0 {
+            comma(count)
+            append(writeText(output, used, "{\"name\":"))
+            jsonName(routine[i].key)
+            append(writeText(output, used, ",\"cName\":\""))
+            libraryName(routine[i].key)
+            append(writeText(output, used, "\"}"))
+            count += 1
+        }
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn cLibrary() {
+    libraryLifetime()
+    libraryAccessors()
+    for i in 0..functions {
+        if routine[i].exposed && routine[i].reserve == 0 {
+            libraryWrapper(i)
+        }
+        if failure != 0 {
+            return
+        }
+    }
+    append(writeText(output, used, "const char *"))
+    prefixName()
+    append(writeText(output, used, "_manifest(void){return "))
+    let start = used
+    inspectBuild = true
+    manifest()
+    if failure != 0 {
+        return
+    }
+    cTrialString(start)
+    libraryTextStart = start + 1
+    libraryTextEnd = used - 1
+    append(writeText(output, used, ";}\n"))
+    let cut = used
+    libraryHeader()
+    if failure == 0 {
+        libraryCut = cut
+    }
+}

@@ -1,0 +1,260 @@
+// Two consecutive input keys can select one destination value. Check
+// the range extent once and the key pair before consuming its scores.
+// An unsigned OR below the smallest capacity proves both keys valid.
+// On failure replay that same pair in the original checked loop.
+const MORE_KEY_PAIRS = 1 << 28
+field scoreTerm[25] { op: int, x: int, y: int }
+state scoreTerms = 0
+state pairStage = 0
+state pairSource = 0
+state pairTarget = 0
+state pairLeft = 0
+state pairRight = 0
+state pairSelect = 0
+state pairOther = 0
+state pairThreshold = 0
+state pairCondition = 0
+state pairBefore = 0
+state pairAfter = 0
+state pairRead = 0
+state pairInvert = false
+state pairNext = 0
+
+fn keyCursor(q: int) -> bool =
+    sweepLocal(q) && symbol[tree[q].x].home == guardCounter
+
+fn keyIndex(q: int, offset: int) -> bool {
+    var pos = q
+    if offset != 0 {
+        if tree[pos].tag != 43 || !tree[tree[pos].y].folded ||
+            tree[tree[pos].y].value != double(offset) {
+            return false
+        }
+        pos = tree[pos].x
+    }
+    if tree[pos].tag != 42 {
+        return false
+    }
+    let a = tree[pos].x
+    let b = tree[pos].y
+    return (keyCursor(a) && tree[b].folded && tree[b].value == 2) ||
+        (keyCursor(b) && tree[a].folded && tree[a].value == 2)
+}
+
+fn scoreNode(op: int, x: int, y: int) -> int {
+    if scoreTerms == 24 {
+        return 0
+    }
+    scoreTerms += 1
+    scoreTerm[scoreTerms].op = op
+    scoreTerm[scoreTerms].x = x
+    scoreTerm[scoreTerms].y = y
+    return scoreTerms
+}
+
+fn scoreExpr(q: int) -> int {
+    if tree[q].ty != INT || tree[q].action != 0 {
+        return 0
+    }
+    if tree[q].folded {
+        return scoreNode(NUM, int(tree[q].value), 0)
+    }
+    let x = tree[q].x
+    let y = tree[q].y
+    if sweepLocal(q) {
+        return scoreNode(READ, symbol[x].home, 0)
+    }
+    if sweepCell(q) && sweepLocal(x) {
+        let key = symbol[tree[x].x].home
+        if key != pairLeft && key != pairRight {
+            return 0
+        }
+        pairThreshold = min(pairThreshold, column[y].count)
+        pairRead |= key == pairLeft ? 1 : 2
+        return scoreNode(LOAD, y, key)
+    }
+    let tag = tree[q].tag
+    if !vectorReduction(tag) {
+        return 0
+    }
+    let a = scoreExpr(x)
+    let b = scoreExpr(y)
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return scoreNode(tag, a, b)
+}
+
+fn pairTest(q: int) -> bool {
+    if !compare(tree[q].tag) || tree[q].folded {
+        return false
+    }
+    pairThreshold = 2147483647
+    scoreTerms = 0
+    pairRead = 0
+    pairCondition = tree[q].tag
+    pairBefore = scoreExpr(tree[q].x)
+    pairAfter = scoreExpr(tree[q].y)
+    return pairBefore != 0 && pairAfter != 0 && pairRead == 3
+}
+
+fn pairValue(q: int) -> int {
+    if !sweepLocal(q) {
+        return -1
+    }
+    let slot = symbol[tree[q].x].home
+    return slot == pairLeft || slot == pairRight ? slot : -1
+}
+
+fn keyPairStep(first: int, left: int, op: int, rhs: int) -> bool {
+    if op != 61 {
+        return false
+    }
+    if pairStage < 2 {
+        if guardBranches != 0 || !sweepLocal(left) || !sweepCell(rhs) ||
+            !keyIndex(tree[rhs].x, pairStage) {
+            return false
+        }
+        let dest = symbol[tree[left].x].home
+        if pairStage == 0 {
+            pairLeft = dest
+            pairSource = tree[rhs].y
+        } else {
+            if tree[rhs].y != pairSource || pairLeft == dest {
+                return false
+            }
+            pairRight = dest
+        }
+        pairStage += 1
+        return true
+    }
+    if !sweepCell(left) || !keyCursor(tree[left].x) {
+        return false
+    }
+    if pairStage == 2 && guardBranches == 0 && tree[rhs].tag == CHOOSE &&
+        pairTest(tree[rhs].x) {
+        pairTarget = tree[left].y
+        pairSelect = pairValue(tree[rhs].y)
+        pairOther = pairValue(tree[rhs].z)
+        pairInvert = false
+        pairStage = 5
+    } else if pairStage == 3 && guardBranches == 1 {
+        let next = following(cursor)
+        if next + 3 >= total || tok[next].kind != 125 ||
+            tok[next + 1].kind != ELSE || tok[next + 2].kind != 123 {
+            return false
+        }
+        pairNext = following(next + 3)
+        pairTarget = tree[left].y
+        pairSelect = pairValue(rhs)
+        pairStage = 4
+        return pairSelect >= 0
+    } else if pairStage == 4 && first == pairNext && tree[left].y == pairTarget {
+        pairOther = pairValue(rhs)
+        pairStage = 5
+    } else {
+        return false
+    }
+    return pairSelect >= 0 && pairOther >= 0 && pairSelect != pairOther
+}
+
+fn scoreValue(id: int) {
+    let op = scoreTerm[id].op
+    let x = scoreTerm[id].x
+    let y = scoreTerm[id].y
+    if op == NUM {
+        intLiteral(x)
+    } else if op == READ {
+        localGet(x)
+    } else if op == LOAD {
+        downAddress(x, y, false)
+        wasmAccess(x, false)
+    } else {
+        scoreValue(x)
+        scoreValue(y)
+        binary(op, INT, 0, 0)
+    }
+}
+
+fn keyLoad(id: int, offset: int) {
+    localGet(guardCounter)
+    intLiteral(3)
+    put(0x74)
+    put(0x28)
+    put(2)
+    unsigned(column[pairSource].offset + offset)
+    localSet(id)
+}
+
+fn emitPairs(start: int, count: int) {
+    for i in 0..count {
+        vTail[i] = output[start + i]
+    }
+    used = start
+    let end = guardCounter + 1
+    let copies = 4
+    let keys = locals
+    repeat copies * 2 {
+        allocate(INT)
+    }
+    let limit = allocate(INT)
+    put(2)
+    put(0x40)
+    localGet(end)
+    intLiteral(min(column[pairTarget].count, column[pairSource].count >>> 1))
+    put(0x4b)
+    put(0x0d)
+    put(0)
+    localGet(end)
+    intLiteral(copies - 1)
+    put(0x6b)
+    localSet(limit)
+    localGet(guardCounter)
+    localGet(limit)
+    put(0x4e)
+    put(0x0d)
+    put(0)
+    put(3)
+    put(0x40)
+    // An earlier store is to a strictly smaller index than the next
+    // pair's first key, even when input and output share the column.
+    for j in 0..copies * 2 {
+        keyLoad(keys + j, 4 * j)
+        localGet(keys + j)
+        if j != 0 {
+            put(0x72)
+        }
+    }
+    intLiteral(pairThreshold)
+    put(0x4f)
+    leaveIf(0)
+    for j in 0..copies {
+        localGet(keys + 2 * j)
+        localSet(pairLeft)
+        localGet(keys + 2 * j + 1)
+        localSet(pairRight)
+        downAddress(pairTarget, guardCounter, false)
+        localGet(pairInvert ? pairOther : pairSelect)
+        localGet(pairInvert ? pairSelect : pairOther)
+        scoreValue(pairBefore)
+        scoreValue(pairAfter)
+        wasmBinary(pairCondition, INT)
+        put(0x1b)
+        wasmAccess(pairTarget, true)
+        localGet(guardCounter)
+        intLiteral(1)
+        put(0x6a)
+        localSet(guardCounter)
+    }
+    localGet(guardCounter)
+    localGet(limit)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    for i in 0..count {
+        put(vTail[i])
+    }
+    recordExtendedOptimization(MORE_KEY_PAIRS)
+}

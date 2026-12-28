@@ -1,0 +1,116 @@
+// Neighbouring columns have independent inputs and a short inner window.
+// The last values of all scratch cells and exposed locals remain observable.
+buffer samples: int[12 * 48]
+buffer scratch: int[8]
+state observed = 0
+
+pub fn neighbourhood(seed: int) -> int {
+    var total = seed
+    var centre = 0
+    var base = 0
+    var high = 0
+    var low = 0
+    for row in 1..11 {
+        for col in 1..47 {
+            centre = row * 48 + col
+            high = seed
+            low = 0
+            for y in 0..3 {
+                base = centre + 48 * y - 49
+                for x in 0..3 {
+                    low = min(low, samples[base + x])
+                    high = max(high, samples[base + x])
+                }
+            }
+            total += high - low
+        }
+    }
+    observed = centre ^ base ^ high ^ low
+    return total
+}
+
+pub fn exchange(seed: int) -> int {
+    var total = seed
+    var temp = 0
+    for i in 1..67 {
+        scratch[2] = samples[i]
+        scratch[3] = samples[i - 1]
+        scratch[4] = samples[i + 1]
+        for j in 2..4 {
+            for k in j + 1..5 {
+                if scratch[j] > scratch[k] {
+                    temp = scratch[j]
+                    scratch[j] = scratch[k]
+                    scratch[k] = temp
+                }
+            }
+        }
+        total += scratch[3]
+    }
+    return total
+}
+
+pub fn visibleTemp(seed: int) -> int {
+    var total = seed
+    var temp = seed
+    for i in 1..67 {
+        scratch[2] = samples[i]
+        scratch[3] = samples[i - 1]
+        if scratch[2] < scratch[3] {
+            temp = scratch[2]
+            scratch[2] = scratch[3]
+            scratch[3] = temp
+        }
+        total += scratch[3]
+    }
+    observed = temp
+    return total
+}
+
+pub fn carriedCell(seed: int) -> int {
+    var total = seed
+    for i in 0..33 {
+        scratch[0] = scratch[0] + samples[i]
+        total += scratch[0]
+    }
+    return total
+}
+
+pub fn partialWrite(seed: int) -> int {
+    for i in 0..16 {
+        for j in 0..4 {
+            scratch[j + 5] = i + seed
+        }
+    }
+    return seed
+}
+
+pub fn adjacency(seed: int) -> int {
+    var total = seed
+    var code = 0
+    for i in 0..57 {
+        code = 0
+        for j in 0..4 {
+            code += samples[i + j] & 15
+        }
+        for j in 4..7 {
+            code += samples[i + j] & 15
+        }
+        code -= samples[i + 1] & 15
+        total += code
+    }
+    observed = code
+    return total
+}
+
+pub fn headers(seed: int) -> int {
+    var answer = seed
+    for i in 0..33 {
+        for j in 0..3 {
+            if i == seed { break }
+            if j == 1 { continue }
+            answer += samples[i + j]
+        }
+    }
+    return answer
+}

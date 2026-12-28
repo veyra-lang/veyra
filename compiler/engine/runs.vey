@@ -1,0 +1,221 @@
+// In a full group the selected bit of each element becomes one bit in
+// a 32-bit word. A carry may cross groups. Its initial value and every
+// possible extension have to fit in a signed counter without wrapping.
+const MORE_BIT_RUNS = 1 << 27
+const MORE_INDEX_FILL = 1 << 7
+state runPhase = 0
+state runLength = 0
+state runPeak = 0
+state runIncoming = 0
+state runColumn = 0
+state runShift = 0
+state runInvert = false
+
+fn inspectRun(left: int, op: int, rhs: int) {
+    if vSteps != 0 || vArms != 1 || vArm[0].split >= 0 || vExtent >= 0 ||
+        vFirst < 0 || vEnd - vFirst < 64 || (vEnd - vFirst) % 32 != 0 ||
+        op != UPDATE + 43 || !tree[rhs].folded || tree[rhs].value != 1 ||
+        !sweepLocal(left) {
+        return
+    }
+    let testValue = vArm[0].predicate
+    let pred = vTerm[testValue].op
+    if pred != EQ && pred != NE {
+        return
+    }
+    let bits = vTerm[testValue].x
+    let zero = vTerm[testValue].y
+    if vTerm[bits].op != 38 || vTerm[zero].op != NUM || vTerm[zero].x != 0 {
+        return
+    }
+    let cell = vTerm[bits].x
+    let literal = vTerm[bits].y
+    if vTerm[cell].op != LOAD || vTerm[cell].y != 0 || vTerm[literal].op != NUM {
+        return
+    }
+    let col = vTerm[cell].x
+    let one = vTerm[literal].x
+    let id = symbol[tree[left].x].home
+    if one == 0 || (one & (one - 1)) != 0 || column[col].ty != INT ||
+        column[col].shift != 2 || !rangeEntry(id) || proofLow < 0 ||
+        proofHigh > 2147483647 - (vEnd - vFirst) {
+        return
+    }
+    runLength = id
+    runIncoming = proofHigh
+    runColumn = col
+    runShift = clz(one)
+    runInvert = (pred == EQ) != vArm[0].invert
+    runPhase = 1
+}
+
+fn peakAssignment(left: int, op: int, rhs: int) -> bool {
+    runPhase = 0
+    if vSteps != 1 || vArms != 1 || vArm[0].split >= 0 ||
+        vStep[0].dest != runLength || vStep[0].reduce != 43 || op != 61 ||
+        !sweepLocal(left) || tree[rhs].tag != MAX {
+        return false
+    }
+    let a = tree[rhs].x
+    let b = tree[rhs].y
+    if !sweepLocal(a) || !sweepLocal(b) {
+        return false
+    }
+    let peak = symbol[tree[left].x].home
+    let x = symbol[tree[a].x].home
+    let y = symbol[tree[b].x].home
+    if peak == runLength || !((x == peak && y == runLength) ||
+            (y == peak && x == runLength)) ||
+        !rangeEntry(peak) || proofLow < runIncoming {
+        return false
+    }
+    runPeak = peak
+    runPhase = 2
+    vectorAppend(peak, vectorNode(NUM, 0, 0, 0), 0)
+    return true
+}
+
+fn finishRun(split: int) {
+    if vArms != 0 || split != 2 || vSteps != 3 || vStep[2].dest != runLength ||
+        vStep[2].reduce != 0 || vTerm[vStep[2].root].op != NUM ||
+        vTerm[vStep[2].root].x != 0 {
+        vectorDepth = 0
+        return
+    }
+    runPhase = 3
+}
+
+fn runBits(pointer: int) {
+    for k in 0..8 {
+        localGet(pointer)
+        simdOp(0)
+        put(2)
+        unsigned(column[runColumn].offset + k * 16)
+        if runShift != 0 {
+            intLiteral(runShift)
+            simdOp(171)
+        }
+        // Saturating signed narrowing preserves each sign bit.
+        if (k & 1) != 0 {
+            simdOp(133)
+        }
+        if (k & 3) == 3 {
+            simdOp(101)
+            simdOp(100)
+            if k >= 4 {
+                intLiteral(16)
+                put(0x74)
+                put(0x72)
+            }
+        }
+    }
+    if runInvert {
+        intLiteral(-1)
+        put(0x73)
+    }
+}
+
+fn runCode(start: int) {
+    used = start
+    let pointer = allocate(INT)
+    let word = allocate(INT)
+    let inside = allocate(INT)
+    let gaps = allocate(INT)
+    writeLocal(pointer, intValue(vFirst * 4))
+    put(3)
+    put(0x40)
+    runBits(pointer)
+    put(0x22)
+    unsigned(word)
+    intLiteral(-1)
+    put(0x73)
+    put(0x22)
+    unsigned(gaps)
+    put(0x45)
+    beginIf(0, VOID)
+    writeLocal(runLength, numberOp(43, readLocal(runLength), 32))
+    writeLocal(inside, readLocal(runLength))
+    otherwise()
+    let prefix = unary(CTZ, INT, INT, readLocal(gaps))
+    writeLocal(inside, binary(43, INT, prefix, readLocal(runLength)))
+    writeLocal(runLength, unary(CLZ, INT, INT, readLocal(gaps)))
+    // Intersecting with a one-bit shift removes one member of every
+    // streak. Only the longest interior streak survives until the end.
+    beginIf(numberOp(60, readLocal(runPeak), 31), VOID)
+    let length = allocate(INT)
+    writeLocal(length, intValue(0))
+    beginIf(readLocal(word), VOID)
+    put(3)
+    put(0x40)
+    writeLocal(length, numberOp(43, readLocal(length), 1))
+    localGet(word)
+    localGet(word)
+    intLiteral(1)
+    put(0x74)
+    put(0x71)
+    put(0x22)
+    unsigned(word)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    endIf()
+    writeLocal(inside, binary(MAX, INT, readLocal(inside), readLocal(length)))
+    endIf()
+    endIf()
+    writeLocal(runPeak, binary(MAX, INT, readLocal(runPeak), readLocal(inside)))
+    localGet(pointer)
+    intLiteral(128)
+    put(0x6a)
+    put(0x22)
+    unsigned(pointer)
+    intLiteral(vEnd * 4)
+    put(0x49)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    recordExtendedOptimization(MORE_BIT_RUNS)
+}
+
+fn indexFill(start: int) -> bool {
+    let count = vEnd - vFirst
+    if vExtent >= 0 || vSteps != 1 || vStep[0].dest != -1 || vWrite < 0 ||
+        vTerm[vStep[0].root].op != V_INDEX || count < 64 || (count & 3) != 0 ||
+        column[vWrite].shift != 2 || column[vWrite].ty != INT {
+        return false
+    }
+    used = start
+    let lanes = allocate(VECTOR_LOCAL)
+    let ptr = allocate(INT)
+    writeLocal(ptr, intValue(vFirst * 4))
+    simdOp(12)
+    for i in 0..4 {
+        little(vFirst + i)
+    }
+    localSet(lanes)
+    put(3)
+    put(0x40)
+    let copies = (count & 15) == 0 ? 4 : 1
+    for i in 0..copies {
+        localGet(ptr)
+        localGet(lanes)
+        simdOp(11)
+        put(2)
+        unsigned(column[vWrite].offset + i * 16)
+        localGet(lanes)
+        vectorConstant(4)
+        simdOp(174)
+        localSet(lanes)
+    }
+    localGet(ptr)
+    intLiteral(16 * copies)
+    put(0x6a)
+    put(0x22)
+    unsigned(ptr)
+    intLiteral(vEnd * 4)
+    put(0x49)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    recordExtendedOptimization(MORE_INDEX_FILL)
+    return true
+}

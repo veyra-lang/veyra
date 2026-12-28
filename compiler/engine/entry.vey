@@ -1,0 +1,46 @@
+// Optional entry point for a native executable. A host writes one UTF-8 name
+// into the input buffer before giving us the source text. Only an existing
+// public function may be selected. No spelling is inserted into generated C.
+buffer entryName: byte[1024]
+state requestedEntry = 0
+
+pub fn chooseEntry(length: int) -> int {
+    requestedEntry = 0
+    if length < 0 || length > entryName.len {
+        return -LIMIT
+    }
+    for i in 0..length {
+        entryName[i] = source[i]
+    }
+    requestedEntry = length
+    return 0
+}
+
+fn useEntry() {
+    if requestedEntry == 0 {
+        return
+    }
+    entry = -1
+    for i in 0..functions {
+        if !routine[i].exposed {
+            continue
+        }
+        let key = routine[i].key
+        let start = tok[key].start
+        if tok[key].end - start != requestedEntry {
+            continue
+        }
+        var matched = true
+        for j in 0..requestedEntry {
+            if source[start + j] != entryName[j] {
+                matched = false
+                break
+            }
+        }
+        if matched {
+            entry = i
+            return
+        }
+    }
+    failAt(ENTRY, 1)
+}

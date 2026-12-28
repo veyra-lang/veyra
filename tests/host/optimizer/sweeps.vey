@@ -1,0 +1,167 @@
+buffer band: int[160]
+buffer bias: int[40]
+state observed = 0
+
+pub fn downhill(seed: int) -> int {
+    var limit = seed & 31
+    var i = 140
+    while i >= limit {
+        band[i] = max(band[i], band[i - limit] + seed)
+        i -= 1
+    }
+    observed = i
+    return i
+}
+
+pub fn varying(seed: int) -> int {
+    let edge = (seed >>> 8) & 127
+    var i = seed & 127
+    while i >= edge {
+        band[i] ^= band[i - edge] + seed
+        i = i - 1
+    }
+    return i
+}
+
+pub fn repeated(seed: int) -> int {
+    var edge = 0
+    var i = 0
+    for j in 0..40 {
+        edge = 1 + (bias[j] & 15)
+        i = 156
+        while i >= edge {
+            band[i] = min(band[i], band[i - edge] + bias[j])
+            i -= 1
+        }
+    }
+    return i + seed
+}
+
+pub fn carried(seed: int) -> int {
+    var i = 158
+    while i >= 1 {
+        band[i] += band[i + 1] + seed
+        i -= 1
+    }
+    return band[1]
+}
+
+pub fn negativeEnd(seed: int) -> int {
+    var i = 159
+    while i >= -1 {
+        band[i] += seed
+        i -= 1
+    }
+    return i
+}
+
+pub fn outside(seed: int) -> int {
+    var i = 159
+    while i >= 1 {
+        band[i] = band[i - 1] + bias[seed]
+        i -= 1
+    }
+    return i
+}
+
+pub fn paired(seed: int) -> int {
+    var p = seed & 127
+    var count = 0
+    band[0] = -1
+    while band[p] >= 0 && band[p] != seed {
+        p = (p + 1) & 127
+        count += 1
+    }
+    band[p] = seed
+    observed = p
+    return count
+}
+
+pub fn invalidNext(seed: int) -> int {
+    var p = seed & 127
+    band[p] = 17
+    while band[p] >= 0 && band[p] != 18 {
+        p = 160
+    }
+    return p
+}
+
+pub fn skipNext(seed: int) -> int {
+    var p = seed & 127
+    band[p] = -1
+    while band[p] >= 0 && band[p + 160] != seed {
+        p = (p + 1) & 127
+        break
+    }
+    return p
+}
+
+pub fn fixedStep(seed: int) -> int {
+    var p = seed & 127
+    while p > 0 && band[p - 1] > seed {
+        band[p] = band[p - 1]
+        p -= 1
+    }
+    band[p] = seed
+    return p
+}
+
+pub fn shifting(seed: int) -> int {
+    var gap = 1 + (seed & 15)
+    var value = 0
+    var p = 0
+    for j in gap..160 {
+        value = band[j]
+        p = j
+        while p >= gap && band[p - gap] > value {
+            band[p] = band[p - gap]
+            p -= gap
+        }
+        band[p] = value
+    }
+    observed = value
+    return p
+}
+
+pub fn changedStep(seed: int) -> int {
+    var gap = 1 + (seed & 15)
+    var value = 0
+    var p = 0
+    for j in gap..160 {
+        value = band[j]
+        p = j
+        while p >= gap && band[p - gap] > value {
+            band[p] = band[p - gap]
+            p -= gap
+        }
+        band[p] = value
+        gap = -2147483648
+    }
+    return p
+}
+
+pub fn differentValue(seed: int) -> int {
+    var gap = 1 + (seed & 15)
+    var value = 0
+    var p = 0
+    for j in gap..160 {
+        value = band[j]
+        p = j
+        while p >= gap && band[p - gap] > value {
+            band[p] = band[p - gap]
+            p -= gap
+        }
+        band[p] = seed
+    }
+    return p
+}
+
+pub fn captured(seed: int) -> int {
+    var start = seed & 31
+    var result = 0
+    for i in start..160 {
+        start = -2147483648
+        result += band[i]
+    }
+    return result
+}

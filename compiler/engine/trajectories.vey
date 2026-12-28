@@ -1,0 +1,205 @@
+// Fixed-length simulations can run different rows together even though
+// each row depends on its preceding time step. A separate set of values
+// carries the local state across steps. Nothing is stored or accumulated
+// outside the row until that row's last step.
+const FP_CARRY = 932
+const EXTRA_TRAJECTORIES = 1 << 25
+
+state trajStage = 0
+state trajSteps = 0
+state trajFirst = 0
+state trajBody = 0
+state trajEnd = 0
+state trajCondition = 0
+state trajBranch = 0
+state trajStep = 0
+
+fn trajCandidate() -> bool {
+    if fpEach || fpPending || fpStores > 0 || fpFolds > 0 || fpBases == 0 ||
+        fpSteps == 0 || fpSteps > 8 || trajStage != 0 || loopDepth != fpDepth ||
+        fpStop - fpFirst < 4 || cursor + 4 >= total ||
+        tok[cursor + 1].kind != WORD || tok[cursor + 2].kind != IN {
+        return false
+    }
+    for i in 0..fpSteps {
+        if fpStep[i].addr {
+            return false
+        }
+    }
+    trajStage = 1
+    return true
+}
+
+fn trajStart(first: int, end: int, inclusive: bool) -> bool {
+    if loopDepth != fpDepth + 1 || first < 0 || end <= first ||
+        end == 2147483647 || !scalarProofs() {
+        return false
+    }
+    trajStage = 2
+    trajSteps = end - first + int(inclusive)
+    trajFirst = fpTerms + 1
+    trajBranch = 0
+    for i in 0..fpSteps {
+        let slot = fpStep[i].slot
+        if fpLast(slot) == i {
+            fpStep[i].root = fpNode(FP_CARRY, fpStep[i].root, slot, false)
+        }
+    }
+    trajBody = fpTerms + 1
+    return true
+}
+
+fn trajClose() {
+    if fpPending || trajBranch != 0 || fpStores > 0 || fpFolds > 0 ||
+        !scalarProofs() || fpTerms < trajBody {
+        fpDepth = 0
+        return
+    }
+    for i in trajFirst..trajBody {
+        let last = fpLast(fpTerm[i].y)
+        fpTerm[i].y = fpStep[last].root
+    }
+    trajEnd = fpTerms
+    trajStage = 3
+}
+
+// Only straight-line, total, local-only arms can use a bitwise select.
+// Both alternatives are evaluated from the same incoming values.
+fn trajTest(q: int) {
+    let op = tree[q].tag
+    if tree[q].folded || (op != 60 && op != 62 && op != LE && op != GE) ||
+        tree[q].action != 0 || failure != 0 {
+        fpDepth = 0
+        return
+    }
+    let a = fpExpression(tree[q].x)
+    let b = fpExpression(tree[q].y)
+    if a == 0 || b == 0 {
+        fpDepth = 0
+        return
+    }
+    trajCondition = fpNode(op, a, b, false)
+}
+
+fn trajMerge() {
+    if fpPending || trajCondition == 0 || peek() == ELSE || !scalarProofs() {
+        fpDepth = 0
+        return
+    }
+    for i in trajStep..fpSteps {
+        let slot = fpStep[i].slot
+        if fpLast(slot) != i {
+            continue
+        }
+        var prior = trajStep - 1
+        while prior >= 0 && fpStep[prior].slot != slot {
+            prior -= 1
+        }
+        if prior < 0 || slot < 0 || fpStep[i].op != 0 {
+            fpDepth = 0
+            return
+        }
+        let root = fpNode(CHOOSE, fpStep[i].root, fpStep[prior].root, false)
+        fpTerm[root].predicate = trajCondition
+        fpStep[i].root = root
+    }
+    trajBranch = 0
+}
+
+fn trajWidth(blocks: int) -> int =
+    blocks % 4 == 0 && fpTerms <= 96 ? 4 : blocks % 2 == 0 ? 2 : 1
+
+fn trajGroup(part: int) {
+    for i in 1..=fpTerms {
+        if !fpTerm[i].fixed {
+            fpTerm[i].reg = fpTerm[i].base + part
+        }
+    }
+}
+
+fn trajWasm(width: int) {
+    for part in 0..width {
+        trajGroup(part)
+        for i in 1..trajBody {
+            if !fpTerm[i].fixed {
+                fpWasmTerm(i, part * 16)
+            }
+        }
+    }
+    let counter = allocate(INT)
+    intLiteral(trajSteps)
+    localSet(counter)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    for part in 0..width {
+        trajGroup(part)
+        for i in trajBody..=trajEnd {
+            if !fpTerm[i].fixed {
+                fpWasmTerm(i, part * 16)
+            }
+        }
+    }
+    // Leave the final iteration's old and new values intact. References
+    // to either one may survive in an observed local or in the epilogue.
+    lagAdvance(counter, -1, true)
+    put(0x45)
+    put(0x0d)
+    put(1)
+    for part in 0..width {
+        trajGroup(part)
+        for i in trajFirst..trajBody {
+            localGet(fpTerm[fpTerm[i].y].reg)
+        }
+        for i in 1..=trajBody - trajFirst {
+            localSet(fpTerm[trajBody - i].reg)
+        }
+    }
+    put(0x0c)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+}
+
+fn trajNativeRange(first: int, end: int) {
+    for i in first..end {
+        if !fpTerm[i].fixed {
+            fpNativeTerm(i)
+        }
+    }
+}
+
+fn trajNative() {
+    for i in 1..=fpTerms {
+        if !fpTerm[i].fixed {
+            append(writeText(output, used, "V p"))
+            decimal(i)
+            append(writeText(output, used, "[G];"))
+        }
+    }
+    append(writeText(output, used, "\nfor(I b=0;b<G;b++){\n"))
+    trajNativeRange(1, trajBody)
+    append(writeText(output, used, "}for(I tick=0;tick<"))
+    decimal(trajSteps)
+    append(writeText(output, used, ";tick++){for(I b=0;b<G;b++){\n"))
+    trajNativeRange(trajBody, trajEnd + 1)
+    append(writeText(output, used, "if(tick<"))
+    decimal(trajSteps - 1)
+    append(writeText(output, used, "){\n"))
+    for i in trajFirst..trajBody {
+        append(writeText(output, used, "V carry"))
+        decimal(i)
+        put(61)
+        fpReg(fpTerm[i].y)
+        put(59)
+    }
+    for i in trajFirst..trajBody {
+        fpReg(i)
+        append(writeText(output, used, "=carry"))
+        decimal(i)
+        put(59)
+    }
+    append(writeText(output, used, "}}}\nfor(I b=0;b<G;b++){\n"))
+    trajNativeRange(trajEnd + 1, fpTerms + 1)
+}

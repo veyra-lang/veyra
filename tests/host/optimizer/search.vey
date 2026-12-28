@@ -1,0 +1,177 @@
+buffer band: int[160]
+buffer bias: int[40]
+state observed = 0
+
+pub fn firstMiss(seed: int) -> int {
+    var p = 0
+    while p < 160 && band[p] != seed {
+        p += 1
+    }
+    observed = p
+    return p
+}
+
+pub fn shiftedMiss(seed: int) -> int {
+    let edge = (seed & 255) - 7
+    let amount = seed ^ 163
+    var p = seed & 15
+    while p < edge && band[p] + amount > 0 {
+        p += 1
+    }
+    return p
+}
+
+pub fn lowNeedle(seed: int) -> int {
+    var p = 1
+    let j = seed & 31
+    while p < 149 && (band[p] & 15) == bias[j] {
+        p += 1
+    }
+    return p
+}
+
+pub fn badLimit(seed: int) -> int {
+    for k in 0..160 {
+        band[k] = seed
+    }
+    var p = 0
+    while p < 161 && band[p] == seed {
+        p += 1
+    }
+    return p
+}
+
+pub fn badStart(seed: int) -> int {
+    var p = -1
+    while p < 66 && band[p] < seed {
+        p += 1
+    }
+    return p
+}
+
+pub fn signedLimit(seed: int) -> int {
+    var p = 0
+    while p < seed && band[p] <= 0 {
+        p += 1
+    }
+    return p
+}
+
+pub fn badNeedle(seed: int) -> int {
+    var p = 0
+    while p < 159 && band[p] == bias[seed] {
+        p += 1
+    }
+    return p
+}
+
+pub fn switched(seed: int) -> int {
+    var flag = seed
+    var total = 0
+    for i in 1..157 {
+        if band[i] > 0 {
+            flag = -2147483648 - flag
+        }
+        if flag < 0 {
+            total += band[i]
+        }
+    }
+    observed = flag
+    return total
+}
+
+pub fn repeatedSwitch(seed: int) -> int {
+    var flag = seed
+    var total = 0
+    for i in 1..157 {
+        if band[i] > 0 {
+            flag = 1 - flag
+        }
+        if flag < 0 {
+            total += band[i]
+        }
+        flag = band[i]
+    }
+    observed = flag
+    return total
+}
+
+pub fn schedule(seed: int) -> int {
+    var last = seed
+    var running = seed
+    var sum = 0
+    for i in 1..158 {
+        if band[i] > 0 {
+            last = min(9, band[i])
+            running += last
+            band[i] -= last
+            if band[i] == 0 {
+                sum += running
+            }
+        }
+    }
+    observed = last
+    return sum ^ running
+}
+
+pub fn window(seed: int) -> int {
+    var running = seed
+    var sum = 0
+    for i in 0..159 {
+        running += band[i]
+        if i >= 19 {
+            running -= band[i - 19]
+        }
+        sum += running >> 4
+    }
+    observed = running
+    return sum
+}
+
+pub fn firstOutside(seed: int) -> int {
+    var running = seed
+    var sum = 0
+    for i in 0..159 {
+        running += band[i]
+        if i >= 19 {
+            running -= band[i - 20]
+        }
+        sum += running
+    }
+    return sum
+}
+
+pub fn nextOutside(seed: int) -> int {
+    var cursor = 0
+    var sum = seed
+    for i in 0..120 {
+        cursor += 1
+        sum += bias[cursor]
+    }
+    return sum
+}
+
+pub fn reuse(seed: int) -> int {
+    var cursor = seed
+    if band[cursor] > 0 {
+        band[cursor] += 1
+    }
+    return seed
+}
+
+pub fn skipped(seed: int) -> int {
+    var cursor = seed
+    if seed > 39 || bias[cursor] == 0 {
+        return bias[cursor]
+    }
+    return 0
+}
+
+pub fn narrower(seed: int) -> int {
+    var cursor = seed & 127
+    band[cursor] = 9
+    if band[cursor] > 0 {
+        return bias[cursor]
+    }
+    return 0
+}

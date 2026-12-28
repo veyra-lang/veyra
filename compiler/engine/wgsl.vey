@@ -1,0 +1,356 @@
+// Kernel checking runs during the regular typed body walk. Keep the
+// narrow index criterion independent of the optional optimizer. Every
+// supported expression is pure, so evaluating its temporaries in postorder
+// preserves each read, including reads of a store earlier in this row.
+buffer shaderOwner: int[COLUMN_LIMIT]
+buffer shaderReadAt: int[COLUMN_LIMIT]
+buffer shaderWriteAt: int[COLUMN_LIMIT]
+buffer shaderRead: int[COLUMN_LIMIT]
+buffer shaderWrite: int[COLUMN_LIMIT]
+buffer shaderSpan: int[COLUMN_LIMIT]
+buffer shaderParam: int[4096]
+buffer shaderParamAt: int[NAME_LIMIT]
+buffer shaderTmp: int[TREE_LIMIT]
+
+state shaderRows = 0
+state shaderIndex = 0
+state shaderReads = 0
+state shaderWrites = 0
+state shaderParams = 0
+state shaderLocals = 0
+state shaderStart = OUTPUT_LIMIT
+
+// The CPU writer advances from zero. Shader text grows down from the
+// opposite end in reverse order. A gap protects live bytes while writeText
+// appends a compiler literal and append() checks the returned end position.
+// This costs no extra pages, including when a module contains no kernels.
+const SHADER_GAP = 4096
+
+state outputRoom = OUTPUT_LIMIT
+
+fn shaderHead() -> int =
+    outputRoom == OUTPUT_LIMIT ? OUTPUT_LIMIT : outputRoom + SHADER_GAP
+
+fn reverseBytes(first: int, last: int) {
+    for j in 0..(last - first) / 2 {
+        let c = output[first + j]
+        output[first + j] = output[last - j - 1]
+        output[last - j - 1] = c
+    }
+}
+
+fn saveShader(mark: int) {
+    if shaderBuild && failure == 0 {
+        let top = shaderHead()
+        if used > top - SHADER_GAP {
+            failAt(LIMIT, routine[running].key)
+            return
+        }
+        let length = used - mark
+        reverseBytes(mark, used)
+        // The regions may overlap. Move towards the higher end first.
+        for j in 0..length {
+            output[top - j - 1] = output[used - j - 1]
+        }
+        outputRoom = top - length - SHADER_GAP
+    }
+    used = mark
+}
+
+fn takeShader(top: int) {
+    if failure != 0 {
+        return
+    }
+    let from = shaderHead()
+    reverseBytes(from, top)
+    for j in 0..top - from {
+        output[used + j] = output[from + j]
+    }
+    used += top - from
+    outputRoom = top == OUTPUT_LIMIT ? top : top - SHADER_GAP
+}
+
+fn startShader() {
+    shaderRows = 0
+    shaderIndex = -1
+    shaderReads = 0
+    shaderWrites = 0
+    shaderParams = 0
+    shaderLocals = 0
+    shaderStart = shaderHead()
+}
+
+fn shaderStatement(tag: int) -> bool {
+    if loopDepth == 0 {
+        if shaderRows == 0 && (tag == LET || tag == EACH) {
+            return true
+        }
+        fail(GPU_SHAPE)
+        return false
+    }
+    if tag == LET || tag == VAR || tag == WORD || tag == 40 {
+        return true
+    }
+    fail(GPU_WRITE)
+    return false
+}
+
+// An entry in a reverse table is current only if the corresponding
+// forward table points back. A failed build never leaks an old binding.
+fn shaderReadsColumn(col: int) -> bool {
+    let n = shaderReadAt[col]
+    return n < shaderReads && shaderRead[n] == col
+}
+
+fn shaderWritesColumn(col: int) -> bool {
+    let n = shaderWriteAt[col]
+    return n < shaderWrites && shaderWrite[n] == col
+}
+
+fn readColumn(col: int, span: int) {
+    if !shaderReadsColumn(col) {
+        shaderReadAt[col] = shaderReads
+        shaderRead[shaderReads] = col
+        shaderReads += 1
+    }
+    shaderSpan[col] = span
+}
+
+fn writeColumn(col: int, span: int) {
+    if !shaderWritesColumn(col) {
+        shaderWriteAt[col] = shaderWrites
+        shaderWrite[shaderWrites] = col
+        shaderWrites += 1
+    }
+    shaderSpan[col] = span
+}
+
+fn shaderCell(q: int) -> bool {
+    let x = tree[q].x
+    let col = tree[q].y
+    if tree[q].z != 0 || tree[q].action != 0 || shaderRows <= 0 ||
+        tree[x].tag != READ || symbol[tree[x].x].kind != ROW ||
+        symbol[tree[x].x].home != shaderIndex || column[col].count < shaderRows ||
+        column[col].flex != 0 {
+        failAt(GPU_INDEX, tree[q].spot)
+        return false
+    }
+    return true
+}
+
+fn shaderDestination(q: int, op: int) -> bool {
+    if tree[q].tag != LOAD || op != 61 && op < UPDATE {
+        failAt(GPU_WRITE, tree[q].spot)
+        return false
+    }
+    return shaderCell(q)
+}
+
+fn shaderInput(s: int) -> bool =
+    symbol[s].kind == STATE || symbol[s].home < routine[running].arity
+
+fn includeUniform(s: int, spot: int) {
+    let n = shaderParamAt[s]
+    if n < shaderParams && shaderParam[n] == s {
+        return
+    }
+    if shaderParams >= shaderParam.len {
+        failAt(GPU_INPUTS, spot)
+        return
+    }
+    shaderParamAt[s] = shaderParams
+    shaderParam[shaderParams] = s
+    shaderParams += 1
+}
+
+fn shaderAccess(col: int) {
+    append(writeText(output, used, "data["))
+    decimal(column[col].offset >>> 2)
+    append(writeText(output, used, "u + index]"))
+}
+
+fn shaderRef(q: int) {
+    let tag = tree[q].tag
+    if tree[q].folded {
+        // Preserve the actual binary32 bits, including minus zero and
+        // subnormals, without depending on a second decimal parser.
+        append(writeText(output, used, "bitcast<f32>(0x"))
+        hexWord(floatBits(real(tree[q].value)), 8)
+        append(writeText(output, used, "u)"))
+    } else if tag == READ {
+        let s = tree[q].x
+        if shaderInput(s) {
+            let p = shaderParamAt[s]
+            append(writeText(output, used, "params["))
+            decimal(p >> 2)
+            append(writeText(output, used, "u]["))
+            decimal(p & 3)
+            append(writeText(output, used, "u]"))
+        } else {
+            reg(symbol[s].key)
+        }
+    } else if tag == LOAD {
+        shaderAccess(tree[q].y)
+    }
+    else {
+        put(116)
+        decimal(shaderTmp[q])
+    }
+}
+
+fn shaderBinary(op: int) {
+    put(32)
+    put(op)
+    put(32)
+}
+
+// Only names already classified as fixed builtins may enter this output.
+// User-defined names are represented by numbered local slots or uniforms.
+fn shaderOperation(q: int) {
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    let z = tree[q].z
+    if tag == NEG || tag == POS {
+        if tag == NEG {
+            put(45)
+        }
+        shaderRef(x)
+    }
+    else if tag == 43 || tag == 45 || tag == 42 || tag == 47 || tag == SQR {
+        shaderRef(x)
+        shaderBinary(tag == SQR ? 42 : tag)
+        shaderRef(tag == SQR ? x : y)
+    } else if tag == MIX {
+        shaderRef(x)
+        append(writeText(output, used, " + ("))
+        shaderRef(y)
+        append(writeText(output, used, " - "))
+        shaderRef(x)
+        append(writeText(output, used, ") * "))
+        shaderRef(z)
+    } else if tag == CLAMP {
+        append(writeText(output, used, "min(max("))
+        shaderRef(x)
+        put(44)
+        shaderRef(y)
+        append(writeText(output, used, "),"))
+        shaderRef(z)
+        put(41)
+    } else {
+        if tag == SAT {
+            append(writeText(output, used, "saturate("))
+        }
+        else if tag == SMOOTH {
+            append(writeText(output, used, "smoothstep(0.0f,1.0f,"))
+        }
+        else {
+            printName(tree[q].spot)
+            put(40)
+        }
+        shaderRef(x)
+        if y != 0 {
+            put(44)
+            shaderRef(y)
+        }
+        put(41)
+    }
+}
+
+fn shaderExpr(q: int) {
+    if failure != 0 {
+        return
+    }
+    let tag = tree[q].tag
+    let spot = tree[q].spot
+    if tree[q].ty != REAL {
+        failAt(GPU_VALUE, spot)
+        return
+    }
+    if tree[q].folded {
+        let v = tree[q].value
+        if v - v != 0 {
+            failAt(GPU_FINITE, spot)
+        }
+        return
+    }
+    let x = tree[q].x
+    if tag == READ {
+        if symbol[x].kind != STATE && symbol[x].kind != LOCAL {
+            failAt(GPU_VALUE, spot)
+        } else if shaderInput(x) {
+            includeUniform(x, spot)
+        }
+        return
+    }
+    if tag == LOAD {
+        if shaderCell(q) {
+            readColumn(tree[q].y, 1)
+        }
+        return
+    }
+    if !(tag == NEG || tag == POS || tag == 43 || tag == 45 || tag == 42 ||
+            tag == 47 || tag >= ABS && tag <= SQR || tag >= SQRT && tag <= ROUND ||
+            tag >= MIX && tag <= FRACT || shaderRows == 0 &&
+            tag >= SIN && tag < LOG10) {
+        failAt(GPU_VALUE, spot)
+        return
+    }
+    shaderExpr(x)
+    if tree[q].y != 0 {
+        shaderExpr(tree[q].y)
+    }
+    if tree[q].z != 0 {
+        shaderExpr(tree[q].z)
+    }
+    if !shaderBuild || failure != 0 {
+        return
+    }
+    shaderTmp[q] = shaderLocals
+    shaderLocals += 1
+    append(writeText(output, used, "let t"))
+    decimal(shaderTmp[q])
+    append(writeText(output, used, " = "))
+    shaderOperation(q)
+    append(writeText(output, used, ";\\n  "))
+}
+
+fn shaderBinding(key: int, q: int) {
+    let mark = used
+    shaderExpr(q)
+    if shaderBuild && failure == 0 {
+        append(writeText(output, used, "let "))
+        reg(key)
+        append(writeText(output, used, " = "))
+        shaderRef(q)
+        append(writeText(output, used, ";\\n  "))
+        saveShader(mark)
+    }
+}
+
+fn shaderAssignment(q: int, op: int, rhs: int) {
+    let col = tree[q].y
+    if tree[q].ty != REAL {
+        failAt(GPU_WRITE, tree[q].spot)
+        return
+    }
+    // A transfer copies the entire output view back. Preserve its suffix
+    // even for a write-only column extending beyond this dispatch.
+    if op != 61 || column[col].count > shaderRows {
+        readColumn(col, 1)
+    }
+    writeColumn(col, 1)
+    let mark = used
+    shaderExpr(rhs)
+    if shaderBuild && failure == 0 {
+        shaderAccess(col)
+        append(writeText(output, used, " = "))
+        if op != 61 {
+            shaderAccess(col)
+            shaderBinary(op - UPDATE)
+        }
+        shaderRef(rhs)
+        append(writeText(output, used, ";\\n  "))
+        saveShader(mark)
+    }
+}

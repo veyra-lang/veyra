@@ -1,0 +1,602 @@
+// Big integers use the same signed base-10,000 representation and checked
+// two-bank arithmetic as the standard library. Literal digits never take
+// a floating-point detour. The Wasm and native initial images share words.
+const BIG = 291
+const BIG_NUMBER = 274
+const BIG_REF = 501
+const BIG_LITERAL = 502
+const PLANNED = 503
+const W_PTR = 0
+const W_INTEGER = 1
+const W_DIGITS = 2
+const W_DIGIT = 3
+const W_COMPARE = 4
+const W_APPLY = 5
+const W_CHECKED = 6
+
+field wide[1024] { key: int, precision: int, offset: int, span: int }
+field image[8192] { first: int, offset: int, length: int, previous: int }
+
+buffer literalBuckets: int[2048]
+buffer initialWord: int[262144]
+buffer parsedWord: int[16385]
+buffer literalOffset: int[TOKEN_LIMIT]
+buffer arithmetic: int[7]
+
+state wideCount = 0
+state wideSize = 0
+state widest = 3
+state wideColumn = 0
+state imageCount = 0
+state initialWords = 0
+state planning = false
+state wideReady = false
+
+fn wideDigits(t: int, negative: bool) -> int {
+    let string = tok[t].kind == STRING
+    let start = tok[t].start
+    var i = string ? start + tok[t].hash : tok[t].end - int(tok[t].kind == BIG_NUMBER)
+    var first = start
+    var sign = negative
+    if string && first < i && characters[first] == 45 {
+        if negative {
+            return failAt(NUMBER, t)
+        }
+        sign = true
+        first += 1
+    }
+    if i <= first {
+        return failAt(NUMBER, t)
+    }
+    var leading = true
+    var digits = 0
+    var pos = first
+    while pos < i {
+        let c = string ? characters[pos] : source[pos]
+        pos += 1
+        if !string && c == 95 {
+            continue
+        }
+        if !digit(c) {
+            return failAt(NUMBER, t)
+        }
+        if leading && c == 48 {
+            continue
+        }
+        leading = false
+        digits += 1
+        if digits > 65536 {
+            return failAt(LIMIT, t)
+        }
+    }
+    let count = (digits + 3) / 4
+    parsedWord[0] = sign ? -count : count
+    for j in 1..=count {
+        var value = 0
+        var scale = 1
+        while digits > 0 && scale < 10000 {
+            i -= 1
+            let c = string ? characters[i] : source[i]
+            if !string && c == 95 {
+                continue
+            }
+            value += (c - 48) * scale
+            scale *= 10
+            digits -= 1
+        }
+        parsedWord[j] = value
+    }
+    if count == 0 {
+        return 1
+    }
+    let top = parsedWord[count]
+    return (count - 1) * 4 + (top >= 1000 ? 4 : top >= 100 ? 3 : top >= 10 ? 2 : 1)
+}
+
+fn addImage(t: int, offset: int, bucket: int) -> int {
+    let n = abs(parsedWord[0]) + 1
+    if imageCount == 8192 || initialWords > initialWord.len - n {
+        return failAt(LIMIT, t)
+    }
+    let i = imageCount
+    imageCount += 1
+    image[i].first = initialWords
+    image[i].offset = offset
+    image[i].length = n
+    image[i].previous = literalBuckets[bucket]
+    for j in 0..n {
+        initialWord[initialWords + j] = parsedWord[j]
+    }
+    initialWords += n
+    return i
+}
+
+fn internWide(t: int, negative: bool) -> int {
+    if !planning {
+        if checkingTrial {
+            wideDigits(t, negative)
+            return 0
+        }
+        return literalOffset[t]
+    }
+    wideDigits(t, negative)
+    if failure != 0 {
+        return 0
+    }
+    let length = abs(parsedWord[0]) + 1
+    var hash = 0
+    for i in 0..length {
+        hash = hash * 16777619 + parsedWord[i]
+    }
+    let bucket = hash & 2047
+    var link = literalBuckets[bucket]
+    while link != 0 {
+        let id = link - 1
+        link = image[id].previous
+        if image[id].length != length {
+            continue
+        }
+        var equal = true
+        for j in 0..length {
+            if initialWord[image[id].first + j] != parsedWord[j] {
+                equal = false
+                break
+            }
+        }
+        if equal {
+            literalOffset[t] = image[id].offset
+            return literalOffset[t]
+        }
+    }
+    let offset = wideSize
+    let id = addImage(t, offset, bucket)
+    if failure != 0 {
+        return 0
+    }
+    literalBuckets[bucket] = id + 1
+    wideSize += length
+    widest = max(widest, length - 1)
+    literalOffset[t] = offset
+    return offset
+}
+
+fn wideDeclaration() {
+    let key = name()
+    if wideCount == 1024 {
+        failAt(LIMIT, key)
+        return
+    }
+    bind(key, BIG, INT, wideCount, false)
+    need(91)
+    let cap = int(tree[constantValue(INT)].value)
+    need(93)
+    if cap < 1 || cap > 65536 {
+        failAt(BOUNDS, key)
+        return
+    }
+    let span = 1 + (cap + 3) / 4
+    wide[wideCount].key = key
+    wide[wideCount].precision = cap
+    wide[wideCount].offset = wideSize
+    wide[wideCount].span = span
+    if eat(61) {
+        let negative = eat(45)
+        if !negative {
+            eat(43)
+        }
+        let token = cursor
+        if !eat(BIG_NUMBER) && !eat(NUM) && !eat(STRING) {
+            fail(CONSTANT)
+            return
+        }
+        let digits = wideDigits(token, negative)
+        if failure != 0 {
+            return
+        }
+        if digits > cap {
+            failAt(BOUNDS, token)
+            return
+        }
+        if parsedWord[0] != 0 {
+            addImage(token, wideSize, 0)
+        }
+    }
+    wideSize += span * 2
+    widest = max(widest, span - 1)
+    wideCount += 1
+}
+
+fn wideMap(precision: bool) {
+    if precision {
+        append(writeText(output, used, "fn _wide_max(i:int)->int{\n"))
+    }
+    else {
+        append(writeText(output, used, "fn _wide_origin(i:int)->int{\n"))
+    }
+    for i in 0..wideCount {
+        append(writeText(output, used, "if i=="))
+        decimal(i)
+        append(writeText(output, used, "{return "))
+        decimal(precision ? wide[i].precision : wide[i].offset)
+        append(writeText(output, used, "}\n"))
+    }
+    append(writeText(output, used, "return 0}\n"))
+}
+
+fn wideHelpers() {
+    let first = functions
+    wideColumn = columns
+    let previousSize = storageSize
+    storageSize = 0
+    append(writeText(output, used, "const _wide_count="))
+    decimal(wideCount)
+    append(writeText(output, used, "\nconst _wide_largest="))
+    decimal(widest)
+    append(writeText(output, used, "\nconst _wide_size="))
+    decimal(wideSize)
+    newline()
+    wideMap(false)
+    wideMap(true)
+    includeLibrary(read_decimal(), 0, 66)
+    append(writeText(output, used, "\nfn _wide_checked(id:int,a:int,op:int,b:int){assert _wide_apply(id,a,op,b)}\n"))
+    expandAt(0, wide[0].key)
+    if failure != 0 {
+        return
+    }
+    if previousSize != 0 {
+        let prefix = (storageSize + 15) & -16
+        if prefix > memoryLimit - previousSize {
+            failAt(MEMORY_LIMIT, wide[0].key)
+            return
+        }
+        for col in 0..wideColumn {
+            column[col].offset += prefix
+        }
+        storageSize = prefix + previousSize
+    }
+    for i in 0..7 {
+        arithmetic[i] = -1
+    }
+    for id in first..functions {
+        let t = routine[id].key
+        let p = tok[t].start + 6
+        let n = tok[t].end - p
+        if n == 3 && textAt(source, p, "ptr") {
+            arithmetic[W_PTR] = id
+        }
+        if n == 7 && textAt(source, p, "integer") {
+            arithmetic[W_INTEGER] = id
+        }
+        if n == 6 && textAt(source, p, "digits") {
+            arithmetic[W_DIGITS] = id
+        }
+        if n == 5 && textAt(source, p, "digit") {
+            arithmetic[W_DIGIT] = id
+        }
+        if n == 7 && textAt(source, p, "compare") {
+            arithmetic[W_COMPARE] = id
+        }
+        if n == 5 && textAt(source, p, "apply") {
+            arithmetic[W_APPLY] = id
+        }
+        if n == 7 && textAt(source, p, "checked") {
+            arithmetic[W_CHECKED] = id
+        }
+    }
+    for i in 0..7 {
+        if arithmetic[i] < 0 {
+            failAt(UNSUPPORTED, wide[0].key)
+        }
+    }
+}
+
+fn planWide() {
+    if wideCount == 0 {
+        return
+    }
+    // Discover the literal pool without emitting a body or touching any
+    // external compiler. The second pass resolves the typed runtime calls.
+    planning = true
+    checkingTrial = true
+    for i in 0..literalBuckets.len {
+        literalBuckets[i] = 0
+    }
+    for i in 0..functions {
+        if tok[routine[i].key].start >= originalSize {
+            continue
+        }
+        functionBody(i)
+        if failure != 0 {
+            return
+        }
+        used = 0
+        serial = 0
+    }
+    if testBuild {
+        for j in 1..=trials {
+            functionBody(FUNCTION_LIMIT - j)
+            if failure != 0 {
+                return
+            }
+            used = 0
+            serial = 0
+        }
+    }
+    segments = 0
+    planning = false
+    checkingTrial = false
+    wideHelpers()
+    wideReady = true
+}
+
+fn linkArguments(a: int, b: int, c: int, d: int) {
+    if a != 0 {
+        tree[a].argument = 0
+        tree[a].next = b
+    }
+    if b != 0 {
+        tree[b].argument = 1
+        tree[b].next = c
+    }
+    if c != 0 {
+        tree[c].argument = 2
+        tree[c].next = d
+    }
+    if d != 0 {
+        tree[d].argument = 3
+        tree[d].next = 0
+    }
+}
+
+fn wideCall(t: int, which: int, a: int, b: int = 0, c: int = 0, d: int = 0) -> int {
+    if !wideReady || planning {
+        let ty = which == W_CHECKED ? VOID : which == W_APPLY ? BOOL : INT
+        return node(PLANNED, t, 0, 0, 0, ty)
+    }
+    let id = arithmetic[which]
+    linkArguments(a, b, c, d)
+    return node(CALL, t, a, id, 0, routine[id].result)
+}
+
+fn wideInteger(t: int, n: int) -> int = literal(t, INT, double(n))
+
+fn exactValue(q: int) -> bool {
+    let tag = tree[q].tag
+    return tag == BIG_REF || tag == BIG_LITERAL &&
+        tok[tree[q].spot].kind == BIG_NUMBER ||
+        (tag == NEG || tag == POS) && tree[tree[q].x].tag == BIG_LITERAL
+}
+
+fn widePointer(q: int) -> int {
+    let t = tree[q].spot
+    if tree[q].tag == BIG_REF {
+        return wideCall(t, W_PTR, wideInteger(t, tree[q].x))
+    }
+    let unarySign = tree[q].tag == NEG || tree[q].tag == POS
+    let value = unarySign ? tree[q].x : q
+    let token = tree[value].spot
+    if tree[value].tag == BIG_LITERAL ||
+        tree[value].tag == NUM && tree[value].hint == INTEGER &&
+        tree[value].x == 0 && tok[token].kind == NUM {
+        return wideInteger(t, internWide(token, tree[q].tag == NEG))
+    }
+    return wideCall(t, W_INTEGER, q)
+}
+
+fn wideCompare(t: int, op: int, a: int, b: int) -> int {
+    let cmp = wideCall(t, W_COMPARE, widePointer(a), widePointer(b))
+    return node(op, t, cmp, wideInteger(t, 0), 0, BOOL)
+}
+
+fn wideOperation(op: int) -> int {
+    if op == 61 {
+        return 0
+    }
+    if op == 43 {
+        return 1
+    }
+    if op == 45 {
+        return 2
+    }
+    if op == 42 {
+        return 3
+    }
+    if op == 47 {
+        return 4
+    }
+    if op == 37 {
+        return 5
+    }
+    return -1
+}
+
+fn updateWide(t: int, targetId: int, left: int, op: int,
+    right: int, optional: bool) -> int {
+    if op < 0 {
+        return failAt(TYPE, t)
+    }
+    return wideCall(t, optional ? W_APPLY : W_CHECKED,
+        wideInteger(t, targetId), left, wideInteger(t, op), right)
+}
+
+fn wideAssignment(q: int, operator: int) {
+    let targetId = tree[q].x
+    let t = tree[q].spot
+    let rhs = expression(0)
+    if failure != 0 {
+        return
+    }
+    var op = wideOperation(operator == 61 ? 61 : operator - UPDATE)
+    var left = q
+    var right = rhs
+    if op == 0 && wideOperation(tree[rhs].tag) > 0 &&
+        (exactValue(tree[rhs].x) || exactValue(tree[rhs].y)) {
+        op = wideOperation(tree[rhs].tag)
+        left = tree[rhs].x
+        right = tree[rhs].y
+    }
+    if op == 0 && tree[rhs].tag == NEG && tree[tree[rhs].x].tag == BIG_REF {
+        op = 6
+        right = tree[rhs].x
+    }
+    let action = updateWide(t, targetId, widePointer(left),
+        op, widePointer(right), false)
+    validate(action, INTEGER, true)
+    emit(action)
+}
+
+fn wideMethod(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 3 {
+        if textAt(source, i, "set") {
+            return 0
+        }
+        if textAt(source, i, "add") {
+            return 1
+        }
+        if textAt(source, i, "sub") {
+            return 2
+        }
+        if textAt(source, i, "mul") {
+            return 3
+        }
+        if textAt(source, i, "div") {
+            return 4
+        }
+        if textAt(source, i, "rem") {
+            return 5
+        }
+    }
+    if n == 6 {
+        if textAt(source, i, "negate") {
+            return 6
+        }
+        if textAt(source, i, "trySet") {
+            return 10
+        }
+        if textAt(source, i, "tryAdd") {
+            return 11
+        }
+        if textAt(source, i, "trySub") {
+            return 12
+        }
+        if textAt(source, i, "tryMul") {
+            return 13
+        }
+        if textAt(source, i, "tryDiv") {
+            return 14
+        }
+        if textAt(source, i, "tryRem") {
+            return 15
+        }
+    }
+    if n == 9 && textAt(source, i, "tryNegate") {
+        return 16
+    }
+    return -1
+}
+
+fn wideReference(t: int, s: int, input: int = 0) -> int {
+    let id = symbol[s].home
+    let ref = node(BIG_REF, t, id, 0, 0, INT)
+    if !eat(46) {
+        return ref
+    }
+    let key = name()
+    let p = tok[key].start
+    let n = tok[key].end - p
+    if input != 0 && peek() != 40 {
+        return failAt(ARITY, key)
+    }
+    if n == 8 && textAt(source, p, "capacity") {
+        return wideInteger(t, wide[id].precision)
+    }
+    let left = widePointer(ref)
+    if n == 6 && textAt(source, p, "digits") {
+        let value = wideCall(t, W_DIGITS, left)
+        tree[value].action = -2
+        return value
+    }
+    if n == 8 && textAt(source, p, "negative") {
+        let zero = wideCall(t, W_INTEGER, wideInteger(t, 0))
+        let cmp = wideCall(t, W_COMPARE, left, zero)
+        return node(60, t, cmp, wideInteger(t, 0), 0, BOOL)
+    }
+    need(40)
+    let op = wideMethod(key)
+    var arg = ref
+    if op != 6 && op != 16 {
+        arg = input == 0 ? expression(0) : input
+    }
+    else if input != 0 {
+        return failAt(ARITY, key)
+    }
+    if input == 0 && op != 6 && op != 16 {
+        eat(44)
+    }
+    need(41)
+    if failure != 0 {
+        return 0
+    }
+    if n == 5 && textAt(source, p, "digit") {
+        return wideCall(t, W_DIGIT, left, arg)
+    }
+    if n == 7 && textAt(source, p, "compare") {
+        return wideCall(t, W_COMPARE, left, widePointer(arg))
+    }
+    if op < 0 {
+        return failAt(UNKNOWN, key)
+    }
+    return updateWide(t, id, left, op % 10, widePointer(arg), op >= 10)
+}
+
+fn describeBig() {
+    if wideCount == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"big\":["))
+    for i in 0..wideCount {
+        comma(i)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(wide[i].key)
+        append(writeText(output, used, ",\"index\":"))
+        decimal(i)
+        append(writeText(output, used, ",\"precision\":"))
+        decimal(wide[i].precision)
+        append(writeText(output, used, ",\"offset\":"))
+        decimal(wide[i].offset)
+        append(writeText(output, used, ",\"span\":"))
+        decimal(wide[i].span)
+        put(125)
+    }
+    put(93)
+}
+
+fn imageC() {
+    append(writeText(output, used, "={"))
+    for i in 0..imageCount {
+        put(91)
+        decimal(image[i].offset)
+        append(writeText(output, used, "]="))
+        let start = image[i].first
+        for j in 0..image[i].length {
+            decimal(initialWord[start + j])
+            put(44)
+        }
+    }
+    put(125)
+}
+
+fn imageWasm() {
+    for i in 0..imageCount {
+        put(0)
+        intLiteral(column[wideColumn].offset + image[i].offset * 4)
+        put(0x0b)
+        unsigned(image[i].length * 4)
+        let start = image[i].first
+        for j in 0..image[i].length {
+            little(initialWord[start + j])
+        }
+    }
+}

@@ -1,0 +1,226 @@
+// Static columns retain fixed addresses. The suffix starts empty and
+// grows in 16-byte-aligned regions. Native code uses separate reallocs.
+fn planStorage() {
+    staticBytes = storageSize
+    if dynamicCount == 0 {
+        return
+    }
+    var size = 0
+    // Big-number storage precedes all user arrays in the runtime ABI.
+    for pass in 0..2 {
+        for col in 0..columns {
+            let leading = wideCount != 0 && col >= wideColumn
+            if (pass == 0) != leading || column[col].flex != 0 {
+                continue
+            }
+            let start = (size + 15) & -16
+            let bytes = column[col].count << column[col].shift
+            if start > memoryLimit - bytes {
+                failAt(MEMORY_LIMIT, column[col].key)
+                return
+            }
+            column[col].offset = start
+            size = start + bytes
+        }
+    }
+    staticBytes = (size + 15) & -16
+    for i in 0..dynamicCount {
+        let id = flexible[i]
+        let col = sequence[id].col
+        let start = (size + 15) & -16
+        let bytes = column[col].count << column[col].shift
+        if start > memoryLimit - bytes {
+            explainAt(MEMORY_LIMIT, sequence[id].key, SEQUENCE_MEMORY)
+            return
+        }
+        column[col].offset = staticBytes
+        size = start + bytes
+    }
+    storageSize = size
+}
+
+fn growthResult(value: int) {
+    put(4)
+    put(0x40)
+    intLiteral(value)
+    put(0x0f)
+    put(0x0b)
+}
+
+fn roundedBytes(shift: int) {
+    if shift != 0 {
+        intLiteral(shift)
+        put(0x74)
+    }
+    intLiteral(15)
+    put(0x6a)
+    intLiteral(-16)
+    put(0x71)
+}
+
+fn regionEnd(id: int) {
+    readSymbol(sequence[id].start)
+    intLiteral(staticBytes)
+    put(0x6a)
+    readSymbol(sequence[id].room)
+    roundedBytes(column[sequence[id].col].shift)
+    put(0x6a)
+}
+
+// Reserve first, then move the later regions in one overlap-safe copy.
+// All bounds and memory.grow checks precede the first state change.
+fn wasmReserve(id: int) {
+    let capacity = sequence[id].limit
+    let room = sequence[id].room
+    let shift = column[sequence[id].col].shift
+    let size = allocate(INT)
+    let extra = allocate(INT)
+    let end = allocate(INT)
+    let totalBytes = allocate(INT)
+    let pages = allocate(INT)
+    localGet(0)
+    intLiteral(capacity)
+    put(0x4b)
+    growthResult(0)
+    readSymbol(room)
+    intLiteral(capacity)
+    put(0x4b)
+    growthResult(0)
+    localGet(0)
+    readSymbol(room)
+    put(0x4d)
+    growthResult(1)
+    let twice = numberOp(SHL, readSymbol(room), 1)
+    let floorSize = numberOp(MAX, twice, 8)
+    let proposed = binary(MAX, INT, floorSize, readLocal(0))
+    writeLocal(size, numberOp(MIN, proposed, capacity))
+    localGet(size)
+    roundedBytes(shift)
+    readSymbol(room)
+    roundedBytes(shift)
+    put(0x6b)
+    localSet(extra)
+    regionEnd(id)
+    localSet(end)
+    regionEnd(flexible[dynamicCount - 1])
+    localSet(totalBytes)
+    localGet(totalBytes)
+    localGet(end)
+    put(0x49)
+    growthResult(0)
+    localGet(totalBytes)
+    intLiteral(storageSize + 15)
+    put(0x4b)
+    growthResult(0)
+    localGet(totalBytes)
+    localGet(extra)
+    put(0x6a)
+    intLiteral(storageSize + 15)
+    put(0x4b)
+    growthResult(0)
+    localGet(totalBytes)
+    localGet(extra)
+    put(0x6a)
+    intLiteral(65535)
+    put(0x6a)
+    intLiteral(16)
+    put(0x76)
+    put(0x3f)
+    put(0)
+    put(0x6b)
+    localSet(pages)
+    localGet(pages)
+    intLiteral(0)
+    put(0x4a)
+    put(4)
+    put(0x40)
+    localGet(pages)
+    put(0x40)
+    put(0)
+    intLiteral(-1)
+    put(0x46)
+    growthResult(0)
+    endIf()
+    localGet(extra)
+    put(4)
+    put(0x40)
+    let after = sequence[id].region + 1
+    if after < dynamicCount {
+        localGet(end)
+        localGet(extra)
+        put(0x6a)
+        localGet(end)
+        localGet(totalBytes)
+        localGet(end)
+        put(0x6b)
+        put(0xfc)
+        put(10)
+        put(0)
+        put(0)
+        for i in after..dynamicCount {
+            let start = sequence[flexible[i]].start
+            readSymbol(start)
+            localGet(extra)
+            put(0x6a)
+            writeSymbol(start, 0)
+        }
+    }
+    localGet(end)
+    intLiteral(0)
+    localGet(extra)
+    put(0xfc)
+    put(11)
+    put(0)
+    endIf()
+    localGet(size)
+    writeSymbol(room, 0)
+    intLiteral(1)
+    put(0x0f)
+}
+
+fn cReserve(id: int) {
+    let capacity = sequence[id].limit
+    let slot = symbol[sequence[id].room].home
+    let col = sequence[id].col
+    append(writeText(output, used, "I old=g"))
+    decimal(slot)
+    append(writeText(output, used, ",limit="))
+    decimal(capacity)
+    append(writeText(output, used, ";if((U)v0>(U)limit||(U)old>(U)limit)return 0;"))
+    append(writeText(output, used, "if(v0<=old)return 1;I next=low(limit,high(8,high(v0,old*2)));"))
+    append(writeText(output, used, "size_t stride=sizeof(*a"))
+    decimal(col)
+    append(writeText(output, used, ");void *p=realloc(a"))
+    decimal(col)
+    append(writeText(output, used, ",stride*(size_t)next);if(!p)return 0;"))
+    append(writeText(output, used, "memset((uint8_t*)p+old*stride,0,(next-old)*stride);a"))
+    decimal(col)
+    append(writeText(output, used, "=p;g"))
+    decimal(slot)
+    append(writeText(output, used, "=next;return 1;"))
+}
+
+fn describeGrowth() {
+    if dynamicCount == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"growth\":{\"start\":"))
+    decimal(staticBytes)
+    append(writeText(output, used, ",\"maximum\":"))
+    decimal(storageSize)
+    append(writeText(output, used, ",\"maximumPages\":"))
+    decimal((storageSize + 65535) >>> 16)
+    put(125)
+}
+
+fn describeRegion(id: int) {
+    append(writeText(output, used, ",\"flex\":{\"start\":"))
+    jsonName(symbol[sequence[id].start].key)
+    append(writeText(output, used, ",\"room\":"))
+    jsonName(symbol[sequence[id].room].key)
+    append(writeText(output, used, ",\"step\":"))
+    decimal(1 << column[sequence[id].col].shift)
+    append(writeText(output, used, ",\"index\":"))
+    decimal(sequence[id].region)
+    put(125)
+}

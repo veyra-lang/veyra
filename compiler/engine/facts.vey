@@ -1,0 +1,73 @@
+// A post-loop interval must cover the incoming local and every write,
+// including both branches, skipped updates and paths ending in a jump.
+// Inner loops and parallel assignments discard the outer summary.
+// No proposed interval is available to the body's own scalar proofs.
+field rangeFact[8] { slot: int, low: int, high: int, valid: bool }
+state rangeFactDepth = 0
+state rangeFactCount = 0
+state rangeFactFlow = 0
+
+fn startRangeFacts() {
+    rangeFactDepth = loopDepth
+    rangeFactCount = 0
+    rangeFactFlow = optFlow - 1
+}
+
+fn hasRangeEntry(id: int) -> bool {
+    let k = id & 63
+    return rangeFactDepth == loopDepth && loopDepth > 0 && optCache[k].slot == id &&
+        optCache[k].epoch == optEpoch && optCache[k].flow == rangeFactFlow
+}
+
+// Vector planning may reuse an incoming interval for an external operand.
+// The final dependence check rejects any later assignment to the slot.
+fn rangeEntry(id: int) -> bool {
+    let k = id & 63
+    return hasRangeEntry(id) && proofSpan(optCache[k].low, optCache[k].high)
+}
+
+fn trackWrite(id: int, known: bool) {
+    if rangeFactDepth == 0 || rangeFactDepth != loopDepth {
+        return
+    }
+    for i in 0..rangeFactCount {
+        if rangeFact[i].slot == id {
+            if !known {
+                rangeFact[i].valid = false
+            } else {
+                rangeFact[i].low = min(rangeFact[i].low, proofLow)
+                rangeFact[i].high = max(rangeFact[i].high, proofHigh)
+            }
+            return
+        }
+    }
+    if !known || rangeFactCount == 8 || !hasRangeEntry(id) {
+        return
+    }
+    let i = rangeFactCount
+    rangeFact[i].slot = id
+    rangeFact[i].low = min(optCache[id & 63].low, proofLow)
+    rangeFact[i].high = max(optCache[id & 63].high, proofHigh)
+    rangeFact[i].valid = true
+    rangeFactCount += 1
+}
+
+fn finishRangeFacts() {
+    if rangeFactDepth != loopDepth {
+        return
+    }
+    rangeFactDepth = 0
+    // An unchanged slot still has its incoming stamp. Every assignment
+    // replaces the stamp or invalidates it, including an unknown write.
+    for i in 0..64 {
+        if optCache[i].epoch == optEpoch && optCache[i].flow == rangeFactFlow {
+            optCache[i].flow = optFlow
+        }
+    }
+    for i in 0..rangeFactCount {
+        if rangeFact[i].valid {
+            proofSpan(rangeFact[i].low, rangeFact[i].high)
+            cacheRange(rangeFact[i].slot)
+        }
+    }
+}

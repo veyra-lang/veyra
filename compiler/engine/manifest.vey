@@ -1,0 +1,387 @@
+// Optional WebAssembly custom section consumed by readManifest.
+// Names have already passed identifier validation. They cannot contain
+// quotes, escapes or other JSON punctuation.
+fn comma(i: int) {
+    if i != 0 {
+        put(44)
+    }
+}
+
+fn jsonName(t: int) {
+    put(34)
+    for j in tok[t].start..tok[t].end {
+        put(source[j])
+    }
+    put(34)
+}
+
+fn jsonType(ty: int) {
+    put(34)
+    if ty == VOID {
+        append(writeText(output, used, "void"))
+    }
+    else if ty == BYTE_FIELD {
+        append(writeText(output, used, "byte"))
+    }
+    else {
+        printedType(ty)
+    }
+    put(34)
+}
+
+fn jsonInt(value: int) {
+    if value == -2147483648 {
+        append(writeText(output, used, "-2147483648"))
+    }
+    else {
+        decimal(value)
+    }
+}
+
+// Convert an exact binary significand to decimal for an optional argument.
+// A denominator 2^n becomes 10^n by multiplying the numerator by 5^n.
+// Up to 768 decimal digits cover every finite binary64 value.
+buffer coefficient: int[132]
+
+fn scaleDigits(length: int, factor: int, extra: int) -> int {
+    var carry = extra
+    for i in 0..length {
+        let v = coefficient[i] * factor + carry
+        coefficient[i] = v % 1000000
+        carry = v / 1000000
+    }
+    if carry == 0 {
+        return length
+    }
+    coefficient[length] = carry
+    return length + 1
+}
+
+fn jsonDefault(ty: int, v: double) {
+    if ty == BOOL || ty == INT {
+        jsonInt(int(v))
+        return
+    }
+    if v != v {
+        append(writeText(output, used, "\"NaN\""))
+        return
+    }
+    if v - v != 0 {
+        if v < 0 {
+            append(writeText(output, used, "\"-Infinity\""))
+        }
+        else {
+            append(writeText(output, used, "\"Infinity\""))
+        }
+        return
+    }
+    if v == 0 && 1.0f64 / v < 0 {
+        append(writeText(output, used, "\"-0\""))
+        return
+    }
+    if v == double(int(v)) {
+        jsonInt(int(v))
+        return
+    }
+    if v < 0 {
+        put(45)
+    }
+    splitDouble(v)
+    let e = (highBits >>> 20) & 2047
+    let upper = (highBits & 0xfffff) | (e == 0 ? 0 : 0x100000)
+    let power = max(e, 1) - 1075
+    coefficient[0] = 0
+    var n = 1
+    for j in 0..53 {
+        let i = 52 - j
+        let b = i >= 32 ? upper >>> (i - 32) : lowBits >>> i
+        n = scaleDigits(n, 2, b & 1)
+    }
+    var remains = abs(power)
+    if power < 0 {
+        repeat remains / 4 {
+            n = scaleDigits(n, 625, 0)
+        }
+        remains %= 4
+        repeat remains {
+            n = scaleDigits(n, 5, 0)
+        }
+    } else {
+        repeat remains / 10 {
+            n = scaleDigits(n, 1024, 0)
+        }
+        n = scaleDigits(n, 1 << (remains % 10), 0)
+    }
+    let start = used
+    decimal(coefficient[n - 1])
+    var i = n - 1
+    while i > 0 {
+        i -= 1
+        var divisor = 100000
+        repeat 6 {
+            put(48 + (coefficient[i] / divisor) % 10)
+            divisor /= 10
+        }
+    }
+    var scale = min(power, 0)
+    while used > start + 1 && output[used - 1] == 48 {
+        used -= 1
+        scale += 1
+    }
+    if scale != 0 {
+        put(101)
+        decimal(scale)
+    }
+}
+
+fn describeFunction(i: int) {
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(routine[i].key)
+    append(writeText(output, used, ",\"result\":"))
+    jsonType(routine[i].result)
+    append(writeText(output, used, ",\"params\":["))
+    for j in 0..routine[i].arity {
+        let p = routine[i].first + j
+        comma(j)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(param[p].key)
+        append(writeText(output, used, ",\"type\":"))
+        jsonType(param[p].ty)
+        if param[p].optional {
+            append(writeText(output, used, ",\"default\":"))
+            jsonDefault(param[p].ty, param[p].value)
+        }
+        put(125)
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn describeArray(s: int, col: int) -> int {
+    let kind = symbol[s].kind
+    let isMask = kind == MASK
+    let size = isMask ? bitsIn(s) : column[col].count
+    let bytes = column[col].count << column[col].shift
+    let key = symbol[s].key
+    comma(col)
+    append(writeText(output, used, "{\"name\":"))
+    if kind == FIELD {
+        put(34)
+        for k in tok[key].start..tok[key].end {
+            put(source[k])
+        }
+        put(46)
+        let fieldName = column[col].key
+        for k in tok[fieldName].start..tok[fieldName].end {
+            put(source[k])
+        }
+        put(34)
+    } else {
+        jsonName(key)
+    }
+    append(writeText(output, used, ",\"ty\":"))
+    jsonType(isMask ? BOOL : column[col].ty)
+    if isMask {
+        append(writeText(output, used, ",\"kind\":\"mask\""))
+    }
+    else {
+        append(writeText(output, used, ",\"kind\":\"buffer\""))
+    }
+    if column[col].shift == 0 {
+        append(writeText(output, used, ",\"storage\":\"byte\""))
+    }
+    if kind == TENSOR {
+        append(writeText(output, used, ",\"shape\":["))
+        decimal(rowsOf(s))
+        if symbol[s].width > 0 {
+            put(44)
+            decimal(symbol[s].width)
+        }
+        put(93)
+    }
+    append(writeText(output, used, ",\"size\":"))
+    decimal(size)
+    append(writeText(output, used, ",\"offset\":"))
+    decimal(column[col].offset)
+    append(writeText(output, used, ",\"bytes\":"))
+    decimal(bytes)
+    if column[col].flex != 0 {
+        describeRegion(column[col].flex - 1)
+        put(125)
+        return 0
+    }
+    put(125)
+    return isMask ? ((size - 1) >>> 3) + 1 : bytes
+}
+
+fn describePacket(s: int) {
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(symbol[s].key)
+    append(writeText(output, used, ",\"id\":"))
+    decimal(symbol[s].home)
+    append(writeText(output, used, ",\"nbytes\":"))
+    decimal(column[symbol[s + 1].home].count)
+    append(writeText(output, used, ",\"fields\":["))
+    var offset = 6
+    let first = int(symbol[s].value)
+    let count = symbol[s].width - 4
+    for j in 0..count {
+        let key = first + j * 4
+        let t = tok[key + 2].start
+        let ty = tok[key + 2].end - t == 4 && textAt(source, t, "byte") ? BYTE_FIELD : symbol[s + 3 + j].ty
+        let size = ty == INT || ty == REAL ? 4 : 1
+        comma(j)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(key)
+        append(writeText(output, used, ",\"ty\":"))
+        jsonType(ty)
+        append(writeText(output, used, ",\"offset\":"))
+        decimal(offset)
+        append(writeText(output, used, ",\"size\":"))
+        decimal(size)
+        put(125)
+        offset += size
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn manifest() {
+    var mark = 0
+    if !inspectBuild {
+        put(0)
+        mark = reserve()
+        put(5)
+        append(writeText(output, used, "veyra"))
+    }
+    append(writeText(output, used, "{\"version\":\"0.2.0\",\"worlds\":["))
+    terrainLists()
+    describeBig()
+    describeSequences()
+    describeGrowth()
+    describeCurves()
+    describeViews()
+    if traceActive {
+        describeTrace()
+    }
+    else if faultSites > 0 {
+        describeFaults()
+    }
+    describeCompute()
+    describeFlows()
+    append(writeText(output, used, ",\"networks\":["))
+    var networks = 0
+    for s in 1..=symbols {
+        if symbol[s].kind == NETWORK {
+            comma(networks)
+            describeNetwork(s)
+            networks += 1
+        }
+    }
+    append(writeText(output, used, "],\"kernels\":["))
+    for i in 0..kernels {
+        comma(i)
+        describeKernel(i)
+    }
+    append(writeText(output, used, "],\"optimizations\":"))
+    describeOptimizations()
+    append(writeText(output, used, ",\"memory\":"))
+    let pages = (staticBytes + 65535) >>> 16
+    decimal(pages << 16)
+    append(writeText(output, used, ",\"arrays\":["))
+    var payload = 0
+    for s in 1..=symbols {
+        let kind = symbol[s].kind
+        if kind == BUFFER || kind == MASK || kind == FIELD || kind == TENSOR {
+            let from = symbol[s].home
+            let count = kind == FIELD ? symbol[s].width : 1
+            for col in from..from + count {
+                payload += describeArray(s, col)
+            }
+        }
+    }
+    append(writeText(output, used, "],\"globals\":["))
+    var globalsBytes = 4 * controlCount()
+    if traceGlobals() != 0 {
+        globalsBytes += traceActive ? 8 + 8 * TRACE_LOCALS : 4
+    }
+    for i in 0..states {
+        comma(i)
+        let s = globals[i]
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(symbol[s].key)
+        append(writeText(output, used, ",\"ty\":"))
+        jsonType(symbol[s].ty)
+        globalsBytes += symbol[s].ty == DOUBLE ? 8 : 4
+        put(125)
+    }
+    describeControls()
+    append(writeText(output, used, "],\"footprint\":{\"payload\":"))
+    decimal(payload)
+    append(writeText(output, used, ",\"alignment\":"))
+    decimal(staticBytes - payload)
+    append(writeText(output, used, ",\"pages\":"))
+    decimal(pages)
+    append(writeText(output, used, ",\"unused\":"))
+    decimal((pages << 16) - staticBytes)
+    append(writeText(output, used, ",\"globals\":"))
+    decimal(globalsBytes)
+    append(writeText(output, used, "},\"functions\":["))
+    var count = 0
+    for i in 0..functions {
+        if routine[i].exposed && routine[i].reserve == 0 && dispatchRole[i] >= 0 {
+            comma(count)
+            describeFunction(i)
+            count += 1
+        }
+    }
+    append(writeText(output, used, "],\"imports\":["))
+    describeImports()
+    append(writeText(output, used, "],\"packets\":["))
+    count = 0
+    for s in 1..=symbols {
+        if symbol[s].kind == PACKET {
+            comma(count)
+            describePacket(s)
+            count += 1
+        }
+    }
+    put(93)
+    count = 0
+    for i in 0..states {
+        let s = globals[i]
+        if symbol[s].kind != STREAM {
+            continue
+        }
+        if count == 0 {
+            append(writeText(output, used, ",\"streams\":["))
+        }
+        comma(count)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(symbol[s].key)
+        if symbol[s].width == 1 {
+            append(writeText(output, used, ",\"algorithm\":\"xorshift32\""))
+        }
+        else {
+            append(writeText(output, used, ",\"algorithm\":\"pcg32\""))
+        }
+        append(writeText(output, used, ",\"seed\":"))
+        jsonInt(int(symbol[s].value))
+        put(125)
+        count += 1
+    }
+    if count != 0 {
+        put(93)
+    }
+    if testBuild {
+        describeTrials()
+    }
+    else {
+        append(writeText(output, used, ",\"tests\":[]"))
+    }
+    if libraryBuild {
+        describeLibrary()
+    }
+    put(125)
+    if !inspectBuild {
+        patch(mark)
+    }
+}

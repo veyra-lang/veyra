@@ -1,0 +1,288 @@
+// A store to row i followed by a read of i-1 on the next iteration
+// can carry its exact value in a register. This loop remains scalar.
+// Keep every write, evaluate dependent rows in order and expose all locals.
+const MORE_FORWARD = 1 << 3
+state forwardCell = 0
+state forwardSecond = -1
+state forwardOther = 0
+state forwardNext = 0
+state forwardCurrent = -1
+state forwardPointer = false
+state forwardOffset = 0
+buffer forwardCache: int[49]
+
+fn forwardPosition(id: int) -> bool {
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    if tag == NUM || tag == V_INDEX {
+        return true
+    }
+    if tag == READ {
+        return vectorSlot(x) < 0
+    }
+    return (tag == 43 || tag == 45 || tag == 42) &&
+        forwardPosition(x) && forwardPosition(vTerm[id].y)
+}
+
+fn forwardPlan() -> bool {
+    if vExtent >= 0 || vFirst < 1 || vWrite < 0 || vBulk != 0 ||
+        vSteps == 0 || vSteps > 8 || vTerms > 48 || vCells != 0 ||
+        historyRead != 0 || vCorrected || vCorrecting || scoreGuards != 0 ||
+        vExtended != 0 {
+        return false
+    }
+    var write = -1
+    for i in 0..vSteps {
+        let id = vStep[i].dest
+        if id >= LOCAL_LIMIT || (id >= 0 && localType[id] != INT) ||
+            vStep[i].reduce != 0 || vStep[i].exchange {
+            return false
+        }
+        if id < 0 {
+            if write >= 0 && forwardSecond < 0 {
+                return false
+            }
+            write = i
+        } else if write >= 0 && vTerm[vStep[i].root].op != V_SLOT {
+            return false
+        }
+    }
+    var carry = false
+    var second = false
+    for i in 1..=vTerms {
+        let op = vTerm[i].op
+        let x = vTerm[i].x
+        if op == LOAD || op == V_AFFINE || op == V_REPEAT {
+            if column[x].ty != INT || (op == V_AFFINE && !forwardPosition(vTerm[i].y)) {
+                return false
+            }
+            if x == vWrite || x == forwardSecond {
+                if op != LOAD || (vTerm[i].y != -1 && vTerm[i].y != 0) {
+                    return false
+                }
+                if vTerm[i].y == -1 {
+                    carry = carry || x == vWrite
+                    second = second || x == forwardSecond
+                }
+            }
+        } else if op == V_SLOT {
+            if x >= vSteps || vStep[x].dest < 0 {
+                return false
+            }
+        } else if op == READ {
+            if vTerm[i].y != INT {
+                return false
+            }
+        } else if op != V_INDEX && op != NUM && op != CHOOSE &&
+            op != 47 && op != 37 && vectorOpcode(op) == 0 {
+            return false
+        }
+    }
+    return carry && write >= 0 && (forwardSecond < 0 || second)
+}
+
+fn constantTerm(id: int, n: int) -> bool {
+    var q = id
+    if vTerm[q].op == V_SLOT {
+        q = vStep[vTerm[q].x].root
+    }
+    return vTerm[q].op == NUM && vTerm[q].x == n
+}
+
+fn forwardPredicate(id: int) {
+    if compare(vTerm[id].op) {
+        forwardValue(vTerm[id].x)
+        forwardValue(vTerm[id].y)
+        wasmBinary(vTerm[id].op, INT)
+    } else {
+        forwardValue(id)
+    }
+}
+
+fn forwardValue(id: int) {
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    if forwardCache[id] >= 0 {
+        localGet(forwardCache[id])
+    } else if tag == NUM {
+        intLiteral(x)
+    } else if tag == V_INDEX {
+        localGet(vIndex)
+    } else if tag == READ {
+        localGet(x)
+    } else if tag == V_SLOT {
+        localGet(vStep[x].reg)
+    } else if tag == LOAD && x == forwardSecond && y == -1 {
+        localGet(forwardOther)
+    } else if tag == LOAD && x == vWrite && y == -1 {
+        localGet(forwardCell)
+    } else if tag == LOAD && x == vWrite && y == 0 && forwardCurrent >= 0 {
+        localGet(forwardCurrent)
+    } else if tag == LOAD {
+        if forwardPointer {
+            localGet(vIndex)
+            put(0x28)
+            put(2)
+            unsigned(column[x].offset + 4 * (forwardOffset + 1 + y))
+        } else {
+            vectorPointer(x, y)
+            wasmAccess(x, false)
+        }
+    } else if tag == V_REPEAT {
+        intLiteral(y << column[x].shift)
+        wasmAccess(x, false)
+    } else if tag == V_AFFINE {
+        vectorPosition(y)
+        wasmAddress(x, true)
+        wasmAccess(x, false)
+    } else if tag == CHOOSE {
+        let no = vTerm[id].z
+        if compare(vTerm[x].op) && constantTerm(y, 1) && constantTerm(no, 0) {
+            forwardPredicate(x)
+        } else {
+            forwardValue(y)
+            forwardValue(no)
+            forwardPredicate(x)
+            put(0x1b)
+        }
+    } else {
+        forwardValue(x)
+        if tag == 47 || tag == 37 {
+            intLiteral(y)
+        } else {
+            forwardValue(y)
+        }
+        binary(tag == LAND ? 38 : tag == LOR ? 124 : tag, INT, 0, 0)
+        if compare(tag) {
+            // Boolean literals in the vector plan use all-one masks.
+            intLiteral(-1)
+            put(0x6c)
+        }
+    }
+}
+
+// A stride-zero load from a different column cannot change during
+// these iterations. The same holds for a quotient of that value.
+fn prepareForward() {
+    forwardCurrent = -1
+    forwardPointer = vEnd <= 536870911
+    for i in 1..=vTerms {
+        forwardCache[i] = -1
+        let tag = vTerm[i].op
+        if tag == V_INDEX || (tag == LOAD &&
+                (vTerm[i].y < -1 || column[vTerm[i].x].shift != 2)) {
+            forwardPointer = false
+        }
+    }
+    for i in 1..=vTerms {
+        let tag = vTerm[i].op
+        if tag == V_REPEAT || (tag == V_AFFINE && vTerm[i].z == 0) ||
+            ((tag == 37 || tag == 47) && forwardCache[vTerm[i].x] >= 0) {
+            let item = allocate(INT)
+            forwardValue(i)
+            localSet(item)
+            forwardCache[i] = item
+        }
+    }
+    for i in 0..vSteps {
+        if vStep[i].dest >= 0 {
+            vStep[i].reg = allocate(INT)
+        }
+    }
+}
+
+fn forwardRow() {
+    forwardCurrent = -1
+    for i in 0..vSteps {
+        let id = vStep[i].dest
+        let value = vStep[i].root
+        let col = i == 1 && forwardSecond >= 0 ? forwardSecond : vWrite
+        if id < 0 {
+            if forwardPointer {
+                localGet(vIndex)
+            } else {
+                vectorPointer(col, 0)
+            }
+        }
+        forwardValue(value)
+        put(0x22)
+        if id < 0 {
+            if forwardSecond >= 0 {
+                // Keep the first column's previous row until the second
+                // expression finishes. Its current row is already visible.
+                unsigned(i == 0 ? forwardNext : forwardOther)
+                if i == 0 {
+                    forwardCurrent = forwardNext
+                }
+            } else {
+                unsigned(forwardCell)
+            }
+            if forwardPointer {
+                put(0x36)
+                put(2)
+                unsigned(column[col].offset + 4 * (forwardOffset + 1))
+            } else {
+                wasmAccess(col, true)
+            }
+        } else {
+            let reg = vStep[i].reg
+            unsigned(reg)
+            localSet(id)
+            if vTerm[value].op == LOAD && vTerm[value].x == vWrite && vTerm[value].y == 0 {
+                forwardCurrent = reg
+            }
+        }
+    }
+    if forwardSecond >= 0 {
+        localGet(forwardNext)
+        localSet(forwardCell)
+    }
+}
+
+fn forwardCode(start: int) {
+    used = start
+    vBlock = 0
+    forwardCell = allocate(INT)
+    if forwardSecond >= 0 {
+        forwardNext = allocate(INT)
+        forwardOther = allocate(INT)
+        vectorPointer(forwardSecond, -1)
+        wasmAccess(forwardSecond, false)
+        localSet(forwardOther)
+    }
+    prepareForward()
+    var copies = 1
+    if forwardPointer {
+        intLiteral((vFirst - 1) * 4)
+        put(0x22)
+        unsigned(vIndex)
+        if vEnd - vFirst >= 64 && (vEnd - vFirst) % 4 == 0 && vTerms <= 28 {
+            copies = 4
+        }
+    } else {
+        vectorPointer(vWrite, -1)
+    }
+    wasmAccess(vWrite, false)
+    localSet(forwardCell)
+    put(3)
+    put(0x40)
+    for j in 0..copies {
+        forwardOffset = j
+        forwardRow()
+    }
+    localGet(vIndex)
+    intLiteral(forwardPointer ? copies * 4 : 1)
+    put(0x6a)
+    put(0x22)
+    unsigned(vIndex)
+    intLiteral(forwardPointer ? (vEnd - 1) * 4 : vEnd)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    recordExtendedOptimization(MORE_FORWARD)
+    if copies > 1 {
+        recordOptimization(OPT_SHORT)
+    }
+}

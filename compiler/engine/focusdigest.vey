@@ -1,0 +1,192 @@
+// File receipt for stale-edit detection. Standard SHA-256 with a domain,
+// an explicit target, length-delimited file identities and the source bytes.
+// It identifies one revision. It does not authenticate a user or a program.
+buffer afLabels: byte[65536]
+
+state afLabelBytes = 0
+
+pub fn agentFile(n: int, bytes: int) -> int {
+    guard n > 0 && n <= 1024 && bytes >= 0 && bytes <= SOURCE_LIMIT &&
+        afLabelBytes + n + 5 <= afLabels.len else {
+        return -AF_ARGUMENT
+    }
+    for i in 0..n {
+        if source[i] == 0 {
+            return -AF_ARGUMENT
+        }
+        afLabels[afLabelBytes + i] = source[i]
+    }
+    afLabels[afLabelBytes + n] = 0
+    for i in 0..4 {
+        afLabels[afLabelBytes + n + 1 + i] = (bytes >>> (8 * i)) & 255
+    }
+    afLabelBytes += n + 5
+    return 0
+}
+
+buffer afDigest: int[8]
+buffer afBlock: int[64]
+buffer afK: int[64]
+
+state afConsumed = 0
+
+fn afRotate(x: int, k: int) -> int = (x >>> k) | (x << (32 - k))
+
+fn afCompress() {
+    for i in 16..64 {
+        let x = afBlock[i - 15]
+        let y = afBlock[i - 2]
+        let a = afRotate(x, 7) ^ afRotate(x, 18) ^ (x >>> 3)
+        let b = afRotate(y, 17) ^ afRotate(y, 19) ^ (y >>> 10)
+        afBlock[i] = afBlock[i - 16] + a + afBlock[i - 7] + b
+    }
+    var a = afDigest[0]
+    var b = afDigest[1]
+    var c = afDigest[2]
+    var d = afDigest[3]
+    var e = afDigest[4]
+    var f = afDigest[5]
+    var g = afDigest[6]
+    var h = afDigest[7]
+    for i in 0..64 {
+        let s1 = afRotate(e, 6) ^ afRotate(e, 11) ^ afRotate(e, 25)
+        let s0 = afRotate(a, 2) ^ afRotate(a, 13) ^ afRotate(a, 22)
+        let choice = (e & f) ^ (~e & g)
+        let majority = (a & b) ^ (a & c) ^ (b & c)
+        let x = h + s1 + choice + afK[i] + afBlock[i]
+        h = g
+        g = f
+        f = e
+        e = d + x
+        d = c
+        c = b
+        b = a
+        a = x + s0 + majority
+    }
+    afDigest[0] += a
+    afDigest[1] += b
+    afDigest[2] += c
+    afDigest[3] += d
+    afDigest[4] += e
+    afDigest[5] += f
+    afDigest[6] += g
+    afDigest[7] += h
+}
+
+fn afFeed(b: int) {
+    let i = (afConsumed & 63) >>> 2
+    afBlock[i] = (afBlock[i] << 8) | b
+    afConsumed += 1
+    if (afConsumed & 63) == 0 {
+        afCompress()
+    }
+}
+
+pub fn agentHash(n: int) -> int {
+    guard n >= 0 && n <= SOURCE_LIMIT else {
+        return -AF_ARGUMENT
+    }
+    afConsumed = 0
+    afDigest[0] = 0x6a09e667
+    afDigest[1] = 0xbb67ae85
+    afDigest[2] = 0x3c6ef372
+    afDigest[3] = 0xa54ff53a
+    afDigest[4] = 0x510e527f
+    afDigest[5] = 0x9b05688c
+    afDigest[6] = 0x1f83d9ab
+    afDigest[7] = 0x5be0cd19
+    afK[0] = 0x428a2f98
+    afK[1] = 0x71374491
+    afK[2] = 0xb5c0fbcf
+    afK[3] = 0xe9b5dba5
+    afK[4] = 0x3956c25b
+    afK[5] = 0x59f111f1
+    afK[6] = 0x923f82a4
+    afK[7] = 0xab1c5ed5
+    afK[8] = 0xd807aa98
+    afK[9] = 0x12835b01
+    afK[10] = 0x243185be
+    afK[11] = 0x550c7dc3
+    afK[12] = 0x72be5d74
+    afK[13] = 0x80deb1fe
+    afK[14] = 0x9bdc06a7
+    afK[15] = 0xc19bf174
+    afK[16] = 0xe49b69c1
+    afK[17] = 0xefbe4786
+    afK[18] = 0x0fc19dc6
+    afK[19] = 0x240ca1cc
+    afK[20] = 0x2de92c6f
+    afK[21] = 0x4a7484aa
+    afK[22] = 0x5cb0a9dc
+    afK[23] = 0x76f988da
+    afK[24] = 0x983e5152
+    afK[25] = 0xa831c66d
+    afK[26] = 0xb00327c8
+    afK[27] = 0xbf597fc7
+    afK[28] = 0xc6e00bf3
+    afK[29] = 0xd5a79147
+    afK[30] = 0x06ca6351
+    afK[31] = 0x14292967
+    afK[32] = 0x27b70a85
+    afK[33] = 0x2e1b2138
+    afK[34] = 0x4d2c6dfc
+    afK[35] = 0x53380d13
+    afK[36] = 0x650a7354
+    afK[37] = 0x766a0abb
+    afK[38] = 0x81c2c92e
+    afK[39] = 0x92722c85
+    afK[40] = 0xa2bfe8a1
+    afK[41] = 0xa81a664b
+    afK[42] = 0xc24b8b70
+    afK[43] = 0xc76c51a3
+    afK[44] = 0xd192e819
+    afK[45] = 0xd6990624
+    afK[46] = 0xf40e3585
+    afK[47] = 0x106aa070
+    afK[48] = 0x19a4c116
+    afK[49] = 0x1e376c08
+    afK[50] = 0x2748774c
+    afK[51] = 0x34b0bcb5
+    afK[52] = 0x391c0cb3
+    afK[53] = 0x4ed8aa4a
+    afK[54] = 0x5b9cca4f
+    afK[55] = 0x682e6ff3
+    afK[56] = 0x748f82ee
+    afK[57] = 0x78a5636f
+    afK[58] = 0x84c87814
+    afK[59] = 0x8cc70208
+    afK[60] = 0x90befffa
+    afK[61] = 0xa4506ceb
+    afK[62] = 0xbef9a3f7
+    afK[63] = 0xc67178f2
+    let size = writeText(output, 0, "veyra.focus.1")
+    for i in 0..size {
+        afFeed(output[i])
+    }
+    afFeed(0)
+    for i in 0..afSizes[1] {
+        afFeed(afTarget[i])
+    }
+    afFeed(0)
+    for i in 0..afLabelBytes {
+        afFeed(afLabels[i])
+    }
+    afFeed(0)
+    for i in 0..n {
+        afFeed(source[i])
+    }
+    // The full envelope is bounded below 2^32 bits.
+    let bits = afConsumed * 8
+    afFeed(128)
+    while (afConsumed & 63) != 60 {
+        afFeed(0)
+    }
+    for i in 0..4 {
+        afFeed((bits >>> (24 - 8 * i)) & 255)
+    }
+    for i in 0..64 {
+        let nibble = (afDigest[i / 8] >>> (28 - 4 * (i % 8))) & 15
+        output[i] = nibble + (nibble < 10 ? 48 : 87)
+    }
+    return 64
+}

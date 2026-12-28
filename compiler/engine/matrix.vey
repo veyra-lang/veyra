@@ -1,0 +1,83 @@
+// Every worker in an 8 by 8 tile reaches both barriers, including
+// the partial tiles. A workgroup never reads another group's output.
+// Placeholder letters refer to fixed offsets or statically checked sizes.
+fn matrixText(op: int, n: int, k: int, affineOp: bool, length: int) {
+    var p = 0
+    while p < length {
+        let c = patternText[p]
+        p += 1
+        if c != 36 {
+            put(c)
+            continue
+        }
+        let code = patternText[p]
+        p += 1
+        if code == 109 {
+            decimal(shaderRows)
+        } else if code == 107 {
+            decimal(k)
+        } else if code == 110 {
+            decimal(n)
+        } else if code == 116 {
+            decimal(k & -4)
+        } else {
+            var s = operation[op].a
+            if code == 98 {
+                s = operation[op].b
+            } else if code == 99 {
+                s = operation[op].c
+            } else if code == 100 {
+                s = affineOp ? operation[op].d : operation[op].c
+            }
+            decimal(column[symbol[s].home].offset >>> 2)
+        }
+    }
+}
+
+fn matrixShader(op: int) {
+    let affineOp = operation[op].tag == AFFINE
+    let k = symbol[operation[op].a].width
+    let n = symbol[affineOp ? operation[op].d : operation[op].c].width
+    append(writeText(output, used, "var<workgroup> tileA: array<f32, 64>;\\nvar<workgroup> tileB: array<f32, 64>;\\n"))
+    append(writeText(output, used, "@compute @workgroup_size(8,8)\\n"))
+    append(writeText(output, used, "fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {\\n"))
+    append(writeText(output, used, "  let row=gid.y;\\n  let col=gid.x;\\n  let i=lid.y*8u + lid.x;\\n"))
+    if affineOp {
+        append(writeText(output, used, "  var partial=vec4<f32>(0.0f);\\n"))
+    }
+    else {
+        append(writeText(output, used, "  var acc=0.0f;\\n"))
+    }
+    matrixText(op, n, k, affineOp, writeText(patternText, 0, "  for(var k=0u; k<$ku; k+=8u) {\\n    tileA[i]=0.0f;\\n    tileB[i]=0.0f;\\n"))
+    matrixText(op, n, k, affineOp, writeText(patternText, 0, "    if(row<$mu && k+lid.x<$ku) {\\n      tileA[i]=data[$au + row * $ku + k + lid.x];\\n    }\\n"))
+    matrixText(op, n, k, affineOp, writeText(patternText, 0, "    if(col<$nu && k+lid.y<$ku) {\\n"))
+    if affineOp {
+        matrixText(op, n, k, affineOp, writeText(patternText, 0, "      tileB[i]=data[$bu + col * $ku + k + lid.y];\\n"))
+    }
+    else {
+        matrixText(op, n, k, affineOp, writeText(patternText, 0, "      tileB[i]=data[$bu + (k + lid.y) * $nu + col];\\n"))
+    }
+    append(writeText(output, used, "    }\\n    workgroupBarrier();\\n    for(var t=0u; t<8u; t+=1u) {\\n"))
+    if affineOp {
+        matrixText(op, n, k, affineOp, writeText(patternText, 0, "      if(k+t<$tu) {\\n        partial[t%4u] += tileA[lid.y*8u+t] * tileB[t*8u+lid.x];\\n      }\\n"))
+    }
+    else {
+        append(writeText(output, used, "      acc += tileA[lid.y*8u+t] * tileB[t*8u+lid.x];\\n"))
+    }
+    append(writeText(output, used, "    }\\n    workgroupBarrier();\\n  }\\n"))
+    if affineOp {
+        // Match dot's four independent accumulation lanes, add the two
+        // pairs, then consume the last zero to three terms in source order.
+        append(writeText(output, used, "  tileA[i]=partial.x+partial.y;\\n  tileB[i]=partial.z+partial.w;\\n  workgroupBarrier();\\n"))
+    }
+    matrixText(op, n, k, affineOp, writeText(patternText, 0, "  if(row<$mu && col<$nu) {\\n"))
+    if affineOp {
+        matrixText(op, n, k, affineOp, writeText(patternText, 0, "    var acc=tileA[i]+tileB[i];\\n    for(var j=$tu; j<$ku; j+=1u) {\\n"))
+        matrixText(op, n, k, affineOp, writeText(patternText, 0, "      acc += data[$au + row * $ku + j] * data[$bu + col * $ku + j];\\n    }\\n"))
+    }
+    matrixText(op, n, k, affineOp, writeText(patternText, 0, "    data[$du + row * $nu + col] = acc"))
+    if affineOp {
+        matrixText(op, n, k, affineOp, writeText(patternText, 0, " + data[$cu + col]"))
+    }
+    append(writeText(output, used, ";\\n  }\\n}"))
+}

@@ -1,0 +1,399 @@
+// The compiler reports a stable low-level status through compile(). A
+// language client can also read a source diagnostic, its UTF-16 span and
+// an optional suggestion. Only the first error survives stack unwinding.
+const NAME_MISSING = 2102
+const NAME_SHADOW = 1
+const CALL_REQUIRED = 2
+const BYTE_REQUIRED = 3
+const WORLD_REQUIRED = 4
+const NOT_WRITABLE = 5
+const RETURN_REQUIRED = 6
+const SAMPLE_EXIT = 7
+const LOOP_REQUIRED = 8
+const GUARD_EXIT = 9
+const MATCH_DEFAULT = 10
+const MASK_LENGTH = 11
+const INDEX_RANGE = 12
+const SEQUENCE_CAPACITY = 13
+const SEQUENCE_MEMORY = 14
+const CURVE_KEYS = 15
+const MODULE_KEYS = 16
+const INTEGER_RANGE = 17
+const BOOLEAN_OPERAND = 18
+const TYPE_MISMATCH = 19
+const OPEN_BODY = 20
+const BOOLEAN_REQUIRED = 21
+const INTEGER_REQUIRED = 22
+const CANNOT_CHANGE = 23
+const PARAM_MISSING = 24
+const CURVE_ORDER = 25
+const CURVE_START = 26
+const CURVE_COUNT = 27
+const MISSING_ARGUMENT = 28
+const TOO_MANY_ARGS = 29
+const DUPLICATE_ARGUMENT = 30
+
+state issueToken = 0
+state issueReason = 0
+state issueExpected = 0
+state issueActual = 0
+state issueSuggestion = 0
+
+fn resetIssue() {
+    issueToken = 0
+    issueReason = 0
+    issueExpected = 0
+    issueActual = 0
+    issueSuggestion = 0
+}
+
+fn explainAt(code: int, t: int, reason: int, expected: int =
+        0, actual: int = 0) -> int {
+    if failure == 0 {
+        issueReason = reason
+        issueExpected = expected
+        issueActual = actual
+    }
+    return failAt(code, t)
+}
+
+pub fn errorCode() -> int = issueReason == NAME_MISSING ? NAME_MISSING : failure
+
+// The byte offset is never rounded. Width counts editor code units, even
+// for a supplementary character at the start of an invalid token.
+pub fn errorWidth() -> int {
+    if failure == 0 || location < 0 || location >= originalSize {
+        return 1
+    }
+    let end = issueToken == 0 ? location + 1 : min(originalSize, tok[issueToken].end)
+    var width = 0
+    for i in location..end {
+        let c = source[i]
+        if c == 10 || c == 13 {
+            break
+        }
+        if (c & 192) != 128 {
+            width += c >= 240 && c <= 244 ? 2 : 1
+        }
+    }
+    return max(1, width)
+}
+
+// Compare Unicode scalar values rather than bytes. A transposition costs
+// one edit. Bound both the number of characters and the search effort so
+// a spelling mistake cannot trigger an unbounded editor operation.
+const SPELL_LIMIT = 48
+
+buffer spelling: int[SPELL_LIMIT]
+buffer candidate: int[SPELL_LIMIT]
+buffer edits: int[3 * (SPELL_LIMIT + 1)]
+buffer builtinNames: byte[384]
+
+fn readSpelling(t: int, original: bool) -> int {
+    var p = tok[t].start
+    let stop = tok[t].end
+    var n = 0
+    while p < stop {
+        if n == SPELL_LIMIT {
+            return 0
+        }
+        let c = sourceScalar(p)
+        if original {
+            spelling[n] = c
+        }
+        else {
+            candidate[n] = c
+        }
+        n += 1
+        p += scalarWidth(c)
+    }
+    return n
+}
+
+fn spellingDistance(n: int, m: int, best: int) -> int {
+    if m == 0 || abs(n - m) >= best {
+        return best
+    }
+    let step = SPELL_LIMIT + 1
+    for j in 0..=m {
+        edits[j] = j
+    }
+    for i in 1..=n {
+        let row = i % 3 * step
+        let prev = (i - 1) % 3 * step
+        let older = (i + 1) % 3 * step
+        edits[row] = i
+        var low = i
+        for j in 1..=m {
+            let swap = int(spelling[i - 1] != candidate[j - 1])
+            var cost = min(edits[prev + j], edits[row + j - 1]) + 1
+            cost = min(cost, edits[prev + j - 1] + swap)
+            if i > 1 && j > 1 && spelling[i - 1] == candidate[j - 2] &&
+                spelling[i - 2] == candidate[j - 1] {
+                cost = min(cost, edits[older + j - 2] + 1)
+            }
+            edits[row + j] = cost
+            low = min(low, cost)
+        }
+        if low >= best {
+            return best
+        }
+    }
+    return edits[n % 3 * step + m]
+}
+
+// A positive suggestion is a token from the user's source. Negative
+// values identify an intrinsic in the ASCII table below. Compiler-generated
+// helpers are never visible in suggestions.
+fn nearestName(t: int, callable: bool, routineId: int = -1) -> int {
+    let n = readSpelling(t, true)
+    if n < 2 {
+        return 0
+    }
+    var best = n < 5 ? 2 : 3
+    var found = 0
+    var tried = 0
+    let count = routineId < 0 ? symbols : routine[routineId].arity
+    for j in 0..count {
+        let s = count - j
+        var key = 0
+        if routineId >= 0 {
+            key = param[routine[routineId].first + j].key
+        } else {
+            if callable != (symbol[s].kind == FN) {
+                continue
+            }
+            key = symbol[s].key
+        }
+        if key == 0 || tok[key].start >= originalSize || tok[key].kind != WORD {
+            continue
+        }
+        let distance = spellingDistance(n, readSpelling(key, false), best)
+        if distance < best && (routineId >= 0 || lookup(key) == s) {
+            found = key
+            best = distance
+            if best == 1 {
+                return found
+            }
+        }
+        tried += 1
+        if tried >= 1024 {
+            break
+        }
+    }
+    if routineId >= 0 {
+        return found
+    }
+    let size = callable ? writeText(builtinNames, 0, "int real double bool abs min max clamp sqr clz ctz popcnt floatBits fromBits sqrt floor ceil trunc round utf8len byteAt textAt writeText mix sat smooth fract sin cos tan tanh asin acos atan atan2 pow exp log log2 log10 dot dotI8 count matmul affine softmax normalize cosine attention causal argmax ") :
+    writeText(builtinNames, 0, "pi tau ")
+    var p = 0
+    while p < size {
+        let start = p
+        while p < size && builtinNames[p] != 32 {
+            candidate[p - start] = builtinNames[p]
+            p += 1
+        }
+        let distance = spellingDistance(n, p - start, best)
+        if distance < best {
+            found = -start - 1
+            best = distance
+            if best == 1 {
+                break
+            }
+        }
+        p += 1
+    }
+    return found
+}
+
+fn missingName(t: int, callable: bool, routineId: int = -1) -> int {
+    if failure == 0 && t > 0 && t <= sourceTokens && tok[t].kind == WORD {
+        issueSuggestion = nearestName(t, callable, routineId)
+        if routineId >= 0 {
+            return explainAt(ARITY, t, PARAM_MISSING)
+        }
+        return explainAt(UNKNOWN, t, NAME_MISSING)
+    }
+    return failAt(UNKNOWN, t)
+}
+
+fn issueName(t: int) {
+    if t == 0 || tok[t].end > originalSize || tok[t].kind != WORD {
+        return
+    }
+    let start = tok[t].start
+    let stop = tok[t].end
+    for i in start..stop {
+        if i >= start + 192 && (source[i] & 192) != 128 {
+            append(writeText(output, used, "..."))
+            return
+        }
+        put(source[i])
+    }
+}
+
+fn describeSuggestion() {
+    if issueSuggestion == 0 {
+        return
+    }
+    append(writeText(output, used, "Did you mean "))
+    if issueSuggestion > 0 {
+        issueName(issueSuggestion)
+    } else {
+        var i = -issueSuggestion - 1
+        while i < builtinNames.len && builtinNames[i] != 32 {
+            put(builtinNames[i])
+            i += 1
+        }
+    }
+    put(63)
+}
+
+fn describeIssue() {
+    if issueReason == NAME_MISSING || issueReason == PARAM_MISSING {
+        if issueReason == NAME_MISSING {
+            append(writeText(output, used, "Unknown name "))
+        }
+        else {
+            append(writeText(output, used, "Unknown parameter "))
+        }
+        issueName(issueToken)
+        put(46)
+    }
+    else if issueReason == NAME_SHADOW {
+        append(writeText(output, used, "This name shadows a declaration used by generated code. Choose another name."))
+    }
+    else if issueReason == CALL_REQUIRED {
+        append(writeText(output, used, "This value is not a function."))
+    }
+    else if issueReason == BYTE_REQUIRED {
+        append(writeText(output, used, "Pass a byte buffer as the first argument."))
+    }
+    else if issueReason == WORLD_REQUIRED {
+        append(writeText(output, used, "Use a world name, a volume or a collection after in."))
+    }
+    else if issueReason == NOT_WRITABLE {
+        append(writeText(output, used, "An assignment needs a mutable variable, a field or an indexed element."))
+    }
+    else if issueReason == CANNOT_CHANGE {
+        append(writeText(output, used, "Cannot change a read-only value. Declare a mutable variable with var."))
+    }
+    else if issueReason == RETURN_REQUIRED {
+        append(writeText(output, used, "Return a value on every path through this function."))
+    }
+    else if issueReason == SAMPLE_EXIT {
+        append(writeText(output, used, "Use continue to skip this sample and keep testing the remaining cases."))
+    }
+    else if issueReason == LOOP_REQUIRED {
+        append(writeText(output, used, "Use break or continue inside a loop."))
+    }
+    else if issueReason == GUARD_EXIT {
+        append(writeText(output, used, "The else block of a guard must leave the function or the loop."))
+    }
+    else if issueReason == MATCH_DEFAULT {
+        append(writeText(output, used, "End match with a default arm (_ => value) after at least one case."))
+    }
+    else if issueReason == MASK_LENGTH {
+        append(writeText(output, used, "Use masks of equal length."))
+    }
+    else if issueReason == INDEX_RANGE {
+        append(writeText(output, used, "Constant index is out of bounds. Use an index from 0 to "))
+        decimal(issueExpected - 1)
+        put(46)
+    }
+    else if issueReason == SEQUENCE_CAPACITY {
+        append(writeText(output, used, "Choose a collection capacity from 1 to 16777216."))
+    }
+    else if failure == MEMORY_LIMIT {
+        if issueReason == SEQUENCE_MEMORY {
+            append(writeText(output, used, "Collection exceeds the "))
+        }
+        else {
+            append(writeText(output, used, "Declared storage exceeds the "))
+        }
+        decimal(memoryLimit)
+        append(writeText(output, used, " byte limit."))
+    }
+    else if issueReason == CURVE_KEYS {
+        append(writeText(output, used, "A curve supports at most 256 keys."))
+    }
+    else if issueReason == MODULE_KEYS {
+        append(writeText(output, used, "A module supports at most 4096 curve keys."))
+    }
+    else if issueReason == CURVE_START {
+        append(writeText(output, used, "Start a curve at time zero with no easing on the first key."))
+    }
+    else if issueReason == CURVE_ORDER {
+        append(writeText(output, used, "Curve key times must increase after conversion to real."))
+    }
+    else if issueReason == CURVE_COUNT {
+        append(writeText(output, used, "A curve needs at least two keys."))
+    }
+    else if issueReason == INTEGER_RANGE {
+        append(writeText(output, used, "Number outside the int range of -2147483648 to 2147483647."))
+    }
+    else if issueReason == BOOLEAN_OPERAND {
+        append(writeText(output, used, "This operator cannot be applied to a bool value."))
+    }
+    else if issueReason == BOOLEAN_REQUIRED {
+        append(writeText(output, used, "This operator requires bool operands."))
+    }
+    else if issueReason == INTEGER_REQUIRED {
+        append(writeText(output, used, "This operator requires int operands."))
+    }
+    else if issueReason == TYPE_MISMATCH {
+        if issueActual == VOID {
+            append(writeText(output, used, "This function returns no value."))
+            return
+        }
+        append(writeText(output, used, "Expected "))
+        printedType(issueExpected)
+        append(writeText(output, used, ", got "))
+        printedType(issueActual)
+        put(46)
+    }
+    else if issueReason == MISSING_ARGUMENT {
+        append(writeText(output, used, "Missing a required parameter"))
+        if tok[issueExpected].start < originalSize {
+            put(32)
+            issueName(issueExpected)
+        }
+        put(46)
+    }
+    else if issueReason == TOO_MANY_ARGS {
+        append(writeText(output, used, "Too many arguments. Expected at most "))
+        decimal(issueExpected)
+        append(writeText(output, used, ", got "))
+        decimal(issueActual)
+        put(46)
+    }
+    else if issueReason == DUPLICATE_ARGUMENT {
+        append(writeText(output, used, "This parameter already has an argument."))
+    }
+    else if failure == UNKNOWN && issueToken != 0 && tok[issueToken].kind == WORD {
+        append(writeText(output, used, "Unknown name or member "))
+        issueName(issueToken)
+        put(46)
+    }
+    else if issueReason == OPEN_BODY {
+        append(writeText(output, used, "Unclosed function or test body. Add a closing brace."))
+    }
+}
+
+// Read after a failed compilation. Part zero is a more specific message
+// when available, part one is an optional hint. A zero result asks the
+// host to retain the standard message for its low-level status.
+pub fn errorText(part: int) -> int {
+    if failure == 0 || part < 0 || part > 1 {
+        return 0
+    }
+    used = 0
+    outputRoom = OUTPUT_LIMIT
+    if part == 0 {
+        describeIssue()
+    }
+    else {
+        describeSuggestion()
+    }
+    return used
+}

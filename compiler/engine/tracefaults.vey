@@ -1,0 +1,353 @@
+// Stop on the condition already tested by the program. No operand is
+// evaluated twice, including expressions which mutate globals or memory.
+fn traceBuffer(col: int, axis: int) {
+    append(writeText(output, used, ",\"buffer\":\""))
+    if col < 0 {
+        append(writeText(output, used, "slice"))
+    }
+    else {
+        if shaderOwner[col] != 0 {
+            printName(shaderOwner[col])
+            put(46)
+        }
+        printName(column[col].key)
+    }
+    if axis > 0 {
+        append(writeText(output, used, " axis "))
+        decimal(axis - 1)
+    }
+    put(34)
+}
+
+fn traceBounds(t: int, col: int, index: int, length: int, axis: int = 0) {
+    let spot = t > 0 ? t : traceSpot
+    let id = traceSite(spot, 3001, col, axis)
+    traceValues(traceVisible)
+    intLiteral(id)
+    traceNumber(index, INT)
+    wasmLiteral(DOUBLE, double(length))
+    debugHook(2)
+}
+
+// Both operands are already on the stack. Leave them there for the
+// original signed instruction after the exceptional case is ruled out.
+fn traceDivision(t: int, op: int) {
+    let lhs = allocate(INT)
+    let rhs = allocate(INT)
+    localSet(rhs)
+    localSet(lhs)
+    localGet(lhs)
+    localGet(rhs)
+    localGet(rhs)
+    put(0x45)
+    if op == 47 {
+        localGet(lhs)
+        intLiteral(-2147483648)
+        put(0x46)
+        localGet(rhs)
+        intLiteral(-1)
+        put(0x46)
+        put(0x71)
+        put(0x72)
+    }
+    put(4)
+    put(0x40)
+    traceTrap(traceSite(t, 3002, 0, op), lhs, rhs)
+    put(0)
+    put(0x0b)
+}
+
+fn traceAssert(t: int) {
+    nodes = 0
+    let q = expression(0)
+    checkValue(q, BOOL)
+    if failure != 0 {
+        return
+    }
+    let tag = tree[q].tag
+    var a = -1
+    var b = -1
+    var ty = INT
+    var op = 0
+    if compare(tag) {
+        op = tag
+        ty = tree[tree[q].x].ty
+        a = allocate(ty)
+        b = allocate(ty)
+        emit(tree[q].x)
+        put(0x22)
+        unsigned(a)
+        emit(tree[q].y)
+        put(0x22)
+        unsigned(b)
+        wasmBinary(tag, ty)
+    } else {
+        emit(q)
+    }
+    put(0x45)
+    put(4)
+    put(0x40)
+    if traceGenerated && traceGlobals() > 0 {
+        traceHelperFault(a, b, ty)
+    }
+    traceTrap(traceSite(t, 3003, 0, op, ty), a, b, ty)
+    put(0)
+    put(0x0b)
+}
+
+fn traceDetails(site: int, caller: int) {
+    append(writeText(output, used, ",\"file\":"))
+    traceFileName(traceSource)
+    append(writeText(output, used, ",\"line\":"))
+    decimal(siteLine)
+    append(writeText(output, used, ",\"column\":"))
+    decimal(siteColumn)
+    append(writeText(output, used, ",\"site\":"))
+    decimal(traceActive ? traceSites : site)
+    if !traceActive {
+        append(writeText(output, used, ",\"fn\":"))
+        jsonName(routine[caller].key)
+    }
+    put(125)
+}
+
+fn traceStream(s: int, op: int, site: int = 0, caller: int = 0) {
+    if traceActive {
+        traceComparison(62, INT)
+        append(writeText(output, used, ",\"random\":"))
+    }
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(symbol[s].key)
+    if op == ROLL {
+        append(writeText(output, used, ",\"operation\":\"roll\""))
+    }
+    else {
+        append(writeText(output, used, ",\"operation\":\"int\""))
+    }
+    traceDetails(site, caller)
+}
+
+fn traceDecimal(id: int, op: int, site: int = 0, caller: int = 0) {
+    if traceActive {
+        append(writeText(output, used, ",\"big\":"))
+    }
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(wide[id].key)
+    append(writeText(output, used, ",\"precision\":"))
+    decimal(wide[id].precision)
+    append(writeText(output, used, ",\"operation\":\""))
+    if op == 0 {
+        append(writeText(output, used, "set"))
+    }
+    else if op == 1 {
+        append(writeText(output, used, "add"))
+    }
+    else if op == 2 {
+        append(writeText(output, used, "sub"))
+    }
+    else if op == 3 {
+        append(writeText(output, used, "mul"))
+    }
+    else if op == 4 {
+        append(writeText(output, used, "div"))
+    }
+    else if op == 5 {
+        append(writeText(output, used, "rem"))
+    }
+    else {
+        append(writeText(output, used, "negate"))
+    }
+    put(34)
+    traceDetails(site, caller)
+}
+
+fn traceCollection(id: int, op: int, site: int = 0, caller: int = 0) {
+    if traceActive {
+        if op == 1 || op == -1 {
+            traceComparison(op == 1 ? 60 : GE, INT)
+        }
+        append(writeText(output, used, ",\"collection\":"))
+    }
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(sequence[id].key)
+    append(writeText(output, used, ",\"capacity\":"))
+    decimal(sequence[id].limit)
+    append(writeText(output, used, ",\"issue\":\""))
+    if op == 1 || op == -1 {
+        append(writeText(output, used, "index"))
+    } else if op >= 5 && op <= 9 && sequence[id].kind != TEXT {
+        append(writeText(output, used, "empty"))
+    } else {
+        append(writeText(output, used, "capacity"))
+    }
+    append(writeText(output, used, "\",\"operation\":\""))
+    if op == 1 || op == -1 {
+        append(writeText(output, used, "index"))
+    }
+    else if op == 3 {
+        append(writeText(output, used, "push"))
+    }
+    else if op == 5 && sequence[id].kind == TEXT {
+        append(writeText(output, used, "appendInt"))
+    }
+    else if op == 5 {
+        append(writeText(output, used, "first"))
+    }
+    else if op == 6 {
+        append(writeText(output, used, "last"))
+    }
+    else if op == 7 {
+        append(writeText(output, used, "pop"))
+    }
+    else if op == 9 {
+        append(writeText(output, used, "shift"))
+    }
+    else if op == 10 {
+        append(writeText(output, used, "set"))
+    }
+    else {
+        append(writeText(output, used, "append"))
+    }
+    put(34)
+    traceDetails(site, caller)
+}
+
+// A collection or decimal helper can fail after modifying its own scratch
+// space. Preserve the outer operation and the live user locals before the
+// call. The private snapshot is allocated only in applicable debug modules.
+field traceTransfer[FUNCTION_LIMIT] { token: int, action: int }
+
+fn traceGlobals() -> int =
+    traceActive && (sequences > 0 || wideCount > 0) ? TRACE_LOCALS + 2 :
+int(collectionFlag >= 0 || decimalFlag >= 0)
+
+fn traceContext(i: int) -> int = states + controlCount() + i
+
+fn traceGlobalInit() {
+    for i in 0..traceGlobals() {
+        put(i < 2 ? 0x7f : 0x7c)
+        put(1)
+        if i < 2 {
+            intLiteral(traceActive ? i - 1 : 0)
+        }
+        else {
+            wasmLiteral(DOUBLE, 0.0f64)
+        }
+        put(0x0b)
+    }
+}
+
+fn traceSet(i: int) {
+    put(0x24)
+    unsigned(traceContext(i))
+}
+
+fn traceGet(i: int) {
+    put(0x23)
+    unsigned(traceContext(i))
+}
+
+fn traceClearCall() {
+    intLiteral(traceActive ? -1 : 0)
+    traceSet(0)
+}
+
+fn traceRemember(id: int) {
+    intLiteral(id)
+    traceSet(0)
+    intLiteral(traceVisible)
+    traceSet(1)
+    for j in 0..traceVisible {
+        traceVariable(traceVars[j])
+        traceSet(j + 2)
+    }
+}
+
+fn rememberOperation(t: int, code: int, id: int, op: int) {
+    if traceActive {
+        traceRemember(traceSite(t, code, id, op))
+    } else {
+        intLiteral(addFaultSite(t, code, id, op))
+        traceSet(0)
+    }
+}
+
+fn traceSequenceCall(t: int, id: int, op: int) {
+    rememberOperation(t, 3005, id, op)
+    if traceActive && op == 1 {
+        // Preserve the actual argument, including any side effects.
+        let index = allocate(INT)
+        put(0x22)
+        unsigned(index)
+        intLiteral(0)
+        put(0x48)
+        put(4)
+        put(0x40)
+        intLiteral(traceSite(t, 3005, id, -1))
+        traceSet(0)
+        put(0x0b)
+        localGet(index)
+    }
+}
+
+fn traceCallSite(q: int) -> bool {
+    let t = tree[q].spot
+    if traceGlobals() == 0 || failure != 0 || tok[t].start >= originalSize ||
+        traceActive && traceGenerated {
+        return false
+    }
+    let fnId = tree[q].y
+    if wideCount > 0 && fnId == arithmetic[W_CHECKED] {
+        let first = tree[q].x
+        let code = tree[tree[first].next].next
+        rememberOperation(t, 3007, int(tree[first].value), int(tree[code].value))
+        return true
+    }
+    if tok[t].kind == COPY_CALL {
+        let encoded = traceTransfer[fnId].action
+        if encoded != 0 {
+            traceSequenceCall(traceTransfer[fnId].token, encoded >> 4, encoded & 15)
+            return true
+        }
+        return false
+    }
+    if tok[routine[fnId].key].start < originalSize {
+        return false
+    }
+    let s = lookup(t)
+    if !sequenceKind(s) {
+        return false
+    }
+    let id = symbol[s].home
+    let op = fnId - sequence[id].first
+    if checkedSequenceOp(id, op) {
+        traceSequenceCall(t, id, op)
+        return true
+    }
+    return false
+}
+
+fn traceHelperFault(a: int, b: int, ty: int) {
+    traceGet(0)
+    intLiteral(0)
+    put(0x4e)
+    put(4)
+    put(0x40)
+    for j in 0..TRACE_LOCALS {
+        traceGet(1)
+        intLiteral(j)
+        put(0x4a)
+        put(4)
+        put(0x40)
+        traceGet(j + 2)
+        debugHook(1)
+        put(0x0b)
+    }
+    traceGet(0)
+    traceClearCall()
+    traceNumber(a, ty)
+    traceNumber(b, ty)
+    debugHook(2)
+    put(0)
+    put(0x0b)
+}

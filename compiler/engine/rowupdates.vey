@@ -1,0 +1,262 @@
+// For a full-width map between two aligned integer rows, an invariant
+// subscript in the destination can change exactly once. Compute that
+// one new value before the loop. Each lane selects the previous or new
+// value according to its position relative to the changed cell.
+const MORE_ROW_UPDATE = 1 << 6
+state rowUpdate = false
+state rowTarget = 0
+state rowInput = 0
+state rowOutput = 0
+state rowReader = 0
+state rowSpot = 0
+state rowAction = 0
+state rowJoin = 0
+state rowReverse = false
+
+fn rowMultiplier(id: int) -> int {
+    if id == 0 || vTerm[id].op != 42 {
+        return 0
+    }
+    let a = vTerm[id].x
+    let b = vTerm[id].y
+    if vTerm[a].op == NUM && vTerm[b].op == READ {
+        return vTerm[a].x
+    }
+    if vTerm[b].op == NUM && vTerm[a].op == READ {
+        return vTerm[b].x
+    }
+    return 0
+}
+
+fn rowBase(pos: int) -> int {
+    let q = vTerm[pos].op == V_SLOT ? vStep[vTerm[pos].x].root : pos
+    if vTerm[q].op != 43 {
+        return 0
+    }
+    let x = vTerm[q].x
+    let y = vTerm[q].y
+    if vTerm[x].op == V_INDEX {
+        return y
+    }
+    return vTerm[y].op == V_INDEX ? x : 0
+}
+
+fn rowStation(pos: int, base: int) -> int {
+    if vTerm[pos].op != 43 {
+        return 0
+    }
+    let a = vTerm[pos].x
+    let b = vTerm[pos].y
+    foldBudget = 24
+    if sameVectorTerm(a, base) {
+        return b
+    }
+    return sameVectorTerm(b, base) ? a : 0
+}
+
+fn rowPlan(left: int, op: int, rhs: int) -> bool {
+    if vArms != 0 || vExtent >= 0 || vCells != 0 || vWrite >= 0 ||
+        historyRead != 0 || vReductions != 0 || scoreGuards != 0 ||
+        vSteps > 1 || vEnd - vFirst < 16 || (vEnd - vFirst) % 4 != 0 ||
+        op != 61 || !sweepCell(left) || !vectorReduction(tree[rhs].tag) {
+        return false
+    }
+    let address = vectorExpression(tree[left].x)
+    if address == 0 || (vSteps == 1 && (vTerm[address].op != V_SLOT ||
+                vTerm[address].x != 0 || vStep[0].reduce != 0 || vStep[0].dest < 0 ||
+                vStep[0].dest >= LOCAL_LIMIT || localType[vStep[0].dest] != INT)) {
+        return false
+    }
+    let target = rowBase(address)
+    let stride = rowMultiplier(target)
+    if stride < vEnd - vFirst {
+        return false
+    }
+    let root = vectorExpression(rhs)
+    if root == 0 || historyRead != 0 || !vectorReduction(vTerm[root].op) {
+        return false
+    }
+    let previous = vTerm[root].x
+    let folded = vTerm[root].y
+    let col = tree[left].y
+    foldBudget = 40
+    if vTerm[previous].op != V_AFFINE || vTerm[previous].x != col ||
+        vTerm[previous].z != 1 || !sameVectorTerm(vTerm[previous].y, address) ||
+        !vectorReduction(vTerm[folded].op) {
+        return false
+    }
+    let first = vTerm[folded].x
+    let second = vTerm[folded].y
+    rowReverse = vTerm[first].z == 1
+    let fixed = rowReverse ? second : first
+    let moving = rowReverse ? first : second
+    if vTerm[fixed].op != V_AFFINE || vTerm[fixed].x != col || vTerm[fixed].z != 0 ||
+        vTerm[moving].op != V_AFFINE || vTerm[moving].z != 1 {
+        return false
+    }
+    let sourceCol = vTerm[moving].x
+    let other = rowBase(vTerm[moving].y)
+    let pivot = rowStation(vTerm[fixed].y, target)
+    if column[sourceCol].shift != 2 || column[sourceCol].ty != INT ||
+        rowMultiplier(other) != stride ||
+        (vTerm[pivot].op != READ && vTerm[pivot].op != NUM) {
+        return false
+    }
+    // A row difference is either zero or at least one full extent.
+    // Thus an earlier output cannot change a different input lane.
+    proofBudget = 64
+    if !vectorAffine(pivot) || proofLow < vFirst || proofHigh >= vEnd {
+        return false
+    }
+    if vSteps == 1 {
+        for i in 1..=vTerms {
+            if vTerm[i].op == READ && vTerm[i].x == vStep[0].dest {
+                return false
+            }
+        }
+    }
+    rowTarget = col
+    rowInput = sourceCol
+    rowOutput = target
+    rowReader = other
+    rowSpot = pivot
+    rowAction = vTerm[root].op
+    rowJoin = vTerm[folded].op
+    vPending = false
+    rowUpdate = true
+    return true
+}
+
+fn rowAddress(base: int) -> int {
+    let reg = allocate(INT)
+    vectorPosition(base)
+    if vFirst != 0 {
+        // Form a nonnegative element index before converting to bytes.
+        // An unsigned Wasm offset cannot cancel a negative base pointer.
+        intLiteral(vFirst)
+        put(0x6a)
+    }
+    intLiteral(2)
+    put(0x74)
+    localSet(reg)
+    return reg
+}
+
+fn rowElement(base: int, col: int, spot: int) {
+    localGet(base)
+    localGet(spot)
+    if vFirst != 0 {
+        intLiteral(vFirst)
+        put(0x6b)
+    }
+    intLiteral(2)
+    put(0x74)
+    put(0x6a)
+    wasmAccess(col, false)
+}
+
+fn rowVector(base: int, col: int, offset: int) {
+    localGet(base)
+    simdOp(0)
+    put(2)
+    unsigned(column[col].offset + offset)
+}
+
+fn rowCode(start: int) {
+    used = start
+    vBlock = 0
+    let dst = rowAddress(rowOutput)
+    let src = rowAddress(rowReader)
+    let spot = allocate(INT)
+    let old = allocate(INT)
+    let value = allocate(INT)
+    let before = allocate(VECTOR_LOCAL)
+    let after = allocate(VECTOR_LOCAL)
+    let point = allocate(VECTOR_LOCAL)
+    let lanes = allocate(VECTOR_LOCAL)
+    let stop = allocate(INT)
+    vectorPosition(rowSpot)
+    localSet(spot)
+    rowElement(dst, rowTarget, spot)
+    localSet(old)
+    rowElement(src, rowInput, spot)
+    localSet(value)
+    localGet(old)
+    simdOp(17)
+    localSet(before)
+    localGet(old)
+    localGet(rowReverse ? value : old)
+    localGet(rowReverse ? old : value)
+    binary(rowJoin, INT, 0, 0)
+    binary(rowAction, INT, 0, 0)
+    simdOp(17)
+    localSet(after)
+    localGet(spot)
+    simdOp(17)
+    localSet(point)
+    simdOp(12)
+    for i in 0..4 {
+        little(vFirst + i)
+    }
+    localSet(lanes)
+    let width = vEnd - vFirst
+    let copies = (width & 15) == 0 ? 4 : 1
+    localGet(dst)
+    intLiteral(width * 4)
+    put(0x6a)
+    localSet(stop)
+    put(3)
+    put(0x40)
+    for i in 0..copies {
+        let offset = i * 16
+        localGet(dst)
+        rowVector(dst, rowTarget, offset)
+        if rowReverse {
+            rowVector(src, rowInput, offset)
+        }
+        localGet(before)
+        localGet(after)
+        localGet(lanes)
+        localGet(point)
+        simdOp(61)
+        simdOp(82)
+        if !rowReverse {
+            rowVector(src, rowInput, offset)
+        }
+        simdOp(vectorOpcode(rowJoin))
+        simdOp(vectorOpcode(rowAction))
+        simdOp(11)
+        put(2)
+        unsigned(column[rowTarget].offset + offset)
+        localGet(lanes)
+        vectorConstant(4)
+        simdOp(174)
+        localSet(lanes)
+    }
+    localGet(src)
+    intLiteral(copies * 16)
+    put(0x6a)
+    localSet(src)
+    localGet(dst)
+    intLiteral(copies * 16)
+    put(0x6a)
+    put(0x22)
+    unsigned(dst)
+    localGet(stop)
+    put(0x49)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if vSteps == 1 {
+        localGet(dst)
+        intLiteral(2)
+        put(0x76)
+        intLiteral(-1)
+        put(0x6a)
+        localSet(vStep[0].dest)
+    }
+    recordExtendedOptimization(MORE_ROW_UPDATE)
+    if copies > 1 {
+        recordOptimization(OPT_STRIPES)
+    }
+}

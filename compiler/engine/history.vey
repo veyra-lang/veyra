@@ -1,0 +1,274 @@
+// A scan can carry one explicitly recognized dependency across adjacent
+// vectors. Do not replay overlapping tail lanes when the history is live.
+const OPT_HISTORY = 4096
+const OPT_INTERVAL = 1 << 17
+state historyRead = 0
+state historyCarry = 0
+state edgeSlot = -1
+state edgeOn = 0
+state edgeOff = 0
+state edgeAmount = 0
+state edgeTest = 0
+state prefixSlot = -1
+state prefixMask = 0
+
+fn resetHistory() {
+    historyRead = 0
+    edgeSlot = -1
+    prefixSlot = -1
+    toggleSlot = -1
+    delayedPrefix = false
+    activePredicate = 0
+}
+
+// When both branches assign distinct literal states, each earlier row
+// completely determines its successor's incoming state. Only the first
+// element needs the caller's full incoming value.
+fn edgePlan(at: int, split: int, predicate: int) -> bool {
+    if historyRead != 0 || vArms != 0 || vArm[0].invert || split != at + 2 || vSteps != split + 1 ||
+        (vStep[at].reduce != 43 && vStep[at].reduce != 45) ||
+        vStep[at + 1].reduce != 0 || vStep[split].reduce != 0 ||
+        vStep[at + 1].dest != vStep[split].dest {
+        return false
+    }
+    let previous = vStep[split].dest
+    let dest = vStep[at].dest
+    let yes = vStep[at + 1].root
+    let no = vStep[split].root
+    if previous < 0 || previous >= LOCAL_LIMIT || previous == dest ||
+        localType[previous] != INT || vTerm[yes].op != NUM || vTerm[no].op != NUM ||
+        vTerm[yes].x == vTerm[no].x {
+        return false
+    }
+    let amount = vStep[at].root
+    var delta = 1
+    if vTerm[amount].op == CHOOSE {
+        let a = vTerm[amount].y
+        let b = vTerm[amount].z
+        if vTerm[a].op != NUM || vTerm[b].op != NUM || vTerm[b].x != 0 {
+            return false
+        }
+        delta = vTerm[a].x
+    } else if vTerm[amount].op != CAST_INT {
+        return false
+    }
+    let testValue = vTerm[amount].x
+    let op = vTerm[testValue].op
+    if op != EQ && op != NE {
+        return false
+    }
+    let sourceValue = vTerm[testValue].x
+    let threshold = vTerm[testValue].y
+    if vTerm[sourceValue].op != READ || vTerm[sourceValue].x != previous ||
+        vTerm[threshold].op != NUM ||
+        vTerm[threshold].x != (op == EQ ? vTerm[no].x : vTerm[yes].x) {
+        return false
+    }
+    let current = vectorNode(V_SLOT, at, 0, 0)
+    if current == 0 {
+        return false
+    }
+    historyRead = sourceValue
+    edgeSlot = at
+    edgeOn = vTerm[yes].x
+    edgeOff = vTerm[no].x
+    edgeAmount = vStep[at].reduce == 43 ? delta : -delta
+    edgeTest = op
+    vStep[at].dest = previous
+    vStep[at].root = predicate
+    vStep[at].reduce = 0
+    vStep[at + 1].dest = dest
+    vStep[at + 1].root = current
+    vStep[at + 1].reduce = 43
+    vSteps = at + 2
+    return true
+}
+
+// Dropping bits above a mask 2^k - 1 cannot change any subsequent
+// low bit under addition. Consumers still see the masked value.
+fn planPrefix() {
+    if historyRead != 0 || vCells != 0 || vWrite >= 0 {
+        return
+    }
+    for i in 0..vSteps {
+        let root = vStep[i].root
+        let id = vStep[i].dest
+        if vStep[i].reduce != 0 || vTerm[root].op != 38 || id < 0 ||
+            id >= LOCAL_LIMIT || vectorSlot(id) != i {
+            continue
+        }
+        let add = vTerm[root].x
+        let maskValue = vTerm[root].y
+        if vTerm[add].op != 43 || vTerm[maskValue].op != NUM {
+            continue
+        }
+        let input = vTerm[add].x
+        let selection = vTerm[maskValue].x
+        if vTerm[input].op != READ || vTerm[input].x != id ||
+            selection <= 0 || (selection & (selection + 1)) != 0 {
+            continue
+        }
+        prefixSlot = i
+        prefixMask = selection
+        historyRead = input
+        vStep[i].root = vTerm[add].y
+        return
+    }
+}
+
+fn startHistory() {
+    if historyRead == 0 {
+        return
+    }
+    historyCarry = allocate(VECTOR_LOCAL)
+    if activePredicate != 0 {
+        startActive()
+    }
+    if toggleSlot >= 0 {
+        beginToggle()
+        vOptimizations |= OPT_HISTORY
+        return
+    }
+    localGet(vTerm[historyRead].x)
+    if edgeSlot >= 0 {
+        intLiteral(edgeTest == EQ ? edgeOff : edgeOn)
+        put(edgeTest == EQ ? 0x47 : 0x46)
+        intLiteral(-1)
+        put(0x6c)
+    }
+    simdOp(17)
+    localSet(historyCarry)
+    vOptimizations |= OPT_HISTORY
+}
+
+fn countEdge(reg: int) {
+    let selection = vStep[edgeSlot].reg
+    localGet(reg)
+    localGet(selection)
+    localGet(historyCarry)
+    localGet(selection)
+    simdOp(13)
+    for j in 0..16 {
+        put(12 + j)
+    }
+    simdOp(79)
+    if edgeAmount == 1 {
+        simdOp(177)
+    } else if edgeAmount == -1 {
+        simdOp(174)
+    } else {
+        vectorConstant(edgeAmount)
+        simdOp(78)
+        simdOp(174)
+    }
+    localSet(reg)
+    localGet(selection)
+    localSet(historyCarry)
+}
+
+fn prefixGroup(reg: int, slot: int, operation: int) {
+    vectorValue(vStep[slot].root)
+    for j in 1..=2 {
+        put(0x22)
+        unsigned(reg)
+        vectorConstant(0)
+        localGet(reg)
+        simdOp(13)
+        for k in 0..16 {
+            put(16 - 4 * j + k)
+        }
+        simdOp(operation)
+    }
+    localGet(historyCarry)
+    simdOp(operation)
+    put(0x22)
+    unsigned(reg)
+    localGet(reg)
+    simdOp(13)
+    for k in 0..16 {
+        put(12 + (k & 3))
+    }
+    localSet(historyCarry)
+}
+
+fn emitPrefixStep(reg: int) {
+    vExtended |= MORE_PREFIX
+    prefixGroup(reg, prefixSlot, 174)
+    if prefixMask != -1 {
+        localGet(reg)
+        vectorConstant(prefixMask)
+        simdOp(78)
+        localSet(reg)
+    }
+}
+
+// For signed x in [a,b], unsigned(x-a) <= unsigned(b-a). Subtracting
+// uses the source language's i32 wrap. A union of two equal intervals
+// can also discard one differing bit when the lower interval never
+// crosses the bit boundary and does not contain that bit.
+const V_INTERVAL = 906
+
+fn sameVectorInput(a: int, b: int) -> bool {
+    let op = vTerm[a].op
+    return (op == READ || op == V_SLOT || op == V_INDEX) &&
+        op == vTerm[b].op && vTerm[a].x == vTerm[b].x
+}
+
+fn intervalNode(x: int, lo: int, width: int, keep: int) -> int {
+    let id = vectorNode(V_INTERVAL, x, lo, width)
+    vTerm[id].low = keep
+    return id
+}
+
+fn vectorInterval(op: int, a: int, b: int) -> int {
+    if op == LAND {
+        let lower = vTerm[a].op == 62 || vTerm[a].op == GE ? a : b
+        let upper = a == lower ? b : a
+        let lowOp = vTerm[lower].op
+        let highOp = vTerm[upper].op
+        if (lowOp != GE && lowOp != 62) || (highOp != LE && highOp != 60) ||
+            !sameVectorInput(vTerm[lower].x, vTerm[upper].x) ||
+            vTerm[vTerm[lower].y].op != NUM || vTerm[vTerm[upper].y].op != NUM {
+            return 0
+        }
+        let lo = vTerm[vTerm[lower].y].x
+        let hi = vTerm[vTerm[upper].y].x
+        if (lowOp == 62 && lo == 2147483647) || (highOp == 60 && hi == -2147483648) {
+            return 0
+        }
+        let first = lo + int(lowOp == 62)
+        let last = hi - int(highOp == 60)
+        if last < first {
+            return 0
+        }
+        return intervalNode(vTerm[lower].x, first, last - first, -1)
+    }
+    if op != LOR || vTerm[a].op != V_INTERVAL || vTerm[b].op != V_INTERVAL ||
+        vTerm[a].low != -1 || vTerm[b].low != -1 ||
+        !sameVectorInput(vTerm[a].x, vTerm[b].x) || vTerm[a].z != vTerm[b].z {
+        return 0
+    }
+    let low = min(vTerm[a].y, vTerm[b].y)
+    let step = max(vTerm[a].y, vTerm[b].y) - low
+    let width = vTerm[a].z
+    if low < 0 || step <= 0 || (step & (step - 1)) != 0 ||
+        (low & step) != 0 || low / step != (low + width) / step {
+        return 0
+    }
+    return intervalNode(vTerm[a].x, low, width, ~step)
+}
+
+fn intervalMask(id: int) {
+    vOptimizations |= OPT_INTERVAL
+    vectorValue(vTerm[id].x)
+    if vTerm[id].low != -1 {
+        vectorConstant(vTerm[id].low)
+        simdOp(78)
+    }
+    if vTerm[id].y != 0 {
+        vectorConstant(vTerm[id].y)
+        simdOp(177)
+    }
+    vectorConstant(vTerm[id].z)
+    simdOp(62)
+}

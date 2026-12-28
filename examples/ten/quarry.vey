@@ -1,0 +1,40 @@
+world Quarry[32, 16, 32] chunk 8 { air, earth, stone }
+
+buffer surface: real[32 * 32]
+
+view "Height after the impact" = heatmap(surface, 32, 32)
+
+state rebuilt = 0
+state quads = 0
+
+pub fn main(radius: int = 4) -> int {
+    Quarry.fill(0, 0, 0, 32, 7, 32, Quarry.stone)
+    Quarry.fill(0, 7, 0, 32, 8, 32, Quarry.earth)
+    for part in Quarry.dirty {
+        Quarry.mesh(part)
+    }
+
+    let before = Quarry.solid
+    let r = clamp(radius, 1, 7)
+    Quarry.ball(15, 7, 15, r, Quarry.air)
+    rebuilt = 0
+    quads = 0
+    for part in Quarry.dirty {
+        quads += Quarry.mesh(part)
+        rebuilt += 1
+    }
+    for z in 0..32 {
+        for x in 0..32 {
+            surface[x + 32 * z] = real(Quarry.top(x, z) + 1)
+        }
+    }
+    return before - Quarry.solid
+}
+
+test "only chunks next to the crater need work" {
+    assert main() > 0
+    assert rebuilt > 0 && rebuilt < Quarry.chunks
+    assert Quarry.top(15, 15) == 2
+    assert Quarry.top(0, 0) == 7
+    assert Quarry.solid == Quarry.count(1) + Quarry.count(2)
+}

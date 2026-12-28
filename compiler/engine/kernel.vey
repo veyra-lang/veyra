@@ -1,0 +1,215 @@
+// A kernel is always callable as an ordinary function. A checked, disjoint
+// row range is also exported by library targets. Neither label is visible
+// to the source language. A tagged role associates both routine numbers
+// with one plan, avoiding a second search by spelling.
+const GPU_SIGNATURE = 2501
+const GPU_SHAPE = 2502
+const GPU_VALUE = 2503
+const GPU_INDEX = 2504
+const GPU_WRITE = 2505
+const GPU_FINITE = 2506
+const GPU_INPUTS = 2507
+const GPU_DISPATCH = 2508
+
+field dispatch[FUNCTION_LIMIT] { owner: int, companion: int, matrix: int }
+
+buffer dispatchRole: int[FUNCTION_LIMIT]
+
+state dispatches = 0
+state shaderBuild = false
+state checkingKernel = false
+state rangeBody = false
+
+fn resetCompute(target: int) {
+    outputRoom = OUTPUT_LIMIT
+    shaderBuild = target == 3 || target == 4 || target == 5 || libraryBuild
+    checkingKernel = false
+    rangeBody = false
+    for i in 0..dispatches {
+        dispatchRole[dispatch[i].owner] = 0
+        if dispatch[i].companion >= 0 {
+            dispatchRole[dispatch[i].companion] = 0
+        }
+    }
+    dispatches = 0
+}
+
+fn registerKernel(id: int) {
+    if routine[id].short || routine[id].result != VOID {
+        failAt(GPU_SIGNATURE, routine[id].key)
+        return
+    }
+    for j in 0..routine[id].arity {
+        let p = routine[id].first + j
+        if param[p].ty != REAL {
+            failAt(GPU_SIGNATURE, param[p].key)
+            return
+        }
+    }
+    dispatch[dispatches].owner = id
+    dispatch[dispatches].companion = -1
+    dispatch[dispatches].matrix = -1
+    dispatches += 1
+    dispatchRole[id] = dispatches
+}
+
+// A matrix operation must be the entire function. Its specialized helper
+// already has a checked shape and an outer row loop; share those tokens.
+fn dispatchBody(i: int) -> int {
+    let id = dispatch[i].owner
+    let end = routine[id].end - 1
+    var first = routine[id].body + 1
+    while first < end && tok[first].kind == 59 {
+        first += 1
+    }
+    let start = first
+    while first < end && tok[first].kind == 40 {
+        first += 1
+    }
+    if first >= end || tok[first].kind != OP_CALL {
+        return id
+    }
+    let op = tok[first].hash
+    let kind = operation[op].tag
+    var last = tok[first + 1].hash
+    repeat first - start {
+        if last >= end || tok[last].kind != 41 {
+            return failAt(GPU_SHAPE, first)
+        }
+        last += 1
+    }
+    while last < end && tok[last].kind == 59 {
+        last += 1
+    }
+    if last != end || kind != MATMUL && kind != AFFINE || routine[id].arity != 0 {
+        return failAt(GPU_SHAPE, first)
+    }
+    let out = kind == AFFINE ? operation[op].d : operation[op].c
+    if max(rowsOf(out), symbol[out].width) > 65535 * 8 {
+        return failAt(GPU_DISPATCH, first)
+    }
+    dispatch[i].matrix = op
+    return operation[op].id
+}
+
+fn publishRange(i: int, body: int, lower: int, upper: int) {
+    let id = dispatch[i].owner
+    let key = routine[id].key
+    let n = routine[id].arity
+    if functions + trials >= FUNCTION_LIMIT || parameters + n + 2 > PARAM_LIMIT {
+        failAt(LIMIT, key)
+        return
+    }
+    append(writeText(output, used, "$range"))
+    decimal(i)
+    let label = internalName(key)
+    if failure != 0 {
+        return
+    }
+    let copy = functions
+    dispatch[i].companion = copy
+    dispatchRole[copy] = -1 - i
+    routine[copy].key = label
+    routine[copy].first = parameters
+    routine[copy].arity = n + 2
+    routine[copy].result = VOID
+    routine[copy].body = routine[body].body
+    routine[copy].end = routine[body].end
+    routine[copy].exposed = true
+    routine[copy].short = false
+    routine[copy].reserve = 0
+    routine[copy].motion = 0
+    for j in 0..2 {
+        param[parameters].key = j == 0 ? lower : upper
+        param[parameters].ty = INT
+        param[parameters].optional = false
+        parameters += 1
+    }
+    for j in 0..n {
+        let p = routine[id].first + j
+        param[parameters].key = param[p].key
+        param[parameters].ty = param[p].ty
+        param[parameters].optional = param[p].optional
+        param[parameters].value = param[p].value
+        parameters += 1
+    }
+    functions += 1
+    exports += 1
+}
+
+fn planCompute(target: int) {
+    if dispatches == 0 {
+        return
+    }
+    // A row carries a column number. Retain the enclosing field name
+    // for the host, including when a second field uses the same property.
+    for s in 1..=symbols {
+        if symbol[s].kind == FIELD {
+            let from = symbol[s].home
+            for col in from..from + symbol[s].width {
+                shaderOwner[col] = symbol[s].key
+            }
+        } else if symbol[s].kind == BUFFER || symbol[s].kind == TENSOR {
+            shaderOwner[symbol[s].home] = 0
+        }
+    }
+    var lower = 0
+    var upper = 0
+    let companion = usePool() || shaderBuild || target == 2 && !testBuild
+    if companion {
+        let key = routine[dispatch[0].owner].key
+        append(writeText(output, used, "$begin"))
+        lower = internalName(key)
+        append(writeText(output, used, "$end"))
+        upper = internalName(key)
+    }
+    for i in 0..dispatches {
+        if failure != 0 {
+            return
+        }
+        let body = dispatchBody(i)
+        if companion && failure == 0 {
+            publishRange(i, body, lower, upper)
+        }
+    }
+}
+
+fn computeFunction(id: int) {
+    let role = dispatchRole[id]
+    rangeBody = role < 0
+    let slot = role - 1
+    checkingKernel = role > 0 && dispatch[slot].matrix < 0
+    if role > 0 {
+        startShader()
+    }
+    let start = used
+    functionBody(id)
+    if role > 0 && failure == 0 {
+        finishShader(slot)
+        if usePool() {
+            emitParallelKernel(start, slot)
+        }
+    }
+    checkingKernel = false
+    rangeBody = false
+}
+
+// Bounds are checked before the first store, including empty ranges.
+// The optimistic loop proof must not reuse the original constant trip count.
+fn guardRange(idx: int, end: int) {
+    let negative = binary(60, INT, readLocal(0), emitLiteral(INT, 0.0f64))
+    let swapped = binary(62, INT, readLocal(0), readLocal(1))
+    let early = binary(124, INT, negative, swapped)
+    let late = binary(62, INT, readLocal(1), readLocal(end))
+    beginIf(binary(124, INT, early, late), VOID)
+    if nativeCode {
+        nativeMayTrap = true
+        append(writeText(output, used, "stop(1);"))
+    }
+    else {
+        put(0)
+    }
+    endIf()
+    writeLocal(idx, readLocal(0))
+    writeLocal(end, readLocal(1))
+}

@@ -1,0 +1,97 @@
+// Optional execution accounting. One unit per function call and per
+// entered loop iteration. An empty loop only pays for its caller.
+fn cMeter() {
+    if meterBudget > 0 && !libraryBuild {
+        append(writeText(output, used, "static I vy_depth=0,vy_fuel="))
+        decimal(meterBudget)
+        append(writeText(output, used, ";\n"))
+    }
+}
+
+fn debit() {
+    if meterBudget == 0 || planning {
+        return
+    }
+    if nativeCode {
+        append(writeText(output, used, "if(vy_fuel<=0)stop(3);--vy_fuel;\n"))
+        return
+    }
+    put(0x23)
+    unsigned(states)
+    intLiteral(0)
+    put(0x4c)
+    put(0x04)
+    put(0x40)
+    if traceActive {
+        traceTrap(traceSite(traceSpot, 3004))
+    }
+    put(0x00)
+    put(0x0b)
+    put(0x23)
+    unsigned(states)
+    intLiteral(1)
+    put(0x6b)
+    put(0x24)
+    unsigned(states)
+}
+
+fn testGlobal(n: int) -> int = states + int(meterBudget > 0) + n
+
+fn controlCount() -> int = int(meterBudget > 0) + 3 * int(testBuild) + faultControls
+
+// The control namespace starts with '$', which cannot begin a source name.
+fn controlName(index: int) {
+    if index == collectionFlag {
+        append(writeText(output, used, "$collectionFault"))
+    }
+    else if index == decimalFlag {
+        append(writeText(output, used, "$bigFault"))
+    }
+    else if index == streamFlag {
+        append(writeText(output, used, "$randomFault"))
+    }
+    else if meterBudget > 0 && index == states {
+        append(writeText(output, used, "$fuel"))
+    }
+    else if index == testGlobal(0) {
+        append(writeText(output, used, "$testAt"))
+    }
+    else if index == testGlobal(1) {
+        append(writeText(output, used, "$testAssertions"))
+    }
+    else {
+        append(writeText(output, used, "$testLine"))
+    }
+}
+
+fn controlGlobals() {
+    for i in 0..controlCount() {
+        put(0x7f)
+        put(1)
+        intLiteral(i == 0 ? meterBudget : 0)
+        put(0x0b)
+    }
+}
+
+fn exportControls() {
+    for i in states..states + controlCount() {
+        let start = used
+        put(0)
+        controlName(i)
+        if failure != 0 {
+            return
+        }
+        output[start] = used - start - 1
+        put(3)
+        unsigned(i)
+    }
+}
+
+fn describeControls() {
+    for i in states..states + controlCount() {
+        comma(i)
+        append(writeText(output, used, "{\"name\":\""))
+        controlName(i)
+        append(writeText(output, used, "\",\"ty\":\"int\"}"))
+    }
+}

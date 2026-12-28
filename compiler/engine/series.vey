@@ -1,0 +1,202 @@
+// An unmetered exclusive range with only local wrapping additions can
+// sum an arithmetic progression in constant time. The endpoints have
+// already been evaluated, so all original calls and traps precede this code.
+const MORE_SERIES = 2
+
+field seriesAction[2] { dest: int, op: int, product: bool }
+field seriesFactor[4] { slot: int, value: int }
+
+state seriesDepth = 0
+state seriesIndex = 0
+state seriesSteps = 0
+state seriesPending = false
+
+fn beginSeries(idx: int, inclusive: bool, first: int, end: int) {
+    seriesDepth = 0
+    if inclusive || optimizeLevel < 2 || checkingKernel || rangeBody || planning {
+        return
+    }
+    repeatBounds(idx, first, end)
+    indirectFirst = first
+    indirectEnd = end
+    groupedSecond = -1
+    indirectSource = -1
+    indirectSlot = -1
+    indirectChange = false
+    seriesDepth = loopDepth
+    seriesIndex = idx
+    seriesSteps = 0
+    seriesPending = false
+}
+
+fn seriesStatement(tag: int) {
+    if tag != WORD || seriesPending || seriesDepth != loopDepth || seriesSteps >= 2 {
+        seriesDepth = 0
+        return
+    }
+    seriesPending = true
+}
+
+fn seriesOperand(i: int, q: int, dest: int) -> bool {
+    if tree[q].ty != INT {
+        return false
+    }
+    if tree[q].folded {
+        seriesFactor[i].slot = -1
+        seriesFactor[i].value = int(tree[q].value)
+        return true
+    }
+    if !sweepLocal(q) || symbol[tree[q].x].home == dest {
+        return false
+    }
+    seriesFactor[i].slot = symbol[tree[q].x].home
+    return true
+}
+
+fn seriesAssignment(left: int, op: int, rhs: int) {
+    if repeatPhase != 0 && seriesPending && repeatedAction(left, op, rhs) {
+        return
+    }
+    if seriesPending && (indirectAction(left, op, rhs) || pairedAction(left, op, rhs)) {
+        return
+    }
+    if !seriesPending || indirectSource >= 0 || !sweepLocal(left) {
+        seriesDepth = 0
+        return
+    }
+    let id = symbol[tree[left].x].home
+    var action = op - UPDATE
+    var value = rhs
+    if op == 61 {
+        action = tree[rhs].tag
+        if (action != 43 && action != 45) || !bitRead(tree[rhs].x, tree[left].x) {
+            seriesDepth = 0
+            return
+        }
+        value = tree[rhs].y
+    }
+    if action != 43 && action != 45 {
+        seriesDepth = 0
+        return
+    }
+    let t = seriesSteps * 2
+    let product = !tree[value].folded && tree[value].tag == 42
+    if !seriesOperand(t, product ? tree[value].x : value, id) {
+        seriesDepth = 0
+        return
+    }
+    if product {
+        if !seriesOperand(t + 1, tree[value].y, id) {
+            seriesDepth = 0
+            return
+        }
+    } else {
+        seriesFactor[t + 1].slot = -1
+        seriesFactor[t + 1].value = 1
+    }
+    seriesAction[seriesSteps].dest = id
+    seriesAction[seriesSteps].op = action
+    seriesAction[seriesSteps].product = product
+    seriesSteps += 1
+    seriesPending = false
+}
+
+fn seriesValue(i: int) -> int {
+    let slot = seriesFactor[i].slot
+    return slot < 0 ? intValue(seriesFactor[i].value) : readLocal(slot)
+}
+
+fn seriesTimes(left: int, i: int) -> int {
+    if seriesFactor[i].slot < 0 && seriesFactor[i].value == 1 {
+        return left
+    }
+    return binary(42, INT, left, seriesValue(i))
+}
+
+fn seriesUses(action: int, id: int) -> bool =
+    seriesFactor[2 * action].slot == id || seriesFactor[2 * action + 1].slot == id
+
+fn finishSeries() {
+    let active = seriesDepth == loopDepth
+    seriesDepth = 0
+    if !active || seriesPending || seriesSteps == 0 || failure != 0 ||
+        locals > LOCAL_LIMIT - 64 || used > outputRoom - 2048 {
+        return
+    }
+    if repeatPhase >= 2 {
+        fillRun()
+        return
+    }
+    if indirectSource >= 0 {
+        if nativeCode {
+            nativeGroup()
+        } else if groupedSecond >= 0 {
+            wasmGroup()
+        } else {
+            finishIndirect()
+        }
+        return
+    }
+    let pair = seriesSteps == 2
+    var total = 0
+    var position = seriesIndex
+    if pair {
+        if !seriesUses(0, seriesAction[1].dest) {
+            total = 1
+        }
+        let step = 1 - total
+        position = seriesAction[step].dest
+        if seriesAction[step].product || position == seriesAction[total].dest ||
+            !seriesUses(total, position) ||
+            seriesUses(step, seriesAction[total].dest) ||
+            seriesUses(step, seriesIndex) || seriesUses(total, seriesIndex) {
+            return
+        }
+    }
+    let first = 2 * total
+    let item = seriesFactor[first].slot == position ? first : first + 1
+    let scale = item ^ 1
+    if seriesFactor[scale].slot == position {
+        return
+    }
+    vectorDepth = 0
+    used = optLoop[loopDepth - 1].mark
+    let end = seriesIndex + 1
+    beginIf(binary(60, INT, readLocal(seriesIndex), readLocal(end)), VOID)
+    let count = allocate(INT)
+    writeLocal(count, binary(45, INT, readLocal(end), readLocal(seriesIndex)))
+    let sum = seriesAction[total].dest
+    let initial = readLocal(sum)
+    var amount = 0
+    if seriesUses(total, position) {
+        // count is an unsigned distance up to 2^32 - 1. Halve the
+        // even factor before multiplication, then wrap modulo 2^32.
+        // For odd count, (count - 1) | 1 equals count.
+        amount = binary(42, INT, readLocal(count), readLocal(position))
+        let half = numberOp(USHR, readLocal(count), 1)
+        let odd = numberOp(124, numberOp(45, readLocal(count), 1), 1)
+        var terms = binary(42, INT, half, odd)
+        if pair {
+            let step = 1 - total
+            if step == 0 {
+                terms = binary(43, INT, terms, readLocal(count))
+            }
+            amount = binary(seriesAction[step].op,
+                INT, amount, seriesTimes(terms, 2 * step))
+        } else {
+            amount = binary(43, INT, amount, terms)
+        }
+    } else {
+        amount = seriesTimes(readLocal(count), item)
+    }
+    amount = seriesTimes(amount, scale)
+    writeLocal(sum, binary(seriesAction[total].op, INT, initial, amount))
+    if pair {
+        let step = 1 - total
+        let value = readLocal(position)
+        let delta = seriesTimes(readLocal(count), 2 * step)
+        writeLocal(position, binary(seriesAction[step].op, INT, value, delta))
+    }
+    endIf()
+    recordExtendedOptimization(MORE_SERIES)
+}

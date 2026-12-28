@@ -1,0 +1,444 @@
+// Both backends walk the same checked tree in evaluation order. Wasm keeps
+// values on its operand stack. In C a result is the number of a temporary
+// whose initializer has already run, so a call cannot reorder side effects.
+fn emitLiteral(ty: int, value: double) -> int {
+    if !nativeCode {
+        wasmLiteral(ty, value)
+        return 0
+    }
+    let id = allocate(ty)
+    assign(id)
+    cLiteral(ty, value)
+    put(59)
+    return id
+}
+
+fn readLocal(id: int) -> int {
+    if !nativeCode {
+        localGet(id)
+    }
+    return id
+}
+
+fn writeLocal(id: int, value: int) {
+    if nativeCode {
+        assign(id)
+        reg(value)
+        put(59)
+    }
+    else {
+        localSet(id)
+    }
+}
+
+fn readSymbol(s: int) -> int {
+    let home = symbol[s].home
+    if symbol[s].kind != STATE && symbol[s].kind != STREAM {
+        return readLocal(home)
+    }
+    // A host can put any i32 in an exported global. Keep boolean values
+    // canonical on every read, without changing the host's storage.
+    let ty = symbol[s].ty
+    if !nativeCode {
+        put(0x23)
+        unsigned(home)
+        if ty == BOOL {
+            put(0x45)
+            put(0x45)
+        }
+        return 0
+    }
+    let id = allocate(ty)
+    assign(id)
+    if ty == BOOL {
+        append(writeText(output, used, "!!"))
+    }
+    put(103)
+    decimal(home)
+    put(59)
+    return id
+}
+
+fn writeSymbol(s: int, value: int) {
+    let home = symbol[s].home
+    if symbol[s].kind != STATE && symbol[s].kind != STREAM {
+        writeLocal(home, value)
+    }
+    else if nativeCode {
+        put(103)
+        decimal(home)
+        put(61)
+        reg(value)
+        put(59)
+    } else {
+        put(0x24)
+        unsigned(home)
+    }
+}
+
+fn addressOf(q: int) -> int {
+    if tree[q].z != 0 {
+        return matrixAddress(q)
+    }
+    let x = tree[q].x
+    let col = tree[q].y
+    let idx = emit(x)
+    let proved = tree[x].folded ||
+        (column[col].flex == 0 && proofIndex(x, column[col].count))
+    if !nativeCode {
+        wasmAddress(col, proved, tree[x].spot)
+        return 0
+    }
+    if proved {
+        return idx
+    }
+    let checked = allocate(INT)
+    assign(checked)
+    nativeMayTrap = true
+    append(writeText(output, used, "indexOf("))
+    reg(idx)
+    put(44)
+    decimal(column[col].count)
+    append(writeText(output, used, ");"))
+    return checked
+}
+
+fn cCell(col: int, idx: int) {
+    put(97)
+    decimal(col)
+    put(91)
+    reg(idx)
+    put(93)
+}
+
+fn loadCell(col: int, idx: int) -> int {
+    if !nativeCode {
+        wasmAccess(col, false)
+        return 0
+    }
+    let ty = column[col].ty
+    let id = allocate(ty)
+    assign(id)
+    if ty == BOOL {
+        append(writeText(output, used, "!!"))
+    }
+    cCell(col, idx)
+    put(59)
+    return id
+}
+
+fn storeCell(col: int, idx: int, value: int) {
+    if !nativeCode {
+        wasmAccess(col, true)
+        return
+    }
+    cCell(col, idx)
+    put(61)
+    reg(value)
+    put(59)
+}
+
+fn duplicate(ty: int) {
+    let saved = allocate(ty)
+    put(0x22)
+    unsigned(saved)
+    localGet(saved)
+}
+
+fn binary(op: int, ty: int, a: int, b: int) -> int {
+    if nativeCode {
+        if ty == INT && (op == 47 || op == 37) {
+            nativeMayTrap = true
+        }
+        return cBinary(op, ty, a, b)
+    }
+    if (op == MIN || op == MAX) && ty == INT {
+        let left = allocate(INT)
+        let right = allocate(INT)
+        localSet(right)
+        localSet(left)
+        localGet(left)
+        localGet(right)
+        localGet(left)
+        localGet(right)
+        wasmBinary(op == MIN ? 60 : 62, INT)
+        put(0x1b)
+    } else {
+        wasmBinary(op, ty)
+    }
+    return 0
+}
+
+fn unary(op: int, ty: int, to: int, a: int) -> int {
+    if nativeCode {
+        return cUnary(op, ty, to, a)
+    }
+    if op == ABS && ty == INT {
+        let saved = allocate(INT)
+        localSet(saved)
+        localGet(saved)
+        localGet(saved)
+        wasmUnary(NEG, INT, INT)
+        localGet(saved)
+        intLiteral(0)
+        wasmBinary(GE, INT)
+        put(0x1b)
+    } else {
+        wasmUnary(op, ty, to)
+    }
+    return 0
+}
+
+fn beginIf(condition: int, ty: int) {
+    if nativeCode {
+        append(writeText(output, used, "if("))
+        reg(condition)
+        append(writeText(output, used, "){\n"))
+    } else {
+        put(4)
+        put(wasmType(ty))
+    }
+}
+
+fn otherwise() {
+    if nativeCode {
+        append(writeText(output, used, "}else{\n"))
+    }
+    else {
+        put(5)
+    }
+}
+
+fn endIf() {
+    if nativeCode {
+        append(writeText(output, used, "}\n"))
+    }
+    else {
+        put(0x0b)
+    }
+}
+
+fn emitChoice(q: int) -> int {
+    let tag = tree[q].tag
+    let ty = tree[q].ty
+    let testValue = emit(tree[q].x)
+    let result = nativeCode ? allocate(ty) : 0
+    beginIf(testValue, ty)
+    let first = tag == LOR ? emitLiteral(BOOL, 1.0f64) : emit(tree[q].y)
+    if nativeCode {
+        writeLocal(result, first)
+    }
+    otherwise()
+    var second = 0
+    if tag == LAND {
+        second = emitLiteral(BOOL, 0.0f64)
+    }
+    else {
+        second = emit(tag == CHOOSE ? tree[q].z : tree[q].y)
+    }
+    if nativeCode {
+        writeLocal(result, second)
+    }
+    endIf()
+    return result
+}
+
+fn emitCall(q: int) -> int {
+    nativeMayTrap = true
+    let id = tree[q].y
+    let n = routine[id].arity
+    let first = routine[id].first
+    let reorder = tree[q].z != 0
+    var item = tree[q].x
+    var count = 0
+    while item != 0 && failure == 0 {
+        let value = emit(item)
+        if nativeCode {
+            tree[item].temporary = value
+        }
+        else if reorder {
+            let tmp = allocate(tree[item].ty)
+            localSet(tmp)
+            tree[item].temporary = tmp
+        }
+        item = tree[item].next
+        count += 1
+    }
+    let ty = routine[id].result
+    var result = 0
+    if nativeCode || reorder {
+        for j in 0..n {
+            ordered[j] = 0
+        }
+        item = tree[q].x
+        while item != 0 {
+            ordered[tree[item].argument] = item
+            item = tree[item].next
+        }
+        let site = nativeCode && nativeSites && libraryCall(q)
+        if callGraph {
+            captureCall(id)
+        }
+        if nativeCode {
+            if ty != VOID {
+                result = allocate(ty)
+                assign(result)
+            }
+            put(102)
+            decimal(id)
+            put(40)
+            if libraryBuild {
+                append(writeText(output, used, "ctx"))
+                comma(n)
+            }
+        }
+        for j in 0..n {
+            if nativeCode && j != 0 {
+                put(44)
+            }
+            let arg = ordered[j]
+            if arg != 0 {
+                if nativeCode {
+                    reg(tree[arg].temporary)
+                }
+                else {
+                    localGet(tree[arg].temporary)
+                }
+            } else {
+                if nativeCode {
+                    cLiteral(param[first + j].ty, param[first + j].value)
+                }
+                else {
+                    wasmLiteral(param[first + j].ty, param[first + j].value)
+                }
+            }
+        }
+        if nativeCode {
+            append(writeText(output, used, ");"))
+            if site {
+                endLibraryCall()
+            }
+        }
+    } else {
+        for j in count..n {
+            wasmLiteral(param[first + j].ty, param[first + j].value)
+        }
+    }
+    if !nativeCode {
+        let capture = (traceActive || faultControls != 0) && traceCallSite(q)
+        put(0x10)
+        unsigned(imports + id)
+        if capture {
+            traceClearCall()
+        }
+    }
+    return result
+}
+
+fn emitMatch(q: int) -> int {
+    let ty = tree[q].ty
+    let x = tree[q].x
+    let keyType = tree[x].ty
+    let saved = allocate(keyType)
+    writeLocal(saved, emit(x))
+    let result = nativeCode ? allocate(ty) : 0
+    var arm = tree[q].y
+    while arm != 0 {
+        let pattern = tree[arm].x
+        if pattern != 0 {
+            let yes = binary(EQ, keyType, readLocal(saved), emit(pattern))
+            beginIf(yes, ty)
+        }
+        let value = emit(tree[arm].y)
+        if nativeCode {
+            writeLocal(result, value)
+        }
+        if pattern != 0 {
+            otherwise()
+        }
+        arm = tree[arm].next
+    }
+    repeat tree[q].z - 1 {
+        endIf()
+    }
+    return result
+}
+
+fn emit(q: int) -> int {
+    if failure != 0 || checkingTrial {
+        return 0
+    }
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    let ty = tree[q].ty
+    if tree[q].folded {
+        return emitLiteral(ty, tree[q].value)
+    }
+    if tag == READ {
+        return readSymbol(x)
+    }
+    if tag == DOT {
+        return emitDot(q)
+    }
+    if tag == MASK_COUNT {
+        return population(x)
+    }
+    if tag == MASK_BIT {
+        return readBit(q)
+    }
+    if tag == LOAD {
+        return loadCell(y, addressOf(q))
+    }
+    if tag == CALL {
+        return emitCall(q)
+    }
+    if tag >= SEED && tag <= SHUFFLE {
+        return emitStream(q)
+    }
+    if tag == MATCH {
+        return emitMatch(q)
+    }
+    if tag >= SIN && tag <= LOG10 {
+        return emitMath(q)
+    }
+    if tag >= MIX && tag <= FRACT {
+        return interpolation(q)
+    }
+    if tag == CHOOSE || tag == LAND || tag == LOR {
+        return emitChoice(q)
+    }
+    let a = emit(x)
+    if tag == POS {
+        return a
+    }
+    if tag == TEXT_AT || tag == WRITE_TEXT {
+        let token = tree[q].z
+        if nativeCode {
+            return cText(y, token, tag == WRITE_TEXT, a)
+        }
+        wasmText(y, token, tag == WRITE_TEXT)
+        return 0
+    }
+    if tag == SQR {
+        if !nativeCode {
+            duplicate(ty)
+        }
+        return binary(42, ty, a, a)
+    }
+    if tag == CLAMP {
+        let low = binary(MAX, ty, a, emit(y))
+        return binary(MIN, ty, low, emit(tree[q].z))
+    }
+    if y == 0 {
+        return unary(tag, tree[x].ty, ty, a)
+    }
+    if nativeDivisor(tag, y) {
+        return divideConstant(tag, a, y)
+    }
+    let b = emit(y)
+    if traceActive && ty == INT && (tag == 47 || tag == 37) {
+        traceDivision(tree[q].spot, tag)
+    }
+    return binary(tag, tree[x].ty, a, b)
+}

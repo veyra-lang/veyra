@@ -1,0 +1,294 @@
+// Plan a small editing context. The front end supplies symbol references,
+// never a search through unparsed source text. All indices are zero-based.
+// kind 0 is a declaration, 1 a function, 2 a test and 3 a chart.
+const AF_MAX_DECLARATIONS = 8192
+const AF_MAX_REFERENCES = 131072
+const AF_WORDS = 16
+const AF_RESULTS = 6
+
+field afDeclaration[AF_MAX_DECLARATIONS] {
+    role: int, localFile: bool, exported: bool, variable: bool,
+    fullCost: int, shortCost: int, first: int, inverse: int,
+    uses: int, caller: int, closure: bool, selected: int,
+    nameMatch: int, bodyMatch: int, rank: int,
+}
+field afReference[AF_MAX_REFERENCES] {
+    owner: int, target: int, forward: int, reverse: int,
+}
+
+buffer afQueue: int[AF_MAX_DECLARATIONS]
+buffer afQuery: int[AF_WORDS]
+buffer afBest: int[AF_RESULTS]
+
+state afRows = 0
+state afTerms = 0
+state afLinks = 0
+state afRemaining = 0
+state afWitness = -1
+state afCandidates = 0
+state afHidden = 0
+state afDirect = 0
+state afDependencyCost = 0
+state afWhole = false
+
+fn afBegin(size: int, countRefs: int, words: int = 0) -> bool {
+    guard size > 0 && size <= AF_MAX_DECLARATIONS &&
+        countRefs >= 0 && countRefs <= AF_MAX_REFERENCES &&
+        words >= 0 && words <= AF_WORDS else {
+        return false
+    }
+    afRows = size
+    afLinks = countRefs
+    afTerms = words
+    for i in 0..afRows {
+        afDeclaration[i].first = -1
+        afDeclaration[i].inverse = -1
+        afDeclaration[i].nameMatch = 0
+        afDeclaration[i].bodyMatch = 0
+    }
+    for i in 0..afLinks {
+        let a = afReference[i].owner
+        let b = afReference[i].target
+        if a < 0 || a >= afRows || b < 0 || b >= afRows {
+            return false
+        }
+        afReference[i].forward = afDeclaration[a].first
+        afReference[i].reverse = afDeclaration[b].inverse
+        afDeclaration[a].first = i
+        afDeclaration[b].inverse = i
+    }
+    return true
+}
+
+// A term scores at most once in a function, even inside a repeated loop.
+fn afMention(id: int, key: int, name: bool) {
+    for k in 0..afTerms {
+        if afQuery[k] == key {
+            if name {
+                afDeclaration[id].nameMatch |= 1 << k
+            } else {
+                afDeclaration[id].bodyMatch |= 1 << k
+            }
+            return
+        }
+    }
+}
+
+fn afSearch() -> int {
+    afCandidates = 0
+    for i in 0..afRows {
+        if afDeclaration[i].role != 1 || !afDeclaration[i].localFile {
+            continue
+        }
+        let title = popcnt(afDeclaration[i].nameMatch)
+        let body = popcnt(afDeclaration[i].bodyMatch)
+        var refs = 0
+        var link = afDeclaration[i].first
+        while link >= 0 {
+            refs |= afDeclaration[afReference[link].target].nameMatch
+            link = afReference[link].forward
+        }
+        let points = 80 * title + 12 * body +
+            3 * popcnt(refs) + int(afDeclaration[i].exported)
+        afDeclaration[i].rank = points
+        var place = afCandidates
+        while place > 0 && afDeclaration[afBest[place - 1]].rank < points {
+            if place < AF_RESULTS {
+                afBest[place] = afBest[place - 1]
+            }
+            place -= 1
+        }
+        if place < AF_RESULTS {
+            afBest[place] = i
+            afCandidates = min(AF_RESULTS, afCandidates + 1)
+        }
+    }
+    return afCandidates
+}
+
+// Breadth first searches visit each node once, so recursive functions,
+// shared tables and densely reused helpers need no recursion or stack.
+fn afConnections(target: int, reverse: bool) {
+    var head = 0
+    var tail = 1
+    afQueue[0] = target
+    afDeclaration[target].uses = 0
+    afDeclaration[target].caller = 0
+    while head < tail {
+        let a = afQueue[head]
+        head += 1
+        var link = reverse ? afDeclaration[a].inverse : afDeclaration[a].first
+        while link >= 0 {
+            let b = reverse ? afReference[link].owner : afReference[link].target
+            let previous = reverse ? afDeclaration[b].caller : afDeclaration[b].uses
+            if previous < 0 {
+                afQueue[tail] = b
+                tail += 1
+                if reverse {
+                    afDeclaration[b].caller = afDeclaration[a].caller + 1
+                } else {
+                    afDeclaration[b].uses = afDeclaration[a].uses + 1
+                }
+            }
+            link = reverse ? afReference[link].reverse : afReference[link].forward
+        }
+    }
+}
+
+fn afIncludeDependencies(root: int) {
+    var head = 0
+    var tail = 1
+    afQueue[0] = root
+    afDeclaration[root].closure = true
+    while head < tail {
+        let a = afQueue[head]
+        head += 1
+        var link = afDeclaration[a].first
+        while link >= 0 {
+            let b = afReference[link].target
+            if !afDeclaration[b].closure {
+                afDeclaration[b].closure = true
+                afQueue[tail] = b
+                tail += 1
+            }
+            link = afReference[link].forward
+        }
+    }
+}
+
+fn afNearestTest() -> int {
+    var chosen = -1
+    for i in 0..afRows {
+        let distance = afDeclaration[i].caller
+        if afDeclaration[i].role != 2 || distance < 1 {
+            continue
+        }
+        if chosen < 0 || distance < afDeclaration[chosen].caller ||
+            (distance == afDeclaration[chosen].caller &&
+                afDeclaration[i].fullCost < afDeclaration[chosen].fullCost) {
+            chosen = i
+        }
+    }
+    return chosen
+}
+
+// An included source unit is never cut in the middle of a declaration.
+// 1 selects an interface line, 2 selects the complete declaration.
+fn afUsePart(i: int, complete: bool) -> bool {
+    if afDeclaration[i].selected > 0 {
+        return true
+    }
+    let full = complete && afDeclaration[i].fullCost <= afRemaining
+    let size = full ? afDeclaration[i].fullCost : afDeclaration[i].shortCost
+    if size <= 0 || size > afRemaining {
+        return false
+    }
+    afRemaining -= size
+    afDeclaration[i].selected = full ? 2 : 1
+    return true
+}
+
+// Follow constants (including chains of array dimensions) referenced by a
+// selected state declaration, even when a helper's body is left out.
+fn afDataDependencies() {
+    var head = 0
+    var tail = 0
+    for i in 0..afRows {
+        if afDeclaration[i].role == 0 && afDeclaration[i].selected == 2 {
+            afQueue[tail] = i
+            tail += 1
+        }
+    }
+    while head < tail {
+        let owner = afQueue[head]
+        head += 1
+        var link = afDeclaration[owner].first
+        while link >= 0 {
+            let item = afReference[link].target
+            if afDeclaration[item].role == 0 &&
+                afDeclaration[item].selected == 0 && afUsePart(item, true) {
+                afQueue[tail] = item
+                tail += 1
+            }
+            link = afReference[link].forward
+        }
+    }
+}
+
+fn afPlan(target: int, room: int, policy: int = 0) -> bool {
+    // Auto tries a small checked module. Policy 1 forces a contract.
+    // Policy 2 requires the complete reachable source and its nearest test.
+    guard target >= 0 && target < afRows && room >= 0 &&
+        afDeclaration[target].role == 1 && afDeclaration[target].localFile else {
+        return false
+    }
+    afRemaining = room
+    afDependencyCost = 0
+    afDirect = 0
+    afHidden = 0
+    afWhole = false
+    for i in 0..afRows {
+        afDeclaration[i].caller = -1
+        afDeclaration[i].uses = -1
+        afDeclaration[i].selected = 0
+        afDeclaration[i].closure = false
+    }
+    afConnections(target, false)
+    afConnections(target, true)
+    afWitness = afNearestTest()
+    afIncludeDependencies(target)
+    if afWitness >= 0 {
+        afIncludeDependencies(afWitness)
+    }
+    for i in 0..afRows {
+        if afDeclaration[i].closure {
+            afDependencyCost += afDeclaration[i].fullCost
+        }
+        afDirect += int(afDeclaration[i].uses == 1)
+    }
+    let small = afDependencyCost <= afDeclaration[target].fullCost + 1800
+    if policy != 1 && (policy == 2 || small) && afDependencyCost <= room {
+        for i in 0..afRows {
+            if afDeclaration[i].closure {
+                afUsePart(i, true)
+            }
+        }
+        afWhole = true
+        return true
+    }
+    if policy == 2 || afDeclaration[target].fullCost > room {
+        return false
+    }
+    afUsePart(target, true)
+    // Keep interfaces of immediate dependencies before spending spare
+    // space on a test or the state visible through a helper.
+    for i in 0..afRows {
+        if afDeclaration[i].uses == 1 {
+            let signature = afDeclaration[i].role == 1
+            if !afUsePart(i, !signature) {
+                afHidden += 1
+            }
+        }
+    }
+    if afWitness >= 0 {
+        afUsePart(afWitness, true)
+    }
+    for i in 0..afRows {
+        if afDeclaration[i].uses == 2 && afDeclaration[i].variable &&
+            afDeclaration[i].fullCost <= 240 {
+            afUsePart(i, true)
+        }
+    }
+    afDataDependencies()
+    // A private helper can be several calls away from the test. Show
+    // exactly one direct use, including when a larger test invokes it.
+    if afWitness < 0 || afDeclaration[afWitness].caller > 1 {
+        for i in 0..afRows {
+            if afDeclaration[i].caller == 1 &&
+                afDeclaration[i].role == 1 && afUsePart(i, false) {
+                break
+            }
+        }
+    }
+    return true
+}

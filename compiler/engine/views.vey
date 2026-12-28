@@ -1,0 +1,438 @@
+// Charts describe existing storage to the host. A declaration reserves
+// no program bytes, creates no exported symbol and emits no instructions.
+const VIEW_TITLE_REQUIRED = 2401
+const VIEW_MODE = 2402
+const VIEW_LIMIT = 2403
+const VIEW_TITLE = 2404
+const VIEW_DUPLICATE = 2405
+const VIEW_CHANNEL = 2406
+const VIEW_LENGTH = 2407
+const VIEW_SHAPE = 2408
+
+field chart[32] {
+    title: int, first: int, end: int, mode: int, after: int, args: int, channels: int,
+    count: int, width: int, height: int
+}
+field channel[64] { base: int, prop: int, joiner: int }
+
+state charts = 0
+state chartSyntax = false
+
+buffer chartInput: byte[NAME_LIMIT]
+
+fn viewWord(t: int) -> bool {
+    if t < 1 || tok[t].kind != WORD {
+        return false
+    }
+    let i = tok[t].start
+    return tok[t].end - i == 4 && textAt(source, i, "view")
+}
+
+fn viewTag(t: int) -> bool =
+    t < total && tok[t + 1].kind == STRING && viewWord(t)
+
+fn viewControl(c: int) -> bool =
+    c < 32 || c >= 127 && c <= 159 || c >= 0x2028 && c <= 0x202e ||
+    c >= 0x2066 && c <= 0x2069
+
+fn viewTitle(id: int, title: int) {
+    var pos = tok[title].start
+    let finish = pos + tok[title].hash
+    var first = -1
+    var last = -1
+    var units = 0
+    var control = false
+    while pos < finish {
+        let start = pos
+        var c = characters[pos]
+        pos += 1
+        if c >= 128 {
+            let n = c < 224 ? 1 : c < 240 ? 2 : 3
+            if c < 194 || c > 244 || pos + n > finish {
+                failAt(VIEW_TITLE, title)
+                return
+            }
+            c &= 63 >>> n
+            repeat n {
+                let b = characters[pos]
+                if (b & 192) != 128 {
+                    failAt(VIEW_TITLE, title)
+                    return
+                }
+                c = (c << 6) | (b & 63)
+                pos += 1
+            }
+            if n == 2 && c < 2048 || n == 3 && c < 65536 ||
+                c > 0x10ffff || c >= 0xd800 && c <= 0xdfff {
+                failAt(VIEW_TITLE, title)
+                return
+            }
+        }
+        let space = spaceScalar(c)
+        if first < 0 {
+            if space {
+                continue
+            }
+            first = start
+        }
+        units += c > 65535 ? 2 : 1
+        control = control || viewControl(c)
+        if !space {
+            if control || units > 100 {
+                failAt(VIEW_TITLE, title)
+                return
+            }
+            last = pos
+        }
+    }
+    if first < 0 {
+        failAt(VIEW_TITLE, title)
+        return
+    }
+    for j in 0..id {
+        let prev = chart[j].first
+        if chart[j].end - prev != last - first {
+            continue
+        }
+        var identical = true
+        for k in 0..last - first {
+            if characters[first + k] != characters[prev + k] {
+                identical = false
+                break
+            }
+        }
+        if identical {
+            failAt(VIEW_DUPLICATE, title)
+            return
+        }
+    }
+    chart[id].title = title
+    chart[id].first = first
+    chart[id].end = last
+}
+
+fn viewArity(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 4 && (textAt(source, i, "plot") || textAt(source, i, "bars")) {
+        return 1
+    }
+    if n == 4 && textAt(source, i, "path") ||
+        n == 7 && textAt(source, i, "scatter") {
+        return 2
+    }
+    if n == 7 && textAt(source, i, "heatmap") {
+        return 3
+    }
+    return failAt(VIEW_MODE, t)
+}
+
+// Save the argument span. A diagram may refer to a field or dimension
+// declared later in the file. Resolve it once all declarations are known.
+fn viewDeclaration() {
+    if charts == 32 {
+        fail(VIEW_LIMIT)
+        return
+    }
+    cursor += 1
+    let title = cursor
+    if !eat(STRING) {
+        fail(VIEW_TITLE_REQUIRED)
+        return
+    }
+    viewTitle(charts, title)
+    need(61)
+    let mode = name()
+    let arity = viewArity(mode)
+    need(40)
+    if failure != 0 {
+        return
+    }
+    chart[charts].mode = mode
+    chart[charts].channels = min(arity, 2)
+    chart[charts].args = cursor
+    chart[charts].width = 0
+    chart[charts].height = 0
+    chart[charts].count = 0
+    charts += 1
+    var depth = 1
+    while depth > 0 {
+        if peek() == 0 {
+            fail(SYNTAX)
+            return
+        }
+        if peek() == 40 {
+            depth += 1
+        }
+        if peek() == 41 {
+            depth -= 1
+        }
+        cursor += 1
+    }
+    chart[charts - 1].after = cursor
+}
+
+fn viewPublic(kind: int, key: int) -> bool {
+    let i = tok[key].start
+    let n = tok[key].end - i
+    if kind == NETWORK {
+        return n == 4 && (textAt(source, i, "bias") || textAt(source, i, "grad")) ||
+            n == 5 && textAt(source, i, "input") ||
+            n == 6 && (textAt(source, i, "target") || textAt(source, i, "output")) ||
+            n == 7 && textAt(source, i, "weights")
+    }
+    if kind == WORLD || kind == VOLUME {
+        return n == 5 && textAt(source, i, "cells") ||
+            kind == VOLUME && n == 7 && textAt(source, i, "density")
+    }
+    return kind == PACKET && n == 5 && textAt(source, i, "bytes")
+}
+
+fn viewColumn(base: int, prop: int) -> int {
+    let s = lookup(base)
+    let at = prop == 0 ? base : prop
+    if s == 0 || tok[symbol[s].key].start >= originalSize {
+        return failAt(VIEW_CHANNEL, at)
+    }
+    let kind = symbol[s].kind
+    if prop == 0 {
+        if kind == BUFFER || kind == TENSOR {
+            return symbol[s].home
+        }
+    } else if kind == FIELD {
+        let first = symbol[s].home
+        for col in first..first + symbol[s].width {
+            if same(column[col].key, prop) {
+                return col
+            }
+        }
+    } else if viewPublic(kind, prop) {
+        let key = qualifiedMember(s, prop)
+        if key != 0 {
+            let bufferId = lookup(key)
+            if bufferId != 0 && symbol[bufferId].kind == BUFFER {
+                return symbol[bufferId].home
+            }
+        }
+    }
+    return failAt(VIEW_CHANNEL, at)
+}
+
+fn viewChannel(id: int, part: int) {
+    let base = name()
+    let prop = eat(46) ? name() : 0
+    if failure != 0 {
+        return
+    }
+    let col = viewColumn(base, prop)
+    if failure != 0 {
+        return
+    }
+    let at = prop == 0 ? base : prop
+    if column[col].flex != 0 {
+        failAt(VIEW_CHANNEL, at)
+        return
+    }
+    let count = column[col].count
+    if part != 0 && chart[id].count != count {
+        failAt(VIEW_LENGTH, at)
+        return
+    }
+    let index = 2 * id + part
+    channel[index].base = base
+    channel[index].prop = prop
+    channel[index].joiner = symbol[lookup(base)].kind == FIELD ? 46 : 95
+    chart[id].count = count
+}
+
+// The full compiler evaluates dimensions before expansion. An expression
+// can refer to an earlier constant or storage extent, never an internal
+// generated name. Track that property through chains of declarations.
+fn viewInputs(start: int, end: int) -> bool {
+    for i in start..end {
+        if tok[i].kind != WORD || tok[i - 1].kind == 46 {
+            continue
+        }
+        let s = lookup(i)
+        if s == 0 {
+            // Type checking has already resolved built-in names.
+            continue
+        }
+        if tok[symbol[s].key].start >= originalSize || chartInput[s] == 0 {
+            return false
+        }
+        if symbol[s].kind == CONST {
+            continue
+        }
+        if i + 2 >= end || tok[i + 1].kind != 46 {
+            return false
+        }
+        if sequenceKind(s) {
+            let at = tok[i + 2].start
+            if tok[i + 2].end - at != 8 || !textAt(source, at, "capacity") {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn recordViewInput(s: int, end: int) {
+    chartInput[s] = 0
+    let kind = symbol[s].kind
+    let key = symbol[s].key
+    if sequenceKind(s) {
+        if sequence[symbol[s].home].flex {
+            return
+        }
+    }
+    else if kind != CONST && kind != BUFFER && kind != FIELD &&
+        kind != TENSOR && kind != MASK {
+        return
+    }
+    // Skip the identifier, any type annotation and the opening [ or =.
+    let first = key + (tok[key + 1].kind == 58 ? 4 : 2)
+    var limit = end
+    if kind != CONST {
+        // A field also has a list of members after its size.
+        while limit > first && tok[limit - 1].kind != 93 {
+            limit -= 1
+        }
+        limit -= 1
+    }
+    chartInput[s] = int(viewInputs(first, limit))
+}
+
+fn viewDimension(mode: int) -> int {
+    if failure != 0 {
+        return 0
+    }
+    let start = cursor
+    let q = constantValue(INT)
+    if failure != 0 {
+        if failure == CONSTANT || failure == TYPE || failure == UNKNOWN ||
+            failure == NUMBER || failure == BOUNDS ||
+            failure == ARITY || failure == SYNTAX {
+            resetIssue()
+            issueToken = mode
+            failure = VIEW_SHAPE
+            location = tok[mode].start
+        }
+        return 0
+    }
+    if !viewInputs(start, cursor) {
+        return failAt(VIEW_SHAPE, mode)
+    }
+    return int(tree[q].value)
+}
+
+fn resolveViews() {
+    // Only executable strings can require the optional Wasm DataCount
+    // section. In particular a long caption must leave stripped code alone.
+    if longText {
+        longText = false
+        var token = 1
+        var index = 0
+        while token <= total {
+            if index < charts && token == chart[index].title {
+                token = chart[index].after
+                index += 1
+                continue
+            }
+            if tok[token].kind == STRING && tok[token].hash >= 64 {
+                longText = true
+                break
+            }
+            token += 1
+        }
+    }
+    let previous = cursor
+    for id in 0..charts {
+        cursor = chart[id].args
+        viewChannel(id, 0)
+        if failure != 0 {
+            return
+        }
+        let mode = chart[id].mode
+        let arity = viewArity(mode)
+        if arity == 2 {
+            need(44)
+            viewChannel(id, 1)
+        } else if arity == 3 {
+            chart[id].channels = 1
+            need(44)
+            let w = viewDimension(mode)
+            need(44)
+            let h = viewDimension(mode)
+            let count = chart[id].count
+            if w < 1 || h < 1 || w > count || count / w != h || count % w != 0 {
+                failAt(VIEW_SHAPE, mode)
+                return
+            }
+            chart[id].width = w
+            chart[id].height = h
+        }
+        need(41)
+        if failure != 0 {
+            return
+        }
+    }
+    cursor = previous
+}
+
+fn viewName(index: int, joiner: int) {
+    let base = channel[index].base
+    put(34)
+    for i in tok[base].start..tok[base].end {
+        put(source[i])
+    }
+    let prop = channel[index].prop
+    if prop != 0 {
+        put(joiner)
+        for i in tok[prop].start..tok[prop].end {
+            put(source[i])
+        }
+    }
+    put(34)
+}
+
+fn describeViews() {
+    if charts == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"views\":["))
+    for id in 0..charts {
+        comma(id)
+        append(writeText(output, used, "{\"kind\":"))
+        jsonName(chart[id].mode)
+        append(writeText(output, used, ",\"title\":\""))
+        for j in chart[id].first..chart[id].end {
+            let c = characters[j]
+            if c == 34 || c == 92 {
+                put(92)
+            }
+            put(c)
+        }
+        append(writeText(output, used, "\",\"count\":"))
+        decimal(chart[id].count)
+        append(writeText(output, used, ",\"channels\":["))
+        for j in 0..chart[id].channels {
+            let k = 2 * id + j
+            comma(j)
+            append(writeText(output, used, "{\"key\":"))
+            viewName(k, channel[k].joiner)
+            append(writeText(output, used, ",\"label\":"))
+            viewName(k, 46)
+            put(125)
+        }
+        put(93)
+        if chart[id].width != 0 {
+            append(writeText(output, used, ",\"width\":"))
+            decimal(chart[id].width)
+            append(writeText(output, used, ",\"height\":"))
+            decimal(chart[id].height)
+        }
+        put(125)
+    }
+    put(93)
+}

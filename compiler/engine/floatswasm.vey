@@ -1,0 +1,242 @@
+// Fixed-width IEEE arithmetic only. In particular use min/max rather
+// than pseudo-min/max, which handle signed zero and NaNs differently.
+fn fpCode(tag: int, single: bool) -> int {
+    if tag == 60 || tag == 62 || tag == LE || tag == GE {
+        return (single ? 67 : 73) + (tag == 60 ? 0 : tag == 62 ? 1 : tag == LE ? 2 : 3)
+    }
+    let base = single ? 224 : 236
+    if tag == NEG {
+        return base + 1
+    }
+    if tag == SQRT {
+        return base + 3
+    }
+    if tag == 43 {
+        return base + 4
+    }
+    if tag == 45 {
+        return base + 5
+    }
+    if tag == 42 {
+        return base + 6
+    }
+    if tag == 47 {
+        return base + 7
+    }
+    if tag == MIN {
+        return base + 8
+    }
+    if tag == MAX {
+        return base + 9
+    }
+    if tag == CEIL {
+        return single ? 103 : 116
+    }
+    if tag == FLOOR {
+        return single ? 104 : 117
+    }
+    if tag == TRUNC {
+        return single ? 105 : 122
+    }
+    if tag == ROUND {
+        return single ? 106 : 148
+    }
+    return base
+}
+
+fn fpWasmPos(pos: int, delta: int) {
+    let slot = fpPos[pos].slot
+    if slot < 0 {
+        intLiteral(delta)
+        return
+    }
+    localGet(slot)
+    if fpPos[pos].scale != 1 {
+        intLiteral(fpPos[pos].scale)
+        put(0x6c)
+    }
+    if delta != 0 {
+        intLiteral(delta)
+        put(0x6a)
+    }
+}
+
+fn fpWasmTerm(i: int, delta: int, ordered: bool = false) {
+    let op = fpTerm[i].op
+    let x = fpTerm[i].x
+    let y = fpTerm[i].y
+    let single = fpType == REAL
+    if op == FP_CARRY {
+        localGet(fpTerm[x].reg)
+    } else if op == CHOOSE {
+        localGet(fpTerm[x].reg)
+        localGet(fpTerm[y].reg)
+        localGet(fpTerm[fpTerm[i].predicate].reg)
+        simdOp(82)
+    } else if op == READ || op == STATE || op == NUM {
+        if op == NUM {
+            wasmLiteral(fpType, fpTerm[i].value)
+        } else if op == READ {
+            localGet(x)
+        } else {
+            put(0x23)
+            unsigned(x)
+        }
+        if !ordered {
+            simdOp(single ? 19 : 20)
+        }
+    } else if op == LOAD {
+        let shift = column[x].shift
+        let fixed = fpTerm[i].fixed
+        if fixed {
+            fpWasmPos(y, fpPos[y].delta)
+            intLiteral(shift)
+            put(0x74)
+            if ordered {
+                put(0x2b)
+            } else {
+                simdOp(single ? 9 : 10)
+            }
+            put(shift)
+            unsigned(column[x].offset)
+        } else {
+            let base = fpPos[y].base
+            localGet(fpBase[base].reg)
+            if ordered {
+                put(0x2b)
+            } else {
+                simdOp(0)
+            }
+            put(shift)
+            unsigned(column[x].offset +
+                    ((fpPos[y].delta - fpBase[base].delta) << shift) + delta)
+        }
+    } else {
+        localGet(fpTerm[x].reg)
+        if y != 0 {
+            localGet(fpTerm[y].reg)
+        }
+        if !ordered {
+            simdOp(fpCode(op, single))
+        } else if y == 0 {
+            wasmUnary(op, fpType, fpType)
+        } else {
+            wasmBinary(op, fpType)
+        }
+    }
+    localSet(fpTerm[i].reg)
+}
+
+fn fpWasm(lanes: int, limit: int, blocks: int) {
+    let narrow = fpType == REAL
+    let shift = narrow ? 2 : 3
+    let trajectory = trajStage == 3
+    let ordered = lanes == 1
+    let step = ordered ? 8 : 16
+    let width = ordered ? 8 : trajectory ? trajWidth(blocks) : blocks <= 8 &&
+        fpTerms * blocks <= 112 ? blocks :
+    blocks >= 16 && fpTerms <= 16 && blocks % 4 == 0 ? 4 :
+    blocks >= 8 && fpTerms <= 40 && blocks % 2 == 0 ? 2 : 1
+    let stop = allocate(INT)
+    for i in 0..fpBases {
+        fpBase[i].reg = allocate(INT)
+        fpWasmPos(fpBase[i].pos, fpFirst + fpBase[i].delta)
+        intLiteral(shift)
+        put(0x74)
+        localSet(fpBase[i].reg)
+    }
+    if width != blocks {
+        localGet(fpBase[0].reg)
+        intLiteral(blocks * step)
+        put(0x6a)
+        localSet(stop)
+    }
+    for i in 1..=fpTerms {
+        fpTerm[i].reg = allocate(ordered ? fpType : VECTOR_LOCAL)
+        if fpTerm[i].fixed {
+            fpWasmTerm(i, 0, ordered)
+        } else if trajectory {
+            fpTerm[i].base = fpTerm[i].reg
+            repeat width - 1 {
+                allocate(VECTOR_LOCAL)
+            }
+        }
+    }
+    if width != blocks {
+        put(3)
+        put(0x40)
+    }
+    if trajectory {
+        trajWasm(width)
+    }
+    for part in 0..width {
+        if trajectory {
+            trajGroup(part)
+        }
+        let delta = part * step
+        for i in (trajectory ? trajEnd + 1 : 1)..=fpTerms {
+            if !fpTerm[i].fixed {
+                fpWasmTerm(i, delta, ordered)
+            }
+        }
+        for i in 0..fpSteps {
+            let dest = fpStep[i].slot
+            let root = fpStep[i].root
+            let op = fpStep[i].op
+            if dest < 0 {
+                let col = -1 - dest
+                let pos = fpStep[i].pos
+                let base = fpPos[pos].base
+                localGet(fpBase[base].reg)
+                localGet(fpTerm[root].reg)
+                simdOp(11)
+                put(shift)
+                unsigned(column[col].offset +
+                        ((fpPos[pos].delta - fpBase[base].delta) << shift) + delta)
+            } else if op != 0 {
+                localGet(dest)
+                for lane in 0..lanes {
+                    localGet(fpTerm[root].reg)
+                    if !ordered {
+                        simdOp(narrow ? 31 : 33)
+                        put(lane)
+                    }
+                    wasmBinary(op, fpType)
+                }
+                localSet(dest)
+            }
+        }
+    }
+    if width != blocks {
+        for i in 1..fpBases {
+            lagAdvance(fpBase[i].reg, width * step)
+        }
+        lagAdvance(fpBase[0].reg, width * step, true)
+        localGet(stop)
+        put(0x47)
+        put(0x0d)
+        put(0)
+        put(0x0b)
+    }
+    for i in 0..fpSteps {
+        let dest = fpStep[i].slot
+        if dest < 0 || dest >= fpIndex || fpStep[i].op != 0 || fpLast(dest) != i {
+            continue
+        }
+        if fpStep[i].addr {
+            let pos = fpStep[i].pos
+            fpWasmPos(pos, (limit - 1) * fpPos[pos].stride + fpPos[pos].delta)
+        } else {
+            localGet(fpTerm[fpStep[i].root].reg)
+            if !ordered {
+                simdOp(narrow ? 31 : 33)
+                put(lanes - 1)
+            }
+        }
+        localSet(dest)
+    }
+    if limit != fpStop {
+        intLiteral(limit)
+        localSet(fpIndex)
+    }
+}

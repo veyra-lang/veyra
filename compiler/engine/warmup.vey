@@ -1,0 +1,61 @@
+// Keep the original loop up to a guard that makes a negative displacement
+// valid. Only an exclusive static range can use this split. The captured
+// upper slot is restored before the regular vector loop and scalar tail.
+state warmEnd = -1
+state warmAllowed = false
+state warmTest = 0
+
+fn warmLoad(delta: int, count: int) -> bool {
+    if !warmAllowed || vExtent >= 0 || delta >= 0 || vArms != 1 ||
+        vArm[0].invert || vEnd - 1 + delta >= count {
+        return false
+    }
+    let testValue = vArm[0].predicate
+    if testValue == 0 {
+        return false
+    }
+    let op = vTerm[testValue].op
+    let alternative = vArm[0].split >= 0
+    if (!alternative && op != GE) || (alternative && op != 60) {
+        return false
+    }
+    if vTerm[vTerm[testValue].x].op != V_INDEX || vTerm[vTerm[testValue].y].op != NUM {
+        return false
+    }
+    let from = vTerm[vTerm[testValue].y].x
+    if from <= vFirst || from > vEnd - 12 || from + delta < 0 ||
+        (warmTest != 0 && warmTest != testValue) {
+        return false
+    }
+    warmTest = testValue
+    warmEnd = from
+    return true
+}
+
+fn combineSeries() {
+    if vSteps != 2 || vArms != 0 || vStep[0].dest != vStep[1].dest ||
+        vStep[0].dest < 0 || (vStep[0].reduce != 43 && vStep[0].reduce != 45) ||
+        (vStep[1].reduce != 43 && vStep[1].reduce != 45) {
+        return
+    }
+    let op = vStep[0].reduce == vStep[1].reduce ? 43 : 45
+    let term = vectorNode(op, vStep[0].root, vStep[1].root, 0)
+    if term == 0 {
+        vectorDepth = 0
+        return
+    }
+    vStep[0].root = term
+    vSteps = 1
+    vReductions -= 1
+}
+
+fn emitWarmup(start: int, end: int) {
+    intLiteral(warmEnd)
+    localSet(vIndex + 1)
+    for i in start..end {
+        put(output[i])
+    }
+    intLiteral(vEnd)
+    localSet(vIndex + 1)
+    vFirst = warmEnd
+}

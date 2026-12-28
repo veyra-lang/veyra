@@ -1,0 +1,401 @@
+// Static transfers become typed helpers before body compilation. All
+// capacity checks finish before any text byte or logical length changes.
+const SET_TEXT = 1
+const ADD_TEXT = 2
+const TRY_SET = 3
+const TRY_ADD = 4
+const EQUAL_TEXT = 5
+const PREFIX_TEXT = 6
+const SUFFIX_TEXT = 7
+const PREPAY_TEXT = 276
+const MOVE_TEXT = 277
+
+// Only generated text helpers contain these statements. The normal scanner
+// never turns a user's identifier or call into a privileged memory operation.
+fn markTransfers(id: int, site: int) {
+    for t in routine[id].body..routine[id].end {
+        if tok[t].kind != WORD || tok[t + 1].kind != 40 {
+            continue
+        }
+        let start = tok[t].start
+        let n = tok[t].end - start
+        if n == 9 && textAt(source, start, "__vprepay") {
+            tok[t].kind = PREPAY_TEXT
+            tok[t].hash = site
+        }
+        else if n == 7 && textAt(source, start, "__vcopy") {
+            tok[t].kind = MOVE_TEXT
+        }
+    }
+}
+
+fn transferName() -> int {
+    let s = lookup(name())
+    if s == 0 {
+        fail(UNKNOWN)
+    }
+    return s
+}
+
+// Charge a byte per transferred byte before a reserve, write or length
+// update. Interrupting a UTF-8 transfer must not expose a partial character.
+fn prepayText() {
+    let site = tok[cursor - 1].hash
+    need(40)
+    let count = transferName()
+    need(41)
+    if planning || checkingTrial || meterBudget == 0 || failure != 0 {
+        return
+    }
+    if nativeCode {
+        let amount = readSymbol(count)
+        append(writeText(output, used, "if(vy_fuel<"))
+        reg(amount)
+        append(writeText(output, used, "){vy_fuel=0;stop(3);}vy_fuel-="))
+        reg(amount)
+        put(59)
+    } else {
+        put(0x23)
+        unsigned(states)
+        readSymbol(count)
+        put(0x48)
+        put(4)
+        put(0x40)
+        intLiteral(0)
+        put(0x24)
+        unsigned(states)
+        if traceActive {
+            traceTrap(traceSite(site, 3004))
+        }
+        put(0)
+        put(0x0b)
+        put(0x23)
+        unsigned(states)
+        readSymbol(count)
+        put(0x6b)
+        put(0x24)
+        unsigned(states)
+    }
+}
+
+fn transferBase(col: int) {
+    intLiteral(column[col].offset)
+    if column[col].flex != 0 {
+        readSymbol(sequence[column[col].flex - 1].start)
+        put(0x6a)
+    }
+}
+
+// Lengths and allocated spans were checked in the generated helper.
+// Reserving the destination can relocate the source, so resolve both bases
+// here. Self-assignment and self-append require overlap-safe semantics.
+fn moveText() {
+    need(40)
+    let target = symbol[transferName()].home
+    need(44)
+    let pos = transferName()
+    need(44)
+    let from = symbol[transferName()].home
+    need(44)
+    let count = transferName()
+    need(41)
+    if planning || checkingTrial || failure != 0 {
+        return
+    }
+    if nativeCode {
+        let size = readSymbol(count)
+        let index = readSymbol(pos)
+        append(writeText(output, used, "if("))
+        reg(size)
+        append(writeText(output, used, ")memmove(a"))
+        decimal(target)
+        put(43)
+        reg(index)
+        append(writeText(output, used, ",a"))
+        decimal(from)
+        put(44)
+        reg(size)
+        append(writeText(output, used, ");"))
+    } else {
+        transferBase(target)
+        readSymbol(pos)
+        put(0x6a)
+        transferBase(from)
+        readSymbol(count)
+        put(0xfc)
+        put(0x0a)
+        put(0)
+        put(0)
+    }
+}
+
+fn transferOp(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 3 && textAt(source, i, "set") {
+        return SET_TEXT
+    }
+    if n == 6 {
+        if textAt(source, i, "append") {
+            return ADD_TEXT
+        }
+        if textAt(source, i, "trySet") {
+            return TRY_SET
+        }
+        if textAt(source, i, "equals") {
+            return EQUAL_TEXT
+        }
+    }
+    if n == 9 && textAt(source, i, "tryAppend") {
+        return TRY_ADD
+    }
+    if n == 10 && textAt(source, i, "startsWith") {
+        return PREFIX_TEXT
+    }
+    if n == 8 && textAt(source, i, "endsWith") {
+        return SUFFIX_TEXT
+    }
+    return 0
+}
+
+fn transferBegin(result: bool) {
+    append(writeText(output, used, "fn __vtransfer"))
+    decimal(functions)
+    append(writeText(output, used, "()"))
+    if result {
+        append(writeText(output, used, "->bool"))
+    }
+    put(123)
+    newline()
+}
+
+fn transferText(id: int, op: int, arg: int) {
+    let literalText = tok[arg].kind == STRING
+    let other = lookup(arg)
+    if !literalText && (tok[arg].kind != WORD || symbol[other].kind != TEXT) {
+        failAt(TYPE, arg)
+        return
+    }
+    if literalText && tok[arg].hash > 4096 {
+        failAt(LIMIT, arg)
+        return
+    }
+    let rhs = symbol[other].home
+    let compare = op >= EQUAL_TEXT
+    let attempt = op == TRY_SET || op == TRY_ADD
+    currentSequence = id
+    transferBegin(compare || attempt)
+    append(writeText(output, used, "let __vbytes="))
+    if literalText {
+        decimal(tok[arg].hash)
+    }
+    else {
+        sequencePrefix(rhs)
+        append(writeText(output, used, "length"))
+    }
+    newline()
+    if compare {
+        if op == EQUAL_TEXT {
+            seqTemplate(writeText(patternText, 0, "if $n!=__vbytes{return false}\n"))
+        }
+        else {
+            seqTemplate(writeText(patternText, 0, "if $n<__vbytes{return false}\n"))
+        }
+        if op == SUFFIX_TEXT {
+            seqTemplate(writeText(patternText, 0, "let __vpos=$n-__vbytes\n"))
+        }
+        else {
+            append(writeText(output, used, "let __vpos=0\n"))
+        }
+    } else {
+        if op == ADD_TEXT || op == TRY_ADD {
+            seqTemplate(writeText(patternText, 0, "let __vpos=$n\n"))
+        }
+        else {
+            append(writeText(output, used, "let __vpos=0\n"))
+        }
+        append(writeText(output, used, "let __vend=__vpos+__vbytes\n"))
+        // A host can change exported collection lengths. Reject corrupt
+        // spans without first adding untrusted counts as a bounds check.
+        append(writeText(output, used, "let __vvalid=__vpos>=0&&__vpos<="))
+        if sequence[id].flex {
+            seqTemplate(writeText(patternText, 0, "$proom&&$proom<=$c"))
+        } else {
+            decimal(sequence[id].limit)
+        }
+        if !literalText {
+            append(writeText(output, used, "&&__vbytes>=0&&__vbytes<="))
+            if sequence[rhs].flex {
+                sequencePrefix(rhs)
+                append(writeText(output, used, "room&&__vbytes<="))
+                decimal(sequence[rhs].limit)
+            } else {
+                decimal(sequence[rhs].limit)
+            }
+        }
+        seqTemplate(writeText(patternText, 0, "&&__vbytes<=$c-__vpos\n"))
+        if attempt {
+            append(writeText(output, used, "guard __vvalid else{return false}\n"))
+        } else {
+            append(writeText(output, used, "assert __vvalid\n"))
+        }
+        if meterBudget > 0 {
+            append(writeText(output, used, "__vprepay(__vbytes)\n"))
+        }
+        if sequence[id].flex {
+            seqTemplate(writeText(patternText, 0, "if __vend>$proom {"))
+            if attempt {
+                seqTemplate(writeText(patternText, 0, "guard $r(__vend) else{return false}"))
+            } else {
+                seqTemplate(writeText(patternText, 0, "assert $r(__vend)"))
+            }
+            append(writeText(output, used, "}\n"))
+        }
+    }
+    if literalText {
+        if compare {
+            seqTemplate(writeText(patternText, 0, "return textAt($d,__vpos,"))
+        }
+        else {
+            seqTemplate(writeText(patternText, 0, "writeText($d,__vpos,"))
+        }
+        for j in tok[arg].start..tok[arg].end {
+            put(source[j])
+        }
+        append(writeText(output, used, ")\n"))
+    } else if compare {
+        seqTemplate(writeText(patternText, 0, "for __vi in 0..__vbytes {if $d[__vpos+__vi]!="))
+        sequencePrefix(rhs)
+        append(writeText(output, used, "data[__vi]{return false}} return true\n"))
+    } else {
+        seqTemplate(writeText(patternText, 0, "__vcopy($d,__vpos,"))
+        sequencePrefix(rhs)
+        append(writeText(output, used, "data,__vbytes)\n"))
+    }
+    if !compare {
+        seqTemplate(writeText(patternText, 0, "$n=__vend\n"))
+    }
+    if attempt {
+        append(writeText(output, used, "return true\n"))
+    }
+    put(125)
+    newline()
+}
+
+fn transferBig(id: int, arg: int) {
+    let s = lookup(arg)
+    if tok[arg].kind != WORD || symbol[s].kind != TEXT {
+        failAt(TYPE, arg)
+        return
+    }
+    currentSequence = symbol[s].home
+    transferBegin(true)
+    append(writeText(output, used, "let __vat=_wide_ptr("))
+    decimal(id)
+    append(writeText(output, used, ") let __vd=_wide_digits(__vat) let __vminus=_wide_data[__vat]<0\n"))
+    seqTemplate(writeText(patternText, 0, "if !$r(__vd+int(__vminus)){return false} $n=0 if __vminus {$d[0]=45 $n=1}\n"))
+    seqTemplate(writeText(patternText, 0, "var __vi=__vd while __vi>0 {__vi-=1 $pappendInt(_wide_digit(__vat,__vi))} return true}\n"))
+}
+
+fn planText() {
+    if sequences == 0 {
+        return
+    }
+    for t in 1..sourceTokens - 4 {
+        if failure != 0 {
+            return
+        }
+        if tok[t].kind != WORD || tok[t + 1].kind != 46 ||
+            tok[t + 2].kind != WORD || tok[t + 3].kind != 40 {
+            continue
+        }
+        if !testBuild && trialToken(t) != checkingTrial {
+            continue
+        }
+        let s = lookup(t)
+        let method = t + 2
+        let p = tok[method].start
+        let wideText = symbol[s].kind == BIG && tok[method].end - p == 7 && textAt(source, p, "writeTo")
+        if !wideText && symbol[s].kind != TEXT {
+            continue
+        }
+        let op = transferOp(method)
+        if !wideText && op == 0 {
+            continue
+        }
+        let pipe = precedingPipe(t)
+        let start = pipe == 0 ? t : pipeOperand(pipe)
+        if failure != 0 {
+            return
+        }
+        var arg = pipe == 0 ? t + 4 : start
+        var depth = 0
+        while arg < sourceTokens && tok[arg].kind == 40 {
+            depth += 1
+            arg += 1
+            if depth > DEPTH_LIMIT {
+                failAt(LIMIT, t)
+                return
+            }
+        }
+        var end = arg + 1
+        repeat depth {
+            if end >= sourceTokens || tok[end].kind != 41 {
+                failAt(ARITY, t)
+                return
+            }
+            end += 1
+        }
+        if pipe != 0 {
+            if end != pipe {
+                failAt(TYPE, pipe)
+                return
+            }
+            end = t + 4
+        } else if end < sourceTokens && tok[end].kind == 44 {
+            end += 1
+        }
+        if end >= sourceTokens || tok[end].kind != 41 {
+            failAt(ARITY, t)
+            return
+        }
+        if pipe != 0 {
+            repeat t - pipe - 1 {
+                end += 1
+                if end >= sourceTokens || tok[end].kind != 41 {
+                    failAt(SYNTAX, pipe)
+                    return
+                }
+            }
+            if rank(tok[end + 1].kind) > 1 {
+                failAt(SYNTAX, pipe)
+                return
+            }
+        }
+        let fnId = functions
+        if fnId < FUNCTION_LIMIT {
+            let metadata = !wideText && (op == SET_TEXT || op == ADD_TEXT)
+            traceTransfer[fnId].token = t
+            traceTransfer[fnId].action = metadata ? symbol[s].home * 16 + op + 9 : 0
+        }
+        if wideText {
+            transferBig(symbol[s].home, arg)
+        }
+        else {
+            transferText(symbol[s].home, op, arg)
+        }
+        if failure != 0 {
+            return
+        }
+        expandAt(0, t)
+        if failure != 0 {
+            return
+        }
+        if !wideText && op < EQUAL_TEXT {
+            markTransfers(fnId, t)
+        }
+        tok[start].kind = COPY_CALL
+        tok[start].hash = fnId
+        tok[start + 1].hash = end + 1
+    }
+}

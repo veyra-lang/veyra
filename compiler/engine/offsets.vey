@@ -1,0 +1,287 @@
+// Neighbouring rows share one input stream. Each lane computes an entire
+// dot product in source order. No partial sums are regrouped. Capture
+// only typed assignments whose exact sequence fills the two loop bodies.
+const MORE_F32_OFFSETS = 1 << 8
+const MORE_F64_OFFSETS = 1 << 9
+const MORE_PRODUCT_ROWS = 1 << 10
+
+state lagFrame = -1
+state lagDepth = 0
+state lagNext = 0
+state lagPhase = 0
+state lagIndex = 0
+state lagFirst = 0
+state lagEnd = 0
+state lagType = 0
+state lagAcc = 0
+state lagSeed = 0.0f64
+state lagShared = false
+state lagInner = 0
+state lagTriangle = false
+state lagBackward = false
+state lagCutoff = 0
+state lagStride = 0
+state lagBasis = 0
+state lagSample = 0
+state lagReverse = false
+state lagStore = 0
+state lagTotal = -1
+state lagOp = 0
+state lagSquare = false
+state lagOrder = false
+
+fn lagLocal(q: int, slot: int) -> bool =
+    tree[q].tag == READ && !tree[q].folded && tree[q].action == 0 &&
+    symbol[tree[q].x].kind == LOCAL && symbol[tree[q].x].home == slot
+
+fn lagCell(q: int) -> bool =
+    tree[q].tag == LOAD && tree[q].ty == lagType && tree[q].z == 0 &&
+    tree[q].action == 0 && column[tree[q].y].flex == 0
+
+fn lagReset(first: int, slot: int, q: int, external: bool) {
+    if lagFrame < 0 || !tree[q].folded || failure != 0 ||
+        (tree[q].ty != REAL && tree[q].ty != DOUBLE) || loopDepth == 0 ||
+        !scalarProofs() || shortDepth > 0 {
+        return
+    }
+    let depth = loopDepth - 1
+    if first != optLoop[depth].head || lagFrame != optLoop[depth].slot {
+        return
+    }
+    let next = following(cursor)
+    if next + 3 >= total || tok[next].kind != FOR || tok[next + 1].kind != WORD ||
+        tok[next + 2].kind != IN {
+        return
+    }
+    fpMatrix = false
+    lagBackward = false
+    lagDepth = loopDepth
+    lagNext = next + 3
+    lagPhase = 1
+    lagIndex = lagFrame
+    lagFirst = optLoop[depth].low
+    lagEnd = optLoop[depth].high + 1
+    lagType = tree[q].ty
+    lagAcc = slot
+    lagSeed = tree[q].value
+    lagShared = external
+    lagTotal = -1
+    lagStore = -1
+    lagSquare = false
+    lagOrder = false
+}
+
+fn lagLower(first: int, idx: int, q: int) {
+    if lagDepth != loopDepth || lagPhase != 1 || first != lagNext || failure != 0 {
+        return
+    }
+    lagTriangle = lagLocal(q, lagIndex)
+    if !lagTriangle && (!tree[q].folded || tree[q].value != 0) {
+        lagDepth = 0
+        return
+    }
+    lagInner = idx
+    lagPhase = 2
+}
+
+fn lagRange(idx: int, first: int, end: int, inclusive: bool) {
+    lagFrame = -1
+    if checkingKernel || rangeBody || planning || shortDepth > 0 ||
+        optimizeLevel < 2 || inclusive || end < 1 {
+        return
+    }
+    if lagPhase == 2 && lagDepth != 0 && lagDepth + 1 == loopDepth && idx == lagInner {
+        if lagTriangle && end - lagEnd < 48 {
+            lagDepth = 0
+            return
+        }
+        lagCutoff = end
+        lagNext = optLoop[loopDepth - 1].head
+        lagPhase = 3
+    }
+    if first >= 0 && end - first >= 2 {
+        lagFrame = idx
+    }
+}
+
+fn lagProduct(q: int) -> bool {
+    if tree[q].tag != 42 || tree[q].ty != lagType {
+        return false
+    }
+    let a = tree[q].x
+    let b = tree[q].y
+    if !lagTriangle && fpMatrixCell(a) && fpMatrixCell(b) {
+        lagReverse = !fpMatrixPair(a, b)
+        if !lagReverse || fpMatrixPair(b, a) {
+            return true
+        }
+    }
+    if !lagCell(a) || !lagCell(b) {
+        return false
+    }
+    lagReverse = !lagLocal(tree[a].x, lagInner)
+    let direct = lagReverse ? b : a
+    let other = lagReverse ? a : b
+    lagBasis = tree[direct].y
+    lagSample = tree[other].y
+    if !lagLocal(tree[direct].x, lagInner) || column[lagBasis].count < lagCutoff {
+        return false
+    }
+    let pos = tree[other].x
+    let x = tree[pos].x
+    let y = tree[pos].y
+    lagStride = 1
+    if lagTriangle {
+        return tree[pos].tag == 45 && lagLocal(x, lagInner) &&
+            lagLocal(y, lagIndex) && column[lagSample].count >= lagCutoff - lagFirst
+    }
+    if tree[pos].tag == 45 && lagLocal(x, lagIndex) && lagLocal(y, lagInner) {
+        lagBackward = true
+        return lagFirst >= lagCutoff - 1 && lagEnd <= column[lagSample].count
+    }
+    if lagCutoff < 16 || tree[pos].tag != 43 ||
+        (!lagLocal(x, lagInner) && !lagLocal(y, lagInner)) {
+        return false
+    }
+    let row = lagLocal(x, lagInner) ? y : x
+    if !lagLocal(row, lagIndex) {
+        let factor = tree[row].y
+        if tree[row].tag != 42 || !lagLocal(tree[row].x, lagIndex) ||
+            !tree[factor].folded || tree[factor].value < 2 {
+            return false
+        }
+        lagStride = int(tree[factor].value)
+    }
+    return double(lagEnd - 1) * double(lagStride) + double(lagCutoff) <=
+    double(column[lagSample].count)
+}
+
+fn lagAction(first: int, left: int, op: int, rhs: int) {
+    if first != lagNext || lagDepth == 0 {
+        return
+    }
+    let next = following(cursor)
+    if lagPhase == 3 && loopDepth == lagDepth + 1 {
+        var term = rhs
+        if op == 61 && tree[rhs].tag == 43 && lagLocal(tree[rhs].x, lagAcc) {
+            term = tree[rhs].y
+        } else if op != UPDATE + 43 {
+            lagDepth = 0
+            return
+        }
+        if !lagLocal(left, lagAcc) || !lagProduct(term) || tok[next].kind != 125 {
+            lagDepth = 0
+            return
+        }
+        lagNext = following(next + 1)
+        lagPhase = 4
+        return
+    }
+    if loopDepth != lagDepth {
+        lagDepth = 0
+        return
+    }
+    if lagPhase == 4 && fpMatrix {
+        fpMatrixStore(left, op, rhs, next)
+        return
+    }
+    if lagPhase == 4 && op == 61 && lagCell(left) &&
+        lagLocal(tree[left].x, lagIndex) && lagLocal(rhs, lagAcc) {
+        lagStore = tree[left].y
+        if lagStore == lagBasis || lagStore == lagSample ||
+            column[lagStore].count < lagEnd {
+            lagDepth = 0
+            return
+        }
+        lagNext = next
+        lagPhase = tok[next].kind == 125 ? 6 : 5
+        return
+    }
+    if (lagPhase == 4 || lagPhase == 5) && tree[left].tag == READ &&
+        tree[left].ty == lagType && symbol[tree[left].x].kind == LOCAL &&
+        tok[next].kind == 125 {
+        lagTotal = symbol[tree[left].x].home
+        lagOp = op - UPDATE
+        var item = rhs
+        if op == 61 {
+            lagOp = tree[rhs].tag
+            if lagOp != 43 && lagOp != 45 && lagOp != MIN && lagOp != MAX {
+                lagDepth = 0
+                return
+            }
+            let x = tree[rhs].x
+            let y = tree[rhs].y
+            lagOrder = !lagLocal(x, lagTotal)
+            if lagOrder && !lagLocal(y, lagTotal) {
+                lagDepth = 0
+                return
+            }
+            item = lagOrder ? x : y
+        }
+        let tag = tree[item].tag
+        lagSquare = (tag == SQR || tag == 42) && lagLocal(tree[item].x, lagAcc) &&
+            (tag == SQR || lagLocal(tree[item].y, lagAcc))
+        if lagTotal != lagAcc &&
+            (lagOp == 43 || lagOp == 45 || lagOp == MIN || lagOp == MAX) &&
+            (lagSquare || lagLocal(item, lagAcc)) {
+            lagPhase = 6
+            lagNext = next
+            return
+        }
+    }
+    lagDepth = 0
+}
+
+fn finishOffsets() {
+    lagDepth = 0
+    if lagPhase != 6 || cursor != lagNext + 1 || !scalarProofs() ||
+        locals > LOCAL_LIMIT - 32 || used > outputRoom - 16384 {
+        return
+    }
+    let lanes = lagType == REAL ? 4 : 2
+    let span = lagEnd - lagFirst
+    if span < lanes {
+        return
+    }
+    if fpMatrix {
+        fpColumns(lanes, span)
+        return
+    }
+    let width = span >= 8 && (!lagTriangle || lagCutoff - lagEnd >= 128) ?
+        8 : span >= 4 ? 4 : lanes
+    let limit = lagEnd - span % width
+    let start = optLoop[loopDepth - 1].mark
+    let scalarEnd = used
+    let before = locals
+    if nativeCode {
+        nativeOffsets(lanes, width, limit)
+    } else {
+        wasmOffsets(lanes, width, limit)
+    }
+    let length = used - scalarEnd
+    if length <= 0 || length > vTail.len {
+        used = scalarEnd
+        locals = before
+        return
+    }
+    if !nativeCode && limit == lagEnd {
+        for j in 0..length {
+            output[start + j] = output[scalarEnd + j]
+        }
+        used = start + length
+    } else {
+        // Prefix the unchanged scalar loop. It handles any partial group
+        // and all rows on a C compiler without the vector extension.
+        for j in 0..length {
+            vTail[j] = output[scalarEnd + j]
+        }
+        for j in 0..scalarEnd - start {
+            output[used - 1 - j] = output[scalarEnd - 1 - j]
+        }
+        for j in 0..length {
+            output[start + j] = vTail[j]
+        }
+    }
+    recordExtendedOptimization(lagStride > 1 ? MORE_PRODUCT_ROWS :
+        lagType == REAL ? MORE_F32_OFFSETS : MORE_F64_OFFSETS)
+}

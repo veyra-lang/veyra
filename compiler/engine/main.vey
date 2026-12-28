@@ -1,0 +1,254 @@
+// Configuration is explicit, so a reusable compiler can serve multiple
+// builds. A failed configuration leaves the previous one untouched.
+state optimizeLevel = 2
+state requestedLevel = 2
+state meterBudget = 0
+state testBuild = false
+state inspectBuild = false
+
+pub fn configure(level: int, budget: int, tests: bool) -> int {
+    if level < 0 || level > 2 || budget < 0 {
+        return -TARGET
+    }
+    requestedLevel = level
+    meterBudget = budget
+    testBuild = tests
+    return 0
+}
+
+// target 0 writes a standalone, stripped WebAssembly module.
+// target 1 writes a C11 program and target 2 writes a C11 module.
+// target 3 adds the package-compatible metadata section.
+// target 4 returns the same metadata as JSON, after checking every body.
+// target 5 describes a native module, including its own optimization choices.
+// target 6 writes a stateful C library and header split by headerOffset().
+pub fn compile(length: int, target: int, maximum: int) -> int {
+    resetIssue()
+    resetFaults()
+    failure = 0
+    location = 0
+    isolatedTrial = isolateNext
+    isolateNext = -1
+    if isolatedTrial >= 0 && (!testBuild || target != 3) {
+        return -TARGET
+    }
+    unwind(0)
+    libraryBuild = target == 6
+    libraryCut = 0
+    nativeSaved = 0
+    callGraph = false
+    nativeSites = libraryBuild
+    executableBuild = target == 1 && !testBuild
+    shownValue = -1
+    resetCompute(target)
+    resetFlows()
+    poolProgram = target == 1 && workerCount > 1 && !testBuild && meterBudget == 0
+    sourceSize = length
+    originalSize = length
+    expanding = false
+    for i in 0..256 {
+        packetNames[i] = 0
+    }
+    memoryLimit = maximum
+    nativeCode = target == 1 || target == 2 || target == 5 || libraryBuild
+    inspectBuild = target == 4 || target == 5
+    reportOptimizations = target != 0
+    imports = 0
+    segments = 0
+    longText = false
+    used = 0
+    total = 0
+    scope = 0
+    storageSize = 0
+    trials = 0
+    checkingTrial = false
+    functions = 0
+    parameters = 0
+    states = 0
+    tensorCount = 0
+    kernels = 0
+    layers = 0
+    terrains = 0
+    wideCount = 0
+    wideSize = 0
+    widest = 3
+    wideColumn = 0
+    imageCount = 0
+    initialWords = 0
+    presets = 0
+    presetWords = 0
+    presetFills = 0
+    planning = false
+    wideReady = false
+    sequences = 0
+    dynamicCount = 0
+    staticBytes = 0
+    sourceTokens = 0
+    curves = 0
+    charts = 0
+    chartSyntax = false
+    keys = 0
+    columns = 0
+    exports = 0
+    entry = -1
+    labels = 0
+    loopDepth = 0
+    nesting = 0
+    serial = 0
+    checking = 0
+    parsing = 0
+    nodes = 0
+    if length < 0 || length > SOURCE_LIMIT {
+        return -LIMIT
+    }
+    if maximum < 0 || maximum > 2147418112 {
+        return -MEMORY_LIMIT
+    }
+    if target < 0 || target > 6 {
+        return -TARGET
+    }
+    if libraryBuild && testBuild || requestedPrefix != 0 && !libraryBuild ||
+        requestedShow != 0 && (target != 1 || testBuild) {
+        return -BAD_NATIVE
+    }
+    if !traceOptions(length, target) {
+        return -TRACE_OPTION
+    }
+    optimizeLevel = traceMode == 0 ? requestedLevel : 0
+    if workerCount > 1 && !poolProgram {
+        return -8019
+    }
+    scanFrom(0)
+    if failure != 0 {
+        return -failure
+    }
+    sourceTokens = total
+    cursor = 1
+    declarations()
+    if failure == 0 && target == 1 && !testBuild {
+        useEntry()
+        selectDecimal()
+    }
+    if failure != 0 {
+        return -failure
+    }
+    if charts > 0 {
+        resolveViews()
+        if failure != 0 {
+            return -failure
+        }
+    }
+    curveSignatures()
+    if failure != 0 {
+        return -failure
+    }
+    planText()
+    if failure != 0 {
+        return -failure
+    }
+    tensorKernels()
+    if failure != 0 {
+        return -failure
+    }
+    planWide()
+    if failure != 0 {
+        return -failure
+    }
+    planStorage()
+    if failure == 0 && dispatches != 0 {
+        planCompute(target)
+    }
+    if failure != 0 {
+        return -failure
+    }
+    if testBuild {
+        publishTrials()
+    }
+    else {
+        checkTrials()
+    }
+    if failure != 0 {
+        return -failure
+    }
+    if traceMode == 0 && !nativeCode && reportOptimizations {
+        prepareFaults()
+    }
+    if traceMode != 0 {
+        prepareTrace()
+        if failure != 0 {
+            return -failure
+        }
+    }
+    var mark = 0
+    if nativeCode {
+        nativeSites = libraryBuild || needsProgramSites()
+        if nativeSites {
+            planSites(length)
+        }
+        cHeader()
+    }
+    else {
+        mark = wasmHeader()
+    }
+    for i in 0..functions {
+        if testBuild && i >= trialBase {
+            emitTrial(i)
+        }
+        else if dispatches != 0 && dispatchRole[i] != 0 &&
+            (!traceActive || dispatchRole[i] < 0) {
+            computeFunction(i)
+        }
+        else {
+            functionBody(i)
+        }
+        if failure != 0 {
+            return -failure
+        }
+        if callGraph {
+            frameCharge(i)
+        }
+    }
+    if callGraph {
+        finishCalls()
+        if failure != 0 {
+            return -failure
+        }
+    }
+    if !nativeCode {
+        presetStart()
+        patch(mark)
+        wasmData()
+        if inspectBuild {
+            used = 0
+            manifest()
+        }
+        else if target == 3 {
+            manifest()
+        }
+    }
+    else if libraryBuild {
+        cLibrary()
+    }
+    else if inspectBuild {
+        used = 0
+        manifest()
+    }
+    else if testBuild {
+        cTrials()
+    }
+    else if target == 1 {
+        cMain()
+    }
+    else {
+        cModule()
+    }
+    if failure != 0 {
+        return -failure
+    }
+    if target == 1 || target == 2 || target == 6 {
+        nativeSaved = target
+    }
+    return used
+}
+
+pub fn errorOffset() -> int = location

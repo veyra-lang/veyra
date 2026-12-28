@@ -1,0 +1,198 @@
+// Extension declarations lower into the ordinary language. Generated
+// source uses the unused tail of the caller's input arena. Scan just
+// the added suffix, keeping every original token and diagnostic position.
+const FIRST_DECL = 280
+const PACKET = 296
+
+state originalSize = 0
+state expanding = false
+
+buffer libraryBytes: byte[32768]
+
+// Only namespace prefixes at identifier boundaries are replaced.
+// Fixed source fragments come from the standard library in the build.
+fn includeLibrary(length: int, key: int, prefix: int) {
+    if length < 0 || length > libraryBytes.len {
+        fail(LIMIT)
+        return
+    }
+    var i = 0
+    var word = false
+    while i < length {
+        let c = libraryBytes[i]
+        if !word && c == prefix && i + 1 < length && libraryBytes[i + 1] == 95 {
+            if key != 0 {
+                qualify(key)
+            }
+            else {
+                append(writeText(output, used, "_wide_"))
+            }
+            i += 2
+            word = true
+        } else {
+            put(c)
+            word = letter(c) || digit(c)
+            i += 1
+        }
+    }
+}
+
+fn printName(t: int) {
+    if failure != 0 {
+        return
+    }
+    if tok[t].end - tok[t].start > OUTPUT_LIMIT - used {
+        failAt(LIMIT, t)
+        return
+    }
+    for i in tok[t].start..tok[t].end {
+        put(source[i])
+    }
+}
+
+fn qualify(owner: int) {
+    printName(owner)
+    put(95)
+}
+
+fn expand(owner: int) {
+    expandAt(owner, symbol[owner].key)
+}
+
+fn expandAt(owner: int, t: int) {
+    if failure != 0 {
+        return
+    }
+    if expanding || used > SOURCE_LIMIT - sourceSize {
+        failAt(LIMIT, t)
+        return
+    }
+    let previous = cursor
+    let at = total + 1
+    let start = sourceSize
+    for i in 0..used {
+        source[start + i] = output[i]
+    }
+    sourceSize += used
+    used = 0
+    expanding = true
+    scanFrom(start)
+    if failure == 0 {
+        cursor = at
+        declarations()
+    }
+    if owner != 0 {
+        symbol[owner].width = symbols - owner
+    }
+    cursor = previous
+    expanding = false
+    if failure != 0 {
+        issueToken = t
+        location = tok[t].start
+        if failure == MEMORY_LIMIT && sequenceKind(owner) {
+            issueReason = SEQUENCE_MEMORY
+        }
+    }
+}
+
+fn qualifiedMember(owner: int, key: int) -> int {
+    let t = symbol[owner].key
+    let length = tok[t].end - tok[t].start
+    let size = tok[key].end - tok[key].start
+    for id in owner + 1..=owner + symbol[owner].width {
+        let fieldName = symbol[id].key
+        let first = tok[fieldName].start
+        if tok[fieldName].end - first != length + 1 + size ||
+            source[first + length] != 95 {
+            continue
+        }
+        var sameName = true
+        for j in 0..size {
+            if source[first + length + 1 + j] != source[tok[key].start + j] {
+                sameName = false
+                break
+            }
+        }
+        if !sameName {
+            continue
+        }
+        for j in 0..length {
+            if source[first + j] != source[tok[t].start + j] {
+                sameName = false
+                break
+            }
+        }
+        if sameName {
+            return fieldName
+        }
+    }
+    return failAt(UNKNOWN, key)
+}
+
+fn namespaceReference(s: int) -> int {
+    need(46)
+    let key = name()
+    if failure != 0 {
+        return 0
+    }
+    let expanded = qualifiedMember(s, key)
+    if symbol[s].kind == NETWORK && expanded != 0 &&
+        symbol[lookup(expanded)].kind == BUFFER {
+        let p = tok[key].start
+        let n = tok[key].end - p
+        if n > 1 && (source[p] == 100 || source[p] == 104) || n == 6 && textAt(source, p, "logits") {
+            return failAt(UNKNOWN, key)
+        }
+    }
+    if expanded == 0 {
+        return 0
+    }
+    if eat(40) {
+        return call(expanded, 0, true, key)
+    }
+    return reference(expanded)
+}
+
+fn printedType(ty: int) {
+    if ty == BOOL {
+        append(writeText(output, used, "bool"))
+    }
+    else if ty == REAL {
+        append(writeText(output, used, "real"))
+    }
+    else if ty == DOUBLE {
+        append(writeText(output, used, "double"))
+    }
+    else {
+        append(writeText(output, used, "int"))
+    }
+}
+
+// Keep ordinary ABI names readable. If a spelling is not portable C,
+// encode every scalar to make the mapping injective. The same escape
+// applies to literal names starting with the encoding prefix.
+fn cIdentifier(key: int) {
+    let first = tok[key].start
+    let end = tok[key].end
+    var encoded = end - first >= 3 && textAt(source, first, "u__")
+    for j in first..end {
+        if source[j] >= 128 || source[j] == 36 {
+            encoded = true
+            break
+        }
+    }
+    if !encoded {
+        printName(key)
+        return
+    }
+    append(writeText(output, used, "u__"))
+    var i = first
+    while i < end && failure == 0 {
+        if i > first {
+            put(95)
+        }
+        let code = sourceScalar(i)
+        hexWord(code, 8 - clz(code) / 4)
+        i += scalarWidth(code)
+    }
+}

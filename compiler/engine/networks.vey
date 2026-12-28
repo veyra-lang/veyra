@@ -1,0 +1,411 @@
+// Static dense networks expand into ordinary Veyra functions. The caller
+// can inspect and save the same weights, gradients and packed parameters
+// as in a full package build. No layer dispatch is left in the application.
+const NETWORK = 294
+const LINEAR = 0
+const RELU = 1
+const HYPERBOLIC = 2
+const SIGMOID = 3
+const PROBABILITY = 4
+const PARAMETER_CAP = 4194304
+
+field layerSpec[FUNCTION_LIMIT] {
+    inputs: int, units: int, act: int, token: int, weight: int, bias: int
+}
+
+state layers = 0
+state netName = 0
+state netBase = 0
+state netDepth = 0
+state netWeights = 0
+state netBiases = 0
+state netLayer = 0
+
+fn activation(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 6 && textAt(source, i, "linear") {
+        return LINEAR
+    }
+    if n == 4 && textAt(source, i, "relu") {
+        return RELU
+    }
+    if n == 4 && textAt(source, i, "tanh") {
+        return HYPERBOLIC
+    }
+    if n == 7 && textAt(source, i, "sigmoid") {
+        return SIGMOID
+    }
+    if n == 7 && textAt(source, i, "softmax") {
+        return PROBABILITY
+    }
+    return failAt(TYPE, t)
+}
+
+fn netOutput() -> int = layerSpec[netBase + netDepth - 1].units
+
+fn layerValues(i: int) {
+    qualify(netName)
+    if i == 0 {
+        append(writeText(output, used, "input"))
+    }
+    else if i == netDepth {
+        append(writeText(output, used, "output"))
+    }
+    else {
+        put(104)
+        decimal(i)
+    }
+}
+
+fn layerDelta(i: int) {
+    qualify(netName)
+    put(100)
+    decimal(i)
+}
+
+// Capital letters are network dimensions. Lowercase markers refer to
+// the current layer. $a and $o are its input and output buffers.
+fn netTemplate(length: int) {
+    let layer = netBase + netLayer
+    var i = 0
+    while i < length {
+        let c = patternText[i]
+        i += 1
+        if c != 36 {
+            put(c)
+            continue
+        }
+        let op = patternText[i]
+        i += 1
+        if op == 78 {
+            printName(netName)
+        }
+        else if op == 73 {
+            decimal(layerSpec[netBase].inputs)
+        }
+        else if op == 79 {
+            decimal(netOutput())
+        }
+        else if op == 87 {
+            decimal(netWeights)
+        }
+        else if op == 66 {
+            decimal(netBiases)
+        }
+        else if op == 80 {
+            decimal(netWeights + netBiases)
+        }
+        else if op == 81 {
+            decimal((netWeights + 3) / 4)
+        }
+        else if op == 97 {
+            layerValues(netLayer)
+        }
+        else if op == 111 {
+            layerValues(netLayer + 1)
+        }
+        else if op == 100 {
+            layerDelta(netLayer)
+        }
+        else if op == 101 {
+            layerDelta(netLayer + 1)
+        }
+        else if op == 119 {
+            decimal(layerSpec[layer].inputs)
+        }
+        else if op == 104 {
+            decimal(layerSpec[layer].units)
+        }
+        else if op == 117 {
+            decimal(layerSpec[layer].weight)
+        }
+        else if op == 98 {
+            decimal(layerSpec[layer].bias)
+        }
+        else if op == 118 {
+            decimal(layerSpec[layer].weight +
+                    layerSpec[layer].inputs * layerSpec[layer].units)
+        }
+        else if op == 107 {
+            decimal(layerSpec[layer + 1].units)
+        }
+        else {
+            fail(UNSUPPORTED)
+            return
+        }
+    }
+}
+
+fn netBuffers(probability: bool) {
+    if probability {
+        netTemplate(writeText(patternText, 0, "buffer $N_logits:real[$O]\n"))
+    }
+    netTemplate(writeText(patternText, 0, "buffer $N_input:real[$I]\nbuffer $N_output:real[$O]\nbuffer $N_target:real[$O]\n"))
+    netTemplate(writeText(patternText, 0, "buffer $N_weights:real[$W]\nbuffer $N_bias:real[$B]\nbuffer $N_grad:real[$W]\n"))
+    netTemplate(writeText(patternText, 0, "buffer $N_gradBias:real[$B]\nbuffer $N_velocity:real[$P]\nbuffer $N_packed:int[$Q]\n"))
+    netTemplate(writeText(patternText, 0, "buffer $N_scales:real[$B]\nbuffer $N_frozenBias:real[$B]\n"))
+    for i in 0..netDepth {
+        netLayer = i
+        netTemplate(writeText(patternText, 0, "buffer $d:real[$h]\n"))
+        if i != 0 {
+            netTemplate(writeText(patternText, 0, "buffer $a:real[$w]\n"))
+        }
+    }
+}
+
+fn netSeed() {
+    netTemplate(writeText(patternText, 0, "pub fn $N_seed(seed:int){var __vbits=seed==0?10849:seed\n"))
+    for i in 0..netDepth {
+        netLayer = i
+        let l = netBase + i
+        let gain = real(sqrt(6.0f64 / double(layerSpec[l].inputs + layerSpec[l].units)))
+        netTemplate(writeText(patternText, 0, "for __vi in $u..$v {\n"))
+        netTemplate(writeText(patternText, 0, "__vbits^=__vbits<<13 __vbits^=__vbits>>>17 __vbits^=__vbits<<5\n"))
+        netTemplate(writeText(patternText, 0, "$N_weights[__vi]=(real(__vbits>>>8)*(1.0/8388608.0)-1.0)*fromBits("))
+        decimal(floatBits(gain))
+        append(writeText(output, used, ")}\n"))
+    }
+    netTemplate(writeText(patternText, 0, "for __vi in 0..$B {$N_bias[__vi]=0.0}\nfor __vi in 0..$P {$N_velocity[__vi]=0.0}}\n"))
+}
+
+fn netPredict(packed: bool) {
+    if packed {
+        netTemplate(writeText(patternText, 0, "pub fn $N_predict8(){\n"))
+    }
+    else {
+        netTemplate(writeText(patternText, 0, "pub fn $N_predict(){\n"))
+    }
+    for i in 0..netDepth {
+        netLayer = i
+        let act = layerSpec[netBase + i].act
+        netTemplate(writeText(patternText, 0, "for __vj in 0..$h {let __vstart=$u+__vj*$w let __vbi=$b+__vj\n"))
+        if packed {
+            netTemplate(writeText(patternText, 0, "var __vsum=0.0 for __vk in 0..$w {let __vi=__vstart+__vk let __vword=$N_packed[__vi>>>2]\n"))
+            netTemplate(writeText(patternText, 0, "let __vbyte=(__vword<<(24-((__vi&3)<<3)))>>24 __vsum+=real(__vbyte)*$a[__vk]}\n"))
+            netTemplate(writeText(patternText, 0, "let __vx=__vsum*$N_scales[__vbi]+$N_frozenBias[__vbi]\n"))
+        } else {
+            netTemplate(writeText(patternText, 0, "let __vx=dot($N_weights,__vstart,$a,0,$w)+$N_bias[__vbi]\n"))
+        }
+        if act == PROBABILITY {
+            netTemplate(writeText(patternText, 0, "$N_logits[__vj]=__vx\n"))
+        }
+        netTemplate(writeText(patternText, 0, "$o[__vj]="))
+        if act == HYPERBOLIC {
+            append(writeText(output, used, "tanh(__vx)"))
+        }
+        else if act == SIGMOID {
+            append(writeText(output, used, "0.5+0.5*tanh(__vx*0.5)"))
+        }
+        else if act == RELU {
+            append(writeText(output, used, "max(__vx,0.0)"))
+        }
+        else {
+            append(writeText(output, used, "__vx"))
+        }
+        put(125)
+        newline()
+        if act == PROBABILITY {
+            netTemplate(writeText(patternText, 0, "softmax($o)\n"))
+        }
+    }
+    put(125)
+    newline()
+}
+
+fn validateMass() {
+    netTemplate(writeText(patternText, 0, "var __vmass=0.0f64 for __vj in 0..$O {let __vt=$N_target[__vj]\n"))
+    netTemplate(writeText(patternText, 0, "assert __vt>=0.0&&__vt<=1.0 __vmass+=double(__vt)} assert abs(__vmass-1.0)<=1.0e-5\n"))
+}
+
+fn netLoss(probability: bool) {
+    netTemplate(writeText(patternText, 0, "pub fn $N_loss()->real{\n"))
+    if probability {
+        validateMass()
+        netTemplate(writeText(patternText, 0, "var __vpeak=$N_logits[0] for __vj in 1..$O {__vpeak=max(__vpeak,$N_logits[__vj])}\n"))
+        netTemplate(writeText(patternText, 0, "var __vsum=0.0f64 var __vweighted=0.0f64 for __vj in 0..$O {\n"))
+        netTemplate(writeText(patternText, 0, "let __vx=double($N_logits[__vj])-double(__vpeak) __vsum+=exp(__vx) __vweighted+=double($N_target[__vj])*__vx}\n"))
+        netTemplate(writeText(patternText, 0, "return real(__vmass*log(__vsum)-__vweighted)}\n"))
+    } else {
+        netTemplate(writeText(patternText, 0, "var __vloss=0.0f64 for __vj in 0..$O {__vloss+=sqr(double($N_output[__vj])-double($N_target[__vj]))}\n"))
+        netTemplate(writeText(patternText, 0, "return real(__vloss/$O.0)}\n"))
+    }
+}
+
+fn derivative(act: int) {
+    if act == HYPERBOLIC {
+        append(writeText(output, used, "(1.0-sqr(__vy))"))
+    }
+    else if act == SIGMOID {
+        append(writeText(output, used, "(__vy*(1.0-__vy))"))
+    }
+    else if act == RELU {
+        append(writeText(output, used, "(__vy>0.0?1.0:0.0)"))
+    }
+    else {
+        append(writeText(output, used, "1.0"))
+    }
+}
+
+fn netBackward(probability: bool) {
+    netLayer = netDepth - 1
+    netTemplate(writeText(patternText, 0, "pub fn $N_backward(){\n"))
+    if probability {
+        validateMass()
+    }
+    netTemplate(writeText(patternText, 0, "for __vj in 0..$O {let __vy=$N_output[__vj]\n"))
+    if probability {
+        netTemplate(writeText(patternText, 0, "$d[__vj]=real(double(__vy)*__vmass)-$N_target[__vj]\n"))
+    } else {
+        netTemplate(writeText(patternText, 0, "$d[__vj]=(__vy-$N_target[__vj])*(2.0/$O.0)*"))
+        derivative(layerSpec[netBase + netLayer].act)
+    }
+    put(125)
+    newline()
+    while netLayer > 0 {
+        netLayer -= 1
+        netTemplate(writeText(patternText, 0, "for __vi in 0..$h {var __vsum=0.0 for __vj in 0..$k {\n"))
+        netTemplate(writeText(patternText, 0, "__vsum+=$e[__vj]*$N_weights[$v+__vj*$h+__vi]}\n"))
+        netTemplate(writeText(patternText, 0, "let __vy=$o[__vi] $d[__vi]=__vsum*"))
+        derivative(layerSpec[netBase + netLayer].act)
+        put(125)
+        newline()
+    }
+    for i in 0..netDepth {
+        netLayer = i
+        netTemplate(writeText(patternText, 0, "for __vj in 0..$h {let __vd=$d[__vj] $N_gradBias[$b+__vj]=__vd\n"))
+        netTemplate(writeText(patternText, 0, "for __vk in 0..$w {$N_grad[$u+__vj*$w+__vk]=__vd*$a[__vk]}}\n"))
+    }
+    put(125)
+    newline()
+}
+
+fn netTrain() {
+    netTemplate(writeText(patternText, 0, "pub fn $N_step(rate:real,momentum:real=0.0){\n"))
+    netTemplate(writeText(patternText, 0, "for __vi in 0..$W {let __vd=momentum*$N_velocity[__vi]-rate*$N_grad[__vi]\n"))
+    netTemplate(writeText(patternText, 0, "$N_velocity[__vi]=__vd $N_weights[__vi]+=__vd}\n"))
+    netTemplate(writeText(patternText, 0, "for __vj in 0..$B {let __vd=momentum*$N_velocity[$W+__vj]-rate*$N_gradBias[__vj]\n"))
+    netTemplate(writeText(patternText, 0, "$N_velocity[$W+__vj]=__vd $N_bias[__vj]+=__vd}}\n"))
+    netTemplate(writeText(patternText, 0, "pub fn $N_train(rate:real,momentum:real=0.0)->real{\n"))
+    netTemplate(writeText(patternText, 0, "$N_predict() let __vloss=$N_loss() $N_backward() $N_step(rate,momentum) return __vloss}\n"))
+}
+
+fn netPack() {
+    netTemplate(writeText(patternText, 0, "pub fn $N_pack(){for __vi in 0..$Q {$N_packed[__vi]=0}\n"))
+    for i in 0..netDepth {
+        netLayer = i
+        netTemplate(writeText(patternText, 0, "for __vj in 0..$h {let __vstart=$u+__vj*$w var __vpeak=0.0\n"))
+        netTemplate(writeText(patternText, 0, "for __vk in 0..$w {__vpeak=max(__vpeak,abs($N_weights[__vstart+__vk]))}\n"))
+        netTemplate(writeText(patternText, 0, "let __vscale=__vpeak==0.0?1.0:max(1.0e-37,__vpeak/127.0)\n"))
+        netTemplate(writeText(patternText, 0, "$N_scales[$b+__vj]=__vscale $N_frozenBias[$b+__vj]=$N_bias[$b+__vj]\n"))
+        netTemplate(writeText(patternText, 0, "for __vk in 0..$w {let __vi=__vstart+__vk let __vq=clamp(int(round($N_weights[__vi]/__vscale)),-127,127)\n"))
+        netTemplate(writeText(patternText, 0, "$N_packed[__vi>>>2]|=(__vq&255)<<((__vi&3)<<3)}}\n"))
+    }
+    put(125)
+    newline()
+}
+
+fn networkDeclaration() {
+    let key = name()
+    let owner = bind(key, NETWORK, VOID, layers, false)
+    need(91)
+    var width = int(tree[constantValue(INT)].value)
+    need(93)
+    need(123)
+    if width <= 0 || width > 16777216 {
+        failAt(BOUNDS, key)
+        return
+    }
+    netName = key
+    netBase = layers
+    netDepth = 0
+    netWeights = 0
+    netBiases = 0
+    netLayer = 0
+    var soft = false
+    while failure == 0 && peek() != 125 {
+        if netDepth == 16 || layers >= FUNCTION_LIMIT {
+            fail(LIMIT)
+            return
+        }
+        if soft {
+            fail(TYPE)
+            return
+        }
+        let height = int(tree[constantValue(INT)].value)
+        let at = name()
+        let act = activation(at)
+        if height <= 0 || height > (PARAMETER_CAP -
+                netWeights - netBiases) / (width + 1) {
+            failAt(BOUNDS, at)
+            return
+        }
+        layerSpec[layers].inputs = width
+        layerSpec[layers].units = height
+        layerSpec[layers].token = at
+        layerSpec[layers].act = act
+        layerSpec[layers].weight = netWeights
+        layerSpec[layers].bias = netBiases
+        soft = act == PROBABILITY
+        netWeights += width * height
+        netBiases += height
+        width = height
+        layers += 1
+        netDepth += 1
+        eat(44)
+        eat(59)
+    }
+    need(125)
+    if netDepth == 0 {
+        failAt(SYNTAX, key)
+    }
+    if failure != 0 {
+        return
+    }
+    symbol[owner].value = double(netDepth)
+    netBuffers(soft)
+    netSeed()
+    netPredict(false)
+    netLoss(soft)
+    netBackward(soft)
+    netTrain()
+    netPack()
+    netPredict(true)
+    expand(owner)
+    if failure != 0 {
+        return
+    }
+    let first = owner + 1 + int(soft)
+    for i in first..first + 3 {
+        symbol[i].width = 0
+    }
+    tensorCount += 1
+}
+
+fn describeNetwork(s: int) {
+    let base = symbol[s].home
+    let depth = int(symbol[s].value)
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(symbol[s].key)
+    append(writeText(output, used, ",\"input\":"))
+    decimal(layerSpec[base].inputs)
+    append(writeText(output, used, ",\"layers\":["))
+    for i in 0..depth {
+        comma(i)
+        append(writeText(output, used, "{\"width\":"))
+        decimal(layerSpec[base + i].units)
+        append(writeText(output, used, ",\"act\":"))
+        jsonName(layerSpec[base + i].token)
+        put(125)
+    }
+    let last = base + depth - 1
+    let w = layerSpec[last].weight + layerSpec[last].inputs * layerSpec[last].units
+    let b = layerSpec[last].bias + layerSpec[last].units
+    append(writeText(output, used, "],\"weights\":"))
+    decimal(w)
+    append(writeText(output, used, ",\"biases\":"))
+    decimal(b)
+    append(writeText(output, used, ",\"parameters\":"))
+    decimal(w + b)
+    put(125)
+}

@@ -1,0 +1,298 @@
+// Vectors and row-major matrices share ordinary real-buffer storage.
+// Check each axis, and evaluate each index only once, before forming
+// the linear address. A column cannot spill into the next row.
+const TENSOR = 295
+const DOT = 456
+const DOT_INPUT = 457
+
+state tensorCount = 0
+
+fn tensorDeclaration() {
+    let key = name()
+    need(91)
+    let rows = int(tree[constantValue(INT)].value)
+    let matrix = eat(44) && peek() != 93
+    let cols = matrix ? int(tree[constantValue(INT)].value) : 0
+    if matrix {
+        eat(44)
+    }
+    need(93)
+    if rows < 1 || rows > 16777216 || cols < 0 || cols > 16777216 / rows ||
+        (matrix && cols == 0) {
+        failAt(BOUNDS, key)
+        return
+    }
+    let s = bind(key, TENSOR, REAL, columns, false)
+    addColumn(key, REAL, rows * max(cols, 1), false)
+    if failure != 0 {
+        return
+    }
+    symbol[s].width = cols
+    column[symbol[s].home].cols = cols
+    tensorCount += 1
+}
+
+fn rowsOf(s: int) -> int = column[symbol[s].home].count / max(symbol[s].width, 1)
+
+fn tensorReference(t: int, s: int) -> int {
+    let col = symbol[s].home
+    let width = symbol[s].width
+    if eat(46) {
+        let key = name()
+        let i = tok[key].start
+        let n = tok[key].end - i
+        if n == 3 && textAt(source, i, "len") {
+            return literal(t, INT, double(column[col].count))
+        }
+        if n == 4 && width > 0 {
+            if textAt(source, i, "rows") {
+                return literal(t, INT, double(rowsOf(s)))
+            }
+            if textAt(source, i, "cols") {
+                return literal(t, INT, double(width))
+            }
+        }
+        return failAt(UNKNOWN, key)
+    }
+    need(91)
+    let x = expression(0)
+    var y = 0
+    if width > 0 {
+        need(44)
+        y = expression(0)
+    }
+    need(93)
+    return node(LOAD, t, x, col, y, REAL)
+}
+
+fn checkIndex(q: int, size: int) {
+    checkValue(q, INT)
+    if tree[q].folded && (tree[q].value < 0 || tree[q].value >= double(size)) {
+        explainAt(BOUNDS, tree[q].spot, INDEX_RANGE, size)
+    }
+}
+
+fn checkedIndex(q: int, size: int, col: int = -1, axis: int = 0) -> int {
+    let id = emit(q)
+    if tree[q].folded || proofIndex(q, size) {
+        return id
+    }
+    let checked = allocate(INT)
+    if nativeCode {
+        assign(checked)
+        nativeMayTrap = true
+        append(writeText(output, used, "indexOf("))
+        reg(id)
+        put(44)
+        decimal(size)
+        append(writeText(output, used, ");"))
+    } else {
+        put(0x22)
+        unsigned(checked)
+        intLiteral(size)
+        put(0x4f)
+        put(4)
+        put(0x40)
+        if traceActive {
+            traceBounds(tree[q].spot, col, checked, size, axis)
+        }
+        put(0)
+        put(0x0b)
+        localGet(checked)
+    }
+    return checked
+}
+
+fn matrixAddress(q: int) -> int {
+    let col = tree[q].y
+    let width = column[col].cols
+    let x = checkedIndex(tree[q].x, column[col].count / width, col, 1)
+    let base = numberOp(42, x, width)
+    let idx = binary(43, INT, base, checkedIndex(tree[q].z, width, col, 2))
+    if !nativeCode {
+        wasmAddress(col, true)
+    }
+    return idx
+}
+
+fn productType(s: int, ty: int) -> bool {
+    if symbol[s].ty != ty {
+        return false
+    }
+    if ty == REAL {
+        return symbol[s].kind == BUFFER || symbol[s].kind == TENSOR
+    }
+    if symbol[s].kind != BUFFER || symbol[s].width != 1 {
+        return false
+    }
+    let col = symbol[s].home
+    return column[col].shift == 0 && column[col].flex == 0
+}
+
+fn arrayArgument(ty: int = REAL) -> int {
+    let groups = openGroups()
+    let t = name()
+    if failure != 0 || privateReference(t) {
+        return failAt(UNKNOWN, t)
+    }
+    var s = lookup(t)
+    if symbol[s].kind == NETWORK {
+        need(46)
+        let fieldName = name()
+        if failure != 0 {
+            return 0
+        }
+        let key = qualifiedMember(s, fieldName)
+        if key == 0 {
+            return 0
+        }
+        s = lookup(key)
+    }
+    closeGroups(groups)
+    if !productType(s, ty) {
+        return failAt(TYPE, t)
+    }
+    return s
+}
+
+fn dotExpression(t: int, input: int) -> int {
+    let ty = tok[t].end - tok[t].start == 5 ? INT : REAL
+    let a = input == 0 ? arrayArgument(ty) : storageOperand(input)
+    if !productType(a, ty) {
+        return failAt(TYPE, t)
+    }
+    if input == 0 {
+        need(44)
+    }
+    let secondArg = expression(0)
+    if failure != 0 {
+        return 0
+    }
+    let simple = peek() == 41 || peek() == 44 && tok[cursor + 1].kind == 41
+    var start = literal(t, INT, 0.0f64)
+    var other = literal(t, INT, 0.0f64)
+    var b = 0
+    if simple {
+        b = storageOperand(secondArg)
+        if !productType(b, ty) {
+            return failAt(TYPE, t)
+        }
+    }
+    else {
+        start = secondArg
+        need(44)
+        b = arrayArgument(ty)
+    }
+    let left = symbol[a].home
+    let right = symbol[b].home
+    var extent = 0
+    if simple {
+        if column[left].count != column[right].count ||
+            column[left].cols != column[right].cols {
+            return failAt(TYPE, t)
+        }
+        extent = literal(t, INT, double(column[left].count))
+    } else if peek() == 41 || peek() == 44 && tok[cursor + 1].kind == 41 {
+        // A complete right-hand vector supplies the checked slice length.
+        extent = literal(t, INT, double(column[right].count))
+    } else {
+        need(44)
+        other = expression(0)
+        need(44)
+        extent = expression(0)
+    }
+    eat(44)
+    need(41)
+    let first = node(DOT_INPUT, t, start, left, 0, INT)
+    let second = node(DOT_INPUT, t, other, right, 0, INT)
+    return node(DOT, t, first, second, extent, ty)
+}
+
+fn checkDot(q: int) -> int {
+    let z = tree[q].z
+    checkValue(z, INT)
+    if !tree[z].folded {
+        return failAt(CONSTANT, tree[z].spot)
+    }
+    let n = int(tree[z].value)
+    for k in 0..2 {
+        let v = k == 0 ? tree[q].x : tree[q].y
+        let size = column[tree[v].y].count
+        if n < 1 || n > size {
+            return failAt(BOUNDS, tree[z].spot)
+        }
+        checkIndex(tree[v].x, size - n + 1)
+    }
+    return tree[q].hint
+}
+
+fn startDot(part: int, n: int) -> int {
+    let slot = allocate(INT)
+    let size = column[tree[part].y].count
+    writeLocal(slot, checkedIndex(tree[part].x, size - n + 1))
+    return slot
+}
+
+fn dotElement(col: int, start: int, counter: int, delta: int) -> int {
+    var addr = binary(43, INT, readLocal(start), readLocal(counter))
+    if delta != 0 {
+        addr = numberOp(43, addr, delta)
+    }
+    if !nativeCode {
+        wasmAddress(col, true)
+    }
+    return loadCell(col, addr)
+}
+
+fn dotPair(q: int, a: int, b: int, counter: int, delta: int) -> int {
+    let left = dotElement(tree[tree[q].x].y, a, counter, delta)
+    let right = dotElement(tree[tree[q].y].y, b, counter, delta)
+    return binary(42, REAL, left, right)
+}
+
+// Preserve the language's four independent accumulation lanes and
+// pairwise reduction, including a scalar tail of one to three products.
+fn emitDot(q: int) -> int {
+    let n = int(tree[tree[q].z].value)
+    let a = startDot(tree[q].x, n)
+    let b = startDot(tree[q].y, n)
+    if tree[q].ty == INT {
+        return signedProduct(q, a, b, n)
+    }
+    if n >= 4 && !nativeCode && optimizeLevel >= 2 && scalarProofs() {
+        return vectorProduct(q, a, b, n, false)
+    }
+    let counter = allocate(INT)
+    writeLocal(counter, intValue(0))
+    let dst = allocate(REAL)
+    if n >= 4 {
+        let lanes = allocate(REAL)
+        repeat 3 {
+            allocate(REAL)
+        }
+        for i in 0..4 {
+            writeLocal(lanes + i, emitLiteral(REAL, 0.0f64))
+        }
+        rawLoop()
+        leaveIf(numberOp(GE, readLocal(counter), n & -4))
+        debit()
+        for i in 0..4 {
+            let prev = readLocal(lanes + i)
+            let product = dotPair(q, a, b, counter, i)
+            writeLocal(lanes + i, binary(43, REAL, prev, product))
+        }
+        writeLocal(counter, numberOp(43, readLocal(counter), 4))
+        rawEnd()
+        let low = binary(43, REAL, readLocal(lanes), readLocal(lanes + 1))
+        let high = binary(43, REAL, readLocal(lanes + 2), readLocal(lanes + 3))
+        writeLocal(dst, binary(43, REAL, low, high))
+    } else {
+        writeLocal(dst, emitLiteral(REAL, 0.0f64))
+    }
+    for i in 0..(n & 3) {
+        let prev = readLocal(dst)
+        let product = dotPair(q, a, b, counter, i)
+        writeLocal(dst, binary(43, REAL, prev, product))
+    }
+    return readLocal(dst)
+}

@@ -1,0 +1,248 @@
+// A revision permits exactly one changed function body followed by optional
+// new tests. The compiler parses the result again and checks the boundary
+// of every old top-level declaration, including those sharing a source line.
+buffer afSaved: byte[SOURCE_LIMIT]
+buffer afPrefix: int[24576]
+
+field afHeading[8192] { start: int, end: int }
+
+state afOriginalCount = 0
+state afDifference = 0
+state afOriginalBody = 0
+state afExtraStart = 0
+state afWritten = 0
+state afEnding = 10
+
+fn afVerifyPart(i: int, token: int, role: int, first: int, end: int) {
+    if i >= afOriginalCount {
+        if first < afExtraStart {
+            failAt(AF_BODY, token)
+        } else if role != 2 {
+            failAt(AF_TESTS, token)
+        } else {
+            afExtra += 1
+        }
+        return
+    }
+    let startAt = afPart[i].start + (i > afEdit ? afDifference : 0)
+    let stopAt = afPart[i].end + (i >= afEdit ? afDifference : 0)
+    if first != startAt || end != stopAt || role != afDeclaration[i].role {
+        failAt(AF_BODY, token)
+    }
+    if i == afEdit {
+        let body = afPart[i].body
+        if tok[body].start != afOriginalBody ||
+            (tok[body].kind != 61 && tok[body].kind != 123) {
+            failAt(AF_HEADER, token)
+        }
+    }
+}
+
+// KMP gives linear time even if a large buffer of repeated characters is
+// searched for a long, nearly identical span. Overlapping matches count.
+fn afUnique(start: int, end: int) -> int {
+    let n = afSizes[4]
+    afPrefix[0] = 0
+    var matched = 0
+    for i in 1..n {
+        while matched > 0 && afFind[i] != afFind[matched] {
+            matched = afPrefix[matched - 1]
+        }
+        matched += int(afFind[i] == afFind[matched])
+        afPrefix[i] = matched
+    }
+    matched = 0
+    var picked = -1
+    for i in start..end {
+        while matched > 0 && source[i] != afFind[matched] {
+            matched = afPrefix[matched - 1]
+        }
+        matched += int(source[i] == afFind[matched])
+        if matched == n {
+            if picked >= 0 {
+                return -1
+            }
+            picked = i + 1 - n
+            matched = afPrefix[matched - 1]
+        }
+    }
+    if picked < 0 {
+        return -1
+    }
+    var left = false
+    var right = false
+    for t in afPart[afEdit].body..afPart[afEdit].after {
+        left = left || tok[t].start == picked
+        right = right || tok[t].end == picked + n
+    }
+    return left && right ? picked : -1
+}
+
+fn afSameHeader(n: int) -> bool {
+    if total < n + 2 {
+        return false
+    }
+    for i in 0..n {
+        let t = i + 1
+        let offset = afHeading[i].start
+        let size = afHeading[i].end - offset
+        if tok[t].end - tok[t].start != size {
+            return false
+        }
+        for j in 0..size {
+            if afSaved[offset + j] != source[tok[t].start + j] {
+                return false
+            }
+        }
+    }
+    return tok[n + 1].kind == 61 || tok[n + 1].kind == 123
+}
+
+fn afPut(b: int) {
+    if afWritten >= SOURCE_LIMIT {
+        failure = AF_BUDGET
+        return
+    }
+    source[afWritten] = b
+    afWritten += 1
+}
+
+fn afNewline() {
+    if afEnding == 0 {
+        afPut(13)
+        afPut(10)
+    } else {
+        afPut(afEnding)
+    }
+}
+
+fn afInsert(start: int, end: int, tests: bool) {
+    var previous = 0
+    for i in start..end {
+        let b = tests ? afChecks[i] : afReply[i]
+        if b == 13 || b == 10 {
+            if b != 10 || previous != 13 {
+                afNewline()
+            }
+        } else {
+            afPut(b)
+        }
+        previous = b
+    }
+}
+
+fn afPatch(length: int, maximum: int) -> int {
+    let first = afPart[afEdit].first
+    let body = afPart[afEdit].body
+    afOriginalBody = tok[body].start
+    var a = afOriginalBody
+    var b = afPart[afEdit].end
+    var left = 0
+    var right = afSizes[3]
+    if afSizes[4] > 0 {
+        a = afUnique(a, b)
+        if a < 0 {
+            return -AF_SPAN
+        }
+        b = a + afSizes[4]
+    }
+    if body - first > afHeading.len {
+        return -AF_BUDGET
+    }
+    for i in first..body {
+        afHeading[i - first].start = tok[i].start
+        afHeading[i - first].end = tok[i].end
+    }
+    for i in 0..length {
+        afSaved[i] = source[i]
+    }
+    afEnding = 10
+    for i in afMain..length {
+        if source[i] == 10 || source[i] == 13 {
+            afEnding = source[i] == 13 && i + 1 < length &&
+                source[i + 1] == 10 ? 0 : source[i]
+            break
+        }
+    }
+    if afSizes[4] == 0 {
+        for i in 0..right {
+            source[i] = afReply[i]
+        }
+        sourceSize = right
+        originalSize = right
+        total = 0
+        scanFrom(0)
+        if failure != 0 {
+            return -failure
+        }
+        while left < right && afReply[left] <= 32 {
+            left += 1
+        }
+        while right > left && afReply[right - 1] <= 32 {
+            right -= 1
+        }
+        if total < 2 || tok[1].start != left || tok[total - 1].end != right {
+            return -AF_BODY
+        }
+        if tok[total - 1].kind == 59 {
+            if total < 3 {
+                return -AF_BODY
+            }
+            right = tok[total - 2].end
+        }
+        if tok[1].kind != 61 && tok[1].kind != 123 {
+            if !afSameHeader(body - first) {
+                return -AF_HEADER
+            }
+            left = tok[body - first + 1].start
+        }
+    }
+    afWritten = 0
+    for i in 0..a {
+        afPut(afSaved[i])
+    }
+    afInsert(left, right, false)
+    for i in b..length {
+        afPut(afSaved[i])
+    }
+    if failure != 0 {
+        return -failure
+    }
+    afDifference = afWritten - length
+    afChanged = afDifference != 0
+    if !afChanged {
+        for i in a..b {
+            if source[i] != afSaved[i] {
+                afChanged = true
+                break
+            }
+        }
+    }
+    afExtraStart = afWritten
+    if afSizes[5] > 0 {
+        afNewline()
+        afNewline()
+        afInsert(0, afSizes[5], true)
+        afNewline()
+    }
+    if failure != 0 {
+        return -failure
+    }
+    afOriginalCount = afCount
+    afCount = 0
+    afActive = 2
+    let result = compile(afWritten, 4, maximum)
+    afActive = 0
+    if result < 0 {
+        return result
+    }
+    if afCount != afOriginalCount + afExtra {
+        return -AF_BODY
+    }
+    if afSizes[5] > 0 && afExtra == 0 {
+        return -AF_TESTS
+    }
+    used = 0
+    afWrite(afMain, afWritten)
+    return used
+}

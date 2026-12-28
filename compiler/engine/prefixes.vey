@@ -1,0 +1,90 @@
+// One update may feed later consumers in the same row. Its dependent
+// lanes are inclusive prefixes, not independent reduction stripes.
+// Any second write to the carried slot rejects the plan.
+state toggleSlot = -1
+state toggleConstant = 0
+state toggleOp = 0
+state toggleInitial = 0
+state toggleOther = 0
+
+fn promotePrefix(slot: int) -> bool {
+    let delayed = conditionalPrefix(slot)
+    if historyRead != 0 || (!delayed && (slot != 0 || vSteps != 1 || vArms != 0)) ||
+        (vStep[slot].reduce != 43 && vStep[slot].reduce != 45) || vStep[slot].dest < 0 ||
+        vStep[slot].dest >= LOCAL_LIMIT {
+        return false
+    }
+    let input = vectorNode(READ, vStep[slot].dest, INT, 0)
+    if input == 0 {
+        return false
+    }
+    if vStep[slot].reduce == 45 {
+        let term = vectorNode(NEG, vStep[slot].root, 0, 0)
+        if term == 0 {
+            return false
+        }
+        vStep[slot].root = term
+    }
+    delayedPrefix = delayed
+    historyRead = input
+    prefixSlot = slot
+    prefixMask = -1
+    vStep[slot].reduce = 0
+    vReductions -= 1
+    return true
+}
+
+fn togglePlan(at: int, split: int, predicate: int) -> bool {
+    if historyRead != 0 || vArms != 0 || vArm[0].invert || split >= 0 ||
+        vSteps != at + 1 || vStep[at].dest < 0 || vStep[at].dest >= LOCAL_LIMIT ||
+        vStep[at].reduce != 0 {
+        return false
+    }
+    let root = vStep[at].root
+    let op = vTerm[root].op
+    let left = vTerm[root].x
+    let right = vTerm[root].y
+    if (op != 45 && op != 94) || vTerm[left].op != NUM || vTerm[right].op != READ ||
+        vTerm[right].x != vStep[at].dest {
+        return false
+    }
+    // Both c-x and c XOR x undo themselves in a second application.
+    // The incoming integer need not be zero, one or even nonnegative.
+    toggleConstant = vTerm[left].x
+    toggleOp = op
+    toggleSlot = at
+    historyRead = right
+    vStep[at].root = predicate
+    return true
+}
+
+fn validPrefix() -> bool {
+    let step = max(toggleSlot, prefixSlot)
+    return (!delayedPrefix || activePredicate != 0) &&
+        (step < 0 || (step < vSteps && vectorSlot(vStep[step].dest) == step))
+}
+
+fn beginToggle() {
+    toggleInitial = allocate(VECTOR_LOCAL)
+    toggleOther = allocate(VECTOR_LOCAL)
+    let id = vTerm[historyRead].x
+    localGet(id)
+    simdOp(17)
+    localSet(toggleInitial)
+    intLiteral(toggleConstant)
+    localGet(id)
+    wasmBinary(toggleOp, INT)
+    simdOp(17)
+    localSet(toggleOther)
+    vectorConstant(0)
+    localSet(historyCarry)
+}
+
+fn toggleValue(reg: int) {
+    prefixGroup(reg, toggleSlot, 81)
+    localGet(toggleOther)
+    localGet(toggleInitial)
+    localGet(reg)
+    simdOp(82)
+    localSet(reg)
+}

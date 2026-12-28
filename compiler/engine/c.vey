@@ -1,0 +1,599 @@
+// C11 output. Only validated identifier bytes and numeric data may cross
+// from source into C. Local names are numeric, independent of source spelling.
+fn append(end: int) {
+    if end < 0 || end > outputRoom {
+        fail(LIMIT)
+        return
+    }
+    used = end
+}
+
+fn newline() {
+    put(10)
+}
+
+fn decimal(n: int) {
+    if n < 0 {
+        if n == -2147483648 {
+            append(writeText(output, used, "(-2147483647-1)"))
+            return
+        }
+        put(45)
+        decimal(-n)
+        return
+    }
+    if n >= 10 {
+        decimal(n / 10)
+    }
+    put(48 + n % 10)
+}
+
+fn hexWord(word: int, n: int) {
+    for k in 0..n {
+        let v = (word >>> ((n - k - 1) * 4)) & 15
+        put(v < 10 ? v + 48 : v + 87)
+    }
+}
+
+fn cType(ty: int) {
+    if ty == VOID {
+        append(writeText(output, used, "void"))
+    }
+    else {
+        put(ty == REAL ? 70 : ty == DOUBLE ? 68 : 73)
+    }
+}
+
+fn reg(id: int) {
+    put(118)
+    decimal(id)
+}
+
+fn cLocal(ty: int, id: int) {
+    cType(ty)
+    put(32)
+    reg(id)
+    put(59)
+}
+
+fn assign(id: int) {
+    reg(id)
+    put(61)
+}
+
+fn cLiteral(ty: int, value: double) {
+    if ty == INT || ty == BOOL {
+        decimal(int(value))
+        return
+    }
+    splitDouble(value)
+    if highBits < 0 {
+        put(45)
+    }
+    let exponent = (highBits >>> 20) & 2047
+    if exponent == 2047 {
+        if value == value {
+            append(writeText(output, used, "INFINITY"))
+        }
+        else {
+            append(writeText(output, used, "NAN"))
+        }
+        return
+    }
+    append(writeText(output, used, "0x"))
+    put(exponent == 0 ? 48 : 49)
+    put(46)
+    hexWord(highBits, 5)
+    hexWord(lowBits, 8)
+    put(112)
+    decimal(max(1, exponent) - 1023)
+    if ty == REAL {
+        put(102)
+    }
+}
+
+fn cName(key: int) {
+    append(writeText(output, used, "vx_"))
+    cIdentifier(key)
+}
+
+fn cSignature(id: int, exposed: bool, definition: bool = false) {
+    if callGraph && definition {
+        markFunction(id)
+    }
+    if !exposed {
+        append(writeText(output, used, "static "))
+    }
+    cType(routine[id].result)
+    put(32)
+    if exposed {
+        cName(routine[id].key)
+    }
+    else {
+        if callGraph && definition {
+            callee[id].name = used
+        }
+        put(102)
+        decimal(id)
+    }
+    put(40)
+    if libraryBuild {
+        append(writeText(output, used, "VState *ctx"))
+    }
+    else if routine[id].arity == 0 {
+        append(writeText(output, used, "void"))
+    }
+    for j in 0..routine[id].arity {
+        if j != 0 || libraryBuild {
+            put(44)
+        }
+        cType(param[routine[id].first + j].ty)
+        put(32)
+        reg(j)
+    }
+    put(41)
+}
+
+fn cHeader() {
+    append(writeText(output, used, "#include <stdint.h>\n#include <stdlib.h>\n#include <stdio.h>\n#include <string.h>\n#include <errno.h>\n#include <math.h>\n"))
+    append(writeText(output, used, "typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;\n"))
+    append(writeText(output, used, "_Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,\"Unsupported numeric representation\");\n"))
+    cProductHeader()
+    if libraryBuild {
+        libraryState()
+    }
+    else if testBuild {
+        cTrialHeader()
+    }
+    else if nativeSites {
+        programTraps()
+    }
+    else {
+        append(writeText(output, used, "static _Noreturn void stop(int n){fprintf(stderr,\"Veyra trap %d\\n\",n);exit(1);}\n"))
+    }
+    cPool()
+    cMeter()
+    if meterBudget > 0 {
+        beginCalls()
+    }
+    if libraryBuild {
+        libraryChecks()
+    }
+    else {
+        append(writeText(output, used, "static I indexOf(I a,U n){if((U)a>=n)stop(1);return a;}\n"))
+        append(writeText(output, used, "static I divide(I a,I b){if(!b||(a==INT32_MIN&&b==-1))stop(2);return a/b;}\n"))
+        append(writeText(output, used, "static I remain(I a,I b){if(!b)stop(2);return b==-1?0:a%b;}\n"))
+    }
+    append(writeText(output, used, "#if defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))\n"))
+    append(writeText(output, used, "static I toInt(D a){I x;__asm__(\"fcvtzs %w0,%d1\":\"=r\"(x):\"w\"(a));return x;}\n#else\n"))
+    append(writeText(output, used, "static I toInt(D a){return isnan(a)?0:a>=2147483647.?INT32_MAX:a<=-2147483648.?INT32_MIN:(I)a;}\n#endif\n"))
+    append(writeText(output, used, "static I iabs(I a){return a<0?(I)(0u-(U)a):a;}\n"))
+    append(writeText(output, used, "static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}\n"))
+    // IEEE minimum/maximum propagate NaNs and distinguish the two zeros.
+    // The similarly named C library fmin/fmax suppress a single NaN.
+    append(writeText(output, used, "#ifndef __has_builtin\n#define __has_builtin(x) 0\n#endif\n"))
+    append(writeText(output, used, "#if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)\n"))
+    append(writeText(output, used, "static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}\n"))
+    append(writeText(output, used, "static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}\n"))
+    fpMinMaxHeader()
+    append(writeText(output, used, "#else\n"))
+    append(writeText(output, used, "static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}\n"))
+    append(writeText(output, used, "static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}\n"))
+    append(writeText(output, used, "#endif\n"))
+    append(writeText(output, used, "static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}\n"))
+    append(writeText(output, used, "static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}\n"))
+    if !libraryBuild {
+        cStaticStorage()
+        cPresetSetup()
+    }
+    for i in 0..functions {
+        cSignature(i, false)
+        append(writeText(output, used, ";\n"))
+    }
+}
+
+fn cStaticStorage() {
+    for i in 0..columns {
+        append(writeText(output, used, "static "))
+        if column[i].shift == 0 {
+            append(writeText(output, used, "uint8_t"))
+        }
+        else {
+            cType(column[i].ty)
+        }
+        if column[i].flex != 0 {
+            append(writeText(output, used, " *a"))
+            decimal(i)
+            append(writeText(output, used, ";\n"))
+            continue
+        }
+        append(writeText(output, used, " a"))
+        decimal(i)
+        put(91)
+        decimal(column[i].count)
+        put(93)
+        let init = column[i].init
+        if init > 0 && !isBigFill(init - 1) && !testBuild {
+            put(61)
+            cElements(init - 1)
+        }
+        if imageCount > 0 && i == wideColumn {
+            imageC()
+        }
+        append(writeText(output, used, ";\n"))
+    }
+    for i in 0..states {
+        let s = globals[i]
+        append(writeText(output, used, "static "))
+        cType(symbol[s].ty)
+        append(writeText(output, used, " g"))
+        decimal(i)
+        put(61)
+        cLiteral(symbol[s].ty, symbol[s].value)
+        append(writeText(output, used, ";\n"))
+    }
+}
+
+// Index by manifest order. Dynamic columns are looked up on every call
+// because a successful reserve can move a previously allocated buffer.
+fn cStorageAPI() {
+    append(writeText(output, used, "size_t vy_columns(void){return "))
+    decimal(columns)
+    append(writeText(output, used, ";}\nvoid *vy_column(int32_t id){"))
+    cPresetCall()
+    append(writeText(output, used, "switch(id){\n"))
+    for i in 0..columns {
+        append(writeText(output, used, "case "))
+        decimal(i)
+        append(writeText(output, used, ":return a"))
+        decimal(i)
+        append(writeText(output, used, ";\n"))
+    }
+    append(writeText(output, used, "default:return NULL;}}\nsize_t vy_globals(void){return "))
+    decimal(states + int(meterBudget > 0))
+    append(writeText(output, used, ";}\nvoid *vy_global(int32_t id){switch(id){\n"))
+    for i in 0..states {
+        append(writeText(output, used, "case "))
+        decimal(i)
+        append(writeText(output, used, ":return &g"))
+        decimal(i)
+        append(writeText(output, used, ";\n"))
+    }
+    if meterBudget > 0 {
+        append(writeText(output, used, "case "))
+        decimal(states)
+        append(writeText(output, used, ":return &vy_fuel;\n"))
+    }
+    append(writeText(output, used, "default:return NULL;}}\n"))
+}
+
+fn cModule() {
+    cStorageAPI()
+    for s in 1..symbols + 1 {
+        if symbol[s].kind == BUFFER || symbol[s].kind == MASK ||
+            symbol[s].kind == TENSOR {
+            let col = symbol[s].home
+            if column[col].shift == 0 {
+                append(writeText(output, used, "uint8_t"))
+            }
+            else {
+                cType(column[col].ty)
+            }
+            append(writeText(output, used, " *"))
+            cName(symbol[s].key)
+            append(writeText(output, used, "(void){"))
+            cPresetCall()
+            append(writeText(output, used, "return a"))
+            decimal(col)
+            append(writeText(output, used, ";}\n"))
+        }
+    }
+    for i in 0..functions {
+        if routine[i].exposed {
+            cSignature(i, true)
+            put(123)
+            cPresetCall()
+            if routine[i].result != VOID {
+                append(writeText(output, used, "return "))
+            }
+            put(102)
+            decimal(i)
+            put(40)
+            for j in 0..routine[i].arity {
+                if j != 0 {
+                    put(44)
+                }
+                reg(j)
+            }
+            append(writeText(output, used, ");}\n"))
+        }
+    }
+}
+
+fn cMain() {
+    if entry < 0 {
+        fail(ENTRY)
+        return
+    }
+    append(writeText(output, used, "static _Noreturn void bad(void){fputs(\"Invalid arguments\\n\",stderr);exit(2);}\n"))
+    append(writeText(output, used, "static I argInt(char *a){if(!strcmp(a,\"true\"))return 1;if(!strcmp(a,\"false\"))return 0;"))
+    append(writeText(output, used, "if(!*a||strspn(a,\"+-0123456789\")!=strlen(a))bad();char *p;errno=0;long v=strtol(a,&p,10);"))
+    append(writeText(output, used, "if(errno||*p||p==a||v<INT32_MIN||v>INT32_MAX)bad();return (I)v;}\n"))
+    append(writeText(output, used, "static D argReal(char *a,int single){if(!*a||strspn(a,\"+-0123456789.eE\")!=strlen(a))bad();"))
+    append(writeText(output, used, "char *p;D v=strtod(a,&p);if(*p||p==a||!isfinite(v)||(single&&fabs(v)>=0x1.ffffffp127))bad();return v;}\n"))
+    let count = routine[entry].arity
+    let first = routine[entry].first
+    let ty = routine[entry].result
+    var required = 0
+    for j in 0..count {
+        if !param[first + j].optional {
+            required += 1
+        }
+    }
+    append(writeText(output, used, "int main(int n,char **a){if(n<"))
+    decimal(required + 1)
+    append(writeText(output, used, "||n>"))
+    decimal(count + 1)
+    append(writeText(output, used, ")bad();"))
+    cPresetCall()
+    if ty != VOID && shownValue < 0 {
+        cType(ty)
+        append(writeText(output, used, " result="))
+    }
+    put(102)
+    decimal(entry)
+    put(40)
+    for j in 0..count {
+        let p = first + j
+        let kind = param[p].ty
+        if j != 0 {
+            put(44)
+        }
+        if param[p].optional {
+            append(writeText(output, used, "n>"))
+            decimal(j + 1)
+            put(63)
+        }
+        if kind == INT || kind == BOOL {
+            append(writeText(output, used, "argInt(a["))
+        }
+        else {
+            append(writeText(output, used, "argReal(a["))
+        }
+        decimal(j + 1)
+        put(93)
+        if kind == REAL || kind == DOUBLE {
+            put(44)
+            put(kind == REAL ? 49 : 48)
+        }
+        put(41)
+        if param[p].optional {
+            put(58)
+            cLiteral(kind, param[p].value)
+        }
+    }
+    append(writeText(output, used, ");"))
+    if shownValue >= 0 {
+        cShowDecimal()
+        append(writeText(output, used, "return 0;}\n"))
+        return
+    }
+    if ty == INT {
+        append(writeText(output, used, "printf(\"%d\\n\",(int)result);"))
+    }
+    if ty == BOOL {
+        append(writeText(output, used, "puts(result?\"true\":\"false\");"))
+    }
+    if ty == REAL {
+        append(writeText(output, used, "printf(\"%.9g\\n\",(D)result);"))
+    }
+    if ty == DOUBLE {
+        append(writeText(output, used, "printf(\"%.17g\\n\",result);"))
+    }
+    append(writeText(output, used, "return 0;}\n"))
+}
+
+fn cBinary(op: int, ty: int, a: int, b: int) -> int {
+    let dst = allocate(compare(op) ? BOOL : ty)
+    assign(dst)
+    if op == MIN || op == MAX || ty == INT && (op == 47 || op == 37) {
+        if op == MIN && ty == INT {
+            append(writeText(output, used, "low("))
+        }
+        else if op == MAX && ty == INT {
+            append(writeText(output, used, "high("))
+        }
+        else if op == MIN {
+            append(writeText(output, used, "fLow("))
+        }
+        else if op == MAX {
+            append(writeText(output, used, "fHigh("))
+        }
+        else if op == 47 {
+            append(writeText(output, used, "divide("))
+        }
+        else {
+            append(writeText(output, used, "remain("))
+        }
+        reg(a)
+        put(44)
+        reg(b)
+        put(41)
+    } else {
+        let shift = op == SHL || op == SHR || op == USHR
+        let wrap = ty == INT &&
+            (op == 43 || op == 45 || op == 42 || op == SHL || op == USHR)
+        if wrap {
+            append(writeText(output, used, "(I)((U)"))
+        }
+        reg(a)
+        if op == EQ {
+            append(writeText(output, used, "=="))
+        }
+        else if op == NE {
+            append(writeText(output, used, "!="))
+        }
+        else if op == LE {
+            append(writeText(output, used, "<="))
+        }
+        else if op == GE {
+            append(writeText(output, used, ">="))
+        }
+        else if op == SHL {
+            append(writeText(output, used, "<<"))
+        }
+        else if shift {
+            append(writeText(output, used, ">>"))
+        }
+        else {
+            put(op)
+        }
+        if shift {
+            put(40)
+        }
+        reg(b)
+        if shift {
+            append(writeText(output, used, "&31)"))
+        }
+        if wrap {
+            put(41)
+        }
+    }
+    put(59)
+    return dst
+}
+
+fn cUnary(op: int, ty: int, to: int, a: int) -> int {
+    let dst = allocate(to)
+    assign(dst)
+    if op == 33 {
+        append(writeText(output, used, "!("))
+    }
+    else if op == 126 {
+        append(writeText(output, used, "~("))
+    }
+    else if op == NEG && ty == INT {
+        append(writeText(output, used, "(I)(0u-(U)"))
+    }
+    else if op == NEG {
+        append(writeText(output, used, "-("))
+    }
+    else if op == CAST_BOOL {
+        append(writeText(output, used, "!!("))
+    }
+    else if op == CAST_INT {
+        append(writeText(output, used, "toInt("))
+    }
+    else if op == CAST_REAL {
+        append(writeText(output, used, "(F)("))
+    }
+    else if op == CAST_DOUBLE {
+        append(writeText(output, used, "(D)("))
+    }
+    else if op == ABS && ty == INT {
+        append(writeText(output, used, "iabs("))
+    }
+    else if op == ABS {
+        append(writeText(output, used, "fabs("))
+    }
+    else if op == FLOAT_BITS {
+        append(writeText(output, used, "bitsOf("))
+    }
+    else if op == FROM_BITS {
+        append(writeText(output, used, "fromInt("))
+    }
+    else if op == POPCNT {
+        append(writeText(output, used, "__builtin_popcount("))
+    }
+    else if op == CLZ {
+        append(writeText(output, used, "top("))
+    }
+    else if op == CTZ {
+        append(writeText(output, used, "bottom("))
+    }
+    else if op == CEIL {
+        append(writeText(output, used, "ceil("))
+    }
+    else if op == FLOOR {
+        append(writeText(output, used, "floor("))
+    }
+    else if op == TRUNC {
+        append(writeText(output, used, "trunc("))
+    }
+    else if op == ROUND {
+        append(writeText(output, used, "nearbyint("))
+    }
+    else if op == SQRT && ty == REAL {
+        append(writeText(output, used, "sqrtf("))
+    }
+    else if op == SQRT {
+        append(writeText(output, used, "sqrt("))
+    }
+    else {
+        fail(UNSUPPORTED)
+    }
+    reg(a)
+    append(writeText(output, used, ");"))
+    return dst
+}
+
+fn cText(col: int, token: int, write: bool, pos: int) -> int {
+    let dst = allocate(write ? INT : BOOL)
+    let count = tok[token].hash
+    let start = tok[token].start
+    assign(dst)
+    if count == 0 {
+        append(writeText(output, used, "(U)"))
+        reg(pos)
+        append(writeText(output, used, "<="))
+        decimal(column[col].count)
+        put(63)
+        if write {
+            reg(pos)
+        } else {
+            put(49)
+        }
+        put(58)
+        decimal(write ? -1 : 0)
+        put(59)
+        return dst
+    }
+    if count > column[col].count {
+        decimal(write ? -1 : 0)
+        put(59)
+        return dst
+    }
+    append(writeText(output, used, "(U)"))
+    reg(pos)
+    put(62)
+    decimal(column[col].count - count)
+    if write {
+        append(writeText(output, used, "?-1:(memcpy(a"))
+    }
+    else {
+        append(writeText(output, used, "?0:!memcmp(a"))
+    }
+    decimal(col)
+    put(43)
+    reg(pos)
+    if callGraph {
+        callBytes += count + 1
+    }
+    append(writeText(output, used, ",(const uint8_t[]){"))
+    for j in 0..count {
+        decimal(characters[start + j])
+        put(44)
+    }
+    append(writeText(output, used, "0},"))
+    decimal(count)
+    put(41)
+    if write {
+        put(44)
+        reg(pos)
+        put(43)
+        decimal(count)
+        put(41)
+    }
+    put(59)
+    return dst
+}

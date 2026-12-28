@@ -1,0 +1,516 @@
+// Single-byte punctuation keeps its byte value. Compound assignment tokens
+// are the corresponding arithmetic token plus UPDATE.
+const WORD = 256
+const NUM = 257
+const STRING = 258
+const EQ = 259
+const NE = 260
+const LE = 261
+const GE = 262
+const SHL = 263
+const SHR = 264
+const USHR = 265
+const LAND = 266
+const LOR = 267
+const ARROW = 268
+const RANGE = 269
+const INCLUSIVE = 270
+const PIPE = 271
+const ARM = 272
+const UPDATE = 512
+
+const TEST = 299
+const FN = 300
+const PUB = 301
+const CONST = 302
+const STATE = 303
+const BUFFER = 304
+const FIELD = 305
+const KERNEL = 306
+const EXTENSION = 307
+const LET = 308
+const VAR = 309
+const IF = 310
+const UNLESS = 311
+const ELSE = 312
+const GUARD = 313
+const RETURN = 314
+const WHILE = 315
+const FOR = 316
+const IN = 317
+const REPEAT = 318
+const EACH = 319
+const BREAK = 320
+const CONTINUE = 321
+const TRUE = 322
+const FALSE = 323
+const ASSERT = 324
+const MATCH = 325
+
+buffer characters: byte[SOURCE_LIMIT]
+
+fn letter(c: int) -> bool =
+    c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95
+
+fn digit(c: int) -> bool = c >= 48 && c <= 57
+
+fn hexDigit(c: int) -> int {
+    if digit(c) {
+        return c - 48
+    }
+    if c >= 65 && c <= 70 {
+        return c - 55
+    }
+    if c >= 97 && c <= 102 {
+        return c - 87
+    }
+    return -1
+}
+
+fn keyword(i: int, n: int) -> int {
+    if n == 2 {
+        if textAt(source, i, "fn") {
+            return FN
+        }
+        if textAt(source, i, "if") {
+            return IF
+        }
+        if textAt(source, i, "in") {
+            return IN
+        }
+    }
+    if n == 3 {
+        if textAt(source, i, "rng") {
+            return STREAM
+        }
+        if textAt(source, i, "let") {
+            return LET
+        }
+        if textAt(source, i, "var") {
+            return VAR
+        }
+        if textAt(source, i, "for") {
+            return FOR
+        }
+        if textAt(source, i, "pub") {
+            return PUB
+        }
+        if textAt(source, i, "big") {
+            return BIG
+        }
+        if textAt(source, i, "net") {
+            return NETWORK
+        }
+    }
+    if n == 4 {
+        if textAt(source, i, "true") {
+            return TRUE
+        }
+        if textAt(source, i, "else") {
+            return ELSE
+        }
+        if textAt(source, i, "each") {
+            return EACH
+        }
+        if textAt(source, i, "test") {
+            return TEST
+        }
+        if textAt(source, i, "mask") {
+            return MASK
+        }
+    }
+    if n == 5 {
+        if textAt(source, i, "const") {
+            return CONST
+        }
+        if textAt(source, i, "state") {
+            return STATE
+        }
+        if textAt(source, i, "false") {
+            return FALSE
+        }
+        if textAt(source, i, "field") {
+            return FIELD
+        }
+        if textAt(source, i, "while") {
+            return WHILE
+        }
+        if textAt(source, i, "break") {
+            return BREAK
+        }
+        if textAt(source, i, "guard") {
+            return GUARD
+        }
+        if textAt(source, i, "match") {
+            return MATCH
+        }
+        if textAt(source, i, "world") {
+            return WORLD
+        }
+    }
+    if n == 6 {
+        if textAt(source, i, "buffer") {
+            return BUFFER
+        }
+        if textAt(source, i, "return") {
+            return RETURN
+        }
+        if textAt(source, i, "repeat") {
+            return REPEAT
+        }
+        if textAt(source, i, "unless") {
+            return UNLESS
+        }
+        if textAt(source, i, "assert") {
+            return ASSERT
+        }
+        if textAt(source, i, "kernel") {
+            return KERNEL
+        }
+        if textAt(source, i, "volume") {
+            return VOLUME
+        }
+        if textAt(source, i, "packet") {
+            return PACKET
+        }
+        if textAt(source, i, "tensor") {
+            return TENSOR
+        }
+    }
+    if n == 8 && textAt(source, i, "continue") {
+        return CONTINUE
+    }
+    return WORD
+}
+
+fn numberLetter(i: int) -> bool {
+    let c = byte(i)
+    return c < 128 ? letter(c) : wordClass(sourceScalar(i)) == 1
+}
+
+fn numberEnd(begin: int) -> int {
+    var i = begin
+    let d = byte(i + 1)
+    if byte(i) == 48 && (d == 120 || d == 88 || d == 98 || d == 66) {
+        let base = d == 120 || d == 88 ? 16 : 2
+        i += 2
+        while true {
+            let digitValue = hexDigit(byte(i))
+            if digitValue < 0 || digitValue >= base {
+                return report(NUMBER, i)
+            }
+            i += 1
+            if byte(i) == 95 {
+                i += 1
+            }
+            else if hexDigit(byte(i)) < 0 {
+                break
+            }
+        }
+        if numberLetter(i) {
+            return report(NUMBER, i)
+        }
+        return i
+    }
+    var point = false
+    var exponent = false
+    while true {
+        let c = byte(i)
+        if digit(c) {
+            i += 1
+            if byte(i) == 95 {
+                if !digit(byte(i + 1)) {
+                    return report(NUMBER, i)
+                }
+                i += 1
+            }
+        } else if c == 46 && !point && !exponent && digit(byte(i + 1)) {
+            point = true
+            i += 1
+        } else if (c == 101 || c == 69) && !exponent {
+            exponent = true
+            i += 1
+            if byte(i) == 43 || byte(i) == 45 {
+                i += 1
+            }
+            if !digit(byte(i)) {
+                return report(NUMBER, i)
+            }
+        } else {
+            break
+        }
+    }
+    if numberLetter(i) {
+        if i + 3 <= sourceSize && (textAt(source, i, "f32") || textAt(source, i, "f64") || textAt(source, i, "deg")) {
+            i += 3
+        }
+        else if i + 2 <= sourceSize && textAt(source, i, "ms") {
+            i += 2
+        }
+        else if byte(i) == 110 && !exponent && !point {
+            i += 1
+        }
+        else if byte(i) == 115 {
+            i += 1
+        }
+        else {
+            return report(NUMBER, i)
+        }
+        if numberLetter(i) || digit(byte(i)) {
+            return report(NUMBER, i)
+        }
+    }
+    return i
+}
+
+fn escape(c: int) -> int {
+    if c == 34 || c == 92 || c == 47 {
+        return c
+    }
+    if c == 110 {
+        return 10
+    }
+    if c == 114 {
+        return 13
+    }
+    if c == 116 {
+        return 9
+    }
+    if c == 98 {
+        return 8
+    }
+    if c == 102 {
+        return 12
+    }
+    return -1
+}
+
+fn scanFrom(first: int) {
+    var i = first
+    var newline = false
+    while i < sourceSize && failure == 0 {
+        let begin = i
+        let c = source[i]
+        let d = byte(i + 1)
+        if c == 32 || (c >= 9 && c <= 13) {
+            if c == 10 || c == 13 {
+                newline = true
+            }
+            i += 1
+            continue
+        }
+        if c == 35 || c == 47 && d == 47 {
+            while i < sourceSize && source[i] != 10 && source[i] != 13 {
+                if source[i] >= 128 {
+                    i += scalarWidth(sourceScalar(i))
+                } else {
+                    i += 1
+                }
+            }
+            continue
+        }
+        if c == 47 && d == 42 {
+            i += 2
+            var depth = 1
+            while i < sourceSize && depth > 0 {
+                let b = source[i]
+                if b == 10 || b == 13 {
+                    newline = true
+                }
+                if b == 47 && byte(i + 1) == 42 {
+                    depth += 1
+                    i += 2
+                } else if b == 42 && byte(i + 1) == 47 {
+                    depth -= 1
+                    i += 2
+                } else if b >= 128 {
+                    i += scalarWidth(sourceScalar(i))
+                } else {
+                    i += 1
+                }
+            }
+            if depth != 0 {
+                report(TOKEN, begin)
+            }
+            continue
+        }
+        var kind = c
+        var hash = 0
+        if c >= 128 {
+            let code = sourceScalar(i)
+            if spaceScalar(code) {
+                i += scalarWidth(code)
+                continue
+            }
+            if wordClass(code) != 1 {
+                report(TOKEN, begin)
+                return
+            }
+        }
+        if letter(c) || c >= 128 {
+            hash = 0x811c9dc5
+            while i < sourceSize {
+                let b = source[i]
+                if b < 128 {
+                    if !letter(b) && !digit(b) {
+                        break
+                    }
+                    hash = (hash ^ b) * 16777619
+                    i += 1
+                } else {
+                    let code = sourceScalar(i)
+                    if wordClass(code) == 0 {
+                        break
+                    }
+                    repeat scalarWidth(code) {
+                        hash = (hash ^ source[i]) * 16777619
+                        i += 1
+                    }
+                }
+            }
+            kind = keyword(begin, i - begin)
+        } else if digit(c) || c == 46 && digit(d) {
+            i = numberEnd(begin)
+            if failure != 0 {
+                return
+            }
+            kind = source[i - 1] == 110 ? BIG_NUMBER : NUM
+        } else if c == 34 {
+            kind = STRING
+            let caption = viewWord(total)
+            if caption {
+                chartSyntax = true
+            }
+            i += 1
+            while i < sourceSize && source[i] != 34 {
+                var value = source[i]
+                if value < 32 {
+                    report(TOKEN, i)
+                    return
+                }
+                if value >= 128 {
+                    let length = scalarWidth(sourceScalar(i))
+                    if failure != 0 {
+                        return
+                    }
+                    repeat length {
+                        characters[begin + hash] = source[i]
+                        hash += 1
+                        i += 1
+                    }
+                    continue
+                }
+                if value == 92 {
+                    i += 1
+                    if byte(i) == 117 {
+                        let n = unicodeEscape(i, begin + hash, caption ? begin : -1)
+                        if failure != 0 {
+                            return
+                        }
+                        hash += n
+                        i += n == 4 ? 11 : 5
+                        continue
+                    }
+                    value = escape(byte(i))
+                    if value < 0 {
+                        report(TOKEN, i)
+                        return
+                    }
+                }
+                characters[begin + hash] = value
+                hash += 1
+                i += 1
+            }
+            if i >= sourceSize {
+                report(TOKEN, begin)
+                return
+            }
+            i += 1
+        } else {
+            if c < 33 || c == 36 || c == 39 ||
+                c == 64 || c == 92 || c == 96 || c == 127 {
+                report(TOKEN, begin)
+                return
+            }
+            i += 1
+            if c == 45 && d == 62 {
+                kind = ARROW
+                i += 1
+            }
+            else if c == 61 && d == 62 {
+                kind = ARM
+                i += 1
+            }
+            else if c == 124 && d == 62 {
+                kind = PIPE
+                i += 1
+            }
+            else if c == 46 && d == 46 {
+                i += 1
+                kind = RANGE
+                if byte(i) == 61 {
+                    kind = INCLUSIVE
+                    i += 1
+                }
+            } else if c == 38 && d == 38 {
+                kind = LAND
+                i += 1
+            }
+            else if c == 124 && d == 124 {
+                kind = LOR
+                i += 1
+            }
+            else if c == d && (c == 60 || c == 62) {
+                i += 1
+                kind = c == 60 ? SHL : SHR
+                if c == 62 && byte(i) == 62 {
+                    kind = USHR
+                    i += 1
+                }
+                if byte(i) == 61 {
+                    kind += UPDATE
+                    i += 1
+                }
+            } else if d == 61 {
+                if c == 61 {
+                    kind = EQ
+                }
+                else if c == 33 {
+                    kind = NE
+                }
+                else if c == 60 {
+                    kind = LE
+                }
+                else if c == 62 {
+                    kind = GE
+                }
+                else if c == 43 || c == 45 || c == 42 || c == 47 ||
+                    c == 37 || c == 38 || c == 124 || c == 94 {
+                    kind += UPDATE
+                }
+                if kind != c {
+                    i += 1
+                }
+            }
+        }
+        if total >= TOKEN_LIMIT - 3 {
+            report(LIMIT, begin)
+            return
+        }
+        total += 1
+        if kind == STRING && hash >= 64 {
+            longText = true
+        }
+        tok[total].kind = kind
+        tok[total].start = begin
+        tok[total].end = i
+        tok[total].hash = hash
+        tok[total].newline = newline
+        newline = false
+    }
+    total += 1
+    tok[total].kind = 0
+    tok[total].start = sourceSize
+    tok[total].end = sourceSize
+    tok[total].newline = newline
+}

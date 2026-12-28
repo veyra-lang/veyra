@@ -1,0 +1,386 @@
+// Read-only integer streams can classify several adjacent samples at once.
+// Accept only complete, straight bodies of checked statements. The next
+// token marks an obligatory statement, never a search past unmatched code.
+const MORE_STREAK = 1 << 20
+const MORE_CAPPED = 1 << 21
+const MORE_PAIR_SUM = 1 << 22
+
+const EVENT_FIRST = 1
+const EVENT_STREAK = 2
+const EVENT_OTHER = 3
+const EVENT_CAP = 4
+const EVENT_COST = 5
+const EVENT_RESET = 6
+const EVENT_INCREMENT = 7
+const EVENT_RECORD = 8
+const EVENT_PAIR = 9
+const EVENT_REPLACE = 10
+const EVENT_SKIP = 11
+const EVENT_ACCEPT = 12
+const EVENT_ADD = 13
+const EVENT_ADVANCE = 14
+const EVENT_FINISHED = 15
+
+state eventDepth = 0
+state eventPhase = 0
+state eventNext = 0
+state eventPlan = 0
+state eventFirst = 0
+state eventEnd = 0
+state eventIndex = 0
+state eventCol = 0
+state eventOffset = 0
+state eventProject = 0
+state eventArgument = 0
+state eventTest = 0
+state eventValue = 0
+state eventPeak = 0
+state eventSpan = 0
+state eventBefore = false
+state eventInvert = false
+state eventCurrent = -1
+state eventPrevious = 0
+state eventChange = 0
+state eventLimit = 0
+state eventPersistent = false
+
+fn eventReady() -> bool =
+    optimizeLevel >= 2 && scalarProofs() &&
+    !planning && !checkingKernel &&
+    !rangeBody && shortDepth == 0
+
+fn eventRange(idx: int, first: int, end: int, inclusive: bool) {
+    eventDepth = 0
+    if !nativeCode || !eventReady() || inclusive || first < 0 || end <= first || end - first < 32 {
+        return
+    }
+    eventFirst = first
+    eventEnd = end
+    eventIndex = idx
+    eventDepth = loopDepth
+    eventNext = optLoop[loopDepth - 1].head
+    eventPhase = EVENT_FIRST
+    eventPlan = MORE_CAPPED
+}
+
+fn eventWhile(q: int) {
+    eventDepth = 0
+    let x = tree[q].x
+    let y = tree[q].y
+    if !eventReady() || tree[q].tag != 60 || !sweepLocal(x) ||
+        !tree[y].folded || tree[y].ty != INT || tree[y].value < 32 ||
+        peek() != 123 || cursor + 1 >= total {
+        return
+    }
+    eventDepth = loopDepth + 1
+    eventNext = following(cursor + 1)
+    eventPhase = EVENT_FIRST
+    eventFirst = 0
+    eventEnd = int(tree[y].value)
+    eventIndex = symbol[tree[x].x].home
+    eventPlan = MORE_PAIR_SUM
+}
+
+fn eventActive(t: int) -> bool =
+    eventDepth > 0 && t == eventNext && eventDepth == loopDepth && failure == 0
+
+fn eventLocal(q: int) -> int {
+    if !sweepLocal(q) {
+        return -1
+    }
+    return symbol[tree[q].x].home
+}
+
+fn eventLiteral(q: int) -> bool = tree[q].ty == INT && tree[q].folded
+
+fn eventPlusOne(q: int) -> bool =
+    tree[q].tag == 43 && lagLocal(tree[q].x, eventIndex) &&
+    eventLiteral(tree[q].y) && tree[tree[q].y].value == 1
+
+fn eventSample(q: int) -> bool {
+    var cell = q
+    eventProject = 0
+    eventArgument = 0
+    let tag = tree[q].tag
+    if tag != LOAD {
+        let rhs = tree[q].y
+        if !(tag == 43 || tag == 45 || tag == 42 || tag == 38 || tag == 124 ||
+                tag == 94 || tag == SHR || tag == SHL || tag == USHR) ||
+            !eventLiteral(rhs) {
+            return false
+        }
+        eventProject = tag
+        eventArgument = int(tree[rhs].value)
+        cell = tree[q].x
+    }
+    if tree[cell].tag != LOAD || tree[cell].ty != INT || tree[cell].z != 0 ||
+        tree[cell].action != 0 || column[tree[cell].y].flex != 0 {
+        return false
+    }
+    let idx = tree[cell].x
+    eventCol = tree[cell].y
+    var delta = 0.0f64
+    if !lagLocal(idx, eventIndex) {
+        let offset = tree[idx].y
+        let op = tree[idx].tag
+        if eventPlan == MORE_PAIR_SUM || (op != 43 && op != 45) ||
+            !lagLocal(tree[idx].x, eventIndex) || !eventLiteral(offset) {
+            return false
+        }
+        delta = op == 43 ? tree[offset].value : -tree[offset].value
+    }
+    if double(eventFirst) + delta < 0.0f64 ||
+        double(eventEnd) + delta > double(column[eventCol].count) {
+        return false
+    }
+    eventOffset = int(delta)
+    return true
+}
+
+fn eventStart(slot: int, q: int, existing: bool) {
+    if eventPhase != EVENT_FIRST || slot < 0 || slot == eventIndex ||
+        !eventSample(q) || (eventPlan == MORE_PAIR_SUM &&
+            eventProject != 0 && eventProject != 38) {
+        eventDepth = 0
+        return
+    }
+    eventCurrent = slot
+    eventPersistent = existing
+    eventNext = following(cursor)
+    eventPhase = eventPlan == MORE_PAIR_SUM ? EVENT_PAIR : EVENT_CAP
+}
+
+fn eventIncrement(q: int, op: int, rhs: int) -> bool {
+    if op != 61 {
+        return op == UPDATE + 43 && eventLiteral(rhs) && tree[rhs].value == 1
+    }
+    return tree[rhs].tag == 43 && bitRead(tree[rhs].x, tree[q].x) &&
+        eventLiteral(tree[rhs].y) && tree[tree[rhs].y].value == 1
+}
+
+fn eventPeakStep(slot: int, op: int, rhs: int) -> bool {
+    if op != 61 || tree[rhs].tag != MAX {
+        return false
+    }
+    let x = eventLocal(tree[rhs].x)
+    let y = eventLocal(tree[rhs].y)
+    let other = x == slot ? y : x
+    if (x != slot && y != slot) || other < 0 || other == slot || other == eventIndex {
+        return false
+    }
+    eventPeak = slot
+    if eventBefore {
+        eventSpan = other
+    }
+    return eventSpan == other
+}
+
+fn eventDifferent(q: int) -> bool {
+    if tree[q].tag != NE {
+        return false
+    }
+    let a = eventLocal(tree[q].x)
+    let b = eventLocal(tree[q].y)
+    eventPrevious = a == eventCurrent ? b : a
+    return (a == eventCurrent || b == eventCurrent) && eventPrevious >= 0 &&
+        eventPrevious != eventCurrent && eventPrevious != eventIndex
+}
+
+fn eventEqual(q: int, slot: int) -> bool =
+    tree[q].tag == EQ && lagLocal(tree[q].x, slot) && eventLiteral(tree[q].y)
+
+fn eventPairGuard(q: int) -> bool {
+    if tree[q].tag != LAND {
+        return false
+    }
+    let low = tree[q].x
+    let high = tree[q].y
+    if tree[low].tag != 60 || !eventPlusOne(tree[low].x) ||
+        !eventLiteral(tree[low].y) || int(tree[tree[low].y].value) != eventEnd ||
+        tree[high].tag != EQ || !eventLiteral(tree[high].y) {
+        return false
+    }
+    eventLimit = int(tree[tree[high].y].value)
+    var sample = tree[high].x
+    if eventProject == 38 {
+        if tree[sample].tag != 38 || !eventLiteral(tree[sample].y) ||
+            int(tree[tree[sample].y].value) != eventArgument {
+            return false
+        }
+        sample = tree[sample].x
+    }
+    return eventLimit != eventValue && tree[sample].tag == LOAD &&
+        tree[sample].y == eventCol && tree[sample].z == 0 &&
+        tree[sample].action == 0 && eventPlusOne(tree[sample].x)
+}
+
+fn eventCondition(t: int, q: int) {
+    let tag = tok[t].kind
+    let x = tree[q].x
+    let y = tree[q].y
+    if (tag != IF && tag != UNLESS) || peek() != 123 || cursor + 1 >= total {
+        eventDepth = 0
+        return
+    }
+    eventNext = following(cursor + 1)
+    if eventPhase == EVENT_FIRST && eventPlan != MORE_PAIR_SUM &&
+        eventEnd - eventFirst >= 96 && compare(tree[q].tag) &&
+        eventLiteral(y) && eventSample(x) {
+        eventTest = tree[q].tag
+        eventValue = int(tree[y].value)
+        eventInvert = tag == UNLESS
+        eventPlan = MORE_STREAK
+        eventPhase = EVENT_STREAK
+        return
+    }
+    if tag != IF {
+        eventDepth = 0
+        return
+    }
+    if eventPhase == EVENT_CAP && tree[q].tag == LOR {
+        let cap = tree[x].tag == NE ? y : x
+        if !eventDifferent(cap == x ? y : x) || tree[cap].tag != EQ ||
+            !eventLiteral(tree[cap].y) || tree[tree[cap].y].value < 8 {
+            eventDepth = 0
+            return
+        }
+        eventLimit = int(tree[tree[cap].y].value)
+        eventSpan = eventLocal(tree[cap].x)
+        if eventSpan >= 0 && eventSpan != eventCurrent && eventSpan != eventPrevious &&
+            eventSpan != eventIndex {
+            eventPhase = EVENT_COST
+            return
+        }
+    }
+    if eventPhase == EVENT_PAIR && eventEqual(q, eventCurrent) {
+        eventValue = int(tree[y].value)
+        eventPhase = EVENT_REPLACE
+        return
+    }
+    if eventPhase == EVENT_SKIP && eventPairGuard(q) {
+        eventPhase = EVENT_ACCEPT
+        return
+    }
+    eventDepth = 0
+}
+
+fn eventStreakAction(left: int, slot: int, op: int, rhs: int, next: int) -> bool {
+    let zero = op == 61 && eventLiteral(rhs) && tree[rhs].value == 0
+    let inc = eventIncrement(left, op, rhs)
+    if eventPhase == EVENT_STREAK {
+        eventBefore = !inc
+        if inc {
+            eventSpan = slot
+        } else if !eventPeakStep(slot, op, rhs) {
+            return false
+        }
+        eventPhase = EVENT_RESET
+        eventNext = next
+        return true
+    }
+    if eventPhase == EVENT_RESET {
+        if eventBefore ? !zero || slot != eventSpan : !eventPeakStep(slot, op, rhs) {
+            return false
+        }
+        if next + 3 >= total || tok[next].kind != 125 ||
+            tok[next + 1].kind != ELSE || tok[next + 2].kind != 123 {
+            return false
+        }
+        eventNext = following(next + 3)
+        eventPhase = EVENT_OTHER
+        return true
+    }
+    if eventPhase == EVENT_OTHER && slot == eventSpan &&
+        (eventBefore ? inc : zero) && tok[next].kind == 125 {
+        eventNext = following(next + 1)
+        eventPhase = EVENT_FINISHED
+        return true
+    }
+    return false
+}
+
+fn eventCappedAction(left: int, slot: int, op: int, rhs: int, next: int) -> bool {
+    if eventPhase == EVENT_COST && (op == UPDATE + 43 || op == UPDATE + 45) &&
+        eventLiteral(rhs) && slot != eventCurrent &&
+        slot != eventPrevious && slot != eventSpan {
+        let amount = int(tree[rhs].value)
+        eventChange = op == UPDATE + 43 ? amount : -amount
+        eventPeak = slot
+        eventPhase = EVENT_RESET
+        eventNext = next
+        return true
+    }
+    if eventPhase == EVENT_RESET && slot == eventSpan && op == 61 &&
+        eventLiteral(rhs) && tree[rhs].value == 0 && tok[next].kind == 125 {
+        eventNext = following(next + 1)
+        eventPhase = EVENT_INCREMENT
+        return true
+    }
+    if eventPhase == EVENT_INCREMENT && slot == eventSpan &&
+        eventIncrement(left, op, rhs) {
+        eventNext = next
+        eventPhase = EVENT_RECORD
+        return true
+    }
+    if eventPhase == EVENT_RECORD && slot == eventPrevious &&
+        op == 61 && lagLocal(rhs, eventCurrent) {
+        eventNext = next
+        eventPhase = EVENT_FINISHED
+        return true
+    }
+    return false
+}
+
+fn eventPairAction(left: int, slot: int, op: int, rhs: int, next: int) -> bool {
+    if eventPhase == EVENT_REPLACE && slot == eventCurrent &&
+        op == 61 && eventLiteral(rhs) {
+        eventChange = int(tree[rhs].value)
+        eventNext = next
+        eventPhase = EVENT_SKIP
+        return true
+    }
+    if eventPhase == EVENT_ACCEPT && slot == eventIndex &&
+        eventIncrement(left, op, rhs) &&
+        tok[next].kind == 125 && next + 1 < total {
+        let outer = following(next + 1)
+        if tok[outer].kind != 125 {
+            return false
+        }
+        eventNext = following(outer + 1)
+        eventPhase = EVENT_ADD
+        return true
+    }
+    if eventPhase == EVENT_ADD && slot != eventIndex && slot != eventCurrent &&
+        op == UPDATE + 43 && lagLocal(rhs, eventCurrent) {
+        eventPeak = slot
+        eventNext = next
+        eventPhase = EVENT_ADVANCE
+        return true
+    }
+    if eventPhase == EVENT_ADVANCE && slot == eventIndex &&
+        eventIncrement(left, op, rhs) {
+        eventNext = next
+        eventPhase = EVENT_FINISHED
+        return true
+    }
+    return false
+}
+
+fn eventAssignment(left: int, op: int, rhs: int) {
+    let slot = eventLocal(left)
+    if slot < 0 || (eventPlan != MORE_PAIR_SUM && slot == eventIndex) {
+        eventDepth = 0
+        return
+    }
+    if eventPhase == EVENT_FIRST && op == 61 {
+        eventStart(slot, rhs, true)
+        return
+    }
+    let next = following(cursor)
+    if eventPlan == MORE_STREAK ? eventStreakAction(left, slot, op, rhs, next) :
+    eventPlan == MORE_CAPPED ? eventCappedAction(left, slot, op, rhs, next) :
+    eventPairAction(left, slot, op, rhs, next) {
+        return
+    }
+    eventDepth = 0
+}

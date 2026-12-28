@@ -1,0 +1,507 @@
+// A sample is solid at density >= 0.5. Joints use the same eight samples
+// regardless of which chunk asks for their vertex first. X is contiguous.
+const V_stride = V_side + 1
+const V_plane = V_stride * V_stride
+const V_slots = V_plane * V_stride
+const V_block = 0
+const V_faceted = 1
+const V_smooth = 2
+
+buffer V_density: real[V_width * V_depth * V_height]
+buffer V_cells: byte[V_width * V_depth * V_height]
+
+mask V_dirty[V_chunks]
+
+buffer V_filled: int[V_chunks]
+
+buffer V_positions: real[V_slots * 3]
+buffer V_normals: real[V_slots * 3]
+buffer V_materials: byte[V_slots]
+buffer V_indices: int[18 * V_stride * V_side * V_side]
+buffer V_cache: int[V_slots]
+
+state V_solid = 0
+state V_vertices = 0
+state V_triangles = 0
+state V_hitX = 0.0
+state V_hitY = 0.0
+state V_hitZ = 0.0
+state V_distance = -1.0
+
+pub fn V_inside(x: int, y: int, z: int) -> bool =
+    x >= 0 && x < V_width && y >= 0 && y < V_height && z >= 0 && z < V_depth
+
+pub fn V_index(x: int, y: int, z: int) -> int = x + V_width * (z + V_depth * y)
+
+pub fn V_chunkId(x: int, y: int, z: int) -> int {
+    guard V_inside(x, y, z) else {
+        return -1
+    }
+    return (x >> V_shift) + V_chunkX * ((z >> V_shift) + V_chunkZ * (y >> V_shift))
+}
+
+pub fn V_get(x: int, y: int, z: int) -> real {
+    guard V_inside(x, y, z) else {
+        return 0.0
+    }
+    return V_density[V_index(x, y, z)]
+}
+
+pub fn V_material(x: int, y: int, z: int) -> int {
+    guard V_inside(x, y, z) else {
+        return 0
+    }
+    return V_cells[V_index(x, y, z)]
+}
+
+// Expand dirty bounds by a coarse sample. A corner edit can affect eight
+// chunks. A full rebuild is only required when the extraction stride changes.
+state V_spacing = 1
+
+fn V_touch(x0: int, y0: int, z0: int, x1: int, y1: int, z1: int) {
+    let a = max(0, x0 - V_spacing) >> V_shift
+    let b = max(0, y0 - V_spacing) >> V_shift
+    let c = max(0, z0 - V_spacing) >> V_shift
+    let r = min(V_width - 1, x1 + V_spacing) >> V_shift
+    let s = min(V_height - 1, y1 + V_spacing) >> V_shift
+    let t = min(V_depth - 1, z1 + V_spacing) >> V_shift
+    for cy in b..=s {
+        for cz in c..=t {
+            let start = V_chunkX * (cz + V_chunkZ * cy)
+            for cx in a..=r {
+                V_dirty[start + cx] = true
+            }
+        }
+    }
+}
+
+pub fn V_markAll() {
+    for chunk in 0..V_chunks {
+        V_dirty[chunk] = true
+    }
+}
+
+pub fn V_detail(step: int) -> bool {
+    guard step >= 1 && step <= V_side && (step & (step - 1)) == 0 else {
+        return false
+    }
+    if step != V_spacing {
+        V_markAll()
+        V_spacing = step
+    }
+    return true
+}
+
+fn V_write(i: int, chunk: int, v: real, id: int) -> int {
+    let old = V_cells[i]
+    let next = v >= 0.5 ? id : 0
+    if old == next && V_density[i] == v {
+        return 0
+    }
+    let diff = int(next != 0) - int(old != 0)
+    V_solid += diff
+    V_filled[chunk] += diff
+    V_cells[i] = next
+    V_density[i] = v
+    return 1
+}
+
+pub fn V_set(x: int, y: int, z: int, value: real, id: int = 1) -> bool {
+    guard V_inside(x, y, z) && value >= 0.0 && value <= 1.0 else {
+        return false
+    }
+    guard id >= 0 && id < V_colors && (id > 0 || value < 0.5) else {
+        return false
+    }
+    let i = V_index(x, y, z)
+    if value == V_density[i] && (value < 0.5 || id == V_cells[i]) {
+        return false
+    }
+    let k = V_chunkId(x, y, z)
+    let pad = V_spacing
+    let border = V_side - 1
+    let a = x & border
+    let b = y & border
+    let c = z & border
+    if min(a, min(b, c)) < pad || max(a, max(b, c)) > border - pad {
+        V_touch(x, y, z, x, y, z)
+    } else {
+        V_dirty[k] = true
+    }
+    return V_write(i, k, value, id) > 0
+}
+
+pub fn V_clear() {
+    V_markAll()
+    for y in 0..V_height {
+        for z in 0..V_depth {
+            let at = V_index(0, y, z)
+            for x in 0..V_width {
+                if V_density[at + x] != 0.0 {
+                    V_write(at + x, V_chunkId(x, y, z), 0.0, 0)
+                }
+            }
+        }
+    }
+}
+
+pub fn V_sample(x: real, y: real, z: real) -> real {
+    guard x >= -1.0 && y >= -1.0 && z >= -1.0 &&
+        x < real(V_width) && y < real(V_height) && z < real(V_depth) else {
+        return 0.0
+    }
+    let i = int(floor(x))
+    let j = int(floor(y))
+    let k = int(floor(z))
+    let dx = x - real(i)
+    let dy = y - real(j)
+    let dz = z - real(k)
+    let a = mix(V_get(i, j, k), V_get(i + 1, j, k), dx)
+    let b = mix(V_get(i, j, k + 1), V_get(i + 1, j, k + 1), dx)
+    let c = mix(V_get(i, j + 1, k), V_get(i + 1, j + 1, k), dx)
+    let d = mix(V_get(i, j + 1, k + 1), V_get(i + 1, j + 1, k + 1), dx)
+    return mix(mix(a, b, dz), mix(c, d, dz), dy)
+}
+
+pub fn V_ray(x: real, y: real, z: real, dx: real,
+    dy: real, dz: real, limit: real) -> bool {
+    V_distance = -1.0
+    let length = sqrt(dx * dx + dy * dy + dz * dz)
+    guard length > 0.000001 && length < 1e12 && limit >= 0.0 && limit <= 8192.0 else {
+        return false
+    }
+    let vx = dx / length
+    let vy = dy / length
+    let vz = dz / length
+    var u = 0.0
+    var last = 0.0
+    let solid = V_sample(x, y, z) >= 0.5
+    while u < limit {
+        last = u
+        u = min(u + 0.25, limit)
+        if (V_sample(x + u * vx, y + u * vy, z + u * vz) >= 0.5) != solid {
+            repeat 10 {
+                let t = (last + u) * 0.5
+                if (V_sample(x + t * vx, y + t * vy, z + t * vz) >= 0.5) == solid {
+                    last = t
+                } else {
+                    u = t
+                }
+            }
+            V_hitX = x + u * vx
+            V_hitY = y + u * vy
+            V_hitZ = z + u * vz
+            V_distance = u
+            return true
+        }
+    }
+    return false
+}
+
+// Only the brush's bounding box is visited. A straight stroke is a capsule.
+// mode 0 adds clay, 1 cuts it, 2 recolours the occupied samples.
+fn V_brush(ax: real, ay: real, az: real, bx: real, by: real, bz: real,
+    radius: real, id: int, mode: int) -> int {
+    guard radius > 0.0 && radius <= 4096.0 && id > 0 && id < V_colors else {
+        return 0
+    }
+    guard abs(ax) < 8192.0 && abs(ay) < 8192.0 && abs(az) < 8192.0 &&
+        abs(bx) < 8192.0 && abs(by) < 8192.0 && abs(bz) < 8192.0 else {
+        return 0
+    }
+    let r = radius + 0.5
+    let x0 = max(0, int(ceil(min(ax, bx) - r)))
+    let y0 = max(0, int(ceil(min(ay, by) - r)))
+    let z0 = max(0, int(ceil(min(az, bz) - r)))
+    let x1 = min(V_width - 1, int(floor(max(ax, bx) + r)))
+    let y1 = min(V_height - 1, int(floor(max(ay, by) + r)))
+    let z1 = min(V_depth - 1, int(floor(max(az, bz) + r)))
+    guard x1 >= x0 && y1 >= y0 && z1 >= z0 else {
+        return 0
+    }
+    let dx = bx - ax
+    let dy = by - ay
+    let dz = bz - az
+    let inv = 1.0 / max(0.000001, dx * dx + dy * dy + dz * dz)
+    var changed = 0
+    for y in y0..=y1 {
+        let v = real(y) - ay
+        for z in z0..=z1 {
+            let w = real(z) - az
+            let base = V_index(0, y, z)
+            for x in x0..=x1 {
+                let u = real(x) - ax
+                let t = sat((dx * u + dy * v + dz * w) * inv)
+                let d2 = sqr(u - t * dx) + sqr(v - t * dy) + sqr(w - t * dz)
+                if d2 > r * r {
+                    continue
+                }
+                let i = base + x
+                let before = V_density[i]
+                let after = sat(r - sqrt(d2))
+                var value = before
+                var tag = id
+                if mode == 0 {
+                    if before >= after {
+                        continue
+                    }
+                    value = after
+                    if before >= 0.5 {
+                        tag = V_cells[i]
+                    }
+                } else if mode == 1 {
+                    value = min(before, 1.0 - after)
+                    tag = V_cells[i]
+                } else if d2 > radius * radius || before < 0.5 {
+                    continue
+                }
+                if value == before && V_cells[i] == tag {
+                    continue
+                }
+                if changed == 0 {
+                    V_touch(x0, y0, z0, x1, y1, z1)
+                }
+                changed += V_write(i, V_chunkId(x, y, z), value, tag)
+            }
+        }
+    }
+    return changed
+}
+
+pub fn V_ball(x: real, y: real, z: real, r: real, id: int = 1) -> int =
+    V_brush(x, y, z, x, y, z, r, id, 0)
+
+pub fn V_carve(x: real, y: real, z: real, r: real) -> int =
+    V_brush(x, y, z, x, y, z, r, 1, 1)
+
+pub fn V_paint(x: real, y: real, z: real, r: real, id: int) -> int =
+    V_brush(x, y, z, x, y, z, r, id, 2)
+
+pub fn V_stroke(x: real, y: real, z: real, bx: real, by: real, bz: real,
+    r: real, id: int = 1) -> int =
+    V_brush(x, y, z, bx, by, bz, r, id, 0)
+
+pub fn V_tunnel(x: real, y: real, z: real, bx: real, by: real, bz: real,
+    r: real) -> int =
+    V_brush(x, y, z, bx, by, bz, r, 1, 1)
+
+// Surface nets. A cache entry names the one vertex shared by all faces
+// incident to this cube. A zero slot has not been visited in this chunk.
+fn V_vertex(x: int, y: int, z: int, slot: int, style: int) -> int {
+    let saved = V_cache[slot]
+    if saved != 0 {
+        return saved - 1
+    }
+    let h = V_spacing
+    let x1 = x + h
+    let y1 = y + h
+    let z1 = z + h
+    let a = V_get(x, y, z)
+    let b = V_get(x1, y, z)
+    let c = V_get(x, y1, z)
+    let d = V_get(x1, y1, z)
+    let e = V_get(x, y, z1)
+    let f = V_get(x1, y, z1)
+    let g = V_get(x, y1, z1)
+    let k = V_get(x1, y1, z1)
+
+    var u = 0.5
+    var v = 0.5
+    var w = 0.5
+    if style != V_block {
+        u = 0.0
+        v = 0.0
+        w = 0.0
+        var count = 0
+        if (a >= 0.5) != (b >= 0.5) {
+            u += (0.5 - a) / (b - a)
+            count += 1
+        }
+        if (c >= 0.5) != (d >= 0.5) {
+            u += (0.5 - c) / (d - c)
+            v += 1.0
+            count += 1
+        }
+        if (e >= 0.5) != (f >= 0.5) {
+            u += (0.5 - e) / (f - e)
+            w += 1.0
+            count += 1
+        }
+        if (g >= 0.5) != (k >= 0.5) {
+            u += (0.5 - g) / (k - g)
+            v += 1.0
+            w += 1.0
+            count += 1
+        }
+        if (a >= 0.5) != (c >= 0.5) {
+            v += (0.5 - a) / (c - a)
+            count += 1
+        }
+        if (b >= 0.5) != (d >= 0.5) {
+            v += (0.5 - b) / (d - b)
+            u += 1.0
+            count += 1
+        }
+        if (e >= 0.5) != (g >= 0.5) {
+            v += (0.5 - e) / (g - e)
+            w += 1.0
+            count += 1
+        }
+        if (f >= 0.5) != (k >= 0.5) {
+            v += (0.5 - f) / (k - f)
+            u += 1.0
+            w += 1.0
+            count += 1
+        }
+        if (a >= 0.5) != (e >= 0.5) {
+            w += (0.5 - a) / (e - a)
+            count += 1
+        }
+        if (b >= 0.5) != (f >= 0.5) {
+            w += (0.5 - b) / (f - b)
+            u += 1.0
+            count += 1
+        }
+        if (c >= 0.5) != (g >= 0.5) {
+            w += (0.5 - c) / (g - c)
+            v += 1.0
+            count += 1
+        }
+        if (d >= 0.5) != (k >= 0.5) {
+            w += (0.5 - d) / (k - d)
+            u += 1.0
+            v += 1.0
+            count += 1
+        }
+        let inverse = 1.0 / real(max(1, count))
+        u = clamp(u * inverse, 0.001, 0.999)
+        v = clamp(v * inverse, 0.001, 0.999)
+        w = clamp(w * inverse, 0.001, 0.999)
+        if style == V_faceted {
+            u = clamp(round(u * 4.0) * 0.25, 0.125, 0.875)
+            v = clamp(round(v * 4.0) * 0.25, 0.125, 0.875)
+            w = clamp(round(w * 4.0) * 0.25, 0.125, 0.875)
+        }
+    }
+
+    // Negative density gradient points away from the solid.
+    let nx = (a - b) + (c - d) + (e - f) + (g - k)
+    let ny = (a - c) + (b - d) + (e - g) + (f - k)
+    let nz = (a - e) + (b - f) + (c - g) + (d - k)
+    let norm = sqrt(sqr(nx) + sqr(ny) + sqr(nz))
+    let scale = norm > 0.000001 ? 1.0 / norm : 0.0
+    let p = V_vertices
+    let i = p * 3
+    V_positions[i] = real(x) + u * real(h)
+    V_positions[i + 1] = real(y) + v * real(h)
+    V_positions[i + 2] = real(z) + w * real(h)
+    V_normals[i] = nx * scale
+    V_normals[i + 1] = scale == 0.0 ? 1.0 : ny * scale
+    V_normals[i + 2] = nz * scale
+
+    let best = max(max(max(a, b), max(c, d)), max(max(e, f), max(g, k)))
+    let tag = a == best ? 0 : b == best ? 1 : c == best ? 2 : d == best ? 3 :
+    e == best ? 4 : f == best ? 5 : g == best ? 6 : 7
+    V_materials[p] = V_material(x + (tag & 1) * h, y +
+            ((tag >> 1) & 1) * h, z + (tag >> 2) * h)
+    V_cache[slot] = p + 1
+    V_vertices += 1
+    return p
+}
+
+// Cyclic axes establish outward winding. The edge origin owns both
+// triangles, including where two or four chunks share a vertex.
+fn V_face(x: int, y: int, z: int, slot: int, axis: int, positive: bool, style: int) {
+    let h = V_spacing
+    let dy = axis == 0 ? V_plane : axis == 1 ? V_stride : 1
+    let dz = axis == 0 ? V_stride : axis == 1 ? 1 : V_plane
+    let i = V_vertex(x, y, z, slot, style)
+    let j = V_vertex(x - (axis == 2 ? h : 0), y - (axis == 0 ? h : 0),
+        z - (axis == 1 ? h : 0), slot - dy * h, style)
+    let k = V_vertex(x - (axis == 0 ? 0 : h), y - (axis == 1 ? 0 : h),
+        z - (axis == 2 ? 0 : h), slot - (dy + dz) * h, style)
+    let l = V_vertex(x - (axis == 1 ? h : 0), y - (axis == 2 ? h : 0),
+        z - (axis == 0 ? h : 0), slot - dz * h, style)
+    let at = V_triangles * 3
+    V_indices[at] = i
+    V_indices[at + 1] = positive ? j : l
+    V_indices[at + 2] = k
+    V_indices[at + 3] = i
+    V_indices[at + 4] = k
+    V_indices[at + 5] = positive ? l : j
+    V_triangles += 2
+}
+
+pub fn V_mesh(chunk: int, style: int = 2) -> int {
+    guard chunk >= 0 && chunk < V_chunks && style >= 0 && style <= 2 else {
+        return -1
+    }
+    let h = V_spacing
+    guard h >= 1 && h <= V_side && (h & (h - 1)) == 0 else {
+        return -1
+    }
+    let x0 = (chunk % V_chunkX) * V_side
+    let z0 = (chunk / V_chunkX % V_chunkZ) * V_side
+    let y0 = (chunk / (V_chunkX * V_chunkZ)) * V_side
+    let x1 = min(V_width, x0 + V_side)
+    let y1 = min(V_height, y0 + V_side)
+    let z1 = min(V_depth, z0 + V_side)
+    V_dirty[chunk] = true
+    V_vertices = 0
+    V_triangles = 0
+    if V_filled[chunk] == 0 {
+        let east = V_chunkId(x1, y0, z0)
+        let north = V_chunkId(x0, y0, z1)
+        let above = V_chunkId(x0, y1, z0)
+        if (east < 0 || V_filled[east] == 0) &&
+            (north < 0 || V_filled[north] == 0) && (above < 0 || V_filled[above] == 0) {
+            V_dirty[chunk] = false
+            return 0
+        }
+    }
+    for i in 0..V_slots {
+        V_cache[i] = 0
+    }
+    var y = y0
+    while y < y1 {
+        var z = z0
+        while z < z1 {
+            var x = x0
+            let row = V_index(0, y, z)
+            let offset = V_stride * (z - z0 + h) + V_plane * (y - y0 + h)
+            while x < x1 {
+                let slot = offset + x - x0 + h
+                let index = row + x
+                let occupied = V_cells[index] != 0
+                let i = x + h < V_width && V_cells[index + h] != 0
+                let j = y + h < V_height && V_cells[index + V_width * V_depth * h] != 0
+                let k = z + h < V_depth && V_cells[index + V_width * h] != 0
+                if occupied != i {
+                    V_face(x, y, z, slot, 0, occupied, style)
+                }
+                if occupied != j {
+                    V_face(x, y, z, slot, 1, occupied, style)
+                }
+                if occupied != k {
+                    V_face(x, y, z, slot, 2, occupied, style)
+                }
+                if occupied {
+                    if x == 0 {
+                        V_face(-h, y, z, slot - h, 0, false, style)
+                    }
+                    if y == 0 {
+                        V_face(x, -h, z, slot - V_plane * h, 1, false, style)
+                    }
+                    if z == 0 {
+                        V_face(x, y, -h, slot - V_stride * h, 2, false, style)
+                    }
+                }
+                x += h
+            }
+            z += h
+        }
+        y += h
+    }
+    V_dirty[chunk] = false
+    return V_triangles
+}

@@ -1,0 +1,160 @@
+// Adding the lowest set bit to a positive cursor at most doubles it.
+// Removing that bit strictly decreases a positive cursor and cannot
+// underflow. The decreasing case still checks the first actual read.
+const MORE_BIT_STEP = 1 << 30
+state walkGrows = false
+state walkOp = 0
+state walkDestination = 0
+
+fn beginBitWalk(q: int) {
+    let at = tree[q].x
+    let edge = tree[q].y
+    if nativeCode || optimizeLevel < 2 || !sweepLocal(at) ||
+        !symbol[tree[at].x].mutable || !eventLiteral(edge) {
+        return
+    }
+    walkGrows = tree[q].tag == LE
+    if walkGrows {
+        if tree[edge].value < 1 || tree[edge].value > 1073741823 ||
+            !proveRange(at) || proofLow < 1 {
+            return
+        }
+        sweepHigh = int(tree[edge].value)
+    } else if tree[q].tag != 62 || tree[edge].value != 0 {
+        return
+    }
+    sweepKey = tree[at].x
+    sweepSlot = symbol[sweepKey].home
+    sweepMode = MORE_BIT_STEP
+    sweepDepth = loopDepth + 1
+}
+
+fn walkValue(left: int, op: int, rhs: int) -> bool {
+    walkOp = op - UPDATE
+    if !vectorReduction(walkOp) {
+        return false
+    }
+    if !walkGrows {
+        if !sweepLocal(left) || tree[left].x == sweepKey || !sweepCell(rhs) ||
+            !bitRead(tree[rhs].x, sweepKey) {
+            return false
+        }
+        sweepColumn = tree[rhs].y
+        walkDestination = symbol[tree[left].x].home
+        return true
+    }
+    if !sweepCell(left) || !bitRead(tree[left].x, sweepKey) ||
+        sweepHigh >= column[tree[left].y].count {
+        return false
+    }
+    sweepColumn = tree[left].y
+    downTerms = 0
+    downLimit = -1
+    downLower = 0
+    downRoot = downExpr(rhs)
+    for i in 1..=downTerms {
+        if downTerm[i].op == DOWN_CURRENT || downTerm[i].op == DOWN_PRIOR {
+            return false
+        }
+    }
+    return downRoot != 0
+}
+
+fn walkAction(left: int, op: int, rhs: int) {
+    if sweepSteps == 1 {
+        if !walkValue(left, op, rhs) {
+            sweepDepth = 0
+        }
+        return
+    }
+    if !bitRead(left, sweepKey) {
+        sweepDepth = 0
+        return
+    }
+    if !walkGrows {
+        if !clearsBit(op, rhs, sweepKey) {
+            sweepDepth = 0
+        }
+        return
+    }
+    var amount = rhs
+    if op == 61 && tree[rhs].tag == 43 && bitRead(tree[rhs].x, sweepKey) {
+        amount = tree[rhs].y
+    } else if op != UPDATE + 43 {
+        sweepDepth = 0
+        return
+    }
+    if !clearsBit(UPDATE + 45, amount, sweepKey) {
+        sweepDepth = 0
+    }
+}
+
+fn finishBitWalk() {
+    if sweepSteps != 2 {
+        return
+    }
+    used = optLoop[loopDepth - 1].mark
+    var value = 0
+    if walkGrows {
+        beginIf(numberOp(LE, readLocal(sweepSlot), sweepHigh), VOID)
+        value = allocate(INT)
+        writeLocal(value, downScalar(downRoot))
+    } else {
+        beginIf(numberOp(62, readLocal(sweepSlot), 0), VOID)
+        beginIf(numberOp(GE, readLocal(sweepSlot), column[sweepColumn].count), VOID)
+        put(0)
+        endIf()
+    }
+    // Scaling the cursor by four preserves its lowest set bit up to
+    // that same scale. Only the final increasing step can set bit 31.
+    localGet(sweepSlot)
+    intLiteral(2)
+    put(0x74)
+    localSet(sweepSlot)
+    put(3)
+    put(0x40)
+    if walkGrows {
+        localGet(sweepSlot)
+        duplicate(INT)
+        wasmAccess(sweepColumn, false)
+        localGet(value)
+        wasmBinary(walkOp, INT)
+        wasmAccess(sweepColumn, true)
+        localGet(sweepSlot)
+        localGet(sweepSlot)
+        intLiteral(0)
+        localGet(sweepSlot)
+        put(0x6b)
+        put(0x71)
+        put(0x6a)
+        put(0x22)
+        unsigned(sweepSlot)
+        intLiteral(sweepHigh << 2)
+        put(0x4d)
+    } else {
+        localGet(walkDestination)
+        localGet(sweepSlot)
+        wasmAccess(sweepColumn, false)
+        wasmBinary(walkOp, INT)
+        localSet(walkDestination)
+        localGet(sweepSlot)
+        localGet(sweepSlot)
+        intLiteral(1)
+        put(0x6b)
+        put(0x71)
+        put(0x22)
+        unsigned(sweepSlot)
+    }
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if walkGrows {
+        localGet(sweepSlot)
+        intLiteral(2)
+        put(0x76)
+        localSet(sweepSlot)
+    }
+    endIf()
+    recordOptimization(OPT_BOUNDS)
+    recordExtendedOptimization(MORE_BIT_STEP)
+}

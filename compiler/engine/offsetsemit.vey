@@ -1,0 +1,270 @@
+// Pointer offsets are in bytes. In a triangular product, lane zero
+// handles the latest start. Earlier starts compute their private prefix
+// first so that a single contiguous load serves the shared suffix.
+fn lagLoad(col: int, base: int, delta: int, vector: int = -1) {
+    if base < 0 {
+        intLiteral(0)
+    } else {
+        localGet(base)
+    }
+    if vector >= 0 {
+        simdOp(vector)
+    } else {
+        put(lagType == REAL ? 0x2a : 0x2b)
+    }
+    put(column[col].shift)
+    unsigned(column[col].offset + delta)
+}
+
+fn lagAdvance(id: int, count: int, tee: bool = false) {
+    localGet(id)
+    intLiteral(count)
+    put(0x6a)
+    put(tee ? 0x22 : 0x21)
+    unsigned(id)
+}
+
+fn wasmOffsets(lanes: int, width: int, limit: int) {
+    let narrow = lagType == REAL
+    let shift = narrow ? 2 : 3
+    let bytes = 1 << shift
+    let packed = lagStride == 1
+    let blocks = packed ? width / lanes : width
+    let kind = packed ? VECTOR_LOCAL : lagType
+    let sums = locals
+    repeat blocks {
+        allocate(kind)
+    }
+    let p = allocate(INT)
+    let q = allocate(INT)
+    let basis = allocate(kind)
+    put(3)
+    put(0x40)
+    localGet(lagIndex)
+    intLiteral(lagStride * bytes)
+    put(0x6c)
+    localSet(lagTriangle ? p : q)
+    for j in 0..blocks {
+        wasmLiteral(lagType, lagSeed)
+        if packed {
+            simdOp(narrow ? 19 : 20)
+        }
+        if lagTriangle {
+            for lane in 0..lanes {
+                let skip = j * lanes + lane
+                if skip == 0 {
+                    continue
+                }
+                wasmLiteral(lagType, lagSeed)
+                for k in 0..skip {
+                    let step = (width - 1 - skip + k) * bytes
+                    if lagReverse {
+                        lagLoad(lagSample, -1, k * bytes)
+                        lagLoad(lagBasis, p, step)
+                    } else {
+                        lagLoad(lagBasis, p, step)
+                        lagLoad(lagSample, -1, k * bytes)
+                    }
+                    wasmBinary(42, lagType)
+                    wasmBinary(43, lagType)
+                }
+                simdOp(narrow ? 32 : 34)
+                put(lane)
+            }
+        }
+        localSet(sums + j)
+    }
+    if lagTriangle {
+        lagAdvance(p, (width - 1) * bytes)
+    }
+    intLiteral(0)
+    localSet(lagTriangle ? q : p)
+    put(3)
+    put(0x40)
+    lagLoad(lagBasis, p, 0, packed ? narrow ? 9 : 10 : -1)
+    localSet(basis)
+    for j in 0..blocks {
+        localGet(sums + j)
+        if !lagReverse {
+            localGet(basis)
+        }
+        let displacement = packed ? j * 16 : j * lagStride * bytes
+        lagLoad(lagSample, q, displacement, packed ? 0 : -1)
+        if lagReverse {
+            localGet(basis)
+        }
+        if packed {
+            simdOp(narrow ? 0xe6 : 0xf2)
+            simdOp(narrow ? 0xe4 : 0xf0)
+        } else {
+            wasmBinary(42, lagType)
+            wasmBinary(43, lagType)
+        }
+        localSet(sums + j)
+    }
+    lagAdvance(q, lagBackward ? -bytes : bytes)
+    lagAdvance(p, bytes, true)
+    intLiteral(lagCutoff * bytes)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    for row in 0..width {
+        let k = lagTriangle ? width - 1 - row : row
+        localGet(sums + (packed ? k / lanes : k))
+        if packed {
+            simdOp(narrow ? 31 : 33)
+            put(k % lanes)
+        }
+        localSet(lagAcc)
+        if lagStore >= 0 {
+            localGet(lagIndex)
+            wasmAddress(lagStore, true)
+            localGet(lagAcc)
+            wasmAccess(lagStore, true)
+        }
+        if lagTotal >= 0 {
+            if !lagOrder {
+                localGet(lagTotal)
+            }
+            localGet(lagAcc)
+            if lagSquare {
+                localGet(lagAcc)
+                wasmBinary(42, lagType)
+            }
+            if lagOrder {
+                localGet(lagTotal)
+            }
+            wasmBinary(lagOp, lagType)
+            localSet(lagTotal)
+        }
+        lagAdvance(lagIndex, 1)
+    }
+    localGet(lagIndex)
+    intLiteral(limit)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+}
+
+fn productOfPair() {
+    if lagReverse {
+        append(writeText(output, used, "y*x;"))
+    } else {
+        append(writeText(output, used, "x*y;"))
+    }
+}
+
+fn nativeOffsets(lanes: int, width: int, limit: int) {
+    let packed = lagStride == 1
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\nfor(;"))
+    reg(lagIndex)
+    put(60)
+    decimal(limit)
+    put(59)
+    reg(lagIndex)
+    append(writeText(output, used, "+="))
+    decimal(width)
+    append(writeText(output, used, "){\ntypedef "))
+    cType(lagType)
+    append(writeText(output, used, " Number;enum{W="))
+    decimal(width)
+    append(writeText(output, used, ",L="))
+    decimal(lanes)
+    append(writeText(output, used, "};I base="))
+    reg(lagIndex)
+    append(writeText(output, used, ";const Number *basis=a"))
+    decimal(lagBasis)
+    append(writeText(output, used, ",*sample=a"))
+    decimal(lagSample)
+    append(writeText(output, used, ";Number seed="))
+    cLiteral(lagType, lagSeed)
+    append(writeText(output, used, ";\n"))
+    if packed {
+        append(writeText(output, used, "typedef Number V __attribute__((vector_size(16)));V sum[W/L];\n"))
+        append(writeText(output, used, "for(I j=0;j<W/L;j++){V start={0};for(I n=0;n<L;n++){Number s=seed;\n"))
+        if lagTriangle {
+            append(writeText(output, used, "I skip=j*L+n;for(I m=0;m<skip;m++){Number x=basis[base+W-1-skip+m],y=sample[m];s+="))
+            productOfPair()
+            put(125)
+        }
+        append(writeText(output, used, "start[n]=s;}sum[j]=start;}\n"))
+    } else {
+        append(writeText(output, used, "Number sum[W];for(I n=0;n<W;n++)sum[n]=seed;\n"))
+    }
+    append(writeText(output, used, "for(I i=0,p="))
+    if lagTriangle {
+        append(writeText(output, used, "base+W-1"))
+    } else {
+        put(48)
+    }
+    append(writeText(output, used, ";p<"))
+    decimal(lagCutoff)
+    append(writeText(output, used, ";i++,p++){Number x=basis[p];"))
+    if packed {
+        append(writeText(output, used, "for(I j=0;j<W/L;j++){V y;memcpy(&y,sample+"))
+        if !lagTriangle {
+            if lagBackward {
+                append(writeText(output, used, "base-"))
+            } else {
+                append(writeText(output, used, "base+"))
+            }
+        }
+        append(writeText(output, used, "i+j*L,16);sum[j]+="))
+    } else {
+        append(writeText(output, used, "for(I j=0;j<W;j++){Number y=sample[(base+j)*"))
+        decimal(lagStride)
+        append(writeText(output, used, "+i];sum[j]+="))
+    }
+    productOfPair()
+    append(writeText(output, used, "}}\nfor(I j=0;j<W;j++){I k="))
+    if lagTriangle {
+        append(writeText(output, used, "W-1-"))
+    }
+    append(writeText(output, used, "j;Number v=sum["))
+    if packed {
+        append(writeText(output, used, "k/L][k%L"))
+    }
+    else {
+        put(107)
+    }
+    append(writeText(output, used, "];"))
+    if lagStore >= 0 {
+        put(97)
+        decimal(lagStore)
+        append(writeText(output, used, "[base+j]=v;"))
+    }
+    if lagShared {
+        assign(lagAcc)
+        append(writeText(output, used, "v;"))
+    }
+    if lagTotal >= 0 {
+        if lagSquare {
+            append(writeText(output, used, "v=v*v;"))
+        }
+        assign(lagTotal)
+        if lagOp == MIN {
+            append(writeText(output, used, "fLow("))
+        }
+        else if lagOp == MAX {
+            append(writeText(output, used, "fHigh("))
+        }
+        if lagOrder {
+            put(118)
+        } else {
+            reg(lagTotal)
+        }
+        put(lagOp == MIN || lagOp == MAX ? 44 : lagOp)
+        if lagOrder {
+            reg(lagTotal)
+        } else {
+            put(118)
+        }
+        if lagOp == MIN || lagOp == MAX {
+            put(41)
+        }
+        put(59)
+    }
+    append(writeText(output, used, "}}\n#endif\n"))
+}

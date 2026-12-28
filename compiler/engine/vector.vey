@@ -1,0 +1,618 @@
+// Plan a fixed range from the same typed expressions that produce its
+// checked scalar loop. Nodes and actions are bounded per loop. An unsupported
+// expression, jump, call or dependence leaves the original instructions intact.
+const VECTOR_TERMS = 192
+const VECTOR_ACTIONS = 40
+const V_SLOT = 902
+const V_INDEX = 903
+const V_REPEAT = 904
+const V_AFFINE = 905
+
+field vTerm[VECTOR_TERMS] { op: int, x: int, y: int, z: int, low: int, high: int }
+field vStep[VECTOR_ACTIONS] {
+    dest: int, root: int, reduce: int, reg: int, token: int, live: int, exchange: bool
+}
+field vCell[8] { col: int, pos: int }
+state vCells = 0
+state vPrivate = 0
+buffer vTail: byte[4096]
+
+field vArm[8] { first: int, split: int, predicate: int, invert: bool }
+state vArms = 0
+state vectorDepth = 0
+state vFirst = 0
+state vEnd = 0
+state vIndex = 0
+state vTerms = 0
+state vSteps = 0
+state vPending = false
+state vLoads = 0
+state vWrite = -1
+state vReductions = 0
+state vBlocks = 1
+state vBlock = 0
+state vBulk = 0
+state vSource = 0
+state vDestination = 0
+state vStride = 0
+state vGathers = 0
+state vOptimizations = 0
+state vExtended = 0
+
+fn vectorOpen(id: int, first: int, end: int) {
+    if end - first < 8 {
+        return
+    }
+    vectorDepth = loopDepth
+    rowUpdate = false
+    forwardSecond = -1
+    runPhase = 0
+    warmAllowed = false
+    warmEnd = -1
+    warmTest = 0
+    vBound = -1
+    vExtent = -1
+    vAnchor = -1
+    vCorrecting = false
+    vCorrected = false
+    resetHistory()
+    bestIndex = -1
+    bestScratch = -1
+    scoreGuards = 0
+    vFirst = first
+    vEnd = end
+    vIndex = id
+    vTerms = 0
+    vSteps = 0
+    vCells = 0
+    vPrivate = 0
+    vArms = 0
+    vPending = false
+    vLoads = 0
+    vGathers = 0
+    pointerCount = 0
+    vOptimizations = 0
+    vExtended = 0
+    vWrite = -1
+    vReductions = 0
+    vBulk = 0
+}
+
+fn vectorStatement(tag: int) {
+    if forwardSecond >= 0 || runPhase == 3 || rowUpdate || activePredicate != 0 || vCorrected || vAnchor >= 0 || bestIndex >= 0 || edgeSlot >= 0 || vectorDepth != loopDepth ||
+        vPending || vBulk != 0 || vSteps == VECTOR_ACTIONS {
+        vectorDepth = 0
+        return
+    }
+    if tag == IF || tag == UNLESS || tag == FOR || tag == WHILE {
+        return
+    }
+    if tag != VAR && tag != LET && tag != WORD {
+        vectorDepth = 0
+        return
+    }
+    // A non-assignment, including a procedure call or parallel update,
+    // never clears this flag. No unrecorded statement can be dropped.
+    vStep[vSteps].token = 0
+    vStep[vSteps].exchange = false
+    vPending = true
+}
+
+fn vectorNode(op: int, x: int, y: int, z: int) -> int {
+    if vTerms + 1 >= VECTOR_TERMS {
+        return 0
+    }
+    vTerms += 1
+    vTerm[vTerms].op = op
+    vTerm[vTerms].x = x
+    vTerm[vTerms].y = y
+    vTerm[vTerms].z = z
+    return vTerms
+}
+
+fn vectorSlot(id: int) -> int {
+    var i = vSteps
+    while i > 0 {
+        i -= 1
+        if vStep[i].dest == id {
+            // The first arm has not run on the path into the second arm.
+            var hidden = false
+            for j in 0..vArms {
+                if i >= vArm[j].first && i < vArm[j].split {
+                    hidden = true
+                }
+            }
+            if !hidden {
+                return i
+            }
+        }
+    }
+    return -1
+}
+
+fn vectorCounter(q: int) -> bool {
+    if tree[q].tag != READ {
+        return false
+    }
+    let s = tree[q].x
+    return (symbol[s].kind == LOCAL || symbol[s].kind == ROW) && symbol[s].home == vIndex
+}
+
+fn vectorOffset(q: int) -> int {
+    if vectorCounter(q) {
+        return 0
+    }
+    let tag = tree[q].tag
+    if tag != 43 && tag != 45 {
+        return UNKNOWN_BOUND
+    }
+    let a = tree[q].x
+    let b = tree[q].y
+    if vectorCounter(a) && tree[b].folded {
+        let v = int(tree[b].value)
+        return tag == 43 ? v : -v
+    }
+    if tag == 43 && tree[a].folded && vectorCounter(b) {
+        return int(tree[a].value)
+    }
+    return UNKNOWN_BOUND
+}
+
+fn vectorOpcode(op: int) -> int {
+    if op == 43 {
+        return 174
+    }
+    if op == 45 {
+        return 177
+    }
+    if op == 42 {
+        return 181
+    }
+    if op == 38 || op == LAND {
+        return 78
+    }
+    if op == 124 || op == LOR {
+        return 80
+    }
+    if op == 94 {
+        return 81
+    }
+    if op == EQ {
+        return 55
+    }
+    if op == NE {
+        return 56
+    }
+    if op == 60 {
+        return 57
+    }
+    if op == 62 {
+        return 59
+    }
+    if op == LE {
+        return 61
+    }
+    if op == GE {
+        return 63
+    }
+    if op == MIN {
+        return 182
+    }
+    if op == MAX {
+        return 184
+    }
+    if op == SHL {
+        return 171
+    }
+    if op == SHR {
+        return 172
+    }
+    if op == USHR {
+        return 173
+    }
+    return 0
+}
+
+fn vectorOperator(op: int, left: int, right: int) -> int {
+    if left == 0 || right == 0 || vectorOpcode(op) == 0 {
+        return 0
+    }
+    if (op == SHL || op == SHR || op == USHR) && vTerm[right].op != NUM {
+        return 0
+    }
+    if op == LAND || op == LOR {
+        let result = vectorInterval(op, left, right)
+        if result != 0 {
+            return result
+        }
+    }
+    return vectorNode(op, left, right, 0)
+}
+
+// Evaluate a straight-line integer address as an interval and a slope.
+// Local assignments point to earlier terms in this iteration. Unbounded
+// reads, products of two varying factors and any possible wrap are rejected.
+fn vectorAffine(id: int) -> bool {
+    if id == 0 || proofBudget == 0 {
+        return false
+    }
+    proofBudget -= 1
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    vStride = 0
+    if tag == NUM {
+        return proofSpan(x, x)
+    }
+    if tag == V_INDEX {
+        vStride = 1
+        return proofSpan(vFirst, vEnd - 1)
+    }
+    if tag == READ {
+        return vTerm[id].low <= vTerm[id].high && proofSpan(vTerm[id].low, vTerm[id].high)
+    }
+    if tag == V_SLOT {
+        // A prefix value is not bounded by one single-row increment.
+        return x != prefixSlot && x != toggleSlot && vectorAffine(vStep[x].root)
+    }
+    if tag == 38 && vTerm[y].op == NUM && vTerm[y].x >= 0 {
+        vStride = -1
+        return proofSpan(0, vTerm[y].x)
+    }
+    if (tag != 43 && tag != 45 && tag != 42 && tag != MIN && tag != MAX) ||
+        !vectorAffine(x) {
+        return false
+    }
+    let low = double(proofLow)
+    let high = double(proofHigh)
+    let step = vStride
+    if !vectorAffine(y) {
+        return false
+    }
+    let a = double(proofLow)
+    let b = double(proofHigh)
+    if tag == MIN || tag == MAX {
+        vStride = -1
+        if tag == MIN {
+            return proofExact(min(low, a), min(high, b))
+        }
+        return proofExact(max(low, a), max(high, b))
+    }
+    let irregular = step < 0 || vStride < 0
+    if tag == 43 || tag == 45 {
+        if tag == 43 {
+            vStride = irregular ? -1 : vStride + step
+            return proofExact(low + a, high + b)
+        }
+        vStride = irregular ? -1 : step - vStride
+        return proofExact(low - b, high - a)
+    }
+    if irregular {
+        vStride = -1
+    } else if step != 0 {
+        if a != b || vStride != 0 {
+            return false
+        }
+        vStride = step * int(a)
+    } else if vStride != 0 {
+        if low != high {
+            return false
+        }
+        vStride *= int(low)
+    }
+    return proofExact(min(min(low * a, low * b), min(high * a, high * b)),
+        max(max(low * a, low * b), max(high * a, high * b)))
+}
+
+fn vectorAddress(q: int, col: int) -> int {
+    let pos = vectorExpression(q)
+    proofBudget = 80
+    if !vectorAffine(pos) {
+        return guardedBroadcast(pos, col)
+    }
+    if proofLow < 0 || proofHigh >= column[col].count ||
+        vStride > 65536 || ((vStride < 0 || vStride > 1) && column[col].shift != 2) {
+        return 0
+    }
+    if vStride > 1 || vStride < 0 {
+        vGathers += 1
+    }
+    vLoads += 1
+    let id = vectorNode(V_AFFINE, col, pos, vStride)
+    planPointer(id, col, pos, vStride)
+    return id
+}
+
+// A cell overwritten before its first read in every iteration is a
+// temporary. Keep it in a register until the end of the last full group.
+fn vectorCell(col: int, pos: int, write: bool) -> int {
+    for i in 0..vCells {
+        if vCell[i].col == col && vCell[i].pos == pos {
+            return LOCAL_LIMIT + i
+        }
+    }
+    if !write || vCells == 8 {
+        return -1
+    }
+    vCell[vCells].col = col
+    vCell[vCells].pos = pos
+    vCells += 1
+    return LOCAL_LIMIT + vCells - 1
+}
+
+fn vectorExpression(q: int) -> int {
+    let ty = tree[q].ty
+    if q == 0 || (ty != INT && ty != BOOL) {
+        return 0
+    }
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    if tree[q].folded {
+        let v = int(tree[q].value)
+        return vectorNode(NUM, ty == BOOL ? -v : v, 0, 0)
+    }
+    if tag == READ {
+        if vectorCounter(q) {
+            vLoads += 1
+            return vectorNode(V_INDEX, 0, 0, 0)
+        }
+        if symbol[x].kind != LOCAL && symbol[x].kind != ROW {
+            return 0
+        }
+        let id = symbol[x].home
+        if shortDepth != 0 {
+            let value = shortValue(id)
+            if value != UNKNOWN_BOUND {
+                return vectorNode(NUM, value, 0, 0)
+            }
+        }
+        let prior = vectorSlot(id)
+        if prior < 0 {
+            let item = vectorNode(READ, id, ty, 0)
+            vTerm[item].low = 1
+            vTerm[item].high = 0
+            if ty == INT && (proofLocal(x) || rangeEntry(id)) {
+                vTerm[item].low = proofLow
+                vTerm[item].high = proofHigh
+            }
+            return item
+        }
+        if vStep[prior].reduce != 0 && !promotePrefix(prior) {
+            return 0
+        }
+        return vectorNode(V_SLOT, prior, 0, 0)
+    }
+    if tag == LOAD {
+        if tree[q].z != 0 || column[y].flex != 0 {
+            return 0
+        }
+        if vCorrecting && y == vWrite {
+            return vectorOffset(x) == 0 ? correctionValue() : 0
+        }
+        let fixed = shortConstant(x)
+        if fixed != UNKNOWN_BOUND {
+            if fixed < 0 || fixed >= column[y].count {
+                return 0
+            }
+            let cell = vectorCell(y, fixed, false)
+            if cell >= 0 {
+                let prior = vectorSlot(cell)
+                if prior >= 0 {
+                    return vectorNode(V_SLOT, prior, 0, 0)
+                }
+            }
+            return vectorNode(V_REPEAT, y, fixed, 0)
+        }
+        let delta = vectorOffset(x)
+        if delta == UNKNOWN_BOUND {
+            return vectorAddress(x, y)
+        }
+        if !canProveIndex(x, column[y].count) && !warmLoad(delta, column[y].count) {
+            return 0
+        }
+        vLoads += 1
+        return vectorNode(LOAD, y, delta, 0)
+    }
+    if tag == ABS || tag == NEG || tag == 33 || tag == 126 || tag == POPCNT ||
+        tag == CAST_BOOL || tag == CAST_INT || tag == POS || tag == SQR {
+        let item = vectorExpression(x)
+        if item == 0 || tag == POS ||
+            ((tag == CAST_BOOL || tag == CAST_INT) && tree[x].ty == ty) {
+            return item
+        }
+        return vectorNode(tag, item, 0, 0)
+    }
+    if tag == CHOOSE {
+        let testValue = vectorExpression(x)
+        let yes = vectorExpression(y)
+        let no = vectorExpression(tree[q].z)
+        if testValue == 0 || yes == 0 || no == 0 {
+            return 0
+        }
+        return vectorNode(CHOOSE, testValue, yes, no)
+    }
+    if (tag == 47 || tag == 37) && tree[y].folded && tree[y].value > 0 {
+        let term = vectorExpression(x)
+        if term == 0 {
+            return 0
+        }
+        let d = int(tree[y].value)
+        if d == 1 {
+            return tag == 47 ? term : vectorNode(NUM, 0, 0, 0)
+        }
+        return vectorNode(tag, term, d, 32 - clz(d - 1))
+    }
+    if vectorOpcode(tag) == 0 {
+        return 0
+    }
+    return vectorOperator(tag, vectorExpression(x), vectorExpression(y))
+}
+
+fn vectorAppend(id: int, root: int, reduce: int) {
+    if root == 0 || !vPending || vSteps == VECTOR_ACTIONS {
+        vectorDepth = 0
+        return
+    }
+    vStep[vSteps].dest = id
+    vStep[vSteps].root = root
+    vStep[vSteps].reduce = reduce
+    vSteps += 1
+    vPending = false
+    if reduce != 0 {
+        vReductions += 1
+    }
+}
+
+fn vectorBinding(id: int, q: int) {
+    vectorAppend(id, vectorExpression(q), 0)
+}
+
+fn vectorReduction(op: int) -> bool =
+    op == 43 || op == 45 || op == 42 || op == 38 || op == 124 ||
+    op == 94 || op == MIN || op == MAX
+
+// A fixed integer or floating copy preserves every storage bit. Exclude
+// booleans, which must normalize arbitrary values supplied by the host.
+fn vectorBulk(col: int, index: int, q: int) -> bool {
+    let dst = vectorOffset(index)
+    if dst == UNKNOWN_BOUND || !canProveIndex(index, column[col].count) {
+        return false
+    }
+    let ty = column[col].ty
+    let shift = column[col].shift
+    vDestination = column[col].offset + ((vFirst + dst) << shift)
+    if tree[q].tag == LOAD && tree[q].z == 0 && tree[q].action == 0 && ty != BOOL {
+        let src = tree[q].y
+        let from = vectorOffset(tree[q].x)
+        if from == UNKNOWN_BOUND || column[src].flex != 0 || column[src].shift != shift ||
+            !canProveIndex(tree[q].x, column[src].count) {
+            return false
+        }
+        // A forward loop copies earlier writes when the destination
+        // starts inside the source interval. A bulk move would not.
+        if src == col && dst > from && vFirst + dst < vEnd + from {
+            return false
+        }
+        vSource = column[src].offset + ((vFirst + from) << shift)
+        vBulk = 10
+        return true
+    }
+    if !tree[q].folded {
+        return false
+    }
+    let value = tree[q].value
+    if ty != INT && (value != 0 || 1.0f64 / value < 0) {
+        return false
+    }
+    let b = int(value) & 255
+    if shift != 0 && int(value) != b * 16843009 {
+        return false
+    }
+    vSource = b
+    vBulk = 11
+    return true
+}
+
+fn vectorAssignment(left: int, op: int, rhs: int) {
+    if !vPending || tree[left].action != 0 {
+        vectorDepth = 0
+        return
+    }
+    if runPhase == 1 && peakAssignment(left, op, rhs) {
+        return
+    }
+    if runPhase == 0 && vArms == 1 && vSteps == 0 {
+        inspectRun(left, op, rhs)
+    }
+    if tree[left].tag == LOAD {
+        let col = tree[left].y
+        if vExtent >= 0 && boundaryReduction(left, op, rhs) {
+            return
+        }
+        let fixed = shortConstant(tree[left].x)
+        if fixed >= 0 && fixed < column[col].count && op == 61 &&
+            tree[left].z == 0 && column[col].ty == INT && column[col].shift == 2 &&
+            column[col].flex == 0 {
+            let cell = vectorCell(col, fixed, true)
+            if cell < 0 {
+                vectorDepth = 0
+                return
+            }
+            vectorAppend(cell, vectorExpression(rhs), 0)
+            return
+        }
+        if tree[left].z != 0 || column[col].flex != 0 {
+            vectorDepth = 0
+            return
+        }
+        if vWrite == -1 && vExtent < 0 && vArms == 0 && vSteps == 0 && op == 61 &&
+            vectorBulk(col, tree[left].x, rhs) {
+            vWrite = col
+            vPending = false
+            return
+        }
+        if vArms == 0 && vSteps == 1 && vStep[0].dest == -1 && vWrite >= 0 &&
+            col != vWrite && op == 61 && vFirst > 0 && vExtent < 0 &&
+            sweepCell(left) && vectorCounter(tree[left].x) && vEnd <= column[col].count {
+            forwardSecond = col
+            vectorAppend(-1, vectorExpression(rhs), 0)
+            return
+        }
+        if !vectorCounter(tree[left].x) && rowPlan(left, op, rhs) {
+            return
+        }
+        if (vWrite != -1 && !correctionStore(col)) || !vectorCounter(tree[left].x) ||
+            vEnd > column[col].count ||
+            column[col].shift != 2 || column[col].ty != INT {
+            vectorDepth = 0
+            return
+        }
+        vWrite = col
+        var term = vectorExpression(rhs)
+        if op != 61 {
+            let base = vCorrecting ? correctionValue() : vectorNode(LOAD, col, 0, 0)
+            term = vectorOperator(op - UPDATE, base, term)
+        }
+        vectorAppend(-1, term, 0)
+        return
+    }
+    if tree[left].tag != READ || symbol[tree[left].x].kind != LOCAL || tree[left].ty != INT {
+        vectorDepth = 0
+        return
+    }
+    let id = symbol[tree[left].x].home
+    vStep[vSteps].token = tree[left].spot
+    let prior = vectorSlot(id)
+    var reduce = 0
+    var value = rhs
+    if prior >= 0 {
+        if vStep[prior].reduce != 0 {
+            let previous = vStep[prior].reduce
+            if (previous == 43 || previous == 45) && (op == UPDATE + 43 || op == UPDATE + 45) {
+                vectorAppend(id, vectorExpression(rhs), op - UPDATE)
+                return
+            }
+            vectorDepth = 0
+            return
+        }
+        if op != 61 {
+            let item = vectorNode(V_SLOT, prior, 0, 0)
+            vectorAppend(id, vectorOperator(op - UPDATE, item, vectorExpression(rhs)), 0)
+            return
+        }
+    } else if op != 61 {
+        reduce = op - UPDATE
+        if !vectorReduction(reduce) {
+            vectorDepth = 0
+            return
+        }
+    } else if vectorReduction(tree[rhs].tag) {
+        let a = tree[rhs].x
+        if tree[a].tag == READ && tree[a].x == tree[left].x {
+            reduce = tree[rhs].tag
+            value = tree[rhs].y
+        }
+    }
+    vectorAppend(id, vectorExpression(value), reduce)
+}

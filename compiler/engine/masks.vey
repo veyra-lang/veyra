@@ -1,0 +1,277 @@
+// A mask occupies whole 16-byte groups, matching the package memory layout.
+// Each arithmetic operation reads one packed word. A logical tail never
+// contributes padding bits to count, iteration or whole-mask assignment.
+const MASK = 297
+const MASK_COUNT = 438
+const MASK_VALUE = 439
+const MASK_BIT = 440
+
+fn maskDeclaration() {
+    let key = name()
+    need(91)
+    let q = constantValue(INT)
+    let size = int(tree[q].value)
+    need(93)
+    if size <= 0 {
+        failAt(BOUNDS, key)
+        return
+    }
+    let s = bind(key, MASK, BOOL, columns, false)
+    symbol[s].width = size
+    addColumn(key, INT, (((size - 1) >>> 7) + 1) * 4, false)
+}
+
+fn maskReference(t: int, s: int) -> int {
+    if eat(46) {
+        let fieldName = name()
+        let p = tok[fieldName].start
+        if tok[fieldName].end - p != 3 || !textAt(source, p, "len") {
+            return failAt(UNKNOWN, fieldName)
+        }
+        return literal(t, INT, double(symbol[s].width))
+    }
+    if eat(91) {
+        let index = expression(0)
+        need(93)
+        return node(MASK_BIT, t, index, s, 0, BOOL)
+    }
+    return node(MASK_VALUE, t, s, 0, 0, INT)
+}
+
+fn maskCount(t: int, supplied: int) -> int {
+    var s = 0
+    if supplied == 0 {
+        let first = name()
+        s = dirtyMask(lookup(first))
+        eat(44)
+        need(41)
+        if symbol[s].kind != MASK {
+            return failAt(TYPE, first)
+        }
+    } else {
+        if tree[supplied].tag != MASK_VALUE {
+            return failAt(TYPE, t)
+        }
+        s = tree[supplied].x
+    }
+    return node(MASK_COUNT, t, s, 0, 0, INT)
+}
+
+fn bitsIn(s: int) -> int = symbol[s].width
+
+fn wordCount(s: int) -> int = ((bitsIn(s) - 1) >>> 5) + 1
+
+fn intValue(value: int) -> int = emitLiteral(INT, double(value))
+
+// Verify an index before evaluating the right-hand side. Then read the
+// word after the RHS in case a function changed an adjacent bit.
+fn maskIndex(q: int) -> int {
+    let index = tree[q].x
+    let hold = allocate(INT)
+    writeLocal(hold, emit(index))
+    if !tree[index].folded {
+        let limit = bitsIn(tree[q].y)
+        if nativeCode {
+            nativeMayTrap = true
+            append(writeText(output, used, "indexOf("))
+            reg(hold)
+            put(44)
+            decimal(limit)
+            append(writeText(output, used, ");"))
+        } else {
+            localGet(hold)
+            intLiteral(limit)
+            put(0x4f)
+            put(4)
+            put(0x40)
+            if traceActive {
+                traceBounds(tree[index].spot, symbol[tree[q].y].home, hold, limit)
+            }
+            put(0)
+            put(0x0b)
+        }
+    }
+    return hold
+}
+
+fn wordAddress(s: int, index: int) -> int {
+    let value = readLocal(index)
+    if !nativeCode {
+        wasmAddress(symbol[s].home, true)
+    }
+    return value
+}
+
+fn readWord(s: int, index: int) -> int = loadCell(symbol[s].home, wordAddress(s, index))
+
+fn bitAddress(s: int, index: int) -> int {
+    let word = binary(USHR, INT, readLocal(index), intValue(5))
+    if !nativeCode {
+        wasmAddress(symbol[s].home, true)
+    }
+    return word
+}
+
+fn readBit(q: int) -> int {
+    let index = maskIndex(q)
+    let s = tree[q].y
+    let word = loadCell(symbol[s].home, bitAddress(s, index))
+    let shifted = binary(USHR, INT, word, readLocal(index))
+    return binary(38, INT, shifted, intValue(1))
+}
+
+fn changeBit(q: int, rhs: int) {
+    let s = tree[q].y
+    let index = maskIndex(q)
+    let value = allocate(BOOL)
+    writeLocal(value, emit(rhs))
+    let dst = bitAddress(s, index)
+    let previous = loadCell(symbol[s].home, bitAddress(s, index))
+    let flag = binary(SHL, INT, intValue(1), readLocal(index))
+    let kept = binary(38, INT, previous, unary(126, INT, INT, flag))
+    let added = binary(SHL, INT, readLocal(value), readLocal(index))
+    storeCell(symbol[s].home, dst, binary(124, INT, kept, added))
+}
+
+// A compiler-generated loop has no source-level break/continue labels.
+fn rawLoop() {
+    if nativeCode {
+        append(writeText(output, used, "for(;;){"))
+    }
+    else {
+        put(2)
+        put(0x40)
+        put(3)
+        put(0x40)
+    }
+}
+
+fn rawEnd() {
+    if nativeCode {
+        put(125)
+    }
+    else {
+        put(0x0c)
+        put(0)
+        put(0x0b)
+        put(0x0b)
+    }
+}
+
+fn incrementWord(index: int) {
+    writeLocal(index, binary(43, INT, readLocal(index), intValue(1)))
+}
+
+fn openWords(s: int) -> int {
+    let index = allocate(INT)
+    writeLocal(index, intValue(0))
+    rawLoop()
+    leaveIf(binary(GE, INT, readLocal(index), intValue(wordCount(s))))
+    debit()
+    return index
+}
+
+fn trimWord(s: int, index: int, value: int) -> int {
+    let residue = bitsIn(s) & 31
+    if residue == 0 {
+        return value
+    }
+    let cleaned = allocate(INT)
+    writeLocal(cleaned, value)
+    beginIf(binary(EQ, INT, readLocal(index), intValue(wordCount(s) - 1)), VOID)
+    let tail = -1 >>> (32 - residue)
+    writeLocal(cleaned, binary(38, INT, readLocal(cleaned), intValue(tail)))
+    endIf()
+    return readLocal(cleaned)
+}
+
+fn population(s: int) -> int {
+    let totalBits = allocate(INT)
+    writeLocal(totalBits, intValue(0))
+    let index = openWords(s)
+    let value = trimWord(s, index, readWord(s, index))
+    let n = unary(POPCNT, INT, INT, value)
+    writeLocal(totalBits, binary(43, INT, n, readLocal(totalBits)))
+    incrementWord(index)
+    rawEnd()
+    return readLocal(totalBits)
+}
+
+fn maskTerm(q: int, s: int, index: int, depth: int) -> int {
+    if failure != 0 {
+        return 0
+    }
+    let tag = tree[q].tag
+    if depth >= DEPTH_LIMIT {
+        return failAt(LIMIT, tree[q].spot)
+    }
+    if tag == MASK_VALUE {
+        let src = tree[q].x
+        if bitsIn(src) != bitsIn(s) {
+            return explainAt(TYPE, tree[q].spot, MASK_LENGTH)
+        }
+        return readWord(src, index)
+    }
+    if tag == 33 || tag == 126 {
+        return unary(126, INT, INT, maskTerm(tree[q].x, s, index, depth + 1))
+    }
+    if tag == 38 || tag == 124 || tag == 94 {
+        let a = maskTerm(tree[q].x, s, index, depth + 1)
+        let b = maskTerm(tree[q].y, s, index, depth + 1)
+        return binary(tag, INT, a, b)
+    }
+    return failAt(TYPE, tree[q].spot)
+}
+
+fn maskAssign(s: int, op: int) {
+    if op != 61 && op != UPDATE + 38 && op != UPDATE + 124 && op != UPDATE + 94 {
+        fail(TYPE)
+        return
+    }
+    let rhs = expression(0)
+    if failure != 0 {
+        return
+    }
+    let index = openWords(s)
+    let dest = wordAddress(s, index)
+    var base = 0
+    if op != 61 {
+        base = readWord(s, index)
+    }
+    var value = maskTerm(rhs, s, index, 0)
+    if op != 61 {
+        value = binary(op - UPDATE, INT, base, value)
+    }
+    storeCell(symbol[s].home, dest, trimWord(s, index, value))
+    incrementWord(index)
+    rawEnd()
+}
+
+// Snapshot one word at a time. Edits to later words are observed when
+// reached. Changes to the current word do not add visits to this pass.
+fn maskIteration(key: int, s: int) {
+    let idx = allocate(INT)
+    let next = allocate(INT)
+    let word = allocate(INT)
+    writeLocal(next, intValue(0))
+    writeLocal(word, intValue(0))
+    bind(key, LOCAL, INT, idx, false)
+    loopOpen()
+    rawLoop()
+    leaveIf(readLocal(word))
+    leaveIf(binary(GE, INT, readLocal(next), intValue(wordCount(s))))
+    debit()
+    writeLocal(word, trimWord(s, next, readWord(s, next)))
+    incrementWord(next)
+    rawEnd()
+    leaveIf(unary(33, INT, BOOL, readLocal(word)))
+    let prev = binary(45, INT, readLocal(next), intValue(1))
+    let base = binary(SHL, INT, prev, intValue(5))
+    let tail = unary(CTZ, INT, INT, readLocal(word))
+    writeLocal(idx, binary(43, INT, base, tail))
+    let before = readLocal(word)
+    let smaller = binary(45, INT, readLocal(word), intValue(1))
+    writeLocal(word, binary(38, INT, before, smaller))
+    loopBody()
+    loopClose()
+}

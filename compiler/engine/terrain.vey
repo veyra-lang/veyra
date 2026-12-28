@@ -1,0 +1,358 @@
+// Both terrain types use the checked Veyra standard-library sources.
+// Chunk order is x, then z, then y. A cell read calls get, and assigning
+// a material or density calls set so its dirty-region rules still run.
+const WORLD = 293
+const VOLUME = 292
+
+field terrain[256] {
+    key: int, smooth: bool, x: int, y: int, z: int, side: int, colors: int, first: int,
+    cx: int, cy: int, cz: int, chunks: int, getter: int, setter: int
+}
+
+state terrains = 0
+
+fn terrainConstant(key: int, length: int, value: int) {
+    append(writeText(output, used, "const "))
+    qualify(key)
+    for i in 0..length {
+        put(patternText[i])
+    }
+    put(61)
+    decimal(value)
+    newline()
+}
+
+fn terrainDimension() -> int {
+    let t = cursor
+    let size = int(tree[constantValue(INT)].value)
+    if size < 1 || size > 2048 {
+        return failAt(BOUNDS, t)
+    }
+    return size
+}
+
+fn hiddenTerrain(t: int, smoothTerrain: bool) -> bool {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 5 && (textAt(source, i, "plane") || textAt(source, i, "touch") || textAt(source, i, "shift")) {
+        return true
+    }
+    if n == 6 && (textAt(source, i, "random") || textAt(source, i, "colors")) {
+        return true
+    }
+    if !smoothTerrain {
+        return false
+    }
+    if n == 4 && textAt(source, i, "face") {
+        return true
+    }
+    if n == 5 && (textAt(source, i, "slots") || textAt(source, i, "cache") ||
+            textAt(source, i, "write") || textAt(source, i, "brush")) {
+        return true
+    }
+    return n == 6 && (textAt(source, i, "vertex") || textAt(source, i, "stride"))
+}
+
+fn terrainDeclaration(kind: int) {
+    if terrains >= 256 {
+        fail(LIMIT)
+        return
+    }
+    let id = terrains
+    let key = name()
+    let owner = bind(key, kind, VOID, id, false)
+    need(91)
+    let w = terrainDimension()
+    need(44)
+    let h = terrainDimension()
+    need(44)
+    let d = terrainDimension()
+    eat(44)
+    need(93)
+    if failure != 0 {
+        return
+    }
+    if w * h > 67108864 / d {
+        failAt(BOUNDS, key)
+        return
+    }
+    var side = 16
+    if peek() == WORD {
+        let marker = name()
+        let at = tok[marker].start
+        if tok[marker].end - at != 5 || !textAt(source, at, "chunk") {
+            failAt(SYNTAX, marker)
+            return
+        }
+        side = int(tree[constantValue(INT)].value)
+        if side != 4 && side != 8 && side != 16 && side != 32 {
+            failAt(BOUNDS, marker)
+            return
+        }
+    }
+    need(123)
+    let first = cursor
+    var colors = 0
+    while failure == 0 && peek() != 125 {
+        let fieldName = name()
+        let p = tok[fieldName].start
+        if colors == 0 && (tok[fieldName].end - p != 3 || !textAt(source, p, "air")) {
+            failAt(TYPE, fieldName)
+            return
+        }
+        if colors == 256 || hiddenTerrain(fieldName, kind == VOLUME) {
+            failAt(DUPLICATE, fieldName)
+            return
+        }
+        colors += 1
+        if !eat(44) {
+            break
+        }
+    }
+    need(125)
+    if colors < 2 {
+        failAt(TYPE, key)
+        return
+    }
+    if failure != 0 {
+        return
+    }
+    let cx = (w + side - 1) / side
+    let cy = (h + side - 1) / side
+    let cz = (d + side - 1) / side
+    terrain[id].key = key
+    terrain[id].smooth = kind == VOLUME
+    terrain[id].x = w
+    terrain[id].y = h
+    terrain[id].z = d
+    terrain[id].cx = cx
+    terrain[id].cy = cy
+    terrain[id].cz = cz
+    terrain[id].side = side
+    terrain[id].chunks = cx * cy * cz
+    terrain[id].colors = colors
+    terrain[id].first = first
+    terrainConstant(key, writeText(patternText, 0, "width"), w)
+    terrainConstant(key, writeText(patternText, 0, "height"), h)
+    terrainConstant(key, writeText(patternText, 0, "depth"), d)
+    terrainConstant(key, writeText(patternText, 0, "side"), side)
+    terrainConstant(key, writeText(patternText, 0, "chunkX"), cx)
+    terrainConstant(key, writeText(patternText, 0, "chunkY"), cy)
+    terrainConstant(key, writeText(patternText, 0, "chunkZ"), cz)
+    terrainConstant(key, writeText(patternText, 0, "chunks"), cx * cy * cz)
+    terrainConstant(key, writeText(patternText, 0, "shift"), ctz(side))
+    terrainConstant(key, writeText(patternText, 0, "colors"), colors)
+    for i in 0..colors {
+        append(writeText(output, used, "const "))
+        qualify(key)
+        printName(first + 2 * i)
+        put(61)
+        decimal(i)
+        newline()
+    }
+    let before = functions
+    includeLibrary(kind == WORLD ? read_world() : read_volume(), key, 86)
+    expand(owner)
+    if failure != 0 {
+        return
+    }
+    let n = tok[key].end - tok[key].start
+    terrain[id].getter = -1
+    terrain[id].setter = -1
+    for j in before..functions {
+        let t = routine[j].key
+        let p = tok[t].start + n + 1
+        if tok[t].end - p == 3 {
+            if textAt(source, p, "get") {
+                terrain[id].getter = j
+            }
+            if textAt(source, p, "set") {
+                terrain[id].setter = j
+            }
+        }
+    }
+    if terrain[id].getter < 0 || terrain[id].setter < 0 {
+        failAt(UNSUPPORTED, key)
+    }
+    terrains += 1
+}
+
+fn terrainReference(t: int, s: int) -> int {
+    let id = symbol[s].home
+    if !eat(91) {
+        if peek() != 46 {
+            return failAt(TYPE, t)
+        }
+        let property = cursor + 1
+        if hiddenTerrain(property, symbol[s].kind == VOLUME) {
+            return failAt(UNKNOWN, property)
+        }
+        let q = namespaceReference(s)
+        if symbol[s].kind == VOLUME && tree[q].tag != CALL {
+            tree[q].action = -1
+        }
+        return q
+    }
+    let first = expression(0)
+    need(44)
+    let second = expression(0)
+    need(44)
+    let third = expression(0)
+    need(93)
+    if failure != 0 {
+        return 0
+    }
+    tree[first].next = second
+    tree[second].next = third
+    tree[first].argument = 0
+    tree[second].argument = 1
+    tree[third].argument = 2
+    let getter = terrain[id].getter
+    let q = node(CALL, t, first, getter, 0, routine[getter].result)
+    tree[q].action = terrain[id].setter + 1
+    return q
+}
+
+fn terrainAssignment(q: int, op: int) {
+    if op != 61 {
+        failAt(TYPE, tree[q].spot)
+        return
+    }
+    let rhs = expression(0)
+    if failure != 0 {
+        return
+    }
+    let last = tree[tree[tree[q].x].next].next
+    tree[last].next = rhs
+    tree[rhs].argument = 3
+    tree[q].y = tree[q].action - 1
+    tree[q].hint = BOOL
+    checkValue(q, BOOL)
+    emit(q)
+    if !nativeCode {
+        put(0x1a)
+    }
+}
+
+fn dirtyMask(s: int) -> int {
+    if symbol[s].kind != WORLD && symbol[s].kind != VOLUME {
+        return s
+    }
+    need(46)
+    let t = name()
+    if failure != 0 {
+        return 0
+    }
+    let key = qualifiedMember(s, t)
+    if key == 0 {
+        return 0
+    }
+    return lookup(key)
+}
+
+fn terrainAxis(key: int, limit: int, inner: bool) -> int {
+    let i = allocate(INT)
+    writeLocal(i, intValue(0))
+    bind(key, LOCAL, INT, i, false)
+    if inner {
+        loopOpen()
+    }
+    else {
+        rawLoop()
+    }
+    leaveIf(numberOp(GE, readLocal(i), limit))
+    if !inner {
+        debit()
+    }
+    return i
+}
+
+fn terrainIteration(x: int) {
+    let second = name()
+    let third = eat(44) ? name() : 0
+    need(IN)
+    let worldName = name()
+    let s = lookup(worldName)
+    if third == 0 && sequenceKind(s) {
+        sequenceIteration(symbol[s].home, x, second)
+        return
+    }
+    if symbol[s].kind != WORLD && symbol[s].kind != VOLUME {
+        explainAt(TYPE, worldName, WORLD_REQUIRED)
+        return
+    }
+    let id = symbol[s].home
+    var y = 0
+    if third != 0 {
+        y = terrainAxis(second, terrain[id].y, false)
+    }
+    let z = terrainAxis(third != 0 ? third : second, terrain[id].z, false)
+    let first = terrainAxis(x, terrain[id].x, true)
+    loopBody()
+    incrementWord(first)
+    loopClose()
+    incrementWord(z)
+    rawEnd()
+    if third != 0 {
+        incrementWord(y)
+        rawEnd()
+    }
+}
+
+fn describeTerrain(i: int) {
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(terrain[i].key)
+    if terrain[i].smooth {
+        append(writeText(output, used, ",\"kind\":\"volume\""))
+    }
+    append(writeText(output, used, ",\"width\":"))
+    decimal(terrain[i].x)
+    append(writeText(output, used, ",\"height\":"))
+    decimal(terrain[i].y)
+    append(writeText(output, used, ",\"depth\":"))
+    decimal(terrain[i].z)
+    append(writeText(output, used, ",\"side\":"))
+    decimal(terrain[i].side)
+    append(writeText(output, used, ",\"chunks\":"))
+    decimal(terrain[i].chunks)
+    append(writeText(output, used, ",\"chunkX\":"))
+    decimal(terrain[i].cx)
+    append(writeText(output, used, ",\"chunkY\":"))
+    decimal(terrain[i].cy)
+    append(writeText(output, used, ",\"chunkZ\":"))
+    decimal(terrain[i].cz)
+    append(writeText(output, used, ",\"palette\":["))
+    for j in 0..terrain[i].colors {
+        comma(j)
+        jsonName(terrain[i].first + 2 * j)
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn terrainLists() {
+    var count = 0
+    for i in 0..terrains {
+        if terrain[i].smooth {
+            continue
+        }
+        comma(count)
+        describeTerrain(i)
+        count += 1
+    }
+    put(93)
+    count = 0
+    for i in 0..terrains {
+        if !terrain[i].smooth {
+            continue
+        }
+        if count == 0 {
+            append(writeText(output, used, ",\"volumes\":["))
+        }
+        comma(count)
+        describeTerrain(i)
+        count += 1
+    }
+    if count != 0 {
+        put(93)
+    }
+}

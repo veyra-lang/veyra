@@ -1,0 +1,114 @@
+// Some functions deliberately trap after writing a visible prefix.
+buffer data: int[101]
+buffer keys: byte[101]
+state visits = 0
+state observed = 0
+
+fn touch(i: int) -> int {
+    visits += 1
+    data[i] = visits
+    return i
+}
+
+pub fn alias(seed: int) -> int {
+    for i in 1..101 {
+        data[i] = data[i - 1] + seed
+    }
+    for i in 0..100 {
+        data[i + 1] ^= data[i]
+    }
+    return data[99]
+}
+
+pub fn calls(seed: int) -> int {
+    var sum = seed
+    for i in 0..101 {
+        if i == seed {
+            continue
+        }
+        sum += touch(i)
+        if sum == 7 {
+            break
+        }
+    }
+    return sum
+}
+
+pub fn carry(seed: int) -> int {
+    var acc = seed
+    var sample = seed
+    for i in 0..100 {
+        acc += sample
+        sample = data[i]
+        acc, sample = sample + acc, acc
+    }
+    observed = sample
+    return acc
+}
+
+pub fn shadow(seed: int) -> int {
+    var sum = seed
+    for i in 0..10 {
+        let base = i * 10
+        for i in 0..10 {
+            let at = base + i
+            sum += data[at]
+        }
+        if i == 7 {
+            let base = seed
+            sum += data[base]
+        }
+    }
+    return sum
+}
+
+pub fn upper(seed: int) -> int {
+    for i in 0..102 {
+        data[i] = seed + i
+    }
+    return 0
+}
+
+pub fn negative(seed: int) -> int {
+    for i in 0..100 {
+        data[i] = data[i - 1] + seed
+    }
+    return 0
+}
+
+pub fn wrapping(seed: int) -> int {
+    var sum = seed
+    for i in 2147483630..=2147483647 {
+        let pos = i + 18
+        sum += data[pos]
+    }
+    return sum
+}
+
+pub fn maskedIndex(seed: int) -> int {
+    var total = seed
+    for i in 0..99 {
+        let bucket = (seed >>> 26) + (keys[i] & 15)
+        total += data[bucket]
+    }
+    return total
+}
+
+pub fn reversed(seed: int) -> int {
+    for i in 7..2 {
+        data[i] = seed
+    }
+    for i in -2..=2 {
+        data[i + 2] ^= seed
+    }
+    return data[3]
+}
+
+pub fn conditionalTrap(seed: int) -> int {
+    for i in 0..99 {
+        if i < seed && data[seed] != 0 {
+            data[i] = (seed + i) / data[i]
+        }
+    }
+    return data[0]
+}

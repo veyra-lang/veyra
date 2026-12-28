@@ -1,0 +1,777 @@
+field loops[DEPTH_LIMIT] { mark: int, label: int }
+
+state loopDepth = 0
+state labels = 0
+state serial = 0
+state nesting = 0
+
+fn checkedExpression(want: int, openWhile: bool = false) -> int {
+    let token = cursor - 1
+    nodes = 0
+    let q = expression(0)
+    checkValue(q, want)
+    if fpDepth != 0 && trajBranch != 0 && tok[token].kind == IF {
+        trajTest(q)
+    }
+    if openWhile {
+        eventWhile(q)
+    } else if eventActive(token) {
+        eventCondition(token, q)
+    }
+    if nativeCode && tok[token].kind == IF && loopDepth > 0 {
+        clipCondition(token, q)
+    }
+    if openWhile {
+        let parentVector = vectorDepth
+        beginSweep(q, token)
+        scanPrefix(q)
+        loopOpen()
+        beginBitCount(q, parentVector)
+        let testValue = guardValue(q)
+        bodyInterval(q)
+        return testValue
+    }
+    if vectorDepth != 0 && want == BOOL {
+        vectorCondition(q)
+    }
+    return want == BOOL ? guardValue(q) : emit(q)
+}
+
+fn binding(mutable: bool) {
+    let key = name()
+    let want = eat(58) ? scalar(false) : INTEGER
+    nodes = 0
+    let q = expressionAfterEqual()
+    let ty = checkValue(q, want)
+    let id = allocate(ty)
+    if checkingKernel && failure == 0 {
+        shaderBinding(key, q)
+    }
+    if loopDepth > 0 && scalarProofs() && !checkingKernel && !planning {
+        shiftBinding(key - 1, id, q)
+    }
+    if mutable && lagFrame >= 0 && (ty == REAL || ty == DOUBLE) {
+        lagReset(key - 1, id, q, false)
+    }
+    if eventActive(key - 1) {
+        eventStart(id, q, false)
+    }
+    if fpDepth != 0 {
+        fpAction(id, 0, 61, q)
+    }
+    optimizerBinding(id, q)
+    let value = emit(q)
+    writeLocal(id, value)
+    bind(key, LOCAL, ty, id, mutable)
+}
+
+fn expressionAfterEqual() -> int {
+    need(61)
+    return expression(0)
+}
+
+fn writable(q: int) -> bool {
+    if tree[q].action < 0 {
+        return false
+    }
+    if tree[q].tag == LOAD || tree[q].tag == MASK_BIT {
+        return true
+    }
+    return tree[q].tag == READ && symbol[tree[q].x].mutable
+}
+
+fn pair(a: int) {
+    let b = expression(0)
+    let x = expressionAfterEqual()
+    need(44)
+    let y = expression(0)
+    let left = checkValue(a, INTEGER)
+    let right = checkValue(b, INTEGER)
+    if tree[a].tag != READ || tree[b].tag != READ || !writable(a) ||
+        !writable(b) || tree[a].x == tree[b].x {
+        let bad = tree[a].tag != READ || !writable(a) ? a : b
+        explainAt(IMMUTABLE, tree[bad].spot, NOT_WRITABLE)
+        return
+    }
+    checkValue(x, left)
+    checkValue(y, right)
+    let one = allocate(left)
+    let two = allocate(right)
+    writeLocal(one, emit(x))
+    writeLocal(two, emit(y))
+    writeSymbol(tree[a].x, readLocal(one))
+    writeSymbol(tree[b].x, readLocal(two))
+    rangeFactDepth = 0
+    forgetFlow()
+}
+
+fn assignmentOrCall() {
+    let first = cursor
+    nodes = 0
+    if bufferFill() {
+        return
+    }
+    let q = expression(0)
+    if failure != 0 {
+        return
+    }
+    let operator = cursor
+    if traceActive {
+        let kind = peek() == 44 ? TRACE_PAIR : peek() == 61 ||
+            peek() >= UPDATE ? TRACE_ASSIGN : TRACE_CALL
+        traceStep(first, kind)
+    }
+    if checkingKernel && !shaderDestination(q, peek()) {
+        return
+    }
+    if eat(44) {
+        pair(q)
+        return
+    }
+    let op = peek()
+    if op != 61 && op < UPDATE {
+        // The implementation of an index or a read-only property can
+        // call a helper, but the source expression is still a value.
+        if tree[q].action > 0 || tree[q].action == -2 {
+            failAt(SYNTAX, tree[q].spot)
+            return
+        }
+        let tag = tree[q].tag
+        if tag != CALL && tag != PLANNED && tag != DOT &&
+            tag != MASK_COUNT && (tag < CAST_INT || tag > FRACT) &&
+            (tag < SIN || tag > LOG10) && (tag < SEED || tag > SHUFFLE) {
+            failAt(SYNTAX, tree[q].spot)
+            return
+        }
+        let ty = validate(q, INTEGER, true)
+        emit(q)
+        if !nativeCode && ty != VOID {
+            put(0x1a)
+        }
+        return
+    }
+    cursor += 1
+    if tree[q].action < 0 {
+        explainAt(IMMUTABLE, tree[q].spot, CANNOT_CHANGE)
+        return
+    }
+    if tree[q].tag == BIG_REF {
+        wideAssignment(q, op)
+        return
+    }
+    if tree[q].action > 0 {
+        terrainAssignment(q, op)
+        return
+    }
+    if tree[q].tag == MASK_VALUE {
+        maskAssign(tree[q].x, op)
+        return
+    }
+    let ty = checkValue(q, INTEGER)
+    if !writable(q) {
+        explainAt(IMMUTABLE, tree[q].spot,
+            tree[q].tag == READ ? CANNOT_CHANGE : NOT_WRITABLE)
+        return
+    }
+    let rhs = expression(0)
+    checkValue(rhs, ty)
+    if op != 61 {
+        binaryType(op - UPDATE, ty, tree[q].spot)
+    }
+    if failure != 0 {
+        return
+    }
+    if eventActive(first) {
+        eventAssignment(q, op, rhs)
+    }
+    if clipDepth > 0 && first == clipNext {
+        clipAssignment(first, q, op, rhs)
+    }
+    if fpDepth != 0 {
+        fpAction(0, q, op, rhs)
+    }
+    if lagDepth > 0 && first == lagNext {
+        lagAction(first, q, op, rhs)
+    }
+    if lagFrame >= 0 && op == 61 && (ty == REAL || ty == DOUBLE) &&
+        tree[q].tag == READ && symbol[tree[q].x].kind == LOCAL {
+        lagReset(first, symbol[tree[q].x].home, rhs, true)
+    }
+    if checkingKernel {
+        shaderAssignment(q, op, rhs)
+    }
+    if guardDepth != 0 {
+        guardAssignment(first, q, op, rhs)
+    }
+    if seriesDepth != 0 {
+        seriesAssignment(q, op, rhs)
+    }
+    if sweepDepth != 0 {
+        sweepAssignment(q, op, rhs)
+    } else if loopDepth > 0 && scalarProofs() && !checkingKernel && !planning {
+        if first == shiftReady && completeShift(first, q, op, rhs) {
+            return
+        }
+        shiftInput(first, q, op, rhs)
+    }
+    if countDepth != 0 {
+        bitAssignment(q, op, rhs)
+    }
+    if vectorDepth != 0 {
+        vectorAssignment(q, op, rhs)
+    }
+    if tree[q].tag == MASK_BIT {
+        changeBit(q, rhs)
+        return
+    }
+    if op == 61 && ty == INT && tree[rhs].tag == 38 && maskedUpdate(first, q, rhs) {
+        return
+    }
+    let merge = mergeRoot > 0 && mergeAssignment(first, q, op, rhs)
+    let cell = tree[q].tag == LOAD
+    let idx = cell ? addressOf(q) : 0
+    var prev = 0
+    if op != 61 {
+        if cell {
+            if !nativeCode {
+                duplicate(INT)
+            }
+            prev = loadCell(tree[q].y, idx)
+        } else {
+            prev = readSymbol(tree[q].x)
+        }
+    }
+    let mark = used
+    var value = emit(rhs)
+    if merge {
+        rememberMerge(mark)
+    }
+    if op != 61 {
+        if traceActive && ty == INT && (op - UPDATE == 47 || op - UPDATE == 37) {
+            traceDivision(operator, op - UPDATE)
+        }
+        if nativeDivisor(op - UPDATE, rhs) {
+            value = divideConstant(op - UPDATE, prev, rhs)
+        }
+        else {
+            value = binary(op - UPDATE, ty, prev, value)
+        }
+    }
+    if cell {
+        storeCell(tree[q].y, idx, value)
+    }
+    else {
+        writeSymbol(tree[q].x, value)
+        optimizerAssignment(q, op, rhs)
+    }
+}
+
+fn returnValue(empty: bool) {
+    if checkingTrial && !planning && routine[running].arity > 0 {
+        explainAt(CONTROL, cursor - 1, SAMPLE_EXIT)
+        return
+    }
+    let ty = routine[running].result
+    if empty != (ty == VOID) {
+        fail(TYPE)
+        return
+    }
+    let value = empty ? 0 : checkedExpression(ty)
+    if nativeCode {
+        append(writeText(output, used, "return"))
+        if !empty {
+            put(32)
+            reg(value)
+        }
+        put(59)
+    } else {
+        put(0x0f)
+    }
+}
+
+fn branch(tag: int) -> bool {
+    if nesting == DEPTH_LIMIT {
+        fail(LIMIT)
+        return false
+    }
+    nesting += 1
+    if vectorDepth != 0 {
+        vectorBranch(tag)
+    }
+    var condition = checkedExpression(BOOL)
+    if tag != IF {
+        condition = unary(33, BOOL, BOOL, condition)
+    }
+    let guardElse = cursor
+    if tag == GUARD {
+        need(ELSE)
+    }
+    beginMerge(tag)
+    beginIf(condition, VOID)
+    labels += 1
+    let yes = scopedBlock()
+    if fpDepth != 0 && trajBranch == nesting {
+        trajMerge()
+    }
+    var no = false
+    if tag == GUARD {
+        if !yes {
+            explainAt(CONTROL, guardElse, GUARD_EXIT)
+        }
+    } else if failure == 0 && eat(ELSE) {
+        forgetFlow()
+        if vectorDepth != 0 {
+            vectorElse()
+        }
+        otherwise()
+        if traceActive && peek() == IF {
+            traceStep(cursor, IF)
+        }
+        no = eat(IF) ? branch(IF) : scopedBlock()
+    }
+    labels -= 1
+    endIf()
+    if mergeRoot == nesting {
+        finishMerge()
+    }
+    if clipDepth == nesting {
+        finishClip()
+    }
+    forgetFlow()
+    if vectorDepth != 0 {
+        vectorMerge()
+    }
+    nesting -= 1
+    return yes && no
+}
+
+// The innermost Wasm block is the continue destination. All paths through
+// it reach the increment exactly once. The outer block is the break target.
+fn loopOpen() {
+    optimizerOpen()
+    if nativeCode {
+        append(writeText(output, used, "for(;;){\n"))
+    }
+    else {
+        put(2)
+        put(0x40)
+        put(3)
+        put(0x40)
+    }
+    serial += 1
+    loops[loopDepth].label = serial
+    loops[loopDepth].mark = labels + 3
+    loopDepth += 1
+    labels += 3
+}
+
+fn leaveIf(condition: int) {
+    if nativeCode {
+        append(writeText(output, used, "if("))
+        reg(condition)
+        append(writeText(output, used, ")break;\n"))
+    } else {
+        put(0x0d)
+        put(1)
+    }
+}
+
+fn loopBody() {
+    debit()
+    if nativeCode {
+        put(123)
+    }
+    else {
+        put(2)
+        put(0x40)
+    }
+    if guardDepth != 0 {
+        guardStart = used
+    }
+    block()
+    if guardDepth != 0 {
+        guardStop = used
+    }
+    if sweepDepth != 0 {
+        sweepEnd = used
+    }
+    if nativeCode {
+        append(writeText(output, used, "}next"))
+        decimal(loops[loopDepth - 1].label)
+        append(writeText(output, used, ":;\n"))
+    } else {
+        put(0x0b)
+    }
+}
+
+fn loopClose() {
+    if nativeCode {
+        append(writeText(output, used, "}\n"))
+    }
+    else {
+        put(0x0c)
+        put(0)
+        put(0x0b)
+        put(0x0b)
+    }
+    if guardDepth != 0 {
+        finishGuardRange()
+    }
+    if seriesDepth != 0 {
+        finishSeries()
+    }
+    if fpDepth != 0 && trajStage == 2 && fpDepth + 1 == loopDepth {
+        trajClose()
+    } else if fpDepth == loopDepth {
+        fpFinish()
+    }
+    if vectorDepth != 0 {
+        vectorFinish()
+    }
+    if countDepth != 0 {
+        finishBitCount()
+    }
+    forgetFlow()
+    if sweepDepth != 0 {
+        finishSweep()
+    }
+    if eventDepth == loopDepth {
+        finishEvents()
+    }
+    if lagDepth == loopDepth {
+        finishOffsets()
+    }
+    finishRangeFacts()
+    if repeatSummary == loopDepth {
+        finishRepeatSummary()
+    }
+    loopDepth -= 1
+    labels -= 3
+}
+
+fn jump(exitLoop: bool) {
+    forgetFlow()
+    let sampled = checkingTrial && (!planning || running >= FUNCTION_LIMIT - trials) &&
+        routine[running].arity > 0
+    if sampled && !exitLoop && loopDepth == 0 {
+        return
+    }
+    if loopDepth == 0 {
+        explainAt(CONTROL, cursor - 1, sampled ? SAMPLE_EXIT : LOOP_REQUIRED)
+        return
+    }
+    if nativeCode {
+        if exitLoop {
+            append(writeText(output, used, "break;"))
+        }
+        else {
+            append(writeText(output, used, "goto next"))
+            decimal(loops[loopDepth - 1].label)
+            put(59)
+        }
+    } else {
+        put(0x0c)
+        unsigned(labels - loops[loopDepth - 1].mark + (exitLoop ? 2 : 0))
+    }
+}
+
+fn loop(tag: int) {
+    repeatHeader = tag == FOR && loopDepth > 0 &&
+        optLoop[loopDepth - 1].head == cursor - 1 ? loopDepth + 1 : 0
+    if nesting == DEPTH_LIMIT {
+        fail(LIMIT)
+        return
+    }
+    nesting += 1
+    let mark = symbols
+    let oldScope = scope
+    if tag == WHILE {
+        let testValue = checkedExpression(BOOL, true)
+        leaveIf(unary(33, BOOL, BOOL, testValue))
+        scope = mark
+        loopBody()
+    } else {
+        var key = 0
+        var rows = 0
+        let idx = allocate(INT)
+        let end = allocate(INT)
+        var inclusive = false
+        if tag != REPEAT {
+            key = name()
+            if tag == FOR && eat(44) {
+                scope = mark
+                terrainIteration(key)
+                unwind(mark)
+                scope = oldScope
+                nesting -= 1
+                return
+            }
+            need(IN)
+        }
+        if tag == FOR && peek() == WORD && (tok[cursor + 1].kind == 123 ||
+                tok[cursor + 1].kind == 46 &&
+                cursor + 3 <= total && tok[cursor + 3].kind == 123) {
+            let s = dirtyMask(lookup(name()))
+            if sequenceKind(s) {
+                scope = mark
+                sequenceIteration(symbol[s].home, 0, key)
+                unwind(mark)
+                scope = oldScope
+                nesting -= 1
+                return
+            }
+            if symbol[s].kind != MASK {
+                fail(TYPE)
+                return
+            }
+            scope = mark
+            maskIteration(key, s)
+            unwind(mark)
+            scope = oldScope
+            nesting -= 1
+            return
+        }
+        var firstValue = 0
+        var endValue = 0
+        if tag == FOR {
+            firstValue = rangeBound(idx)
+            inclusive = eat(INCLUSIVE)
+            if !inclusive {
+                need(RANGE)
+            }
+        } else {
+            writeLocal(idx, emitLiteral(INT, 0.0f64))
+        }
+        if tag == EACH {
+            rows = lookup(name())
+            if symbol[rows].kind != FIELD {
+                fail(TYPE)
+                return
+            }
+            endValue = column[symbol[rows].home].count
+            if checkingKernel {
+                shaderRows = endValue
+                shaderIndex = idx
+            }
+            writeLocal(end, emitLiteral(INT, double(endValue)))
+        } else {
+            endValue = rangeBound(end)
+        }
+        if rangeBody && loopDepth == 0 {
+            guardRange(idx, end)
+            firstValue = UNKNOWN_BOUND
+            endValue = UNKNOWN_BOUND
+        }
+        scope = mark
+        if tag == FOR && expandRange(key, idx, firstValue, endValue, inclusive) {
+            unwind(mark)
+            scope = oldScope
+            nesting -= 1
+            return
+        }
+        if key != 0 {
+            let s = bind(key, rows == 0 ? LOCAL : ROW, INT, idx, false)
+            symbol[s].width = rows
+        }
+        loopOpen()
+        optimizerRange(idx, firstValue, endValue, inclusive)
+        fpOpen(idx, firstValue, endValue, inclusive, tag == EACH)
+        let atEnd = binary(inclusive ? 62 : GE, INT, readLocal(idx), readLocal(end))
+        leaveIf(atEnd)
+        loopBody()
+        if inclusive {
+            leaveIf(binary(EQ, INT, readLocal(idx), readLocal(end)))
+        }
+        let next = binary(43, INT, readLocal(idx), emitLiteral(INT, 1.0f64))
+        writeLocal(idx, next)
+    }
+    loopClose()
+    unwind(mark)
+    scope = oldScope
+    nesting -= 1
+}
+
+fn statement() -> bool {
+    if currentFlow >= 0 {
+        if traceActive {
+            traceStep(cursor, TRACE_CALL)
+        }
+        flowStep()
+        return false
+    }
+    let tag = peek()
+    if traceActive {
+        traceStatement(tag)
+    }
+    if checkingKernel && !shaderStatement(tag) {
+        return false
+    }
+    if guardDepth != 0 {
+        guardStatement(tag)
+    }
+    if seriesDepth != 0 {
+        seriesStatement(tag)
+    }
+    if sweepDepth != 0 {
+        sweepStatement(tag)
+    }
+    if countDepth != 0 {
+        bitStatement(tag)
+    }
+    if fpDepth != 0 {
+        fpStatement(tag)
+    }
+    if vectorDepth != 0 {
+        vectorStatement(tag)
+    }
+    if eat(PREPAY_TEXT) {
+        prepayText()
+    }
+    else if eat(MOVE_TEXT) {
+        moveText()
+    }
+    else if eat(LET) || eat(VAR) {
+        binding(tag == VAR)
+    }
+    else if eat(RETURN) {
+        returnValue(tok[cursor].newline || peek() == 125 || peek() == 59)
+        return true
+    } else if eat(IF) || eat(UNLESS) || eat(GUARD) {
+        return branch(tag)
+    }
+    else if eat(WHILE) || eat(FOR) || eat(REPEAT) || eat(EACH) {
+        loop(tag)
+    }
+    else if eat(BREAK) || eat(CONTINUE) {
+        jump(tag == BREAK)
+        return true
+    }
+    else if eat(ASSERT) {
+        if testBuild {
+            countAssertion(cursor - 1)
+        }
+        if traceActive {
+            traceAssert(cursor - 1)
+            return false
+        }
+        let condition = checkedExpression(BOOL)
+        beginIf(unary(33, BOOL, BOOL, condition), VOID)
+        if nativeCode {
+            nativeMayTrap = true
+            append(writeText(output, used, "stop(5);"))
+        }
+        else {
+            if faultControls > 0 {
+                publishHelperFault()
+            }
+            put(0)
+        }
+        endIf()
+    } else {
+        assignmentOrCall()
+    }
+    return false
+}
+
+fn block() -> bool {
+    need(123)
+    var leaves = false
+    while failure == 0 && !eat(125) {
+        if eat(59) {
+            continue
+        }
+        if peek() == 0 {
+            fail(SYNTAX)
+            break
+        }
+        let finished = statement()
+        if nativeCode {
+            newline()
+        }
+        leaves = leaves || finished
+    }
+    return leaves
+}
+
+fn scopedBlock() -> bool {
+    let outer = scope
+    let mark = symbols
+    scope = mark
+    let leaves = block()
+    unwind(mark)
+    scope = outer
+    return leaves
+}
+
+fn functionBody(id: int) {
+    running = id
+    if traceActive {
+        startDebug(id)
+    }
+    currentFlow = planning ? -1 : flowSlot[id] - 1
+    optimizerStart()
+    cursor = routine[id].body
+    scope = symbols
+    locals = routine[id].arity
+    let mark = nativeCode ? 0 : reserve()
+    if nativeCode {
+        cSignature(id, false, true)
+        append(writeText(output, used, "{\n"))
+    }
+    nativeMayTrap = false
+    let bodyStart = used
+    for j in 0..routine[id].arity {
+        let p = routine[id].first + j
+        bind(param[p].key, LOCAL, param[p].ty, j, false)
+        if param[p].ty == BOOL {
+            let value = unary(33, BOOL, BOOL, readLocal(j))
+            writeLocal(j, unary(33, BOOL, BOOL, value))
+        }
+    }
+    debit()
+    if routine[id].motion != 0 {
+        emitCurve(routine[id].motion)
+        cursor = routine[id].end
+    }
+    else if routine[id].reserve != 0 {
+        if nativeCode {
+            cReserve(routine[id].reserve - 1)
+        }
+        else {
+            wasmReserve(routine[id].reserve - 1)
+        }
+        cursor = routine[id].end
+    }
+    else if routine[id].short {
+        if traceActive {
+            traceStep(routine[id].key - 1, RETURN)
+        }
+        returnValue(false)
+    }
+    else {
+        let finished = block()
+        if !finished && routine[id].result != VOID {
+            explainAt(CONTROL, routine[id].key, RETURN_REQUIRED)
+        }
+    }
+    if currentFlow >= 0 && pipelines[currentFlow].count == 0 {
+        failAt(FLOW_EMPTY, routine[id].key)
+    }
+    currentFlow = -1
+    if cursor != routine[id].end {
+        fail(SYNTAX)
+    }
+    if nativeCode {
+        if libraryBuild {
+            noJump[id] = safeBody(id, bodyStart)
+        }
+        if routine[id].result != VOID {
+            append(writeText(output, used, "stop(4);"))
+        }
+        append(writeText(output, used, "}\n"))
+    } else {
+        wasmFinish(mark)
+    }
+    unwind(scope)
+    scope = 0
+}

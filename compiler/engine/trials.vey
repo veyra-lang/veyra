@@ -1,0 +1,490 @@
+// Trial records outlive the high function slots used during validation.
+// Publishing the test entry points may reuse those same low-capacity slots.
+field trialInfo[FUNCTION_LIMIT] {
+    title: int, line: int, first: int, arity: int, count: int, seed: int,
+    body: int, end: int
+}
+
+state lineCursor = 0
+state lineNumber = 1
+
+fn resetTrialLines() {
+    lineCursor = 0
+    lineNumber = 1
+}
+
+fn trialLine(t: int) -> int {
+    let stop = min(tok[t].start, originalSize)
+    if stop < lineCursor {
+        resetTrialLines()
+    }
+    for i in lineCursor..stop {
+        if source[i] == 13 || source[i] == 10 && (i == 0 || source[i - 1] != 13) {
+            lineNumber += 1
+        }
+    }
+    lineCursor = stop
+    return lineNumber
+}
+
+fn trialToken(t: int) -> bool {
+    if trials == 0 || t >= sourceTokens {
+        return false
+    }
+    var lo = 0
+    var hi = trials
+    while lo < hi {
+        let middle = (lo + hi) >> 1
+        if t < trialInfo[middle].title {
+            hi = middle
+        } else if t >= trialInfo[middle].end {
+            lo = middle + 1
+        } else {
+            return true
+        }
+    }
+    return false
+}
+
+// A title or a long test string alone must not add a DataCount section
+// to the stripped application. Ignore chart titles for the same reason.
+fn excludeTrialText() {
+    longText = false
+    var index = 0
+    var chartIndex = 0
+    var token = 1
+    while token <= total {
+        if index < trials && token == trialInfo[index].title {
+            token = trialInfo[index].end
+            index += 1
+            continue
+        }
+        if chartIndex < charts && token == chart[chartIndex].title {
+            token = chart[chartIndex].after
+            chartIndex += 1
+            continue
+        }
+        if tok[token].kind == STRING && tok[token].hash >= 64 {
+            longText = true
+            return
+        }
+        token += 1
+    }
+}
+
+// The generated sample helpers are private. The numbered exports stay
+// stable even if two tests have the same title or use different scripts.
+// The shrinker requests one sampled test with explicit parameters. It
+// still executes in a loop so "continue" keeps the same target. Selection
+// lasts one compilation, including one that reports an error.
+state isolatedTrial = -1
+state isolateNext = -1
+
+pub fn isolateTrial(index: int) -> int {
+    if index < -1 || index >= FUNCTION_LIMIT {
+        return -TARGET
+    }
+    isolateNext = index
+    return 0
+}
+
+state trialBase = 0
+state sampleFunction = 0
+
+fn sampleGenerator(t: int) {
+    sampleFunction = functions
+    append(writeText(output, used, "fn __vTrialInput(at:int,seed:int,slot:int)->int {\n"))
+    append(writeText(output, used, "if at<8 {return match (at+slot)&7 {0=>0,1=>1,2=>-1,3=>2147483647,4=>-2147483648,5=>31,6=>32,_=>255}}\n"))
+    append(writeText(output, used, "var x=(seed^(slot*69069))+at*1664525+1013904223\n"))
+    append(writeText(output, used, "x^=x<<13 x^=x>>>17 x^=x<<5 return x}\n"))
+    expandAt(0, t)
+}
+
+// '$' is unavailable in source names. Install an export key without
+// exposing this test through lexical lookup in ordinary Veyra code.
+fn trialName(index: int) -> int {
+    append(writeText(output, used, "$test"))
+    decimal(index)
+    return internalName(trialInfo[index].title)
+}
+
+fn internalName(spot: int) -> int {
+    if total + 1 >= TOKEN_LIMIT || sourceSize + used > SOURCE_LIMIT {
+        return failAt(LIMIT, spot)
+    }
+    total += 1
+    tok[total].kind = WORD
+    tok[total].hash = -total
+    tok[total].newline = false
+    tok[total].start = sourceSize
+    for j in 0..used {
+        source[sourceSize + j] = output[j]
+    }
+    sourceSize += used
+    tok[total].end = sourceSize
+    used = 0
+    return total
+}
+
+fn publishTrials() {
+    checkTrials()
+    if isolatedTrial >= trials ||
+        (isolatedTrial >= 0 && trialInfo[isolatedTrial].count == 0) {
+        fail(TARGET)
+    }
+    if failure != 0 {
+        return
+    }
+    for i in 0..trials {
+        if trialInfo[i].count > 0 {
+            sampleGenerator(trialInfo[i].title)
+            break
+        }
+    }
+    if failure != 0 {
+        return
+    }
+    trialBase = functions
+    resetTrialLines()
+    for i in 0..trials {
+        let id = functions
+        let key = trialName(i)
+        if failure != 0 {
+            return
+        }
+        routine[id].key = key
+        routine[id].reserve = 0
+        routine[id].motion = 0
+        routine[id].first = i == isolatedTrial ? trialInfo[i].first : 0
+        routine[id].arity = i == isolatedTrial ? trialInfo[i].arity : 0
+        routine[id].result = VOID
+        routine[id].exposed = true
+        routine[id].short = false
+        routine[id].body = trialInfo[i].body
+        routine[id].end = trialInfo[i].end
+        functions += 1
+        exports += 1
+    }
+}
+
+fn feedSample(id: int, step: int, slot: int) {
+    let dst = allocate(INT)
+    let seed = trialInfo[id].seed
+    let key = param[trialInfo[id].first + slot].key
+    bind(key, LOCAL, INT, dst, false)
+    if nativeCode {
+        assign(dst)
+        append(writeText(output, used, "vt_input["))
+        decimal(slot)
+        append(writeText(output, used, "]=f"))
+        decimal(sampleFunction)
+        put(40)
+        reg(step)
+        put(44)
+        decimal(seed)
+        put(44)
+        decimal(slot)
+        append(writeText(output, used, ");"))
+    } else {
+        localGet(step)
+        intLiteral(seed)
+        intLiteral(slot)
+        put(0x10)
+        unsigned(imports + sampleFunction)
+        localSet(dst)
+    }
+}
+
+fn emitTrial(id: int) {
+    let index = id - trialBase
+    let isolate = index == isolatedTrial
+    let count = isolate ? 1 : trialInfo[index].count
+    if count == 0 {
+        functionBody(id)
+        return
+    }
+    // A real enclosing loop gives a top-level continue its normal target.
+    // The validation pass has already rejected premature return and break.
+    running = id
+    if traceActive {
+        startDebug(id)
+    }
+    optimizerStart()
+    cursor = routine[id].body
+    scope = symbols
+    locals = routine[id].arity
+    let mark = nativeCode ? 0 : reserve()
+    if nativeCode {
+        cSignature(id, false, true)
+        append(writeText(output, used, "{\n"))
+    }
+    debit()
+    if traceActive {
+        traceStep(trialInfo[index].title - 1, TRACE_SEQUENCE)
+    }
+    let step = allocate(INT)
+    writeLocal(step, emitLiteral(INT, 0.0f64))
+    nesting += 1
+    loopOpen()
+    leaveIf(binary(GE, INT, readLocal(step), emitLiteral(INT, double(count))))
+    if nativeCode {
+        append(writeText(output, used, "vt_ready=0;vt_at="))
+        reg(step)
+        put(59)
+    } else {
+        localGet(step)
+        put(0x24)
+        unsigned(testGlobal(0))
+    }
+    for slot in 0..trialInfo[index].arity {
+        if traceActive {
+            traceSampleSlot = step
+            let sourceKey = param[trialInfo[index].first + slot].key
+            traceStep(sourceKey, slot == 0 ? TRACE_SAMPLE : LET)
+        }
+        if isolate {
+            bind(param[trialInfo[index].first + slot].key, LOCAL, INT, slot, false)
+        } else {
+            feedSample(index, step, slot)
+        }
+    }
+    if nativeCode {
+        append(writeText(output, used, "vt_ready=1;"))
+    }
+    loopBody()
+    let next = binary(43, INT, readLocal(step), emitLiteral(INT, 1.0f64))
+    writeLocal(step, next)
+    loopClose()
+    nesting -= 1
+    if cursor != routine[id].end {
+        fail(SYNTAX)
+    }
+    if nativeCode {
+        append(writeText(output, used, "}\n"))
+    } else {
+        wasmFinish(mark)
+    }
+    unwind(scope)
+    scope = 0
+}
+
+fn countAssertion(t: int) {
+    if planning || checkingTrial || tok[t].start >= originalSize {
+        return
+    }
+    let line = trialLine(t)
+    if nativeCode {
+        append(writeText(output, used, "++vt_checks;vt_line="))
+        decimal(line)
+        put(59)
+    } else {
+        put(0x23)
+        unsigned(testGlobal(1))
+        intLiteral(1)
+        put(0x6a)
+        put(0x24)
+        unsigned(testGlobal(1))
+        intLiteral(line)
+        put(0x24)
+        unsigned(testGlobal(2))
+    }
+}
+
+fn trialTitle(id: int) {
+    let t = trialInfo[id].title
+    let start = tok[t].start
+    put(34)
+    for j in start..start + tok[t].hash {
+        let b = characters[j]
+        if b == 34 || b == 92 {
+            put(92)
+            put(b)
+        } else if b < 32 || b == 127 {
+            append(writeText(output, used, "\\u00"))
+            hexWord(b, 2)
+        } else {
+            put(b)
+        }
+    }
+    put(34)
+}
+
+fn trialProperties(id: int) {
+    append(writeText(output, used, ",\"name\":"))
+    jsonName(routine[trialBase + id].key)
+    if !nativeCode && reportOptimizations {
+        tracePosition(trialInfo[id].title - 1)
+        append(writeText(output, used, ",\"file\":"))
+        traceFileName(traceSource)
+        append(writeText(output, used, ",\"line\":"))
+        decimal(siteLine)
+    }
+    else {
+        append(writeText(output, used, ",\"file\":\"<source>\",\"line\":"))
+        decimal(trialInfo[id].line)
+    }
+    if trialInfo[id].count == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"samples\":{\"count\":"))
+    decimal(trialInfo[id].count)
+    append(writeText(output, used, ",\"seed\":"))
+    decimal(trialInfo[id].seed)
+    append(writeText(output, used, ",\"inputs\":["))
+    for j in 0..trialInfo[id].arity {
+        comma(j)
+        jsonName(param[trialInfo[id].first + j].key)
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn describeTrials() {
+    append(writeText(output, used, ",\"tests\":["))
+    for i in 0..trials {
+        comma(i)
+        append(writeText(output, used, "{\"title\":"))
+        trialTitle(i)
+        trialProperties(i)
+        put(125)
+    }
+    put(93)
+}
+
+// A test trap must not abort the executable or skip the following tests.
+// The recovery state is static, so longjmp cannot invalidate the report.
+fn cTrialHeader() {
+    append(writeText(output, used, "#include <setjmp.h>\nstatic jmp_buf vt_env;static I vt_code,vt_line,vt_at,vt_ready,vt_input[16];\n"))
+    append(writeText(output, used, "static unsigned long long vt_checks;\n"))
+    append(writeText(output, used, "static _Noreturn void stop(int n){vt_code=n;longjmp(vt_env,1);}\n"))
+}
+
+// Encode generated JSON as data, never as a C format string. Octal
+// escapes have exactly three digits even before another source digit.
+fn cTrialEscape(b: int) -> bool =
+    b < 32 || b >= 127 || b == 34 || b == 63 || b == 92
+
+fn cTrialString(start: int) {
+    var extra = 2
+    for i in start..used {
+        if cTrialEscape(output[i]) {
+            extra += 3
+        }
+    }
+    if used + extra > outputRoom {
+        fail(LIMIT)
+        return
+    }
+    var i = used
+    used += extra
+    var dest = used - 1
+    output[dest] = 34
+    while i > start {
+        i -= 1
+        let b = output[i]
+        if cTrialEscape(b) {
+            dest -= 4
+            output[dest] = 92
+            output[dest + 1] = 48 + (b >>> 6)
+            output[dest + 2] = 48 + ((b >>> 3) & 7)
+            output[dest + 3] = 48 + (b & 7)
+        } else {
+            dest -= 1
+            output[dest] = b
+        }
+    }
+    output[start] = 34
+}
+
+fn cResetTrials() {
+    append(writeText(output, used, "static void vt_reset(void){\n"))
+    append(writeText(output, used, "vt_checks=0;vt_line=0;vt_at=-1;vt_code=0;vt_ready=0;\n"))
+    if meterBudget > 0 {
+        append(writeText(output, used, "vy_depth=0;vy_fuel="))
+        decimal(meterBudget)
+        append(writeText(output, used, ";\n"))
+    }
+    for i in 0..columns {
+        if column[i].flex != 0 {
+            append(writeText(output, used, "free(a"))
+            decimal(i)
+            append(writeText(output, used, ");a"))
+            decimal(i)
+            append(writeText(output, used, "=NULL;\n"))
+        } else {
+            append(writeText(output, used, "memset(a"))
+            decimal(i)
+            append(writeText(output, used, ",0,sizeof a"))
+            decimal(i)
+            append(writeText(output, used, ");\n"))
+        }
+    }
+    cPresetReset(false)
+    if imageCount > 0 {
+        append(writeText(output, used, "static const I initial[]"))
+        imageC()
+        append(writeText(output, used, ";memcpy(a"))
+        decimal(wideColumn)
+        append(writeText(output, used, ",initial,sizeof initial);\n"))
+    }
+    for i in 0..states {
+        let s = globals[i]
+        put(103)
+        decimal(i)
+        put(61)
+        cLiteral(symbol[s].ty, symbol[s].value)
+        append(writeText(output, used, ";\n"))
+    }
+    append(writeText(output, used, "}\n"))
+}
+
+fn cTrials() {
+    cResetTrials()
+    append(writeText(output, used, "typedef struct {const char *title,*info;int line,arity;void(*run)(void);} vt_case;\n"))
+    append(writeText(output, used, "static const vt_case vt_cases[]={\n"))
+    for j in 0..trials {
+        put(123)
+        let title = used
+        trialTitle(j)
+        cTrialString(title)
+        put(44)
+        let fields = used
+        trialProperties(j)
+        cTrialString(fields)
+        if failure != 0 {
+            return
+        }
+        put(44)
+        decimal(trialInfo[j].line)
+        put(44)
+        decimal(trialInfo[j].arity)
+        append(writeText(output, used, ",f"))
+        decimal(trialBase + j)
+        append(writeText(output, used, "},\n"))
+    }
+    append(writeText(output, used, "{0,0,0,0,0}};\n"))
+    append(writeText(output, used, "static const int vt_count="))
+    decimal(trials)
+    append(writeText(output, used, ";\n"))
+    append(writeText(output, used, "static void vt_run(void(*run)(void)){vt_reset();if(setjmp(vt_env)==0)run();}\n"))
+    append(writeText(output, used, "int main(int argc,char **argv){\n"))
+    append(writeText(output, used, "int json=argc==2&&!strcmp(argv[1],\"--json\");if(argc>1&&!json)return 2;\n"))
+    append(writeText(output, used, "int passed=0;unsigned long long checks=0;\n"))
+    append(writeText(output, used, "if(json)fputs(\"{\\\"tests\\\":[\",stdout);\n"))
+    append(writeText(output, used, "for(int i=0;i<vt_count;i++){\n"))
+    append(writeText(output, used, "const vt_case *t=vt_cases+i;vt_run(t->run);checks+=vt_checks;passed+=!vt_code;\n"))
+    append(writeText(output, used, "if(json){if(i)putchar(',');\n"))
+    append(writeText(output, used, "printf(\"{\\\"title\\\":%s%s,\\\"ok\\\":%s,\\\"code\\\":%d,\\\"assertions\\\":%llu\",t->title,t->info,vt_code?\"false\":\"true\",vt_code,vt_checks);\n"))
+    append(writeText(output, used, "if(vt_line)printf(\",\\\"lastAssertion\\\":%d\",vt_line);\n"))
+    append(writeText(output, used, "if(vt_at>=0)printf(\",\\\"sample\\\":%d\",vt_at);\n"))
+    append(writeText(output, used, "if(vt_code&&vt_ready){fputs(\",\\\"values\\\":[\",stdout);for(int k=0;k<t->arity;k++)printf(\"%s%d\",k?\",\":\"\",vt_input[k]);putchar(']');}\n"))
+    append(writeText(output, used, "putchar('}');}else{\n"))
+    append(writeText(output, used, "printf(\"%s %d - %s (line %d, %llu assertions)\",vt_code?\"fail\":\"ok\",i+1,t->title,t->line,vt_checks);\n"))
+    append(writeText(output, used, "if(vt_code){printf(\" trap %d\",vt_code);if(vt_line)printf(\", last assertion at line %d\",vt_line);\n"))
+    append(writeText(output, used, "if(vt_at>=0){printf(\", sample %d\",vt_at);if(vt_ready)for(int k=0;k<t->arity;k++)printf(\" %d\",vt_input[k]);}}\n"))
+    append(writeText(output, used, "putchar('\\n');}}\n"))
+    append(writeText(output, used, "int ok=vt_count>0&&passed==vt_count;\n"))
+    append(writeText(output, used, "if(json)printf(\"],\\\"ok\\\":%s,\\\"passed\\\":%d,\\\"total\\\":%d,\\\"assertions\\\":%llu}\\n\",ok?\"true\":\"false\",passed,vt_count,checks);\n"))
+    append(writeText(output, used, "else if(vt_count)printf(\"%d of %d tests passed (%llu assertions)\\n\",passed,vt_count,checks);\n"))
+    append(writeText(output, used, "else puts(\"No tests. Add a test declaration with a title and an assertion.\");\n"))
+    append(writeText(output, used, "vt_reset();return vt_count==0?2:!ok;}\n"))
+}

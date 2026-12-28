@@ -1,0 +1,626 @@
+// The expression arena is recycled at each statement. A call links the roots
+// of its arguments in source order. The parameter number records named calls.
+const READ = 450
+const LOAD = 451
+const CALL = 452
+const CHOOSE = 453
+const NEG = 454
+const POS = 455
+
+field tree[TREE_LIMIT] {
+    tag: int, spot: int, x: int, y: int, z: int, hint: int, ty: int,
+    value: double, folded: bool, next: int, argument: int, temporary: int, action: int
+}
+
+buffer ordered: int[ARITY_LIMIT]
+
+state nodes = 0
+state parsing = 0
+state checking = 0
+
+fn node(tag: int, spot: int, x: int, y: int, z: int, hint: int) -> int {
+    if failure != 0 {
+        return 0
+    }
+    if nodes + 1 == TREE_LIMIT {
+        return failAt(LIMIT, spot)
+    }
+    nodes += 1
+    tree[nodes].tag = tag
+    tree[nodes].spot = spot
+    tree[nodes].x = x
+    tree[nodes].y = y
+    tree[nodes].z = z
+    tree[nodes].hint = hint
+    tree[nodes].folded = false
+    tree[nodes].next = 0
+    tree[nodes].argument = 0
+    tree[nodes].action = 0
+    return nodes
+}
+
+fn literal(spot: int, hint: int, value: double) -> int {
+    let q = node(NUM, spot, 0, 0, 0, hint)
+    tree[q].value = value
+    return q
+}
+
+fn combined(a: int, b: int) -> int {
+    if a != INTEGER && a != DECIMAL {
+        return a
+    }
+    if b != INTEGER && b != DECIMAL {
+        return b
+    }
+    return max(a, b)
+}
+
+fn precision(hint: int, want: int) -> int {
+    if hint == DECIMAL {
+        return want == DOUBLE ? DOUBLE : REAL
+    }
+    if hint == INTEGER {
+        return want == DOUBLE || want == REAL ? want : INT
+    }
+    return hint
+}
+
+// Short decimal literals require only one rounded multiplication or division.
+fn number(t: int) -> int {
+    var i = tok[t].start
+    let end = tok[t].end
+    var value = 0.0f64
+    let d = byte(i + 1)
+    if source[i] == 48 && (d == 120 || d == 88 || d == 98 || d == 66) {
+        let base = d == 120 || d == 88 ? 16.0f64 : 2.0f64
+        for j in i + 2..end {
+            if source[j] != 95 {
+                value = value * base + double(hexDigit(source[j]))
+                if value > 4294967295.0f64 {
+                    value = basedRatio(t, base == 16.0f64 ? 4 : 1)
+                    break
+                }
+            }
+        }
+        let q = literal(t, INTEGER, value)
+        tree[q].x = 1
+        return q
+    }
+    var point = false
+    var power = 0
+    var hint = INTEGER
+    while i < end {
+        let c = source[i]
+        if digit(c) {
+            value = value * 10 + double(c - 48)
+            if point {
+                power -= 1
+            }
+        } else if c == 46 {
+            hint = DECIMAL
+            point = true
+        } else if c != 95 {
+            break
+        }
+        i += 1
+    }
+    let mantissaEnd = i
+    if i < end && (source[i] == 101 || source[i] == 69) {
+        hint = DECIMAL
+        i += 1
+        let sign = source[i] == 45 ? -1 : 1
+        if source[i] == 43 || source[i] == 45 {
+            i += 1
+        }
+        var exponent = 0
+        while i < end && (digit(source[i]) || source[i] == 95) {
+            if source[i] != 95 {
+                // Enough to dominate every possible decimal point in
+                // this source. In particular 0e999999999 still means zero.
+                exponent = min(SOURCE_LIMIT + 400, exponent * 10 + (source[i] - 48))
+            }
+            i += 1
+        }
+        power += sign * exponent
+    }
+    if abs(power) > 22 || value > 9007199254740991f64 {
+        value = decimalRatio(t, mantissaEnd, power)
+    } else {
+        var scale = 1.0f64
+        repeat abs(power) {
+            scale *= 10
+        }
+        value = power < 0 ? value / scale : value * scale
+    }
+    if i < end {
+        hint = DECIMAL
+        if source[i] == 102 {
+            hint = source[i + 1] == 51 ? REAL : DOUBLE
+        }
+        if source[i] == 109 {
+            value /= 1000
+        }
+        if source[i] == 100 {
+            value = value * 3.141592653589793f64 / 180
+        }
+    }
+    return literal(t, hint, value)
+}
+
+fn rank(op: int) -> int {
+    if op == PIPE {
+        return 1
+    }
+    if op == LOR {
+        return 2
+    }
+    if op == LAND {
+        return 3
+    }
+    if op == 124 {
+        return 4
+    }
+    if op == 94 {
+        return 5
+    }
+    if op == 38 {
+        return 6
+    }
+    if op == EQ || op == NE {
+        return 7
+    }
+    if op == 60 || op == 62 || op == LE || op == GE {
+        return 8
+    }
+    if op == SHL || op == SHR || op == USHR {
+        return 9
+    }
+    if op == 43 || op == 45 {
+        return 10
+    }
+    if op == 42 || op == 47 || op == 37 {
+        return 11
+    }
+    return 0
+}
+
+fn compare(op: int) -> bool =
+    op == EQ || op == NE || op == 60 || op == 62 || op == LE || op == GE
+
+fn bits(op: int) -> bool =
+    op == 124 || op == 94 || op == 38 || op == 37 ||
+    op == SHL || op == SHR || op == USHR
+
+fn stringCall(t: int, tag: int, input: int, parens: bool) -> int {
+    var col = 0
+    var offset = 0
+    var str = 0
+    if tag == TEXT_AT || tag == WRITE_TEXT {
+        if !parens {
+            return failAt(ARITY, t)
+        }
+        let key = input == 0 ? nameArgument() : tree[input].spot
+        let s = input == 0 ? lookup(key) : storageOperand(input)
+        if symbol[s].kind != BUFFER ||
+            column[symbol[s].home].shift != 0 || privateReference(key) {
+            return explainAt(TYPE, key, BYTE_REQUIRED)
+        }
+        col = symbol[s].home
+        if input == 0 {
+            need(44)
+        }
+        offset = expression(0)
+        need(44)
+    } else if input != 0 {
+        str = tree[input].spot
+        if tok[str].kind != STRING || tree[input].tag != BIG_LITERAL &&
+            tree[input].tag != TEXT_LITERAL {
+            return failAt(TYPE, str)
+        }
+    }
+    if str == 0 {
+        let groups = openGroups()
+        str = cursor
+        if !eat(STRING) {
+            return fail(SYNTAX)
+        }
+        closeGroups(groups)
+        eat(44)
+    }
+    if parens {
+        need(41)
+    }
+    let count = tok[str].hash
+    if tag == BYTE_AT {
+        if count != 1 {
+            return failAt(TYPE, str)
+        }
+        return literal(t, INT, double(characters[tok[str].start]))
+    }
+    if tag == UTF8_LEN {
+        return literal(t, INT, double(count))
+    }
+    if count > 4096 {
+        return failAt(LIMIT, str)
+    }
+    return node(tag, t, offset, col, str, tag == TEXT_AT ? BOOL : INT)
+}
+
+fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
+    // A generated helper has a private name after the user's source.
+    // Report argument errors at the method selected by the user.
+    let site = origin == 0 ? t : origin
+    let intrinsic = builtin(t)
+    if intrinsic == DOT {
+        if !parens {
+            return failAt(ARITY, site)
+        }
+        return dotExpression(t, input)
+    }
+    if intrinsic == MASK_COUNT {
+        if input != 0 && parens {
+            need(41)
+        }
+        return maskCount(t, input)
+    }
+    if intrinsic == RESERVED {
+        return failAt(TYPE, t)
+    }
+    if intrinsic >= UTF8_LEN && intrinsic <= WRITE_TEXT {
+        return stringCall(t, intrinsic, input, parens)
+    }
+    var id = 0
+    if intrinsic == 0 {
+        let s = lookup(t)
+        if s == 0 {
+            return missingName(t, true)
+        }
+        if symbol[s].kind != FN {
+            return explainAt(TYPE, site, CALL_REQUIRED)
+        }
+        id = symbol[s].home
+    }
+    var head = input
+    var tail = input
+    var count = int(input != 0)
+    var named = false
+    var hint = tree[input].hint
+    if parens {
+        while failure == 0 && peek() != 41 {
+            if count == ARITY_LIMIT {
+                return fail(LIMIT)
+            }
+            var arg = count
+            if peek() == WORD && tok[cursor + 1].kind == 58 {
+                if intrinsic != 0 {
+                    return fail(ARITY)
+                }
+                let key = name()
+                cursor += 1
+                named = true
+                arg = 0
+                while arg < routine[id].arity &&
+                    !same(param[routine[id].first + arg].key, key) {
+                    arg += 1
+                }
+                if arg == routine[id].arity {
+                    return missingName(key, false, id)
+                }
+            } else if named {
+                return fail(ARITY)
+            }
+            let item = expression(0)
+            if failure != 0 {
+                return 0
+            }
+            tree[item].argument = arg
+            hint = combined(hint, tree[item].hint)
+            if tail != 0 {
+                tree[tail].next = item
+            }
+            else {
+                head = item
+            }
+            tail = item
+            count += 1
+            if !eat(44) {
+                break
+            }
+        }
+        need(41)
+    }
+    if intrinsic != 0 {
+        let expected = builtinArity(intrinsic)
+        if count != expected {
+            return failAt(ARITY, site)
+        }
+        if intrinsic <= CAST_DOUBLE {
+            hint = intrinsic - CAST_INT + INT
+        }
+        if intrinsic >= CLZ && intrinsic <= FLOAT_BITS {
+            hint = INT
+        }
+        if intrinsic == FROM_BITS {
+            hint = REAL
+        }
+        if intrinsic >= SQRT && hint == INTEGER {
+            hint = DECIMAL
+        }
+        let second = tree[head].next
+        return node(intrinsic, t, head, second, tree[second].next, hint)
+    }
+    let n = routine[id].arity
+    for j in 0..n {
+        ordered[j] = 0
+    }
+    var pos = head
+    while pos != 0 {
+        let j = tree[pos].argument
+        if j >= n {
+            return explainAt(ARITY, site, TOO_MANY_ARGS, n, count)
+        }
+        if ordered[j] != 0 {
+            return explainAt(ARITY, tree[pos].spot, DUPLICATE_ARGUMENT)
+        }
+        ordered[j] = pos
+        pos = tree[pos].next
+    }
+    for j in 0..n {
+        if ordered[j] == 0 && !param[routine[id].first + j].optional {
+            let key = param[routine[id].first + j].key
+            return explainAt(ARITY, site, MISSING_ARGUMENT, key)
+        }
+    }
+    return node(CALL, t, head, id, int(named), routine[id].result)
+}
+
+fn reference(t: int) -> int {
+    if eat(40) {
+        return call(t, 0, true)
+    }
+    let s = lookup(t)
+    if s == 0 {
+        let i = tok[t].start
+        let n = tok[t].end - i
+        if n == 2 && textAt(source, i, "pi") {
+            return literal(t, REAL, double(pi))
+        }
+        if n == 3 && textAt(source, i, "tau") {
+            return literal(t, REAL, double(tau))
+        }
+        return missingName(t, false)
+    }
+    let kind = symbol[s].kind
+    if (kind == BUFFER || kind == TENSOR) && peek() != 46 && peek() != 91 {
+        return node(STORAGE_REF, t, s, 0, 0, VOID)
+    }
+    if kind == CURVE {
+        return curveReference(t, s)
+    }
+    if sequenceKind(s) {
+        return sequenceReference(t, s)
+    }
+    if kind == BIG {
+        return wideReference(t, s)
+    }
+    if kind == WORLD || kind == VOLUME {
+        return terrainReference(t, s)
+    }
+    if kind == TENSOR {
+        return tensorReference(t, s)
+    }
+    if kind == PACKET || kind == NETWORK {
+        return namespaceReference(s)
+    }
+    if kind == MASK {
+        return maskReference(t, s)
+    }
+    if kind == STREAM {
+        return streamReference(t, s)
+    }
+    let home = symbol[s].home
+    if kind == CONST {
+        return literal(t, symbol[s].ty, symbol[s].value)
+    }
+    if kind == LOCAL || kind == STATE {
+        return node(READ, t, s, 0, 0, symbol[s].ty)
+    }
+    if kind == ROW {
+        need(46)
+        let key = name()
+        let i = tok[key].start
+        let idx = node(READ, t, s, 0, 0, INT)
+        if tok[key].end - i == 5 && textAt(source, i, "index") {
+            return idx
+        }
+        let col = member(symbol[s].width, key)
+        return node(LOAD, t, idx, col, 0, column[col].ty)
+    }
+    if kind != BUFFER && kind != FIELD {
+        return failAt(TYPE, t)
+    }
+    if eat(46) {
+        let key = name()
+        let i = tok[key].start
+        if tok[key].end - i != 3 || !textAt(source, i, "len") {
+            return failAt(UNKNOWN, key)
+        }
+        return literal(t, INT, double(column[home].count))
+    }
+    need(91)
+    let idx = expression(0)
+    if peek() == 44 {
+        return fail(TYPE)
+    }
+    need(93)
+    var col = home
+    if kind == FIELD {
+        need(46)
+        col = member(s, name())
+    }
+    return node(LOAD, t, idx, col, 0, column[col].ty)
+}
+
+fn choice(t: int, testValue: int, yes: int, no: int) -> int =
+    node(CHOOSE, t, testValue, yes, no, combined(tree[yes].hint, tree[no].hint))
+
+fn matchValue(t: int) -> int {
+    let key = expression(0)
+    need(123)
+    var head = 0
+    var tail = 0
+    var hint = INTEGER
+    var count = 0
+    var fallback = false
+    while failure == 0 && peek() != 125 {
+        if count == DEPTH_LIMIT {
+            return fail(LIMIT)
+        }
+        if fallback {
+            return fail(SYNTAX)
+        }
+        let spot = cursor
+        let i = tok[spot].start
+        fallback = peek() == WORD && tok[spot].end - i == 1 && source[i] == 95
+        var pattern = 0
+        if fallback {
+            cursor += 1
+        }
+        else {
+            pattern = expression(0)
+        }
+        need(ARM)
+        let value = expression(0)
+        let arm = node(ARM, spot, pattern, value, 0, INTEGER)
+        hint = combined(hint, tree[value].hint)
+        if tail != 0 {
+            tree[tail].next = arm
+        }
+        else {
+            head = arm
+        }
+        tail = arm
+        count += 1
+        if !eat(44) {
+            break
+        }
+    }
+    need(125)
+    if count < 2 || !fallback {
+        return explainAt(SYNTAX, t, MATCH_DEFAULT)
+    }
+    return node(MATCH, t, key, head, count, hint)
+}
+
+fn atom() -> int {
+    let t = cursor
+    let op = peek()
+    if wideCount != 0 && (eat(BIG_NUMBER) || eat(STRING)) {
+        return node(BIG_LITERAL, t, 0, 0, 0, INT)
+    }
+    if eat(STRING) {
+        return node(TEXT_LITERAL, t, 0, 0, 0, VOID)
+    }
+    if eat(NUM) {
+        return number(t)
+    }
+    if eat(COPY_CALL) {
+        let id = tok[t].hash
+        cursor = tok[t + 1].hash
+        return node(CALL, t, 0, id, 0, routine[id].result)
+    }
+    if eat(OP_CALL) {
+        let id = operation[tok[t].hash].id
+        cursor = tok[t + 1].hash
+        return node(CALL, t, 0, id, 0, routine[id].result)
+    }
+    if eat(WORD) {
+        if privateReference(t) {
+            return failAt(UNKNOWN, t)
+        }
+        return reference(t)
+    }
+    if eat(TRUE) || eat(FALSE) {
+        return literal(t, BOOL, double(op == TRUE))
+    }
+    if op == 40 {
+        let referenceValue = groupedReference()
+        if referenceValue != 0 || failure != 0 {
+            return referenceValue
+        }
+        cursor += 1
+        let q = expression(0)
+        need(41)
+        return q
+    }
+    if eat(45) || eat(43) || eat(33) || eat(126) {
+        let x = expression(12)
+        let tag = op == 45 ? NEG : op == 43 ? POS : op
+        let hint = op == 33 ? BOOL : op == 126 ? INT : tree[x].hint
+        return node(tag, t, x, 0, 0, hint)
+    }
+    if eat(IF) {
+        let condition = expression(0)
+        need(123)
+        let yes = expression(0)
+        need(125)
+        need(ELSE)
+        need(123)
+        let no = expression(0)
+        need(125)
+        return choice(t, condition, yes, no)
+    }
+    if eat(MATCH) {
+        return matchValue(t)
+    }
+    return fail(SYNTAX)
+}
+
+fn expression(minimum: int) -> int {
+    if failure != 0 {
+        return 0
+    }
+    if parsing >= DEPTH_LIMIT {
+        return fail(LIMIT)
+    }
+    parsing += 1
+    var q = atom()
+    while failure == 0 {
+        let t = cursor
+        let op = peek()
+        if op == 40 {
+            fail(SYNTAX)
+            break
+        }
+        let level = rank(op)
+        if level == 0 || level < minimum {
+            break
+        }
+        cursor += 1
+        if op == PIPE {
+            q = pipedCall(q)
+        } else {
+            let right = expression(level + 1)
+            var hint = combined(tree[q].hint, tree[right].hint)
+            if compare(op) || op == LAND || op == LOR {
+                hint = BOOL
+            }
+            if bits(op) {
+                hint = INT
+            }
+            if wideCount != 0 && compare(op) && (exactValue(q) || exactValue(right)) {
+                q = wideCompare(t, op, q, right)
+            } else {
+                q = node(op, t, q, right, 0, hint)
+            }
+        }
+    }
+    if minimum == 0 && failure == 0 && eat(63) {
+        let yes = expression(0)
+        need(58)
+        let no = expression(0)
+        q = choice(tree[q].spot, q, yes, no)
+    }
+    parsing -= 1
+    return q
+}

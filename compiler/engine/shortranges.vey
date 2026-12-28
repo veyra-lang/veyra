@@ -1,0 +1,118 @@
+// Recheck a bounded number of short, nonempty inner ranges in source
+// order. The index remains a checked immutable local, even on a failing
+// access. Knowing one iteration's index must never convert a run-time
+// bounds trap into a compile-time error.
+field shortFrame[4] { slot: int, value: int }
+
+state shortDepth = 0
+state shortBudget = 0
+
+fn shortValue(id: int) -> int {
+    var i = shortDepth
+    while i > 0 {
+        i -= 1
+        if shortFrame[i].slot == id {
+            return shortFrame[i].value
+        }
+    }
+    return UNKNOWN_BOUND
+}
+
+// A vector parent can consume the expanded body. Its nested loop headers
+// may therefore use only constants and captured short-range indices.
+fn shortConstant(q: int) -> int {
+    if tree[q].folded {
+        return int(tree[q].value)
+    }
+    let op = tree[q].tag
+    let x = tree[q].x
+    if op == READ && symbol[x].kind == LOCAL {
+        return shortValue(symbol[x].home)
+    }
+    if op != 43 && op != 45 && op != 42 {
+        return UNKNOWN_BOUND
+    }
+    let a = shortConstant(x)
+    let b = shortConstant(tree[q].y)
+    if a == UNKNOWN_BOUND || b == UNKNOWN_BOUND {
+        return UNKNOWN_BOUND
+    }
+    return integerBinary(op, a, b)
+}
+
+fn shortCost() -> int {
+    if peek() != 123 {
+        return 0
+    }
+    var braces = 0
+    var i = cursor
+    while i < total && i - cursor < 112 {
+        let tag = tok[i].kind
+        if tag == 123 {
+            braces += 1
+        } else if tag == 125 {
+            braces -= 1
+            if braces == 0 {
+                return i - cursor + 1
+            }
+        } else if tag == WHILE || tag == REPEAT || tag == EACH || tag == BREAK ||
+            tag == CONTINUE || tag == RETURN || tag == GUARD || tag == ASSERT ||
+            tag == STRING || tag == MATCH || tag == VAR || tag == LET {
+            return 0
+        } else if tag == WORD && tok[i + 1].kind == 40 {
+            let code = builtin(i)
+            if code != MIN && code != MAX && code != ABS &&
+                code != SQR && code != CLAMP {
+                return 0
+            }
+        }
+        i += 1
+    }
+    return 0
+}
+
+fn expandRange(key: int, idx: int, first: int, end: int, inclusive: bool) -> bool {
+    if fpDepth != 0 && trajStage == 1 {
+        return false
+    }
+    if lagDepth != 0 && lagDepth == loopDepth && lagPhase == 2 && idx == lagInner {
+        return false
+    }
+    if !scalarProofs() || optimizeLevel < 2 || loopDepth == 0 || checkingKernel ||
+        rangeBody || shortDepth == 4 || first < 0 || end < first ||
+        end - first > 8 || (inclusive && end == 2147483647) ||
+        used > outputRoom - 131072 || locals > LOCAL_LIMIT - 2048 {
+        return false
+    }
+    let count = end - first + int(inclusive)
+    if count < 1 || count > 8 {
+        return false
+    }
+    let cost = shortCost() * count
+    if cost == 0 || cost > shortBudget || (count > 4 && (nativeCode || cost > 224)) {
+        return false
+    }
+    shortBudget -= cost
+    let start = cursor
+    bind(key, LOCAL, INT, idx, false)
+    let mark = symbols
+    let frame = shortDepth
+    shortFrame[frame].slot = idx
+    shortDepth += 1
+    for j in 0..count {
+        if failure != 0 {
+            break
+        }
+        cursor = start
+        let value = first + j
+        shortFrame[frame].value = value
+        if j != 0 {
+            writeLocal(idx, emitLiteral(INT, double(value)))
+        }
+        block()
+        unwind(mark)
+    }
+    shortDepth -= 1
+    recordOptimization(OPT_SHORT)
+    return true
+}

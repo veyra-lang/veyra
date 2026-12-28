@@ -1,0 +1,335 @@
+// Every distinct (operation, tensor names) gets one checked helper.
+// Templates substitute validated identifiers and decimal extents only.
+const OP_CALL = 273
+const MATMUL = 460
+const AFFINE = 461
+const SOFTMAX = 462
+const ARGMAX = 463
+const NORMALIZE = 464
+const ATTENTION = 465
+const CAUSAL = 466
+const COSINE = 467
+
+field operation[FUNCTION_LIMIT] {
+    key: int, tag: int, a: int, b: int, c: int, d: int, id: int
+}
+
+buffer patternText: byte[4096]
+buffer operand: int[4]
+
+state kernels = 0
+state opRows = 0
+state opWidth = 0
+state opOther = 0
+state opChannels = 0
+
+fn tensorOp(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 6 {
+        if textAt(source, i, "matmul") {
+            return MATMUL
+        }
+        if textAt(source, i, "affine") {
+            return AFFINE
+        }
+        if textAt(source, i, "argmax") {
+            return ARGMAX
+        }
+        if textAt(source, i, "cosine") {
+            return COSINE
+        }
+        if textAt(source, i, "causal") {
+            return CAUSAL
+        }
+    }
+    if n == 7 && textAt(source, i, "softmax") {
+        return SOFTMAX
+    }
+    if n == 9 {
+        if textAt(source, i, "normalize") {
+            return NORMALIZE
+        }
+        if textAt(source, i, "attention") {
+            return ATTENTION
+        }
+    }
+    return 0
+}
+
+fn kernelArity(tag: int) -> int {
+    if tag == AFFINE || tag == ATTENTION || tag == CAUSAL {
+        return 4
+    }
+    if tag == MATMUL {
+        return 3
+    }
+    if tag == COSINE {
+        return 2
+    }
+    return 1
+}
+
+fn operatorShape(t: int, tag: int) -> bool {
+    let a = operand[0]
+    let b = operand[1]
+    let c = operand[2]
+    let d = operand[3]
+    let x = symbol[a].width
+    let y = symbol[b].width
+    let z = symbol[c].width
+    let w = symbol[d].width
+    opRows = rowsOf(a)
+    opWidth = x
+    opOther = rowsOf(b)
+    opChannels = z
+    if tag == MATMUL {
+        opChannels = y
+        return x > 0 && y > 0 && x == opOther &&
+            rowsOf(c) == opRows && z == y && c != a && c != b
+    }
+    if tag == AFFINE {
+        return x > 0 && x == y && z == 0 &&
+            rowsOf(c) == opOther && rowsOf(d) == opRows &&
+            w == opOther && d != a && d != b && d != c
+    }
+    if tag == ATTENTION || tag == CAUSAL {
+        return x > 0 && x == y && z > 0 && rowsOf(c) == opOther &&
+            rowsOf(d) == opRows && w == z &&
+            (tag != CAUSAL || opRows == opOther) && d != a && d != b && d != c
+    }
+    if tag == COSINE {
+        return x == 0 && y == 0 && opRows == opOther
+    }
+    if tag == SOFTMAX {
+        if x == 0 {
+            opWidth = opRows
+            opRows = 1
+        }
+        return true
+    }
+    return x == 0
+}
+
+// $a through $d are array names. $m, $k, $n and $v are dimensions.
+fn kernelTemplate(length: int) {
+    var i = 0
+    while i < length {
+        let c = patternText[i]
+        i += 1
+        if c != 36 {
+            put(c)
+            continue
+        }
+        let op = patternText[i]
+        i += 1
+        if op >= 97 && op <= 100 {
+            printName(symbol[operand[op - 97]].key)
+        }
+        else if op == 109 {
+            decimal(opRows)
+        }
+        else if op == 107 {
+            decimal(opWidth)
+        }
+        else if op == 110 {
+            decimal(opOther)
+        }
+        else if op == 118 {
+            decimal(opChannels)
+        }
+        else {
+            fail(UNSUPPORTED)
+            return
+        }
+    }
+}
+
+fn tensorHelper(t: int, tag: int, index: int) {
+    append(writeText(output, used, "fn __vop"))
+    decimal(index)
+    append(writeText(output, used, "()"))
+    if tag == MATMUL {
+        kernelTemplate(writeText(patternText, 0, "{for __vi in 0..$m {for __vj in 0..$v {\n"))
+        kernelTemplate(writeText(patternText, 0, "var __vsum=0.0 for __vk in 0..$k {__vsum+=$a[__vi,__vk]*$b[__vk,__vj]}\n"))
+        kernelTemplate(writeText(patternText, 0, "$c[__vi,__vj]=__vsum}}}\n"))
+    } else if tag == AFFINE {
+        kernelTemplate(writeText(patternText, 0, "{for __vi in 0..$m {for __vj in 0..$n {\n"))
+        kernelTemplate(writeText(patternText, 0, "$d[__vi,__vj]=dot($a,__vi*$k,$b,__vj*$k,$k)+$c[__vj]}}}\n"))
+    } else if tag == ARGMAX {
+        kernelTemplate(writeText(patternText, 0, "->int {var __vmax=0 for __vi in 1..$m {if $a[__vi]>$a[__vmax]{__vmax=__vi}} return __vmax}\n"))
+    } else if tag == NORMALIZE {
+        kernelTemplate(writeText(patternText, 0, "{var __vsum=0.0f64 for __vi in 0..$m {__vsum+=sqr(double($a[__vi]))}\n"))
+        kernelTemplate(writeText(patternText, 0, "let __vlen=sqrt(__vsum) if __vlen>0.0 {for __vi in 0..$m {$a[__vi]=real(double($a[__vi])/__vlen)}}}\n"))
+    } else if tag == COSINE {
+        kernelTemplate(writeText(patternText, 0, "->real {var __vaa=0.0f64 var __vbb=0.0f64 var __vab=0.0f64\n"))
+        kernelTemplate(writeText(patternText, 0, "for __vi in 0..$m {let __vx=double($a[__vi]) let __vy=double($b[__vi])\n"))
+        kernelTemplate(writeText(patternText, 0, "__vaa+=sqr(__vx) __vbb+=sqr(__vy) __vab+=__vx*__vy}\n"))
+        kernelTemplate(writeText(patternText, 0, "let __vd=sqrt(__vaa)*sqrt(__vbb) return __vd>0.0?real(clamp(__vab/__vd,-1.0,1.0)):0.0}\n"))
+    } else if tag == SOFTMAX {
+        if symbol[operand[0]].width == 0 {
+            kernelTemplate(writeText(patternText, 0, "{var __vmax=$a[0] for __vj in 1..$k {__vmax=max(__vmax,$a[__vj])}\n"))
+            kernelTemplate(writeText(patternText, 0, "var __vsum=0.0 for __vj in 0..$k {let __vp=exp($a[__vj]-__vmax) $a[__vj]=__vp __vsum+=__vp}\n"))
+            kernelTemplate(writeText(patternText, 0, "for __vj in 0..$k {$a[__vj]/=__vsum}}\n"))
+        } else {
+            kernelTemplate(writeText(patternText, 0, "{for __vi in 0..$m {var __vmax=$a[__vi,0] for __vj in 1..$k {__vmax=max(__vmax,$a[__vi,__vj])}\n"))
+            kernelTemplate(writeText(patternText, 0, "var __vsum=0.0 for __vj in 0..$k {let __vp=exp($a[__vi,__vj]-__vmax) $a[__vi,__vj]=__vp __vsum+=__vp}\n"))
+            kernelTemplate(writeText(patternText, 0, "for __vj in 0..$k {$a[__vi,__vj]/=__vsum}}}\n"))
+        }
+    } else {
+        // Online softmax keeps only one output row and rescales it
+        // whenever a later key produces a larger score.
+        kernelTemplate(writeText(patternText, 0, "{let __vscale=1.0/sqrt(real($k)) for __vi in 0..$m {\n"))
+        kernelTemplate(writeText(patternText, 0, "var __vmax=-3.4028234e38 var __vsum=0.0 for __vk in 0..$v {$d[__vi,__vk]=0.0}\n"))
+        if tag == CAUSAL {
+            kernelTemplate(writeText(patternText, 0, "for __vj in 0..__vi+1 {\n"))
+        }
+        else {
+            kernelTemplate(writeText(patternText, 0, "for __vj in 0..$n {\n"))
+        }
+        kernelTemplate(writeText(patternText, 0, "let __vs=dot($a,__vi*$k,$b,__vj*$k,$k)*__vscale let __vm=max(__vmax,__vs)\n"))
+        kernelTemplate(writeText(patternText, 0, "let __vold=exp(__vmax-__vm) let __vnew=exp(__vs-__vm) __vsum=__vold*__vsum+__vnew\n"))
+        kernelTemplate(writeText(patternText, 0, "for __vk in 0..$v {$d[__vi,__vk]=$d[__vi,__vk]*__vold+$c[__vj,__vk]*__vnew}\n"))
+        kernelTemplate(writeText(patternText, 0, "__vmax=__vm} for __vk in 0..$v {$d[__vi,__vk]/=__vsum}}}\n"))
+    }
+    expandAt(0, t)
+}
+
+fn tensorOperand(spot: int) -> int {
+    let s = arrayArgument()
+    if symbol[s].kind != TENSOR && symbol[s].width != 0 {
+        return failAt(TYPE, spot)
+    }
+    return s
+}
+
+fn specialize(t: int, tag: int, pipe: int) {
+    let count = kernelArity(tag)
+    for i in 0..4 {
+        operand[i] = 0
+    }
+    var start = t
+    var first = 0
+    var groups = 0
+    if pipe != 0 {
+        start = pipeOperand(pipe)
+        if failure != 0 {
+            return
+        }
+        cursor = start
+        operand[0] = tensorOperand(t)
+        if cursor != pipe || failure != 0 {
+            failAt(TYPE, start)
+            return
+        }
+        first = 1
+        groups = t - pipe - 1
+    }
+    cursor = t + 1
+    while groups > 0 && eat(41) {
+        groups -= 1
+    }
+    if eat(40) {
+        for i in first..count {
+            if i != first {
+                need(44)
+            }
+            operand[i] = tensorOperand(t)
+            if failure != 0 {
+                return
+            }
+        }
+        if first != count {
+            eat(44)
+        }
+        need(41)
+    }
+    else if first != count {
+        failAt(ARITY, t)
+        return
+    }
+    closeGroups(groups)
+    if pipe != 0 && rank(peek()) > 1 {
+        failAt(SYNTAX, pipe)
+        return
+    }
+    if failure != 0 {
+        return
+    }
+    if !operatorShape(t, tag) {
+        failAt(TYPE, t)
+        return
+    }
+    var index = 0
+    while index < kernels {
+        if operation[index].tag == tag && operation[index].a == operand[0] &&
+            operation[index].b == operand[1] && operation[index].c == operand[2] &&
+            operation[index].d == operand[3] {
+            break
+        }
+        index += 1
+    }
+    if index == kernels {
+        if kernels >= FUNCTION_LIMIT {
+            failAt(LIMIT, t)
+            return
+        }
+        operation[index].key = t
+        operation[index].tag = tag
+        operation[index].a = operand[0]
+        operation[index].b = operand[1]
+        operation[index].c = operand[2]
+        operation[index].d = operand[3]
+        operation[index].id = functions
+        tensorHelper(t, tag, index)
+        kernels += 1
+    }
+    tok[start].kind = OP_CALL
+    tok[start].hash = index
+    tok[start + 1].hash = cursor
+}
+
+fn tensorKernels() {
+    if tensorCount == 0 {
+        return
+    }
+    let end = total
+    for t in 1..end {
+        if tok[t].kind != WORD || tok[t - 1].kind == 46 || !calledIntrinsic(t) {
+            continue
+        }
+        let tag = tensorOp(t)
+        if tag != 0 && (testBuild || trialToken(t) == checkingTrial) {
+            let pipe = precedingPipe(t)
+            if pipe == 0 && tok[t + 1].kind != 40 {
+                continue
+            }
+            specialize(t, tag, pipe)
+            if failure != 0 {
+                return
+            }
+        }
+    }
+}
+
+fn describeKernel(index: int) {
+    let key = operation[index].key
+    put(34)
+    printName(key)
+    put(40)
+    printName(symbol[operation[index].a].key)
+    if operation[index].b != 0 {
+        put(44)
+        printName(symbol[operation[index].b].key)
+    }
+    if operation[index].c != 0 {
+        put(44)
+        printName(symbol[operation[index].c].key)
+    }
+    if operation[index].d != 0 {
+        put(44)
+        printName(symbol[operation[index].d].key)
+    }
+    put(41)
+    put(34)
+}

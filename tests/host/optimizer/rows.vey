@@ -1,0 +1,157 @@
+buffer band: int[160]
+buffer bias: int[40]
+state observed = 0
+
+pub fn revise(seed: int) -> int {
+    let dst = (seed >>> 5) & 3
+    let src = (seed >>> 7) & 3
+    let pivot = seed & 31
+    var pos = 0
+    for i in 0..32 {
+        pos = dst * 32 + i
+        band[pos] = min(band[pos], band[dst * 32 + pivot] + band[src * 32 + i])
+    }
+    observed = pos
+    return band[pos]
+}
+
+pub fn negativeBase(seed: int) -> int {
+    let dst = ((seed >>> 5) & 3) - 1
+    let src = ((seed >>> 7) & 3) - 1
+    let pivot = 32 + (seed & 31)
+    var pos = 0
+    for i in 32..64 {
+        pos = dst * 32 + i
+        band[pos] = max(band[pos], band[src * 32 + i] - band[dst * 32 + pivot])
+    }
+    observed = pos
+    return band[pos]
+}
+
+pub fn shiftedRows(seed: int) -> int {
+    let dst = (seed >>> 5) & 3
+    let src = (seed >>> 7) & 3
+    let pivot = seed & 31
+    var pos = 0
+    for i in 0..32 {
+        pos = dst * 32 + i
+        band[pos] = min(band[pos], band[dst * 32 + pivot] + band[src * 31 + i])
+    }
+    return band[pos]
+}
+
+pub fn unknownPivot(seed: int) -> int {
+    let dst = (seed >>> 5) & 3
+    let src = (seed >>> 7) & 3
+    var pos = 0
+    for i in 0..32 {
+        pos = dst * 32 + i
+        band[pos] = min(band[pos], band[dst * 32 + seed] + band[src * 32 + i])
+    }
+    return band[pos]
+}
+
+pub fn signs(seed: int) -> int {
+    var length = 5
+    var high = 7
+    for i in 0..160 {
+        if (band[i] & -2147483648) == 0 {
+            length += 1
+            high = max(length, high)
+        } else {
+            length = 0
+        }
+    }
+    observed = length
+    return high + seed
+}
+
+pub fn overflowRisk(seed: int) -> int {
+    var length = 2147483640
+    var high = 2147483647
+    for i in 0..160 {
+        if (band[i] & 8) == 0 {
+            length += 1
+            high = max(high, length)
+        } else {
+            length = 0
+        }
+    }
+    observed = length
+    return high + seed
+}
+
+pub fn indexFill(seed: int) -> int {
+    for k in 3..159 {
+        band[k] = k
+    }
+    return seed
+}
+
+pub fn badKeys(seed: int) -> int {
+    for i in 0..128 {
+        band[i] = i & 31
+    }
+    band[seed & 127] = 40
+    var p = 0
+    var q = 0
+    for j in 0..64 {
+        p = band[2 * j]
+        q = band[2 * j + 1]
+        band[j] = bias[p] > bias[q] ? p : q
+    }
+    return p + q
+}
+
+pub fn selectKeys(seed: int) -> int {
+    for i in 0..128 {
+        band[i] = (i + seed) & 31
+    }
+    var p = 0
+    var q = 0
+    for j in 0..64 {
+        p = band[2 * j]
+        q = band[2 * j + 1]
+        if (bias[p] * 3 + band[p]) >= (bias[q] * 3 + band[q]) {
+            band[j] = p
+        } else {
+            band[j] = q
+        }
+    }
+    return p + q
+}
+
+pub fn nextRow(seed: int) -> int {
+    var i = 1
+    while i < 158 {
+        band[i] = (band[i + 1] ^ seed) + band[i]
+        i += 1
+    }
+    return i
+}
+
+pub fn previousRow(seed: int) -> int {
+    var i = 1
+    while i < 158 {
+        band[i] = (band[i - 1] ^ seed) + band[i]
+        i += 1
+    }
+    return i
+}
+
+pub fn lastFails(seed: int) -> int {
+    var i = 0
+    while i < 160 {
+        band[i] = band[i + 1] + seed
+        i += 1
+    }
+    return i
+}
+
+pub fn twoColumns(seed: int) -> int {
+    for i in 1..40 {
+        band[i] = band[i - 1] + seed
+        bias[i] = bias[i - 1] - band[i] + band[i - 1]
+    }
+    return bias[39]
+}

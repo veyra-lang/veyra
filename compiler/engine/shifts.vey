@@ -1,0 +1,358 @@
+// A shift reads the source cell under the comparison, then writes that
+// exact integer to the current cursor and moves to the source. When both
+// endpoints are proved in bounds, one load suffices for each comparison.
+const OPT_SHIFT = 1 << 27
+state shiftPredicate = 0
+state shiftValue = 0
+state shiftReversed = false
+state shiftEntry = false
+state shiftWhole = false
+state shiftReady = -1
+state shiftMark = 0
+state shiftFlow = 0
+state shiftParent = 0
+state shiftColumn = 0
+state shiftSource = 0
+state shiftSaved = 0
+state shiftCopy = 0
+state shiftNext = -1
+state shiftWhile = -1
+
+fn following(token: int) -> int {
+    var i = token
+    while i < total && tok[i].kind == 59 {
+        i += 1
+    }
+    return i
+}
+
+fn shiftRead(q: int) -> bool {
+    if !sweepCell(q) || tree[q].y != sweepColumn {
+        return false
+    }
+    let pos = tree[q].x
+    return tree[pos].tag == 45 && bitRead(tree[pos].x, sweepKey) &&
+        downBound(tree[pos].y)
+}
+
+// For a dynamic step the stronger proof requires the complete body of
+// the enclosing range, from the first save to the final write. No caller
+// or other statement may alter the step or the saved cell between trips.
+fn shiftInput(first: int, left: int, op: int, rhs: int) {
+    if !sweepLocal(left) || op != 61 {
+        return
+    }
+    let id = symbol[tree[left].x].home
+    if first == shiftNext && sweepLocal(rhs) && symbol[tree[rhs].x].home == shiftSource &&
+        id != shiftSaved && id != shiftSource {
+        shiftCopy = id
+        shiftWhile = following(cursor)
+        return
+    }
+    shiftBinding(first, id, rhs)
+}
+
+fn shiftBinding(first: int, id: int, rhs: int) {
+    let depth = loopDepth - 1
+    if first != optLoop[depth].head || !sweepCell(rhs) || !sweepLocal(tree[rhs].x) {
+        return
+    }
+    let input = symbol[tree[tree[rhs].x].x].home
+    if input != optLoop[depth].slot || id == input {
+        return
+    }
+    shiftSource = input
+    shiftColumn = tree[rhs].y
+    shiftSaved = id
+    shiftNext = following(cursor)
+    shiftWhile = -1
+}
+
+fn beginShift(a: int, b: int, token: int) {
+    if (tree[a].tag != GE && tree[a].tag != 62) || !compare(tree[b].tag) ||
+        tree[a].folded || tree[b].folded {
+        return
+    }
+    let at = tree[a].x
+    let amount = tree[a].y
+    shiftReversed = sweepCell(tree[b].y)
+    let cell = shiftReversed ? tree[b].y : tree[b].x
+    let other = shiftReversed ? tree[b].x : tree[b].y
+    if !sweepLocal(at) || !symbol[tree[at].x].mutable || !sweepCell(cell) ||
+        !sweepLocal(other) || tree[at].x == tree[other].x ||
+        !canProveIndex(at, column[tree[cell].y].count) {
+        return
+    }
+    sweepLow = proofLow
+    sweepHigh = proofHigh
+    sweepKey = tree[at].x
+    sweepSlot = symbol[sweepKey].home
+    sweepColumn = tree[cell].y
+    shiftValue = symbol[tree[other].x].home
+    shiftPredicate = tree[b].tag
+    downLimit = -1
+    if tree[amount].folded {
+        if tree[amount].ty != INT || tree[amount].value == 2147483647 {
+            return
+        }
+        downLower = int(tree[amount].value) + int(tree[a].tag == 62)
+        if downLower <= 0 {
+            return
+        }
+    } else {
+        if tree[a].tag != GE || !sweepLocal(amount) || tree[amount].x == sweepKey {
+            return
+        }
+        downLimit = symbol[tree[amount].x].home
+    }
+    if !shiftRead(cell) {
+        return
+    }
+    shiftEntry = loopDepth > 0 && shiftWhile == token && shiftCopy == sweepSlot &&
+        sweepHigh < column[shiftColumn].count && shiftSaved != downLimit &&
+        shiftSource == optLoop[loopDepth - 1].slot &&
+        ((downLimit < 0 && sweepLow >= downLower) ||
+            (downLimit >= 0 && optLoop[loopDepth - 1].input == downLimit &&
+                optLoop[loopDepth - 1].low > 0))
+    if !shiftEntry && (nativeCode || downLimit >= 0) {
+        return
+    }
+    sweepMode = OPT_SHIFT
+    sweepDepth = loopDepth + 1
+}
+
+fn shiftAssignment(left: int, op: int, rhs: int) {
+    if sweepSteps == 1 {
+        if !sweepCell(left) || !bitRead(tree[left].x, sweepKey) {
+            sweepDepth = 0
+            return
+        }
+        let direct = op == 61 && tree[left].y == sweepColumn && shiftRead(rhs)
+        shiftWhole = !direct || (shiftEntry &&
+                (shiftColumn != sweepColumn || shiftValue != shiftSaved))
+        if shiftWhole && (!shiftEntry || tree[left].y != shiftColumn ||
+                nativeCode || optimizeLevel < 2) {
+            sweepDepth = 0
+        }
+        return
+    }
+    if !bitRead(left, sweepKey) {
+        sweepDepth = 0
+        return
+    }
+    if op == UPDATE + 45 && downBound(rhs) {
+        return
+    }
+    if op != 61 || tree[rhs].tag != 45 || !bitRead(tree[rhs].x, sweepKey) ||
+        !downBound(tree[rhs].y) {
+        sweepDepth = 0
+    }
+}
+
+fn shiftTest(index: int, item: int) -> int {
+    writeLocal(index, binary(45, INT, readLocal(sweepSlot), downFloor()))
+    writeLocal(item, loadCell(sweepColumn, downAddress(sweepColumn, index, false)))
+    let left = readLocal(shiftReversed ? shiftValue : item)
+    let right = readLocal(shiftReversed ? item : shiftValue)
+    return binary(shiftPredicate, INT, left, right)
+}
+
+fn shiftMove(index: int, item: int) {
+    let dst = downAddress(sweepColumn, sweepSlot, false)
+    storeCell(sweepColumn, dst, readLocal(item))
+    writeLocal(sweepSlot, readLocal(index))
+}
+
+fn shiftPointerTest(index: int, item: int) {
+    localGet(index)
+    wasmAccess(sweepColumn, false)
+    localSet(item)
+    localGet(shiftReversed ? shiftValue : item)
+    localGet(shiftReversed ? item : shiftValue)
+    wasmBinary(shiftPredicate, INT)
+}
+
+// Keep a byte address in the inner loop. If the step is fixed,
+// the load and store share one base and use different Wasm offsets.
+// The signed subtraction below fits because both operands are in
+// 0..=INT_MAX, including the last decrement that leaves the range.
+fn shiftFixed() {
+    let index = allocate(INT)
+    let item = allocate(INT)
+    let stride = downLower * 4
+    localGet(sweepSlot)
+    intLiteral(2)
+    put(0x74)
+    localSet(index)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    localGet(index)
+    intLiteral(stride)
+    put(0x6b)
+    put(0x22)
+    unsigned(index)
+    intLiteral(0)
+    put(0x48)
+    leaveIf(0)
+    shiftPointerTest(index, item)
+    put(0x45)
+    leaveIf(0)
+    localGet(index)
+    localGet(item)
+    put(0x36)
+    put(2)
+    unsigned(column[sweepColumn].offset + stride)
+    put(0x0c)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    localGet(index)
+    intLiteral(stride)
+    put(0x6a)
+    intLiteral(2)
+    put(0x76)
+    localSet(sweepSlot)
+}
+
+// The enclosing range starts at the step and this is its full body.
+// A failed first comparison leaves both the cursor and the saved cell
+// unchanged. In that case the final write would restore identical bits.
+fn shiftPointers() {
+    let index = allocate(INT)
+    let item = allocate(INT)
+    let bytes = allocate(INT)
+    let position = allocate(INT)
+    localGet(sweepSlot)
+    intLiteral(2)
+    put(0x74)
+    put(0x22)
+    unsigned(position)
+    downFloor()
+    intLiteral(2)
+    put(0x74)
+    put(0x22)
+    unsigned(bytes)
+    put(0x6b)
+    localSet(index)
+    put(2)
+    put(0x40)
+    shiftPointerTest(index, item)
+    put(0x45)
+    put(0x0d)
+    put(0)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    localGet(position)
+    localGet(item)
+    wasmAccess(sweepColumn, true)
+    localGet(index)
+    put(0x22)
+    unsigned(position)
+    localGet(bytes)
+    put(0x6b)
+    put(0x22)
+    unsigned(index)
+    intLiteral(0)
+    put(0x48)
+    leaveIf(0)
+    shiftPointerTest(index, item)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    localGet(position)
+    localGet(shiftValue)
+    wasmAccess(sweepColumn, true)
+    localGet(position)
+    intLiteral(2)
+    put(0x76)
+    localSet(sweepSlot)
+    put(0x0b)
+}
+
+fn emitShift(guarded: bool) -> bool {
+    if sweepHigh > 536870911 || (!guarded && (downLimit >= 0 || downLower > sweepHigh)) ||
+        (downLimit < 0 && downLower > 536870911) {
+        return false
+    }
+    used = shiftMark
+    if nativeCode {
+        let index = allocate(INT)
+        let item = allocate(INT)
+        beginIf(shiftTest(index, item), VOID)
+        shiftMove(index, item)
+        append(writeText(output, used, "for(;;){"))
+        leaveIf(binary(60, INT, readLocal(sweepSlot), downFloor()))
+        leaveIf(unary(33, BOOL, BOOL, shiftTest(index, item)))
+        shiftMove(index, item)
+        put(125)
+        let dst = downAddress(sweepColumn, sweepSlot, false)
+        storeCell(sweepColumn, dst, readLocal(shiftValue))
+        endIf()
+    } else if guarded {
+        shiftPointers()
+    } else {
+        shiftFixed()
+    }
+    proofSpan(0, sweepHigh)
+    cacheRange(sweepSlot)
+    recordOptimization(OPT_SHIFT | OPT_BOUNDS)
+    return true
+}
+
+fn finishShift() {
+    if sweepSteps != 2 {
+        return
+    }
+    shiftMark = optLoop[loopDepth - 1].mark
+    if shiftEntry {
+        shiftReady = following(cursor)
+        shiftParent = loopDepth - 1
+        shiftFlow = optFlow
+    }
+    if downLimit < 0 && !nativeCode && !shiftWhole {
+        emitShift(false)
+    }
+}
+
+// Even when the loop computes a new cell value, the pretested first
+// predicate is pure. A zero-trip writeback of a saved integer has no
+// effect. Preserve the full checked loop and all its effects on success.
+fn guardWriteback() -> bool {
+    let count = used - shiftMark
+    if count <= 0 || count > 2048 {
+        return false
+    }
+    for i in 0..count {
+        vTail[i] = output[shiftMark + i]
+    }
+    used = shiftMark
+    let index = allocate(INT)
+    let item = allocate(INT)
+    beginIf(shiftTest(index, item), VOID)
+    for i in 0..count {
+        put(vTail[i])
+    }
+    let dst = downAddress(shiftColumn, sweepSlot, false)
+    storeCell(shiftColumn, dst, readLocal(shiftSaved))
+    endIf()
+    recordOptimization(OPT_SHIFT | OPT_BOUNDS)
+    return true
+}
+
+fn completeShift(first: int, left: int, op: int, rhs: int) -> bool {
+    if first != shiftReady || optFlow != shiftFlow || loopDepth != shiftParent ||
+        op != 61 || !sweepCell(left) || tree[left].y != shiftColumn ||
+        !bitRead(tree[left].x, sweepKey) || !sweepLocal(rhs) ||
+        symbol[tree[rhs].x].home != shiftSaved || following(cursor) >= total ||
+        tok[following(cursor)].kind != 125 ||
+        locals > LOCAL_LIMIT - 64 || used > outputRoom - 4096 {
+        return false
+    }
+    shiftReady = -1
+    return shiftWhole ? guardWriteback() : emitShift(true)
+}

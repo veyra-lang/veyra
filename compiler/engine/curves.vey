@@ -1,0 +1,401 @@
+// A curve is a pure function of time. Emit a balanced search over its
+// constant key times. Both the value and derivative use the same tree.
+const CURVE = 287
+const ONCE = 0
+const LOOPING = 1
+const PINGPONG = 2
+const HOLD = 1
+const SMOOTH3 = 2
+const SMOOTH5 = 3
+const EASE_IN = 4
+const EASE_OUT = 5
+
+field motion[2048] {
+    key: int,
+    mode: int,
+    first: int,
+    count: int,
+    duration: real,
+    period: real,
+    routine: int
+}
+field keyframe[4096] { time: real, value: real, ease: int, token: int }
+
+state curves = 0
+state keys = 0
+
+fn curveTag(t: int) -> bool {
+    if t + 2 > total || tok[t].kind != WORD || tok[t + 1].kind != WORD {
+        return false
+    }
+    let i = tok[t].start
+    return tok[t].end - i == 5 && textAt(source, i, "curve")
+}
+
+fn curveMode(t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 4 && textAt(source, i, "once") {
+        return ONCE
+    }
+    if n == 4 && textAt(source, i, "loop") {
+        return LOOPING
+    }
+    if n == 8 && textAt(source, i, "pingpong") {
+        return PINGPONG
+    }
+    return failAt(TYPE, t)
+}
+
+fn curveEase(t: int) -> int {
+    if t == 0 {
+        return LINEAR
+    }
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 4 && textAt(source, i, "hold") {
+        return HOLD
+    }
+    if n == 6 {
+        if textAt(source, i, "linear") {
+            return LINEAR
+        }
+        if textAt(source, i, "smooth") {
+            return SMOOTH3
+        }
+        if textAt(source, i, "easeIn") {
+            return EASE_IN
+        }
+    }
+    if n == 8 && textAt(source, i, "smoother") {
+        return SMOOTH5
+    }
+    if n == 7 && textAt(source, i, "easeOut") {
+        return EASE_OUT
+    }
+    return failAt(TYPE, t)
+}
+
+fn curveConstant() -> real {
+    let spot = cursor
+    let q = constantValue(REAL)
+    let value = real(tree[q].value)
+    if value - value != 0.0 {
+        failAt(NUMBER, spot)
+    }
+    return value
+}
+
+fn curveDeclaration() {
+    cursor += 1
+    let key = name()
+    if curves >= 2048 {
+        failAt(LIMIT, key)
+        return
+    }
+    bind(key, CURVE, VOID, curves, false)
+    let mode = peek() == 123 ? ONCE : curveMode(name())
+    need(123)
+    let first = keys
+    while failure == 0 && peek() != 125 {
+        if keys == 4096 || keys - first == 256 {
+            explainAt(LIMIT, cursor, keys - first == 256 ? CURVE_KEYS : MODULE_KEYS)
+            return
+        }
+        let at = cursor
+        let time = curveConstant()
+        need(58)
+        let value = curveConstant()
+        let tag = peek() == WORD ? name() : 0
+        let ease = curveEase(tag)
+        if failure != 0 {
+            return
+        }
+        if keys == first {
+            if time != 0.0 || tag != 0 {
+                explainAt(TYPE, at, CURVE_START)
+                return
+            }
+        } else {
+            let dt = time - keyframe[keys - 1].time
+            if dt <= 0.0 {
+                explainAt(TYPE, at, CURVE_ORDER)
+                return
+            }
+            if ease != HOLD {
+                let peak = ease == LINEAR ? 1.0 : ease == SMOOTH3 ?
+                    1.5 : ease == SMOOTH5 ? 1.875 : 2.0
+                let speed = ((value - keyframe[keys - 1].value) / dt) * peak
+                if speed - speed != 0.0 {
+                    failAt(NUMBER, at)
+                    return
+                }
+            }
+        }
+        keyframe[keys].time = time
+        keyframe[keys].value = value
+        keyframe[keys].ease = ease
+        keyframe[keys].token = tag
+        keys += 1
+        if !eat(44) {
+            break
+        }
+    }
+    need(125)
+    if keys - first < 2 {
+        explainAt(ARITY, key, CURVE_COUNT)
+        return
+    }
+    let duration = keyframe[keys - 1].time
+    let period = mode == PINGPONG ? duration * 2.0 : duration
+    if period - period != 0.0 {
+        failAt(NUMBER, key)
+        return
+    }
+    motion[curves].key = key
+    motion[curves].mode = mode
+    motion[curves].first = first
+    motion[curves].count = keys - first
+    motion[curves].duration = duration
+    motion[curves].period = period
+    curves += 1
+}
+
+fn curveSignatures() {
+    for i in 0..curves {
+        let key = motion[i].key
+        motion[i].routine = functions
+        append(writeText(output, used, "pub fn "))
+        qualify(key)
+        append(writeText(output, used, "at(seconds:real)->real{return 0.0}\npub fn "))
+        qualify(key)
+        append(writeText(output, used, "velocity(seconds:real)->real{return 0.0}\n"))
+        expandAt(0, key)
+        if failure != 0 {
+            return
+        }
+        routine[functions - 2].motion = 2 * i + 1
+        routine[functions - 1].motion = 2 * i + 2
+    }
+}
+
+fn curveReference(t: int, s: int, input: int = 0) -> int {
+    need(46)
+    let method = name()
+    if failure != 0 {
+        return 0
+    }
+    let i = tok[method].start
+    let n = tok[method].end - i
+    let id = symbol[s].home
+    if input != 0 && peek() != 40 {
+        return failAt(ARITY, method)
+    }
+    if n == 4 && textAt(source, i, "keys") {
+        return literal(t, INT, double(motion[id].count))
+    }
+    if n == 8 && textAt(source, i, "duration") {
+        return literal(t, REAL, double(motion[id].duration))
+    }
+    if n == 6 && textAt(source, i, "period") {
+        return literal(t, REAL, double(motion[id].period))
+    }
+    let speed = n == 8 && textAt(source, i, "velocity")
+    if !speed && !(n == 2 && textAt(source, i, "at")) {
+        return failAt(UNKNOWN, method)
+    }
+    need(40)
+    return call(routine[motion[id].routine + int(speed)].key, input, true, method)
+}
+
+fn fValue(v: real) -> int = emitLiteral(REAL, double(v))
+
+fn fMul(a: int, b: int) -> int = binary(42, REAL, a, b)
+
+fn fSub(a: int, b: int) -> int = binary(45, REAL, a, b)
+
+fn fAdd(a: int, b: int) -> int = binary(43, REAL, a, b)
+
+fn fReturn(value: int) {
+    if nativeCode {
+        append(writeText(output, used, "return "))
+        reg(value)
+        put(59)
+    } else {
+        put(0x0f)
+    }
+}
+
+fn fEase(kind: int, u: int, speed: bool) -> int {
+    if kind == LINEAR {
+        return speed ? fValue(1.0) : readLocal(u)
+    }
+    if speed {
+        if kind == EASE_IN {
+            return fMul(fValue(2.0), readLocal(u))
+        }
+        if kind == EASE_OUT {
+            return fMul(fValue(2.0), fSub(fValue(1.0), readLocal(u)))
+        }
+        var product = fMul(fValue(kind == SMOOTH3 ? 6.0 : 30.0), readLocal(u))
+        if kind == SMOOTH5 {
+            product = fMul(product, readLocal(u))
+        }
+        product = fMul(product, fSub(fValue(1.0), readLocal(u)))
+        if kind == SMOOTH5 {
+            product = fMul(product, fSub(fValue(1.0), readLocal(u)))
+        }
+        return product
+    }
+    if kind == EASE_OUT {
+        return fMul(readLocal(u), fSub(fValue(2.0), readLocal(u)))
+    }
+    let square = fMul(readLocal(u), readLocal(u))
+    if kind == EASE_IN {
+        return square
+    }
+    if kind == SMOOTH3 {
+        return fMul(square, fSub(fValue(3.0), fMul(fValue(2.0), readLocal(u))))
+    }
+    let cube = fMul(square, readLocal(u))
+    let polynomial = fAdd(fMul(readLocal(u),
+            fSub(fMul(readLocal(u), fValue(6.0)), fValue(15.0))), fValue(10.0))
+    return fMul(cube, polynomial)
+}
+
+fn curveTree(lo: int, hi: int, pos: int, sign: int, speed: bool) {
+    if failure != 0 {
+        return
+    }
+    if hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        beginIf(binary(60, REAL, readLocal(pos), fValue(keyframe[mid].time)), VOID)
+        curveTree(lo, mid, pos, sign, speed)
+        otherwise()
+        curveTree(mid, hi, pos, sign, speed)
+        endIf()
+        return
+    }
+    let kind = keyframe[hi].ease
+    let value = keyframe[lo].value
+    if kind == HOLD || value == keyframe[hi].value {
+        fReturn(fValue(speed ? 0.0 : value))
+        return
+    }
+    let dt = keyframe[hi].time - keyframe[lo].time
+    let delta = keyframe[hi].value - value
+    let u = allocate(REAL)
+    if !speed || kind != LINEAR {
+        let elapsed = fSub(readLocal(pos), fValue(keyframe[lo].time))
+        writeLocal(u, binary(47, REAL, elapsed, fValue(dt)))
+    }
+    if speed {
+        var slope = 0
+        if sign != 0 {
+            slope = fMul(readLocal(sign), fValue(delta / dt))
+        }
+        else {
+            slope = fValue(delta / dt)
+        }
+        fReturn(fMul(slope, fEase(kind, u, true)))
+    } else {
+        let base = fValue(value)
+        let change = fMul(fValue(delta), fEase(kind, u, false))
+        fReturn(fAdd(base, change))
+    }
+}
+
+fn emitCurve(code: int) {
+    let id = (code - 1) / 2
+    let speed = (code & 1) == 0
+    let mode = motion[id].mode
+    let first = motion[id].first
+    let last = first + motion[id].count - 1
+    let duration = motion[id].duration
+    let period = double(motion[id].period)
+    let end = speed ? 0.0 : keyframe[last].value
+    var pos = 0
+    var sign = 0
+    if mode == ONCE {
+        beginIf(binary(60, REAL, readLocal(0), fValue(0.0)), VOID)
+        fReturn(fValue(speed ? 0.0 : keyframe[first].value))
+        endIf()
+        beginIf(binary(GE, REAL, readLocal(0), fValue(duration)), VOID)
+        fReturn(fValue(end))
+        endIf()
+    } else {
+        let cycles = allocate(DOUBLE)
+        let time = unary(CAST_DOUBLE, REAL, DOUBLE, readLocal(0))
+        writeLocal(cycles, binary(47, DOUBLE, time, emitLiteral(DOUBLE, period)))
+        let phase = binary(45, DOUBLE, readLocal(cycles),
+            unary(FLOOR, DOUBLE, DOUBLE, readLocal(cycles)))
+        let seconds = binary(42, DOUBLE, phase, emitLiteral(DOUBLE, period))
+        pos = allocate(REAL)
+        writeLocal(pos, unary(CAST_REAL, DOUBLE, REAL, seconds))
+        if mode == PINGPONG {
+            beginIf(binary(EQ, REAL, readLocal(pos), fValue(duration)), VOID)
+            fReturn(fValue(end))
+            endIf()
+            if speed {
+                beginIf(binary(EQ, REAL, readLocal(pos), fValue(0.0)), VOID)
+                fReturn(fValue(0.0))
+                endIf()
+                sign = allocate(REAL)
+                writeLocal(sign, fValue(1.0))
+            }
+            beginIf(binary(62, REAL, readLocal(pos), fValue(duration)), VOID)
+            writeLocal(pos, fSub(fValue(real(period)), readLocal(pos)))
+            if speed {
+                writeLocal(sign, fValue(-1.0))
+            }
+            endIf()
+        }
+    }
+    curveTree(first, last, pos, sign, speed)
+}
+
+fn describeCurves() {
+    if curves == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"curves\":["))
+    for i in 0..curves {
+        comma(i)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(motion[i].key)
+        append(writeText(output, used, ",\"mode\":"))
+        let mode = motion[i].mode
+        if mode == ONCE {
+            append(writeText(output, used, "\"once\""))
+        }
+        else if mode == LOOPING {
+            append(writeText(output, used, "\"loop\""))
+        }
+        else {
+            append(writeText(output, used, "\"pingpong\""))
+        }
+        append(writeText(output, used, ",\"duration\":"))
+        jsonDefault(REAL, double(motion[i].duration))
+        append(writeText(output, used, ",\"period\":"))
+        jsonDefault(REAL, double(motion[i].period))
+        append(writeText(output, used, ",\"keys\":["))
+        for j in 0..motion[i].count {
+            let index = motion[i].first + j
+            comma(j)
+            append(writeText(output, used, "{\"time\":"))
+            jsonDefault(REAL, double(keyframe[index].time) + 0.0)
+            append(writeText(output, used, ",\"value\":"))
+            jsonDefault(REAL, double(keyframe[index].value) + 0.0)
+            append(writeText(output, used, ",\"easing\":"))
+            if keyframe[index].token == 0 {
+                append(writeText(output, used, "\"linear\""))
+            }
+            else {
+                jsonName(keyframe[index].token)
+            }
+            put(125)
+        }
+        append(writeText(output, used, "]}"))
+    }
+    put(93)
+}

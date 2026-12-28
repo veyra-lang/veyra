@@ -1,0 +1,416 @@
+// For a descending store, rows at or below the cursor have not yet
+// been written. Read all four lanes before committing a group and keep
+// groups in descending order. Restrict values to pure wrapping operations.
+const OPT_DOWN = 1 << 24
+const DOWN_CURRENT = 941
+const DOWN_PRIOR = 942
+const DOWN_FIXED = 943
+field downTerm[24] { op: int, x: int, y: int, reg: int }
+state sweepDepth = 0
+state sweepMode = 0
+state sweepBegin = 0
+state sweepEnd = 0
+state sweepPending = false
+state sweepSteps = 0
+state sweepKey = 0
+state sweepSlot = 0
+state sweepLow = 0
+state sweepHigh = 0
+state sweepColumn = 0
+state downLimit = -1
+state downLower = 0
+state downUpper = 0
+state downTerms = 0
+state downRoot = 0
+state downRight = 0
+state downLeft = 0
+state downShifted = false
+
+fn sweepLocal(q: int) -> bool =
+    tree[q].tag == READ && tree[q].ty == INT && tree[q].action == 0 &&
+    symbol[tree[q].x].kind == LOCAL
+
+fn sweepCell(q: int) -> bool =
+    tree[q].tag == LOAD && tree[q].ty == INT && tree[q].action == 0 &&
+    tree[q].z == 0 && column[tree[q].y].flex == 0 &&
+    column[tree[q].y].shift == 2
+
+fn beginSweep(q: int, token: int) {
+    sweepDepth = 0
+    if !scalarProofs() || checkingKernel || planning || traceActive ||
+        tree[q].folded {
+        return
+    }
+    sweepSteps = 0
+    sweepPending = false
+    sweepMode = 0
+    if tree[q].tag == LAND {
+        if !nativeCode {
+            beginGuard(tree[q].x, tree[q].y)
+        }
+        if sweepDepth == 0 {
+            beginShift(tree[q].x, tree[q].y, token)
+        }
+        if sweepDepth == 0 {
+            beginColumnScan(tree[q].x, tree[q].y)
+        }
+        return
+    }
+    if tree[q].tag == LE || tree[q].tag == 62 {
+        beginBitWalk(q)
+        return
+    }
+    if tree[q].tag != GE && tree[q].tag != 60 {
+        return
+    }
+    let at = tree[q].x
+    let floor = tree[q].y
+    if !sweepLocal(at) || !symbol[tree[at].x].mutable || !proveRange(at) ||
+        proofLow < 0 {
+        return
+    }
+    sweepLow = proofLow
+    sweepHigh = proofHigh
+    sweepKey = tree[at].x
+    sweepSlot = symbol[sweepKey].home
+    if tree[q].tag == 60 {
+        beginAscending(floor)
+        return
+    }
+    if !proveRange(floor) || proofLow < 0 || proofHigh > 2147483615 ||
+        sweepHigh - proofLow < 31 {
+        return
+    }
+    downLower = proofLow
+    downUpper = proofHigh
+    downLimit = -1
+    if !tree[floor].folded {
+        if !sweepLocal(floor) || tree[floor].x == sweepKey {
+            return
+        }
+        downLimit = symbol[tree[floor].x].home
+    }
+    sweepDepth = loopDepth + 1
+    downTerms = 0
+    downShifted = false
+}
+
+fn sweepStatement(tag: int) {
+    if tag != WORD || sweepPending || sweepDepth != loopDepth || sweepSteps >= (sweepMode == OPT_PAIRED ? 5 : 2) {
+        sweepDepth = 0
+        return
+    }
+    if sweepSteps == 0 {
+        sweepBegin = used
+    }
+    sweepPending = true
+}
+
+fn downNode(op: int, x: int, y: int) -> int {
+    if downTerms == 23 {
+        return 0
+    }
+    downTerms += 1
+    downTerm[downTerms].op = op
+    downTerm[downTerms].x = x
+    downTerm[downTerms].y = y
+    downTerm[downTerms].reg = -1
+    return downTerms
+}
+
+fn downBound(q: int) -> bool {
+    if downLimit < 0 {
+        return tree[q].folded && tree[q].value == double(downLower)
+    }
+    return sweepLocal(q) && symbol[tree[q].x].home == downLimit
+}
+
+fn downExpr(q: int) -> int {
+    if tree[q].ty != INT || downTerms == 23 {
+        return 0
+    }
+    if tree[q].folded {
+        return downNode(NUM, int(tree[q].value), 0)
+    }
+    let x = tree[q].x
+    let y = tree[q].y
+    if sweepLocal(q) && x != sweepKey {
+        return downNode(READ, symbol[x].home, 0)
+    }
+    if sweepCell(q) {
+        let size = column[y].count
+        if bitRead(x, sweepKey) && sweepHigh < size {
+            return downNode(DOWN_CURRENT, y, 0)
+        }
+        if sweepMode == MORE_UP {
+            return nextAddress(x, y)
+        }
+        if tree[x].tag == 45 && bitRead(tree[x].x, sweepKey) &&
+            downBound(tree[x].y) && sweepHigh - downLower < size {
+            downShifted = true
+            return downNode(DOWN_PRIOR, y, 0)
+        }
+        if y != sweepColumn && sweepLocal(x) && tree[x].x != sweepKey &&
+            canProveIndex(x, size) {
+            return downNode(DOWN_FIXED, y, symbol[tree[x].x].home)
+        }
+        return 0
+    }
+    let op = tree[q].tag
+    if !vectorReduction(op) {
+        return 0
+    }
+    let a = downExpr(x)
+    let b = downExpr(y)
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return downNode(op, a, b)
+}
+
+fn sweepAssignment(left: int, op: int, rhs: int) {
+    if !sweepPending || sweepDepth != loopDepth {
+        sweepDepth = 0
+        return
+    }
+    sweepPending = false
+    sweepSteps += 1
+    if sweepMode == OPT_PAIRED {
+        pairedAssignment(left, op, rhs)
+        return
+    }
+    if sweepMode == MORE_BIT_STEP {
+        walkAction(left, op, rhs)
+        return
+    }
+    if sweepMode == MORE_COLUMN_SCAN {
+        columnStep(left, op, rhs)
+        return
+    }
+    if sweepMode == OPT_SHIFT {
+        shiftAssignment(left, op, rhs)
+        return
+    }
+    if sweepSteps == 1 {
+        if !sweepCell(left) || !bitRead(tree[left].x, sweepKey) ||
+            sweepHigh >= column[tree[left].y].count {
+            sweepDepth = 0
+            return
+        }
+        sweepColumn = tree[left].y
+        downRoot = downExpr(rhs)
+        if downRoot != 0 && op != 61 && vectorReduction(op - UPDATE) {
+            let item = downNode(DOWN_CURRENT, sweepColumn, 0)
+            downRoot = downNode(op - UPDATE, item, downRoot)
+        }
+        if downRoot == 0 || (op != 61 && !vectorReduction(op - UPDATE)) {
+            sweepDepth = 0
+        }
+        return
+    }
+    var amount = rhs
+    let action = sweepMode == MORE_UP ? 43 : 45
+    if op == 61 && tree[rhs].tag == action && bitRead(tree[rhs].x, sweepKey) {
+        amount = tree[rhs].y
+    } else if op != UPDATE + action {
+        sweepDepth = 0
+        return
+    }
+    if !bitRead(left, sweepKey) || !tree[amount].folded || tree[amount].value != 1 {
+        sweepDepth = 0
+    }
+}
+
+fn downFloor() -> int =
+    downLimit < 0 ? intValue(downLower) : readLocal(downLimit)
+
+fn downAddress(col: int, slot: int, prior: bool) -> int {
+    var index = readLocal(slot)
+    if prior {
+        index = binary(45, INT, index, downFloor())
+    }
+    if !nativeCode {
+        wasmAddress(col, true)
+    }
+    return index
+}
+
+fn downScalar(nodeId: int) -> int {
+    let op = downTerm[nodeId].op
+    let x = downTerm[nodeId].x
+    let y = downTerm[nodeId].y
+    if op == NUM {
+        return intValue(x)
+    }
+    if op == READ {
+        return readLocal(x)
+    }
+    if op == DOWN_FIXED {
+        return loadCell(x, downAddress(x, y, false))
+    }
+    if op == DOWN_CURRENT || op == DOWN_PRIOR {
+        return loadCell(x, downAddress(x, sweepSlot, op == DOWN_PRIOR))
+    }
+    return binary(op, INT, downScalar(x), downScalar(y))
+}
+
+fn downVector(id: int, offset: int) {
+    let op = downTerm[id].op
+    let x = downTerm[id].x
+    let y = downTerm[id].y
+    if downTerm[id].reg >= 0 {
+        localGet(downTerm[id].reg)
+    } else if op == DOWN_CURRENT || op == DOWN_PRIOR {
+        localGet(op == DOWN_CURRENT ? downRight : downLeft)
+        simdOp(0)
+        put(2)
+        unsigned(column[x].offset + offset + y * 4)
+    } else {
+        downVector(x, offset)
+        downVector(y, offset)
+        simdOp(vectorOpcode(op))
+    }
+}
+
+fn broadcastTerms() {
+    for i in 1..=downTerms {
+        let op = downTerm[i].op
+        if op == NUM || op == DOWN_FIXED || op == READ {
+            downTerm[i].reg = allocate(VECTOR_LOCAL)
+            downScalar(i)
+            simdOp(17)
+            localSet(downTerm[i].reg)
+        }
+    }
+}
+
+fn downBatch(blocks: int, second: bool) {
+    let width = blocks * 4
+    let edge = allocate(INT)
+    downRight = allocate(INT)
+    downLeft = downShifted ? allocate(INT) : -1
+    writeLocal(edge, numberOp(43, downFloor(), width - 1))
+    let check = second || sweepLow - downUpper < width - 1
+    if check {
+        localGet(sweepSlot)
+        localGet(edge)
+        put(0x4e)
+        beginIf(0, VOID)
+    }
+    if !second {
+        broadcastTerms()
+    }
+    put(3)
+    put(0x40)
+    localGet(sweepSlot)
+    intLiteral(width - 1)
+    put(0x6b)
+    intLiteral(2)
+    put(0x74)
+    localSet(downRight)
+    if downShifted {
+        localGet(downRight)
+        downFloor()
+        intLiteral(2)
+        put(0x74)
+        put(0x6b)
+        localSet(downLeft)
+    }
+    for i in 0..blocks {
+        let offset = 16 * (blocks - 1 - i)
+        localGet(downRight)
+        downVector(downRoot, offset)
+        simdOp(11)
+        put(2)
+        unsigned(column[sweepColumn].offset + offset)
+    }
+    localGet(sweepSlot)
+    intLiteral(width)
+    put(0x6b)
+    put(0x22)
+    unsigned(sweepSlot)
+    localGet(edge)
+    put(0x4e)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if check {
+        endIf()
+    }
+    recordOptimization(OPT_DOWN | OPT_STRIPES)
+}
+
+fn downSingle() {
+    let address = downAddress(sweepColumn, sweepSlot, false)
+    storeCell(sweepColumn, address, downScalar(downRoot))
+    writeLocal(sweepSlot, numberOp(45, readLocal(sweepSlot), 1))
+}
+
+fn finishSweep() {
+    let active = sweepDepth == loopDepth
+    sweepDepth = 0
+    if !active || sweepPending || sweepSteps == 0 || failure != 0 ||
+        locals > LOCAL_LIMIT - 128 || used > outputRoom - 8192 {
+        return
+    }
+    if sweepMode == OPT_PAIRED {
+        finishPaired()
+        return
+    }
+    if sweepMode == MORE_BIT_STEP {
+        finishBitWalk()
+        return
+    }
+    if sweepMode == MORE_COLUMN_SCAN {
+        finishColumnScan()
+        return
+    }
+    if sweepMode == OPT_SHIFT {
+        finishShift()
+        return
+    }
+    if sweepMode == MORE_UP {
+        finishAscending()
+        return
+    }
+    let peel = (sweepLow + 1) & 3
+    let align = peel != 0 && sweepLow == sweepHigh && sweepLow - downUpper >= 31 &&
+        downTerms <= 6 && optimizeLevel == 2
+    if sweepSteps != 2 || (nativeCode && !align) {
+        return
+    }
+    used = optLoop[loopDepth - 1].mark
+    // A fixed first cursor can expose a 16-byte aligned run. The guard
+    // above proves that every peeled row exists, even at the upper limit.
+    if align {
+        repeat peel {
+            downSingle()
+        }
+    }
+    if !nativeCode && optimizeLevel == 2 {
+        let blocks = downTerms <= 6 && sweepHigh - downLower >= 127 ? 4 : 2
+        downBatch(blocks, false)
+        if blocks == 4 && sweepLow - downUpper >= 31 && downLower != downUpper {
+            downBatch(1, true)
+        }
+    }
+    if nativeCode {
+        append(writeText(output, used, "for(;;){"))
+    } else {
+        put(2)
+        put(0x40)
+        put(3)
+        put(0x40)
+    }
+    leaveIf(binary(60, INT, readLocal(sweepSlot), downFloor()))
+    downSingle()
+    if nativeCode {
+        put(125)
+    } else {
+        put(0x0c)
+        put(0)
+        put(0x0b)
+        put(0x0b)
+    }
+    recordOptimization(OPT_BOUNDS)
+}

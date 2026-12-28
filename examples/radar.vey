@@ -1,0 +1,58 @@
+// Train a classifier to find a safe landing ring.
+net Pilot[2] { 12 tanh 1 sigmoid }
+
+rng sites = 731
+
+buffer loss: real[720]
+buffer map: real[80 * 80]
+
+field probes[96] { x: real, y: real }
+
+view "Predicted landing zone" = heatmap(map, 80, 80)
+view "Error after each lesson" = plot(loss)
+view "Last 96 training sites" = scatter(probes.x, probes.y)
+view "Weights after training" = bars(Pilot.weights)
+
+fn safe(x: real, y: real) -> bool {
+    let radius = x * x + y * y
+    return radius > 0.1 && radius < 0.65
+}
+
+fn evaluate(x: real, y: real) -> real {
+    Pilot.input[0] = x
+    Pilot.input[1] = y
+    Pilot.predict()
+    return Pilot.output[0]
+}
+
+pub fn main(seed: int = 42) -> int {
+    Pilot.seed(seed)
+    sites.seed(731)
+    for epoch in 0..loss.len {
+        var error = 0.0
+        let rate = 0.06 * (1.0 - 0.96 * real(epoch) / real(loss.len))
+        for i in 0..96 {
+            let x = sites.signed()
+            let y = sites.signed()
+            probes[i].x = x
+            probes[i].y = y
+            Pilot.input[0] = x
+            Pilot.input[1] = y
+            Pilot.target[0] = real(safe(x, y))
+            error += Pilot.train(rate: rate, momentum: 0.75)
+        }
+        loss[epoch] = error / 96.0
+    }
+
+    var correct = 0
+    for row in 0..80 {
+        for col in 0..80 {
+            let x = real(col) / 39.5 - 1.0
+            let y = real(row) / 39.5 - 1.0
+            let chance = evaluate(x, y)
+            map[row * 80 + col] = chance
+            correct += int((chance >= 0.5) == safe(x, y))
+        }
+    }
+    return correct
+}

@@ -1,0 +1,203 @@
+// Track only calls actually emitted to a metered C program. Walk strongly
+// connected components iteratively so a long chain of ordinary functions
+// never consumes the compiler's own call stack.
+const CALL_LIMIT = 65536
+
+field callee[FUNCTION_LIMIT] {
+    attribute: int, name: int, first: int, next: int, caller: int,
+    visit: int, low: int, active: bool, self: bool, cost: int
+}
+
+buffer callTargets: int[98304]
+buffer callPath: int[FUNCTION_LIMIT]
+buffer callGroup: int[FUNCTION_LIMIT]
+
+state callGraph = false
+state callEdges = 0
+state callOrder = 0
+state callDepth = 0
+state callPending = 0
+state callBytes = 0
+state executableBuild = false
+state nativeSites = false
+
+fn beginCalls() {
+    callGraph = true
+    callEdges = 0
+    callOrder = 0
+    callDepth = 0
+    callPending = 0
+    for i in 0..functions {
+        callee[i].caller = -1
+        callee[i].visit = 0
+        callee[i].active = false
+        callee[i].self = false
+    }
+    append(writeText(output, used, "#define VY_F\n#if defined(__clang__) || defined(__GNUC__)\n"))
+    append(writeText(output, used, "#define VY_R __attribute__((noinline))\n#else\n#define VY_R\n#endif\n"))
+}
+
+fn markFunction(id: int) {
+    callBytes = 0
+    callee[id].first = callEdges
+    callee[id].next = callEdges
+    callee[id].attribute = used
+    append(writeText(output, used, "VY_F "))
+}
+
+fn captureCall(target: int) {
+    if callee[target].caller == running {
+        return
+    }
+    if callEdges == callTargets.len {
+        fail(LIMIT)
+        return
+    }
+    if target == running {
+        callee[target].self = true
+    }
+    callee[target].caller = running
+    callTargets[callEdges] = target
+    callEdges += 1
+}
+
+fn startComponent(id: int) {
+    callOrder += 1
+    callee[id].visit = callOrder
+    callee[id].low = callOrder
+    callee[id].active = true
+    callPath[callDepth] = id
+    callDepth += 1
+    callGroup[callPending] = id
+    callPending += 1
+}
+
+// Only a recursive body needs a second entry point. Its wrapper spends
+// the depth allowance before the frame with user locals can be allocated.
+// If both limits are exhausted, the ordinary work budget takes precedence.
+fn recursiveWrapper(id: int) {
+    let cost = callee[id].cost
+    output[callee[id].attribute + 3] = 82
+    output[callee[id].name] = 98
+    cSignature(id, false)
+    append(writeText(output, used, "{\nif(vy_depth>"))
+    decimal(CALL_LIMIT - cost)
+    append(writeText(output, used, "){"))
+    debit()
+    if libraryBuild || executableBuild {
+        libraryTrap(9, routine[id].key)
+    }
+    else {
+        append(writeText(output, used, "stop(9);"))
+    }
+    append(writeText(output, used, "}vy_depth+="))
+    decimal(cost)
+    put(59)
+    if routine[id].result != VOID {
+        cType(routine[id].result)
+        append(writeText(output, used, " result="))
+    }
+    put(98)
+    decimal(id)
+    put(40)
+    if libraryBuild {
+        append(writeText(output, used, "ctx"))
+    }
+    for j in 0..routine[id].arity {
+        if libraryBuild || j != 0 {
+            put(44)
+        }
+        reg(j)
+    }
+    append(writeText(output, used, ");vy_depth-="))
+    decimal(cost)
+    put(59)
+    if routine[id].result != VOID {
+        append(writeText(output, used, "return result;"))
+    }
+    append(writeText(output, used, "}\n"))
+}
+
+fn closeComponent(root: int) {
+    let recursive = callee[root].self || callGroup[callPending - 1] != root
+    while callPending > 0 {
+        callPending -= 1
+        let memberId = callGroup[callPending]
+        callee[memberId].active = false
+        if recursive {
+            recursiveWrapper(memberId)
+        }
+        if memberId == root || failure != 0 {
+            return
+        }
+    }
+}
+
+fn finishCalls() {
+    callGraph = false
+    for root in 0..functions {
+        if callee[root].visit != 0 {
+            continue
+        }
+        startComponent(root)
+        while callDepth != 0 && failure == 0 {
+            let from = callPath[callDepth - 1]
+            let edge = callee[from].next
+            let stop = from + 1 == functions ? callEdges : callee[from + 1].first
+            if edge < stop {
+                callee[from].next = edge + 1
+                let child = callTargets[edge]
+                if callee[child].visit == 0 {
+                    startComponent(child)
+                } else if callee[child].active {
+                    callee[from].low = min(callee[from].low, callee[child].visit)
+                }
+                continue
+            }
+            callDepth -= 1
+            if callDepth != 0 {
+                let parent = callPath[callDepth - 1]
+                callee[parent].low = min(callee[parent].low, callee[from].low)
+            }
+            if callee[from].low == callee[from].visit {
+                closeComponent(from)
+            }
+        }
+        if failure != 0 {
+            return
+        }
+    }
+}
+
+// Accounting units are independent of the platform's stack representation.
+// Include the private frame's locals, the wrapper arguments and inline data.
+fn frameCharge(id: int) {
+    let slots = locals + routine[id].arity
+    callee[id].cost = clamp(96 + 16 * slots + callBytes, 256, CALL_LIMIT)
+}
+
+fn programTraps() {
+    append(writeText(output, used, "static I vy_site,vy_row,vy_col;\n"))
+    append(writeText(output, used, "static _Noreturn void stopped(int n,int row,int col){\n"))
+    append(writeText(output, used, "const char *why=n==6?\"invalid collection access or insufficient capacity\":"))
+    append(writeText(output, used, "n==7?\"empty random range, expected lo < hi\":n==8?\"too many digits or zero divisor\":"))
+    append(writeText(output, used, "\"recursive call limit reached\";\n"))
+    append(writeText(output, used, "fprintf(stderr,\"V%d at line %d, column %d: %s\\n\",2999+n,row,col,why);exit(1);}\n"))
+    append(writeText(output, used, "static _Noreturn void stop(int n){if(n==5&&vy_site)stopped(vy_site,vy_row,vy_col);"))
+    append(writeText(output, used, "fprintf(stderr,\"Veyra trap %d\\n\",n);exit(1);}\n"))
+}
+
+fn needsProgramSites() -> bool {
+    if !executableBuild {
+        return false
+    }
+    if meterBudget > 0 || sequences > 0 || wideCount > 0 {
+        return true
+    }
+    for i in 0..states {
+        if symbol[globals[i]].kind == STREAM {
+            return true
+        }
+    }
+    return false
+}

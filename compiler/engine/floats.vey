@@ -1,0 +1,542 @@
+// Plan a single straight-line row from checked assignments. An expression
+// can only read a loop invariant, a proved cell or an earlier value of this
+// iteration. Ordered folds are the sole exception and remain scalar.
+const EXTRA_F32_ROWS = 1 << 16
+const EXTRA_F64_ROWS = 1 << 17
+const EXTRA_REAL_FIELD = 1 << 18
+const EXTRA_DOUBLE_FIELD = 1 << 19
+const EXTRA_SCALAR_FIELD = 1 << 20
+const EXTRA_ORDERED = 1 << 21
+const EXTRA_SYMMETRIC = 1 << 22
+const EXTRA_F32_COLUMNS = 1 << 23
+const EXTRA_F64_COLUMNS = 1 << 24
+
+fn describeFloat(kind: int) {
+    if kind == EXTRA_TRAJECTORIES {
+        append(writeText(output, used, "parallel-trajectories"))
+    } else if kind == EXTRA_F32_ROWS {
+        append(writeText(output, used, "f32x4-rows"))
+    } else if kind == EXTRA_F64_ROWS {
+        append(writeText(output, used, "f64x2-rows"))
+    } else if kind == EXTRA_REAL_FIELD {
+        append(writeText(output, used, "f32x4"))
+    } else if kind == EXTRA_DOUBLE_FIELD {
+        append(writeText(output, used, "f64x2"))
+    } else if kind == EXTRA_SCALAR_FIELD {
+        append(writeText(output, used, "scalar"))
+    } else if kind == EXTRA_ORDERED {
+        append(writeText(output, used, "ordered-blocks"))
+    } else if kind == EXTRA_SYMMETRIC {
+        append(writeText(output, used, "symmetric-bounds"))
+    } else if kind == EXTRA_F32_COLUMNS {
+        append(writeText(output, used, "f32x4-columns"))
+    } else if kind == EXTRA_F64_COLUMNS {
+        append(writeText(output, used, "f64x2-columns"))
+    }
+}
+
+// Either open or closed intervals work, including a zero radius. Never
+// duplicate a load, a call or a comparison with unequal endpoints.
+fn symmetricBound(q: int) -> int {
+    let a = tree[q].x
+    let b = tree[q].y
+    let l = tree[a].tag
+    let r = tree[b].tag
+    let open = (l == 60 && r == 62) || (r == 60 && l == 62)
+    if !open && !(l == LE && r == GE) && !(r == LE && l == GE) {
+        return -1
+    }
+    let left = tree[a].x
+    let right = tree[b].x
+    let ty = tree[left].ty
+    if (ty != REAL && ty != DOUBLE) || tree[left].tag != READ ||
+        tree[right].tag != READ || tree[left].x != tree[right].x ||
+        tree[left].action != 0 || tree[right].action != 0 {
+        return -1
+    }
+    let high = tree[l == 60 || l == LE ? a : b].y
+    let low = tree[l == 60 || l == LE ? b : a].y
+    if !tree[high].folded || !tree[low].folded || tree[high].value < 0 ||
+        tree[high].value != -tree[low].value {
+        return -1
+    }
+    recordExtraOptimization(EXTRA_SYMMETRIC)
+    let absolute = unary(ABS, ty, ty, emit(left))
+    return binary(open ? 60 : LE, ty, absolute, emit(high))
+}
+
+const FP_CAP = 192
+const FP_STEPS = 40
+
+field fpTerm[FP_CAP] {
+    op: int, x: int, y: int, value: double, reg: int,
+    fixed: bool, predicate: int, base: int
+}
+field fpStep[FP_STEPS] {
+    slot: int, pos: int, root: int, op: int, addr: bool
+}
+field fpPos[FP_CAP] { stride: int, slot: int, scale: int, delta: int, base: int }
+field fpBase[4] { pos: int, delta: int, reg: int }
+
+state fpDepth = 0
+state fpFirst = 0
+state fpStop = 0
+state fpIndex = 0
+state fpType = 0
+state fpEach = false
+state fpPending = false
+state fpTerms = 0
+state fpSteps = 0
+state fpPositions = 0
+state fpStores = 0
+state fpFolds = 0
+state fpBases = 0
+
+fn fpOpen(idx: int, first: int, end: int, inclusive: bool, rows: bool) {
+    if fpDepth != 0 && trajStage == 1 && trajStart(first, end, inclusive) {
+        return
+    }
+    fpDepth = 0
+    trajStage = 0
+    trajBranch = 0
+    if checkingKernel || planning || rangeBody || shortDepth != 0 ||
+        !scalarProofs() || first < 0 || end <= first || end == 2147483647 ||
+        (!rows && (optimizeLevel < 2 || end - first < 2)) {
+        return
+    }
+    fpDepth = loopDepth
+    fpIndex = idx
+    fpFirst = first
+    fpStop = end + int(inclusive)
+    fpType = 0
+    fpEach = rows
+    fpPending = false
+    fpTerms = 0
+    fpSteps = 0
+    fpPositions = 0
+    fpStores = 0
+    fpFolds = 0
+    fpBases = 0
+}
+
+fn fpStatement(tag: int) {
+    if tag == FOR && trajCandidate() {
+        return
+    }
+    if tag == IF && trajStage == 2 && trajBranch == 0 && !fpPending {
+        trajBranch = nesting + 1
+        trajStep = fpSteps
+        trajCondition = 0
+        return
+    }
+    if fpPending || fpDepth + int(trajStage == 2) != loopDepth || fpSteps == FP_STEPS ||
+        (tag != LET && tag != VAR && tag != WORD) {
+        fpDepth = 0
+        return
+    }
+    // A call, pair assignment or unsupported statement leaves this set.
+    fpPending = true
+}
+
+fn fpLast(slot: int) -> int {
+    var i = fpSteps
+    while i > 0 {
+        i -= 1
+        if fpStep[i].slot == slot {
+            return i
+        }
+    }
+    return -1
+}
+
+// An affine address is index*stride + outer*scale + delta. All arithmetic
+// on these coefficients is modulo 2^32. Prove the actual array bounds on
+// the original checked tree, independently of this canonicalization.
+fn fpPosition(stride: int, slot: int, scale: int, delta: int) -> int {
+    if fpPositions + 1 == FP_CAP {
+        return 0
+    }
+    fpPositions += 1
+    fpPos[fpPositions].stride = stride
+    fpPos[fpPositions].slot = scale == 0 ? -1 : slot
+    fpPos[fpPositions].scale = scale
+    fpPos[fpPositions].delta = delta
+    return fpPositions
+}
+
+fn fpAddress(q: int) -> int {
+    if q == 0 || tree[q].action != 0 || tree[q].ty != INT {
+        return 0
+    }
+    if tree[q].folded {
+        return fpPosition(0, -1, 0, int(tree[q].value))
+    }
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    if tag == READ {
+        if symbol[x].kind != LOCAL && symbol[x].kind != ROW {
+            return 0
+        }
+        let id = symbol[x].home
+        if id == fpIndex {
+            return fpPosition(1, -1, 0, 0)
+        }
+        let prev = fpLast(id)
+        if prev >= 0 {
+            return fpStep[prev].pos
+        }
+        if symbol[x].mutable || id >= fpIndex {
+            return 0
+        }
+        return fpPosition(0, id, 1, 0)
+    }
+    if tag == 42 {
+        if !tree[x].folded && !tree[y].folded {
+            return 0
+        }
+        let factor = int(tree[tree[x].folded ? x : y].value)
+        let a = fpAddress(tree[x].folded ? y : x)
+        if a == 0 {
+            return 0
+        }
+        return fpPosition(fpPos[a].stride * factor, fpPos[a].slot,
+            fpPos[a].scale * factor, fpPos[a].delta * factor)
+    }
+    if tag != 43 && tag != 45 {
+        return 0
+    }
+    let a = fpAddress(x)
+    let b = fpAddress(y)
+    if a == 0 || b == 0 || (fpPos[a].slot >= 0 && fpPos[b].slot >= 0 &&
+            fpPos[a].slot != fpPos[b].slot) {
+        return 0
+    }
+    let sign = tag == 43 ? 1 : -1
+    return fpPosition(fpPos[a].stride + sign * fpPos[b].stride,
+        max(fpPos[a].slot, fpPos[b].slot), fpPos[a].scale + sign * fpPos[b].scale,
+        fpPos[a].delta + sign * fpPos[b].delta)
+}
+
+fn fpSamePos(a: int, b: int) -> bool =
+    fpPos[a].stride == fpPos[b].stride && fpPos[a].slot == fpPos[b].slot &&
+    fpPos[a].scale == fpPos[b].scale && fpPos[a].delta == fpPos[b].delta
+
+fn fpCell(q: int, store: bool) -> int {
+    let col = tree[q].y
+    let pos = fpAddress(tree[q].x)
+    if pos == 0 || tree[q].z != 0 || column[col].flex != 0 ||
+        !canProveIndex(tree[q].x, column[col].count) {
+        return 0
+    }
+    if fpPos[pos].stride == 0 && !store {
+        return pos
+    }
+    if fpPos[pos].stride != 1 {
+        return 0
+    }
+    for i in 0..fpBases {
+        let p = fpBase[i].pos
+        if fpPos[pos].slot == fpPos[p].slot && fpPos[pos].scale == fpPos[p].scale {
+            fpBase[i].delta = min(fpBase[i].delta, fpPos[pos].delta)
+            fpPos[pos].base = i
+            return pos
+        }
+    }
+    if fpBases == 4 {
+        return 0
+    }
+    fpBase[fpBases].pos = pos
+    fpBase[fpBases].delta = fpPos[pos].delta
+    fpPos[pos].base = fpBases
+    fpBases += 1
+    return pos
+}
+
+fn fpNode(op: int, x: int, y: int, fixed: bool) -> int {
+    if fpTerms + 1 == FP_CAP {
+        fpDepth = 0
+        return 0
+    }
+    fpTerms += 1
+    fpTerm[fpTerms].op = op
+    fpTerm[fpTerms].x = x
+    fpTerm[fpTerms].y = y
+    fpTerm[fpTerms].fixed = fixed
+    return fpTerms
+}
+
+fn fpLiteral(value: double) -> int {
+    let id = fpNode(NUM, 0, 0, true)
+    fpTerm[id].value = value
+    return id
+}
+
+fn fpBinary(op: int, a: int, b: int) -> int {
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return fpNode(op, a, b, fpTerm[a].fixed && fpTerm[b].fixed)
+}
+
+fn fpLoad(col: int, pos: int) -> int {
+    if pos == 0 {
+        return 0
+    }
+    let prev = fpLast(-1 - col)
+    if prev >= 0 {
+        return fpSamePos(pos, fpStep[prev].pos) ? fpStep[prev].root : 0
+    }
+    for i in 1..=fpTerms {
+        if fpTerm[i].op == LOAD && fpTerm[i].x == col && fpSamePos(pos, fpTerm[i].y) {
+            return i
+        }
+    }
+    return fpNode(LOAD, col, pos, fpPos[pos].stride == 0)
+}
+
+fn fpExpression(q: int) -> int {
+    if q == 0 || tree[q].action != 0 || tree[q].ty != fpType || fpDepth == 0 {
+        return 0
+    }
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    if tree[q].folded {
+        return fpLiteral(tree[q].value)
+    }
+    if tag == LOAD {
+        if trajStage == 2 {
+            return 0
+        }
+        return fpLoad(y, fpCell(q, false))
+    }
+    if tag == READ {
+        let kind = symbol[x].kind
+        let slot = symbol[x].home
+        if kind == STATE {
+            return fpNode(STATE, slot, 0, true)
+        }
+        if kind != LOCAL {
+            return 0
+        }
+        let prev = fpLast(slot)
+        if prev >= 0 {
+            return fpStep[prev].op == 0 ? fpStep[prev].root : 0
+        }
+        return slot < fpIndex ? fpNode(READ, slot, 0, true) : 0
+    }
+    if tag != 43 && tag != 45 && tag != 42 && tag != 47 && tag != MIN && tag != MAX &&
+        tag != ABS && tag != SQRT && tag != NEG && tag != POS && tag != SQR &&
+        tag != MIX && tag != CLAMP && tag != SAT && tag != SMOOTH && tag != FRACT &&
+        tag != FLOOR && tag != CEIL && tag != TRUNC && tag != ROUND {
+        return 0
+    }
+    let a = fpExpression(x)
+    if a == 0 || tag == POS {
+        return a
+    }
+    if tag == SQR {
+        return fpBinary(42, a, a)
+    }
+    if tag == SAT || tag == SMOOTH {
+        let t = fpBinary(MIN, fpBinary(MAX, a, fpLiteral(0.0f64)), fpLiteral(1.0f64))
+        if tag == SAT {
+            return t
+        }
+        let twice = fpBinary(42, fpLiteral(2.0f64), t)
+        return fpBinary(42, fpBinary(42, t, t), fpBinary(45, fpLiteral(3.0f64), twice))
+    }
+    if tag == FRACT {
+        return fpBinary(45, a, fpNode(FLOOR, a, 0, fpTerm[a].fixed))
+    }
+    if y == 0 {
+        return fpNode(tag, a, 0, fpTerm[a].fixed)
+    }
+    let b = fpExpression(y)
+    if tag == MIX {
+        return fpBinary(43, a,
+            fpBinary(42, fpBinary(45, b, a), fpExpression(tree[q].z)))
+    }
+    if tag == CLAMP {
+        return fpBinary(MIN, fpBinary(MAX, a, b), fpExpression(tree[q].z))
+    }
+    return fpBinary(tag, a, b)
+}
+
+fn fpArithmetic(op: int) -> bool =
+    op == 43 || op == 45 || op == 42 || op == 47 || op == MIN || op == MAX
+
+fn fpAction(slot: int, left: int, op: int, rhs: int) {
+    if !fpPending || fpSteps == FP_STEPS || failure != 0 ||
+        (left != 0 && tree[left].action != 0) {
+        fpDepth = 0
+        return
+    }
+    fpPending = false
+    var dest = slot
+    var pos = 0
+    var root = 0
+    var fold = 0
+    let ty = tree[rhs].ty
+    let cell = left != 0 && tree[left].tag == LOAD
+    if left != 0 && !cell {
+        if tree[left].tag != READ || symbol[tree[left].x].kind != LOCAL {
+            fpDepth = 0
+            return
+        }
+        dest = symbol[tree[left].x].home
+    }
+    if trajStage == 2 && (ty == INT || cell) {
+        fpDepth = 0
+        return
+    }
+    if ty == INT && !cell && op == 61 {
+        pos = fpAddress(rhs)
+        if pos == 0 {
+            fpDepth = 0
+            return
+        }
+    } else {
+        if (ty != REAL && ty != DOUBLE) || (fpType != 0 && fpType != ty) {
+            fpDepth = 0
+            return
+        }
+        fpType = ty
+        if cell {
+            dest = -1 - tree[left].y
+            pos = fpCell(left, true)
+            if pos == 0 {
+                fpDepth = 0
+                return
+            }
+            fpStores += 1
+        }
+        let prev = fpLast(dest)
+        if prev >= 0 && (fpStep[prev].op != 0 ||
+                (cell && !fpSamePos(pos, fpStep[prev].pos))) {
+            fpDepth = 0
+            return
+        }
+        if op != 61 {
+            let code = op - UPDATE
+            if !fpArithmetic(code) {
+                fpDepth = 0
+                return
+            }
+            if prev < 0 && !cell {
+                fold = code
+                root = fpExpression(rhs)
+            } else {
+                let prior = cell ? fpLoad(tree[left].y, pos) : fpStep[prev].root
+                root = fpBinary(code, prior, fpExpression(rhs))
+            }
+        } else if !cell && prev < 0 && fpArithmetic(tree[rhs].tag) &&
+            lagLocal(tree[rhs].x, dest) {
+            fold = tree[rhs].tag
+            root = fpExpression(tree[rhs].y)
+        } else {
+            root = fpExpression(rhs)
+        }
+        if root == 0 {
+            fpDepth = 0
+            return
+        }
+        fpFolds += int(fold != 0)
+    }
+    fpStep[fpSteps].slot = dest
+    fpStep[fpSteps].pos = pos
+    fpStep[fpSteps].root = root
+    fpStep[fpSteps].op = fold
+    fpStep[fpSteps].addr = ty == INT
+    fpSteps += 1
+}
+
+fn fpSafe() -> bool {
+    if (lagDepth != 0 && loopDepth == lagDepth + 1 && lagPhase == 4) ||
+        (trajStage != 0 && trajStage != 3) || fpPending ||
+        fpBases == 0 || (fpStores == 0 && fpFolds == 0) ||
+        !scalarProofs() || used > outputRoom - 65536 ||
+        locals > LOCAL_LIMIT - FP_CAP * 4 - 16 {
+        return false
+    }
+    for i in 1..=fpTerms {
+        let op = fpTerm[i].op
+        let x = fpTerm[i].x
+        if op == READ && fpLast(x) >= 0 {
+            return false
+        }
+        if op == LOAD {
+            let write = fpLast(-1 - x)
+            if write >= 0 && !fpSamePos(fpTerm[i].y, fpStep[write].pos) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// Emit speculatively after the checked version. The scalar loop is also
+// the tail and the portable C fallback on compilers without vector types.
+fn fpReplace(start: int, scalarEnd: int, before: int, tail: bool) -> bool {
+    let count = used - scalarEnd
+    let rest = tail || nativeCode ? scalarEnd - start : 0
+    if count <= 0 || used > outputRoom - rest {
+        used = scalarEnd
+        locals = before
+        return false
+    }
+    for j in 0..rest {
+        output[used + j] = output[start + j]
+    }
+    for j in 0..count + rest {
+        output[start + j] = output[scalarEnd + j]
+    }
+    used = start + count + rest
+    return true
+}
+
+fn fpFinish() {
+    fpDepth = 0
+    if !fpSafe() || (vectorDepth != 0 && vBulk != 0 && !fpEach) {
+        return
+    }
+    let narrow = fpType == REAL
+    let count = fpStop - fpFirst
+    // A small ordered sum spends more time extracting lanes than doing
+    // arithmetic. Give it consecutive scalar loads and one loop branch.
+    let ordered = !nativeCode && !fpEach && !narrow && trajStage == 0 &&
+        fpStores == 0 && fpFolds > 0 && count >= 64 && fpTerms <= 12
+    let lanes = ordered ? 1 : narrow ? 4 : 2
+    if count < lanes || optimizeLevel < 2 {
+        if fpEach {
+            recordExtraOptimization(EXTRA_SCALAR_FIELD)
+        }
+        return
+    }
+    let blocks = ordered ? count & -8 : count / lanes
+    let limit = fpFirst + blocks * lanes
+    let start = optLoop[loopDepth - 1].mark
+    let finish = used
+    let before = locals
+    if nativeCode {
+        fpNative(lanes, limit)
+    } else {
+        fpWasm(lanes, limit, blocks)
+    }
+    if !fpReplace(start, finish, before, limit != fpStop) {
+        return
+    }
+    vectorDepth = 0
+    if fpEach {
+        recordExtraOptimization(narrow ? EXTRA_REAL_FIELD : EXTRA_DOUBLE_FIELD)
+    } else if !ordered {
+        recordExtraOptimization(narrow ? EXTRA_F32_ROWS : EXTRA_F64_ROWS)
+    }
+    if trajStage == 3 {
+        recordExtraOptimization(EXTRA_TRAJECTORIES)
+    }
+    if fpFolds > 0 {
+        recordExtraOptimization(EXTRA_ORDERED)
+    }
+}

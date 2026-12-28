@@ -1,0 +1,299 @@
+// Track lexical bindings, not register numbers. Hidden temporaries may
+// hold intermediate values during a trap but never appear as user locals.
+const TRACE_ASSIGN = 890
+const TRACE_CALL = 891
+const TRACE_PAIR = 892
+const TRACE_SAMPLE = 893
+const TRACE_SEQUENCE = 894
+
+buffer traceVars: int[NAME_LIMIT]
+buffer traceRanks: int[NAME_LIMIT]
+
+state traceBase = 0
+state traceVisible = 0
+state traceSampleSlot = -1
+state traceSpot = 0
+state traceGenerated = false
+state traceEffect = false
+
+fn detailReturn(key: int) -> bool {
+    let end = tok[key].end
+    let size = end - tok[key].start
+    return size > 5 && (textAt(source, end - 5, "_pack") ||
+            textAt(source, end - 5, "_mesh") ||
+            size > 6 && textAt(source, end - 6, "_train") ||
+            size > 7 && textAt(source, end - 7, "_unpack"))
+}
+
+fn startDebug(id: int) {
+    traceBase = symbols
+    traceSampleSlot = -1
+    let key = routine[id].key
+    let trial = testBuild && id >= trialBase
+    traceGenerated = !trial && tok[key].start >= originalSize
+    traceEffect = traceGenerated && detailReturn(key)
+    traceSpot = trial ? trialInfo[id - trialBase].title - 1 : key
+}
+
+fn traceScope() {
+    traceVisible = 0
+    if traceSampleSlot >= 0 {
+        traceVars[0] = 0
+        traceVisible = 1
+    }
+    for s in traceBase + 1..=symbols {
+        let kind = symbol[s].kind
+        if kind != LOCAL && kind != ROW {
+            continue
+        }
+        let t = symbol[s].key
+        var outer = symbol[s].link
+        while outer > traceBase &&
+            (symbol[outer].kind != kind || !same(t, symbol[outer].key)) {
+            outer = symbol[outer].link
+        }
+        let index = outer > traceBase ? traceRanks[outer] : traceVisible
+        if index == traceVisible {
+            traceVisible += 1
+        }
+        traceRanks[s] = index
+        traceVars[index] = s
+    }
+}
+
+fn describeVariable(s: int) {
+    if s == 0 {
+        append(writeText(output, used, "[\"$sample\",\"int\"]"))
+        return
+    }
+    let key = symbol[s].key
+    append(writeText(output, used, "[\""))
+    let start = tok[key].start
+    if traceGenerated && tok[key].end - start > 3 && textAt(source, start, "__v") {
+        for j in start + 3..tok[key].end {
+            put(source[j])
+        }
+    }
+    else {
+        printName(key)
+    }
+    if symbol[s].kind == ROW {
+        append(writeText(output, used, ".index"))
+    }
+    append(writeText(output, used, "\","))
+    jsonType(symbol[s].ty)
+    put(93)
+}
+
+fn traceKind(kind: int) {
+    if kind == LET || kind == VAR || kind == TRACE_SAMPLE {
+        append(writeText(output, used, "init"))
+    }
+    else if kind == IF || kind == UNLESS || kind == GUARD {
+        append(writeText(output, used, "branch"))
+    }
+    else if kind == EACH || kind == REPEAT || kind == FOR || kind == TRACE_SEQUENCE {
+        append(writeText(output, used, "range"))
+    }
+    else if kind == WHILE {
+        append(writeText(output, used, "while"))
+    }
+    else if kind == RETURN {
+        append(writeText(output, used, "return"))
+    }
+    else if kind == ASSERT {
+        append(writeText(output, used, "assert"))
+    }
+    else if kind == BREAK {
+        append(writeText(output, used, "break"))
+    }
+    else if kind == CONTINUE {
+        append(writeText(output, used, "continue"))
+    }
+    else if kind == TRACE_PAIR {
+        append(writeText(output, used, "pair"))
+    }
+    else if kind == TRACE_ASSIGN {
+        append(writeText(output, used, "set"))
+    }
+    else {
+        append(writeText(output, used, "discard"))
+    }
+}
+
+fn traceComparison(op: int, ty: int) {
+    append(writeText(output, used, ",\"op\":\""))
+    if op == EQ {
+        append(writeText(output, used, "=="))
+    }
+    else if op == NE {
+        append(writeText(output, used, "!="))
+    }
+    else if op == LE {
+        append(writeText(output, used, "<="))
+    }
+    else if op == GE {
+        append(writeText(output, used, ">="))
+    }
+    else {
+        put(op)
+    }
+    put(34)
+    if ty != 0 {
+        append(writeText(output, used, ",\"ty\":"))
+        jsonType(ty)
+    }
+}
+
+fn traceSite(t: int, code: int, kind: int = 0, op: int = 0, ty: int = 0) -> int {
+    if failure != 0 {
+        return 0
+    }
+    traceScope()
+    if code == 3005 || code == 3007 {
+        traceVisible = min(traceVisible, TRACE_LOCALS)
+    }
+    tracePosition(t)
+    let mark = used
+    let id = traceSites
+    comma(id)
+    traceSites += 1
+    append(writeText(output, used, "{\"fn\":"))
+    jsonName(routine[running].key)
+    append(writeText(output, used, ",\"code\":\"V"))
+    if code == 0 {
+        append(writeText(output, used, "0000"))
+    }
+    else {
+        decimal(code)
+    }
+    append(writeText(output, used, "\",\"source\":"))
+    decimal(traceSource)
+    append(writeText(output, used, ",\"line\":"))
+    decimal(siteLine)
+    append(writeText(output, used, ",\"column\":"))
+    decimal(siteColumn)
+    if traceGenerated {
+        append(writeText(output, used, ",\"generated\":true"))
+    }
+    append(writeText(output, used, ",\"visible\":["))
+    for j in 0..traceVisible {
+        comma(j)
+        describeVariable(traceVars[j])
+        if failure != 0 {
+            return 0
+        }
+    }
+    put(93)
+    if code == 0 {
+        if kind == TRACE_SEQUENCE {
+            append(writeText(output, used, ",\"beginSamples\":true"))
+        }
+        if kind == TRACE_SAMPLE {
+            append(writeText(output, used, ",\"nextSample\":true"))
+        }
+        if traceMode == 2 {
+            append(writeText(output, used, ",\"kind\":\""))
+            traceKind(kind)
+            put(34)
+        }
+    }
+    else if code == 3001 {
+        traceBuffer(kind, op)
+        if op == -1 {
+            append(writeText(output, used, ",\"rangeLength\":"))
+            decimal(column[kind].count)
+        }
+    }
+    else if code == 3002 || code == 3003 {
+        if op != 0 {
+            traceComparison(op, ty)
+        }
+    }
+    else if code == 3005 {
+        traceCollection(kind, op)
+    }
+    else if code == 3006 {
+        traceStream(kind, op)
+    }
+    else if code == 3007 {
+        traceDecimal(kind, op)
+    }
+    put(125)
+    saveShader(mark)
+    return id
+}
+
+fn traceNumber(id: int, ty: int) {
+    if id < 0 {
+        wasmLiteral(DOUBLE, 0.0f64)
+        return
+    }
+    localGet(id)
+    if ty == REAL {
+        put(0xbb)
+    }
+    else if ty != DOUBLE {
+        put(0xb7)
+    }
+}
+
+fn traceVariable(s: int) {
+    if s == 0 {
+        traceNumber(traceSampleSlot, INT)
+    }
+    else {
+        traceNumber(symbol[s].home, symbol[s].ty)
+    }
+}
+
+fn traceValues(count: int) {
+    for j in 0..count {
+        traceVariable(traceVars[j])
+        debugHook(1)
+    }
+}
+
+fn traceTrap(id: int, left: int = -1, right: int = -1, ty: int = INT) {
+    traceValues(traceVisible)
+    intLiteral(id)
+    traceNumber(left, ty)
+    traceNumber(right, ty)
+    debugHook(2)
+}
+
+// Capture values only when the host accepts this step. A non-recording
+// callback pauses using the same structured exception path as a fault.
+fn traceStep(t: int, kind: int) {
+    if !traceActive || failure != 0 {
+        return
+    }
+    traceSpot = t
+    if traceGenerated && (dispatchRole[running] < 0 ||
+            traceMode == 2 && !(kind == RETURN && traceEffect)) {
+        return
+    }
+    let id = traceSite(t, 0, kind)
+    intLiteral(id)
+    debugHook(0)
+    put(4)
+    put(0x40)
+    if traceMode == 2 {
+        traceValues(min(traceVisible, TRACE_LOCALS))
+        intLiteral(id)
+        debugHook(3)
+    }
+    else {
+        traceTrap(id)
+        put(0)
+    }
+    put(0x0b)
+}
+
+fn traceStatement(tag: int) {
+    if tag == LET || tag == VAR || tag == RETURN || tag == IF || tag == UNLESS ||
+        tag == GUARD || tag == WHILE || tag == REPEAT || tag == FOR || tag == EACH ||
+        tag == BREAK || tag == CONTINUE || tag == ASSERT {
+        traceStep(cursor, tag)
+    }
+}

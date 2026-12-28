@@ -1,0 +1,144 @@
+buffer flags: int[67]
+buffer left: int[67]
+buffer right: int[71]
+buffer matrix: int[35 * 35]
+state selected = 0
+state score = 0
+state scratch = 0
+
+fn prepare(seed: int) {
+    for i in 0..67 {
+        flags[i] = i & 1
+        if seed == 101 || seed == -99 {
+            flags[i] = 1
+        }
+        if seed == 7 {
+            left[i] = 9
+            flags[i] = 0
+        }
+    }
+}
+
+pub fn lower(seed: int) -> int {
+    prepare(seed)
+    var best = 2147483647
+    var which = -7
+    for i in 3..66 {
+        if flags[i] == 0 && left[i] < best {
+            which = i
+            best = left[i]
+        }
+    }
+    selected = which
+    score = best
+    return which
+}
+
+pub fn upperBound(seed: int) -> int {
+    prepare(seed)
+    var best = -2147483648
+    var which = -7
+    for i in 3..67 {
+        if left[i] > best && flags[i] == 0 {
+            best = left[i]
+            which = i
+        }
+    }
+    selected = which
+    score = best
+    return which
+}
+
+pub fn computed(seed: int) -> int {
+    prepare(seed)
+    var best = 100
+    var which = -7
+    var value = 99
+    for i in 3..66 {
+        if flags[i] == 0 {
+            value = abs(left[seed] - left[i]) + abs(right[seed] - right[i])
+            if value < best {
+                best = value
+                which = i
+            }
+        }
+    }
+    selected = which
+    score = best
+    scratch = value
+    return value
+}
+
+pub fn symmetric(seed: int) -> int {
+    var pivot = seed & 31
+    var sum = seed
+    for i in 0..35 {
+        sum += matrix[min(i, pivot) * 35 + max(i, pivot)]
+    }
+    return sum
+}
+
+pub fn carryIndex(seed: int) -> int {
+    var position = 1
+    var best = seed
+    for i in 0..67 {
+        if left[i] < best {
+            position = i
+            best = left[i]
+        }
+    }
+    return left[position]
+}
+
+pub fn repeatedTie(seed: int) -> int {
+    prepare(seed)
+    var best = 2147483647
+    var which = -7
+    for i in 3..66 {
+        if left[i] <= best {
+            which = i
+            best = left[i]
+        }
+    }
+    return which
+}
+
+pub fn trialIndex(seed: int) -> int {
+    var position = 1
+    for i in 0..67 {
+        if seed > 80 {
+            position = seed
+            break
+        }
+        position = i
+    }
+    return left[position]
+}
+
+pub fn trialPair(seed: int) -> int {
+    var x = 1
+    var y = seed
+    for i in 0..67 {
+        x = i
+        if seed > 80 {
+            x, y = y, x
+            break
+        }
+    }
+    return left[x]
+}
+
+pub fn feedback(seed: int) -> int {
+    var index = 0
+    var best = 2147483647
+    for i in 3..66 {
+        if flags[i] != 0 {
+            let item = left[index] - left[i]
+            if item < best {
+                best = item
+                index = i
+            }
+        }
+    }
+    return best ^ seed
+}

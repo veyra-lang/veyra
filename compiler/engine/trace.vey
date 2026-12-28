@@ -1,0 +1,361 @@
+// Debugging is an opt-in WebAssembly capability. Hosts select either
+// pause-on-step or resumable frame recording. Every selection clears all
+// previous file registrations, even after a rejected source or option.
+const TRACE_OPTION = 8020
+const TRACE_NAMES = 65536
+const TRACE_MAX_FILES = 256
+const TRACE_LOCALS = 32
+
+field traceFile[257] { start: int, name: int, length: int, line: int, column: int }
+
+buffer traceNames: byte[TRACE_NAMES]
+buffer traceLines: byte[131072]
+
+state traceMode = 0
+state traceFiles = 0
+state traceBytes = 0
+state traceActive = false
+state traceExtraFile = false
+state traceTop = 0
+state traceSites = 0
+state traceSource = 0
+state mathCount = 0
+
+pub fn tracing(mode: int) -> int {
+    traceFiles = 0
+    traceBytes = 0
+    traceMode = 0
+    if mode < 0 || mode > 2 {
+        return -TRACE_OPTION
+    }
+    traceMode = mode
+    return 0
+}
+
+// File names arrive in output so the source arena can already hold the
+// complete compilation unit. Reject malformed, overlong and surrogate
+// encodings before including any caller-provided bytes in JSON.
+fn validTraceName(length: int) -> bool {
+    var i = 0
+    while i < length {
+        let c = output[i]
+        i += 1
+        if c == 0 {
+            return false
+        }
+        if c < 128 {
+            continue
+        }
+        if c < 194 || c > 244 {
+            return false
+        }
+        let count = c < 224 ? 1 : c < 240 ? 2 : 3
+        if i + count > length {
+            return false
+        }
+        let first = output[i]
+        if c == 224 && first < 160 || c == 237 && first >= 160 ||
+            c == 240 && first < 144 || c == 244 && first >= 144 {
+            return false
+        }
+        repeat count {
+            if (output[i] & 192) != 128 {
+                return false
+            }
+            i += 1
+        }
+    }
+    return true
+}
+
+pub fn traceUnit(length: int, start: int) -> int {
+    if traceFiles >= TRACE_MAX_FILES ||
+        length < 1 || length > TRACE_NAMES - traceBytes ||
+        start < 0 || start > SOURCE_LIMIT || traceFiles == 0 && start != 0 ||
+        traceFiles > 0 && start <= traceFile[traceFiles - 1].start ||
+        !validTraceName(length) {
+        return -TRACE_OPTION
+    }
+    traceFile[traceFiles].start = start
+    traceFile[traceFiles].name = traceBytes
+    traceFile[traceFiles].length = length
+    for j in 0..length {
+        traceNames[traceBytes + j] = output[j]
+    }
+    traceBytes += length
+    traceFiles += 1
+    return 0
+}
+
+fn traceOptions(length: int, target: int) -> bool {
+    traceActive = false
+    traceExtraFile = false
+    traceSites = 0
+    mathCount = 0
+    if target != 3 && target != 4 {
+        return traceMode == 0
+    }
+    if traceFiles == 0 {
+        traceFile[0].start = 0
+        traceFile[0].name = 0
+        traceFile[0].length = 0
+        traceFiles = 1
+    }
+    for i in 0..traceFiles {
+        let start = traceFile[i].start
+        if start > length || start < length && (source[start] & 192) == 128 {
+            return false
+        }
+    }
+    return true
+}
+
+// Source coordinates are also used by release metadata. No debugger
+// imports, local snapshots or source excerpts are required for those.
+fn prepareLocations() {
+    planSites(sourceSize)
+    traceFile[traceFiles].start = originalSize
+    for i in 0..=traceFiles {
+        let start = traceFile[i].start
+        if start < sourceSize {
+            positionAt(start)
+            traceFile[i].line = siteLine
+            traceFile[i].column = siteColumn
+        }
+    }
+}
+
+// A debug build can also contain compute metadata. Finish the shader
+// fragments first, then use the free tail below them for source sites.
+// Ordinary builds and debug builds without kernels take only one pass.
+fn prepareTrace() {
+    if dispatches > 0 {
+        findImports()
+        for i in 0..dispatches {
+            computeFunction(dispatch[i].owner)
+            used = 0
+            serial = 0
+            if failure != 0 {
+                return
+            }
+        }
+    }
+    traceTop = shaderHead()
+    traceActive = true
+    prepareLocations()
+    for i in 0..(sourceSize + 7) >> 3 {
+        traceLines[i] = 0
+    }
+    for s in 1..=symbols {
+        if symbol[s].kind == FIELD {
+            let from = symbol[s].home
+            for col in from..from + symbol[s].width {
+                shaderOwner[col] = symbol[s].key
+            }
+        } else if symbol[s].kind == BUFFER || symbol[s].kind == MASK ||
+            symbol[s].kind == TENSOR {
+            shaderOwner[symbol[s].home] = 0
+        }
+    }
+}
+
+fn traceByte(b: int) {
+    if b < 32 {
+        append(writeText(output, used, "\\u00"))
+        hexWord(b, 2)
+        return
+    }
+    if b == 34 || b == 92 {
+        put(92)
+    }
+    put(b)
+}
+
+fn traceFileName(i: int) {
+    put(34)
+    if i == traceFiles {
+        append(writeText(output, used, "<generated>"))
+    } else if traceFile[i].length == 0 {
+        append(writeText(output, used, "<source>"))
+    } else {
+        let first = traceFile[i].name
+        for j in first..first + traceFile[i].length {
+            traceByte(traceNames[j])
+        }
+    }
+    put(34)
+}
+
+fn tracePosition(t: int) {
+    let pos = tok[t].start
+    var first = 0
+    var stop = traceFiles + 1
+    while first + 1 < stop {
+        let middle = (first + stop) >> 1
+        if pos < traceFile[middle].start {
+            stop = middle
+        }
+        else {
+            first = middle
+        }
+    }
+    traceSource = first
+    if first == traceFiles {
+        traceExtraFile = true
+    }
+    if pos >= sourceSize {
+        siteLine = 1
+        siteColumn = 1
+        return
+    }
+    positionAt(pos)
+    if siteLine == traceFile[first].line {
+        siteColumn -= traceFile[first].column - 1
+    }
+    siteLine -= traceFile[first].line - 1
+    if traceActive {
+        traceLines[pos >> 3] |= 1 << (pos & 7)
+    }
+}
+
+fn traceExcerpt(first: int, end: int) {
+    var units = 0
+    var i = first
+    put(34)
+    while i < end && units < 320 {
+        let b = source[i]
+        if b >= 240 && units == 319 {
+            break
+        }
+        if (b & 192) != 128 {
+            units += b >= 240 ? 2 : 1
+        }
+        traceByte(b)
+        i += 1
+    }
+    // Complete the last code point even if it ended the 320-unit excerpt.
+    while i < end && (source[i] & 192) == 128 {
+        put(source[i])
+        i += 1
+    }
+    put(34)
+}
+
+fn traceFileLines(file: int) {
+    var j = traceFile[file].start
+    let end = file == traceFiles ? sourceSize : traceFile[file + 1].start
+    var line = 1
+    var entries = 0
+    put(123)
+    while j < end && failure == 0 {
+        let start = j
+        var keep = false
+        while j < end && source[j] != 10 && source[j] != 13 {
+            if (traceLines[j >> 3] & (1 << (j & 7))) != 0 {
+                keep = true
+            }
+            j += 1
+        }
+        if keep {
+            comma(entries)
+            entries += 1
+            put(34)
+            decimal(line)
+            append(writeText(output, used, "\":"))
+            traceExcerpt(start, j)
+        }
+        if j < end && source[j] == 13 && j + 1 < end && source[j + 1] == 10 {
+            j += 1
+        }
+        line += 1
+        j += 1
+    }
+    put(125)
+}
+
+fn describeTrace() {
+    append(writeText(output, used, ",\"debug\":{\"sites\":["))
+    takeShader(traceTop)
+    append(writeText(output, used, "],\"files\":["))
+    let count = traceFiles + int(traceExtraFile)
+    for i in 0..count {
+        comma(i)
+        traceFileName(i)
+    }
+    append(writeText(output, used, "],\"lines\":["))
+    for i in 0..count {
+        comma(i)
+        traceFileLines(i)
+    }
+    append(writeText(output, used, "]}"))
+}
+
+fn debugTypes() {
+    // step(i32)->i32, value(f64), trap(i32,f64,f64), frame(i32).
+    put(0x60)
+    put(1)
+    put(0x7f)
+    put(1)
+    put(0x7f)
+    put(0x60)
+    put(1)
+    put(0x7c)
+    put(0)
+    put(0x60)
+    put(3)
+    put(0x7f)
+    put(0x7c)
+    put(0x7c)
+    put(0)
+    if traceMode == 2 {
+        put(0x60)
+        put(1)
+        put(0x7f)
+        put(0)
+    }
+}
+
+fn debugImportName(j: int) {
+    if j == 0 {
+        append(writeText(output, used, "step"))
+    }
+    else if j == 1 {
+        append(writeText(output, used, "value"))
+    }
+    else if j == 2 {
+        append(writeText(output, used, "trap"))
+    }
+    else {
+        append(writeText(output, used, "frame"))
+    }
+}
+
+fn debugImports() {
+    for j in 0..imports - mathCount {
+        put(5)
+        append(writeText(output, used, "debug"))
+        put(j == 1 || j == 3 ? 5 : 4)
+        debugImportName(j)
+        put(0)
+        unsigned(mathCount + j)
+    }
+}
+
+fn describeImports() {
+    for j in 0..imports {
+        comma(j)
+        if j < mathCount {
+            jsonName(mathNames[j])
+        }
+        else {
+            append(writeText(output, used, "\"debug."))
+            debugImportName(j - mathCount)
+            put(34)
+        }
+    }
+}
+
+fn debugHook(j: int) {
+    put(0x10)
+    unsigned(mathCount + j)
+}

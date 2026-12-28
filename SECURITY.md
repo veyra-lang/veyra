@@ -1,15 +1,19 @@
 # Security policy
 
-Veyra is an experimental compiler and runtime. The current preview is the only supported line. Do not rely on it as the sole isolation boundary for untrusted code.
+Report a security issue through [GitHub private vulnerability reporting](https://github.com/veyra-lang/veyra/security/advisories/new). If that form is unavailable, ask the maintainers for a private channel without disclosing details in a public issue.
 
-## Report privately
+Please include the commit, operating system, target, toolchain, expected result and a minimal example using invented data. Leave out confidential source code, credentials, personal information and production traces. Test only in an environment you control.
 
-Use the repository's [private vulnerability reporting form](https://github.com/veyra-lang/veyra/security/advisories/new) when available. If the form is unavailable, ask the maintainers for a private channel in a public issue without disclosing sensitive details.
+The current preview receives fixes. A report should identify which component is involved.
 
-Include the version or commit, operating system, target, expected behaviour and a minimal non-sensitive reproducer. Leave out personal data, access tokens, confidential source, production traces and user files. Do not test against another person's data or a live deployment.
+- The scanner, type checker, optimizer and native or WebAssembly output
+- Memory checks, metering, binary formats and the C host interface
+- The bootstrap, build tools or distribution packages
 
-## Scope
+## Running other people's code
 
-Reports about compiler correctness, memory boundaries, the Wasm host, native output, typed packets, binary readers, editor integration, release packages and the public playground are welcome. Use the [deployment guide](manual/security.md) to understand the assumptions of each component.
+Compilation can consume CPU time and memory. Running a program or its tests executes code. An assertion can fail after earlier writes have become visible. A native executable runs with the permissions of its host process.
 
-A report is not a guarantee of a particular fix date. Confirmed issues should receive a regression test and a release note describing affected versions and any necessary migration.
+Use process isolation and operating system resource limits for code you do not trust. Use a disposable working directory, a trusted C toolchain and a cache owned only by the caller. The compiler's work budget and declared storage limit cover specific operations. They do not provide a security sandbox.
+
+The [compiler guide](compiler/README.md) lists the limits, runtime failures and ownership rules for borrowed memory.

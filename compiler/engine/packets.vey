@@ -1,0 +1,247 @@
+// Packet encoding is specialised to a fixed layout. Every field and
+// header byte is checked before any decoded global changes.
+const BYTE_FIELD = 6
+
+field wire[128] { key: int, ty: int, offset: int, size: int }
+
+buffer packetNames: int[256]
+
+fn byteSlot(owner: int, i: int) {
+    qualify(owner)
+    append(writeText(output, used, "bytes["))
+    decimal(i)
+    put(93)
+}
+
+fn headerByte(i: int, code: int, size: int) -> int {
+    return match i {
+        0 => 86,
+        1 => 89,
+        2 => 1,
+        3 => code,
+        4 => size & 255,
+        _ => size >>> 8
+    }
+}
+
+fn wireLocal(i: int) {
+    append(writeText(output, used, "local"))
+    decimal(i)
+}
+
+fn wireArg(i: int) {
+    append(writeText(output, used, "arg"))
+    decimal(i)
+}
+
+fn generateWire(owner: int, code: int, fields: int, size: int) {
+    append(writeText(output, used, "buffer "))
+    qualify(owner)
+    append(writeText(output, used, "bytes:byte["))
+    decimal(size)
+    append(writeText(output, used, "]\nconst "))
+    qualify(owner)
+    append(writeText(output, used, "size="))
+    decimal(size)
+    newline()
+    for i in 0..fields {
+        append(writeText(output, used, "state "))
+        qualify(owner)
+        printName(wire[i].key)
+        put(58)
+        printedType(wire[i].ty)
+        if wire[i].ty == BOOL {
+            append(writeText(output, used, "=false\n"))
+        }
+        else {
+            append(writeText(output, used, "=0\n"))
+        }
+    }
+    append(writeText(output, used, "pub fn "))
+    qualify(owner)
+    append(writeText(output, used, "pack("))
+    for i in 0..fields {
+        if i != 0 {
+            put(44)
+        }
+        wireArg(i)
+        put(58)
+        printedType(wire[i].ty)
+    }
+    append(writeText(output, used, ")->int{\n"))
+    for i in 0..fields {
+        if wire[i].ty == BYTE_FIELD {
+            append(writeText(output, used, "if "))
+            wireArg(i)
+            append(writeText(output, used, "<0||"))
+            wireArg(i)
+            append(writeText(output, used, ">255{return 0}\n"))
+        } else if wire[i].ty == REAL {
+            append(writeText(output, used, "if (floatBits("))
+            wireArg(i)
+            append(writeText(output, used, ")&0x7f800000)==0x7f800000{return 0}\n"))
+        }
+    }
+    for i in 0..6 {
+        byteSlot(owner, i)
+        put(61)
+        decimal(headerByte(i, code, size))
+        newline()
+    }
+    for i in 0..fields {
+        let ty = wire[i].ty
+        for k in 0..wire[i].size {
+            byteSlot(owner, wire[i].offset + k)
+            put(61)
+            if ty == REAL {
+                append(writeText(output, used, "floatBits("))
+            }
+            if ty == BOOL {
+                append(writeText(output, used, "int("))
+            }
+            wireArg(i)
+            if ty == REAL || ty == BOOL {
+                put(41)
+            }
+            if k != 0 {
+                append(writeText(output, used, ">>>"))
+                decimal(8 * k)
+            }
+            newline()
+        }
+    }
+    append(writeText(output, used, "return "))
+    decimal(size)
+    append(writeText(output, used, "}\npub fn "))
+    qualify(owner)
+    append(writeText(output, used, "unpack(n:int)->bool{\nif n!="))
+    decimal(size)
+    append(writeText(output, used, "{return false}\n"))
+    for i in 0..6 {
+        append(writeText(output, used, "if "))
+        byteSlot(owner, i)
+        append(writeText(output, used, "!="))
+        decimal(headerByte(i, code, size))
+        append(writeText(output, used, "{return false}\n"))
+    }
+    for i in 0..fields {
+        let ty = wire[i].ty
+        append(writeText(output, used, "let "))
+        wireLocal(i)
+        put(61)
+        for k in 0..wire[i].size {
+            if k != 0 {
+                put(124)
+            }
+            byteSlot(owner, wire[i].offset + k)
+            if k != 0 {
+                append(writeText(output, used, "<<"))
+                decimal(k * 8)
+            }
+        }
+        newline()
+        if ty == REAL {
+            append(writeText(output, used, "if ("))
+            wireLocal(i)
+            append(writeText(output, used, "&0x7f800000)==0x7f800000{return false}\n"))
+        }
+        if ty == BOOL {
+            append(writeText(output, used, "if "))
+            wireLocal(i)
+            append(writeText(output, used, ">1{return false}\n"))
+        }
+    }
+    for i in 0..fields {
+        qualify(owner)
+        printName(wire[i].key)
+        put(61)
+        let ty = wire[i].ty
+        if ty == REAL {
+            append(writeText(output, used, "fromBits("))
+        }
+        if ty == BOOL {
+            append(writeText(output, used, "bool("))
+        }
+        wireLocal(i)
+        if ty == REAL || ty == BOOL {
+            put(41)
+        }
+        newline()
+    }
+    append(writeText(output, used, "return true}\n"))
+}
+
+fn packetDeclaration() {
+    let key = name()
+    let owner = bind(key, PACKET, VOID, 0, false)
+    need(91)
+    let id = int(tree[constantValue(INT)].value)
+    need(93)
+    if id <= 0 || id > 255 {
+        failAt(BOUNDS, key)
+        return
+    }
+    if packetNames[id] != 0 {
+        failAt(DUPLICATE, key)
+        return
+    }
+    packetNames[id] = key
+    symbol[owner].home = id
+    need(123)
+    symbol[owner].value = double(cursor)
+    var count = 0
+    var size = 6
+    while failure == 0 && peek() != 125 {
+        if count == 128 {
+            fail(LIMIT)
+            return
+        }
+        let fieldName = name()
+        let p = tok[fieldName].start
+        let n = tok[fieldName].end - p
+        if n == 4 && (textAt(source, p, "size") || textAt(source, p, "pack")) ||
+            n == 5 && textAt(source, p, "bytes") || n == 6 && textAt(source, p, "unpack") ||
+            n == 9 && (textAt(source, p, "__proto__") || textAt(source, p, "prototype")) ||
+            n == 11 && textAt(source, p, "constructor") {
+            failAt(DUPLICATE, fieldName)
+            return
+        }
+        for j in 0..count {
+            if same(fieldName, wire[j].key) {
+                failAt(DUPLICATE, fieldName)
+                return
+            }
+        }
+        need(58)
+        let start = tok[cursor].start
+        var ty = BYTE_FIELD
+        if tok[cursor].end - start == 4 && textAt(source, start, "byte") {
+            cursor += 1
+        }
+        else {
+            ty = scalar(false)
+        }
+        if ty == DOUBLE {
+            failAt(TYPE, fieldName)
+            return
+        }
+        wire[count].key = fieldName
+        wire[count].ty = ty
+        wire[count].size = ty == INT || ty == REAL ? 4 : 1
+        wire[count].offset = size
+        size += wire[count].size
+        count += 1
+        if !eat(44) {
+            break
+        }
+    }
+    need(125)
+    if count == 0 {
+        failAt(SYNTAX, key)
+    }
+    if failure != 0 {
+        return
+    }
+    generateWire(key, id, count, size)
+    expand(owner)
+}

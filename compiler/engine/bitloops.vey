@@ -1,0 +1,240 @@
+// Replacing an unmetered loop is legal only when a distinct local receives
+// a constant update and the cursor loses exactly one set bit on each trip.
+// Record the fully checked operations. Never rely on spelling or an input
+// distribution. All i32 operations here are modulo 2^32.
+const OPT_POPULATION = 512
+state countDepth = 0
+state countParent = 0
+state countPending = false
+state countWord = 0
+state countTotal = 0
+state countScale = 0
+state countCleared = false
+
+fn bitRead(q: int, sym: int) -> bool =
+    tree[q].tag == READ && tree[q].x == sym && tree[q].action == 0
+
+fn beginBitCount(q: int, parent: int) {
+    countDepth = 0
+    if !scalarProofs() || checkingKernel || planning || tree[q].tag != NE || tree[q].folded {
+        return
+    }
+    let reversed = tree[tree[q].x].folded
+    let left = reversed ? tree[q].y : tree[q].x
+    let right = reversed ? tree[q].x : tree[q].y
+    if tree[left].tag != READ || tree[left].ty != INT || tree[left].action != 0 ||
+        !tree[right].folded || tree[right].value != 0 {
+        return
+    }
+    let sym = tree[left].x
+    if symbol[sym].kind != LOCAL || !symbol[sym].mutable {
+        return
+    }
+    countDepth = loopDepth
+    countParent = parent
+    countWord = sym
+    countTotal = 0
+    countPending = false
+    countCleared = false
+}
+
+fn bitStatement(tag: int) {
+    if tag != WORD || countPending || countDepth != loopDepth ||
+        (countCleared && countTotal != 0) {
+        countDepth = 0
+        return
+    }
+    countPending = true
+}
+
+fn clearsBit(op: int, rhs: int, word: int) -> bool {
+    var part = rhs
+    var action = op - UPDATE
+    if op == 61 {
+        action = tree[rhs].tag
+        if action == 38 && bitRead(tree[rhs].y, word) {
+            part = tree[rhs].x
+        } else if (action == 38 || action == 45) && bitRead(tree[rhs].x, word) {
+            part = tree[rhs].y
+        } else {
+            return false
+        }
+    }
+    if action == 38 && tree[part].tag == 45 && bitRead(tree[part].x, word) {
+        let n = tree[part].y
+        return tree[n].folded && tree[n].value == 1
+    }
+    if action == 45 && tree[part].tag == 38 && bitRead(tree[part].x, word) {
+        let neg = tree[part].y
+        return tree[neg].tag == NEG && bitRead(tree[neg].x, word)
+    }
+    return false
+}
+
+fn bitAssignment(left: int, op: int, rhs: int) {
+    if !countPending || tree[left].tag != READ || tree[left].action != 0 ||
+        tree[left].ty != INT || symbol[tree[left].x].kind != LOCAL {
+        countDepth = 0
+        return
+    }
+    countPending = false
+    let sym = tree[left].x
+    if sym == countWord {
+        if countCleared || !clearsBit(op, rhs, countWord) {
+            countDepth = 0
+        }
+        countCleared = true
+        return
+    }
+    var amount = rhs
+    var action = op - UPDATE
+    if op == 61 {
+        action = tree[rhs].tag
+        if (action != 43 && action != 45) || !bitRead(tree[rhs].x, sym) {
+            countDepth = 0
+            return
+        }
+        amount = tree[rhs].y
+    }
+    if countTotal != 0 || !tree[amount].folded || (action != 43 && action != 45) {
+        countDepth = 0
+        return
+    }
+    countTotal = sym
+    let delta = int(tree[amount].value)
+    countScale = action == 43 ? delta : -delta
+}
+
+fn countInVector(bits: int, dest: int) {
+    if countParent == 0 || countParent != loopDepth - 1 || vArms != 0 ||
+        vPending || vSteps > VECTOR_ACTIONS - 2 || vTerms > VECTOR_TERMS - 8 ||
+        vectorSlot(dest) >= 0 {
+        return
+    }
+    let prior = vectorSlot(bits)
+    if prior < 0 || vStep[prior].reduce != 0 {
+        return
+    }
+    vectorDepth = countParent
+    let word = vectorNode(V_SLOT, prior, 0, 0)
+    var value = vectorNode(POPCNT, word, 0, 0)
+    if countScale != 1 {
+        value = vectorNode(42, value, vectorNode(NUM, countScale, 0, 0), 0)
+    }
+    for i in vSteps..vSteps + 2 {
+        vStep[i].token = 0
+        vStep[i].exchange = false
+    }
+    vPending = true
+    vectorAppend(dest, value, 43)
+    vPending = true
+    vectorAppend(bits, vectorNode(NUM, 0, 0, 0), 0)
+}
+
+fn finishBitCount() {
+    let active = countDepth == loopDepth
+    countDepth = 0
+    if !active || countPending || !countCleared || countTotal == 0 ||
+        failure != 0 || locals > LOCAL_LIMIT - 8 || used > outputRoom - 128 {
+        return
+    }
+    let bits = symbol[countWord].home
+    let dest = symbol[countTotal].home
+    used = optLoop[loopDepth - 1].mark
+    let initial = readLocal(dest)
+    var amount = unary(POPCNT, INT, INT, readLocal(bits))
+    if countScale != 1 {
+        amount = numberOp(42, amount, countScale)
+    }
+    writeLocal(dest, binary(43, INT, initial, amount))
+    writeLocal(bits, intValue(0))
+    recordOptimization(OPT_POPULATION)
+    countInVector(bits, dest)
+}
+
+// Accumulating byte populations needs only one widening per group.
+// Even sixteen input vectors contribute at most 16 * 8 to any byte.
+fn packedBits() -> bool {
+    if vWrite >= 0 || vCells != 0 || (vSteps != 1 && vSteps != 3) {
+        return false
+    }
+    let slot = vSteps == 1 ? 0 : 1
+    let total = vStep[slot].dest
+    let root = vStep[slot].root
+    if vStep[slot].reduce != 43 || vTerm[root].op != POPCNT {
+        return false
+    }
+    var data = vTerm[root].x
+    if vSteps == 3 {
+        if vTerm[data].op != V_SLOT || vTerm[data].x != 0 ||
+            vStep[0].dest == total || vStep[0].dest != vStep[2].dest ||
+            vStep[0].reduce != 0 || vStep[2].reduce != 0 || vTerm[vStep[2].root].op != NUM {
+            return false
+        }
+        data = vStep[0].root
+    }
+    if vTerm[data].op != LOAD || vTerm[data].y != 0 {
+        return false
+    }
+    let col = vTerm[data].x
+    let shift = column[col].shift
+    let chunks = 8
+    let width = chunks * (16 >>> shift)
+    let span = vEnd - vFirst
+    if column[col].ty != INT || span < 128 || span % width != 0 {
+        return false
+    }
+    let sum = allocate(VECTOR_LOCAL)
+    let partial = allocate(VECTOR_LOCAL)
+    repeat 3 {
+        allocate(VECTOR_LOCAL)
+    }
+    vectorConstant(0)
+    localSet(sum)
+    put(3)
+    put(0x40)
+    for i in 0..chunks {
+        let reg = partial + (i & 3)
+        if i >= 4 {
+            localGet(reg)
+        }
+        vectorPointer(col, 0)
+        simdOp(0)
+        put(shift)
+        unsigned(column[col].offset + i * 16)
+        simdOp(98)
+        if i >= 4 {
+            simdOp(110)
+        }
+        localSet(reg)
+    }
+    localGet(sum)
+    for j in 0..2 {
+        localGet(partial + 2 * j)
+        localGet(partial + 2 * j + 1)
+        simdOp(110)
+    }
+    simdOp(110)
+    simdOp(125)
+    simdOp(127)
+    simdOp(174)
+    localSet(sum)
+    localGet(vIndex)
+    intLiteral(width)
+    put(0x6a)
+    put(0x22)
+    unsigned(vIndex)
+    intLiteral(vEnd)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    vStep[slot].reg = sum
+    vectorResult(slot)
+    if vSteps == 3 {
+        intLiteral(vTerm[vStep[2].root].x)
+        localSet(vStep[2].dest)
+    }
+    vOptimizations |= OPT_POPULATION | OPT_STRIPES
+    return true
+}

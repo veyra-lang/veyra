@@ -1,0 +1,227 @@
+// Decimal fallback for long significands and powers beyond 10^22.
+// The ratio uses two little-endian arrays of 20-bit limbs. Normalise
+// once, extract 53 bits, then compare the exact remainder for an even tie.
+// Ordinary short constants never touch this workspace.
+// A midpoint between finite binary64 values is a dyadic number with
+// at most 54 numerator bits and denominator at most 2^1075. Its exact
+// decimal has at most 768 significant digits. After the first 800, only
+// the presence of a nonzero digit matters at a tie.
+const KEPT_DIGITS = 800
+const LIMBS = 256
+const LIMB_BITS = 20
+const LOW_LIMB = 1048575
+
+buffer limb: int[LIMBS * 2]
+
+fn scaleRatio(start: int, length: int, factor: int, extra: int) -> int {
+    var carry = extra
+    for i in start..start + length {
+        let v = limb[i] * factor + carry
+        limb[i] = v & LOW_LIMB
+        carry = v >>> LIMB_BITS
+    }
+    if carry == 0 {
+        return length
+    }
+    if length >= LIMBS {
+        return fail(LIMIT)
+    }
+    limb[start + length] = carry
+    return length + 1
+}
+
+fn scalePower(start: int, n: int, power: int) -> int {
+    var length = n
+    repeat power / 3 {
+        length = scaleRatio(start, length, 1000, 0)
+    }
+    repeat power % 3 {
+        length = scaleRatio(start, length, 10, 0)
+    }
+    return length
+}
+
+fn shiftRatio(start: int, n: int, bitsCount: int) -> int {
+    let extra = bitsCount / LIMB_BITS
+    let shift = bitsCount % LIMB_BITS
+    if n + extra >= LIMBS {
+        return fail(LIMIT)
+    }
+    var j = n
+    while j > 0 {
+        j -= 1
+        limb[start + extra + j] = limb[start + j]
+    }
+    for i in 0..extra {
+        limb[start + i] = 0
+    }
+    var carry = 0
+    for i in start + extra..start + extra + n {
+        let v = limb[i]
+        limb[i] = ((v << shift) & LOW_LIMB) | carry
+        carry = v >>> (LIMB_BITS - shift)
+    }
+    if carry == 0 {
+        return n + extra
+    }
+    limb[start + n + extra] = carry
+    return n + extra + 1
+}
+
+fn compareRatio(n: int, d: int) -> int {
+    if n != d {
+        return n - d
+    }
+    var j = n
+    while j > 0 {
+        j -= 1
+        let v = limb[j] - limb[LIMBS + j]
+        if v != 0 {
+            return v
+        }
+    }
+    return 0
+}
+
+fn subtractRatio(n: int, d: int) -> int {
+    var borrow = 0
+    for i in 0..n {
+        let v = limb[i] - (i < d ? limb[LIMBS + i] : 0) - borrow
+        limb[i] = v & LOW_LIMB
+        borrow = int(v < 0)
+    }
+    var length = n
+    while length > 1 && limb[length - 1] == 0 {
+        length -= 1
+    }
+    return length
+}
+
+fn decimalRatio(t: int, mantissaEnd: int, exponent10: int) -> double {
+    let start = tok[t].start
+    var digits = 0
+    var nonzero = 0
+    var end = start
+    var first = start
+    var cut = start
+    for i in start..mantissaEnd {
+        let c = source[i]
+        if digit(c) && (digits > 0 || c != 48) {
+            if digits == 0 {
+                first = i
+            }
+            digits += 1
+            if digits == KEPT_DIGITS {
+                cut = i + 1
+            }
+            if c != 48 {
+                nonzero = digits
+                end = i + 1
+            }
+        }
+    }
+    if digits == 0 || digits + exponent10 < -323 {
+        return 0.0
+    }
+    if digits + exponent10 > 309 {
+        return double(failAt(NUMBER, t))
+    }
+    let sticky = nonzero > KEPT_DIGITS
+    if sticky {
+        end = cut
+        nonzero = KEPT_DIGITS
+    }
+    let p = exponent10 + digits - nonzero
+    var n = 1
+    limb[0] = 0
+    limb[LIMBS] = 1
+    for i in first..end {
+        let c = source[i]
+        if digit(c) {
+            n = scaleRatio(0, n, 10, c - 48)
+        }
+    }
+    n = scalePower(0, n, max(0, p))
+    var d = scalePower(LIMBS, 1, max(0, -p))
+    var exponent = (n - d) * LIMB_BITS + clz(limb[LIMBS + d - 1]) - clz(limb[n - 1])
+    exponent = max(exponent, -1022)
+    if exponent >= 0 {
+        d = shiftRatio(LIMBS, d, exponent)
+    }
+    else {
+        n = shiftRatio(0, n, -exponent)
+    }
+    if compareRatio(n, d) < 0 && exponent > -1022 {
+        n = scaleRatio(0, n, 2, 0)
+        exponent -= 1
+    }
+    if exponent > 1023 {
+        return double(failAt(NUMBER, t))
+    }
+    var mantissa = 0.0f64
+    var odd = false
+    repeat 53 {
+        odd = compareRatio(n, d) >= 0
+        mantissa *= 2
+        if odd {
+            n = subtractRatio(n, d)
+            mantissa += 1
+        }
+        n = scaleRatio(0, n, 2, 0)
+    }
+    let rest = compareRatio(n, d)
+    if rest > 0 || rest == 0 && (odd || sticky) {
+        mantissa += 1
+    }
+    let power = exponent - 52
+    repeat abs(power) / 30 {
+        mantissa = power < 0 ? mantissa / 1073741824.0 : mantissa * 1073741824.0
+    }
+    let last = double(1 << (abs(power) % 30))
+    return power < 0 ? mantissa / last : mantissa * last
+}
+
+// A large hexadecimal or binary integer may still be a finite floating
+// literal. Keep 53 bits of precision and round the discarded tail once.
+// The caller checks the final width if the context demands an int.
+fn basedRatio(t: int, width: int) -> double {
+    var count = 0
+    var value = 0.0f64
+    var odd = false
+    var halfway = false
+    var sticky = false
+    for i in tok[t].start + 2..tok[t].end {
+        if source[i] == 95 {
+            continue
+        }
+        let d = hexDigit(source[i])
+        for j in 0..width {
+            let bit = (d >>> (width - 1 - j)) & 1
+            if bit == 0 && count == 0 {
+                continue
+            }
+            count += 1
+            if count > 1024 {
+                return double(failAt(NUMBER, t))
+            }
+            if count <= 53 {
+                value = value * 2 + double(bit)
+                odd = bit != 0
+            } else if count == 54 {
+                halfway = bit != 0
+            } else {
+                sticky = sticky || bit != 0
+            }
+        }
+    }
+    if halfway && (odd || sticky) {
+        value += 1
+    }
+    if count > 53 {
+        repeat (count - 53) / 30 {
+            value *= 1073741824
+        }
+        value *= double(1 << ((count - 53) % 30))
+    }
+    return value
+}

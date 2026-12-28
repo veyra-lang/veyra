@@ -1,0 +1,166 @@
+// Decode one Unicode scalar at a byte offset. Reject overlong sequences,
+// stray continuation bytes, UTF-16 surrogates and out-of-range values.
+fn scalarWidth(c: int) -> int =
+    c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4
+
+fn sourceScalar(i: int) -> int {
+    let first = source[i]
+    if first < 128 {
+        return first
+    }
+    let n = first < 224 ? 1 : first < 240 ? 2 : 3
+    if first < 194 || first > 244 || i + n >= sourceSize {
+        return report(TOKEN, i)
+    }
+    var c = first & (63 >>> n)
+    for j in i + 1..i + 1 + n {
+        let b = source[j]
+        if (b & 192) != 128 {
+            return report(TOKEN, i)
+        }
+        c = (c << 6) | (b & 63)
+    }
+    if n == 2 && c < 2048 || n == 3 && c < 65536 ||
+        c > 0x10ffff || c >= 0xd800 && c <= 0xdfff {
+        return report(TOKEN, i)
+    }
+    return c
+}
+
+// Derived from Unicode 17.0.0 UnicodeData.txt. The data notice is in
+// compiler/UNICODE-LICENSE.txt. See tests/host/unicode.c for verification.
+// Unicode 17.0 general categories. L starts a word. N and M are also
+// accepted after its first scalar. Private-use points are excluded.
+// Each change at scalar p stores (p - previous - 1) * 3 + kind, starting
+// at previous = 127. Digits are 5-bit groups, low first, plus bit 5 if
+// another follows. Alphabet 0-9 A-Z a-z - _. The three kinds are 0,1,2
+// for other, letter and continuation. Only non-ASCII names need this table.
+buffer unicodeData: byte[2561]
+buffer unicodeRuns: int[1956]
+state unicodeCount = 0
+
+fn unpackUnicode() {
+    var n = 0
+    n = writeText(unicodeData, n, "_30K310810261Y21w21xg1AX1e1CJ010o1kAC134910G016101v11s71-C2JlF1l340Gu3Na42023232")
+    n = writeText(unicodeData, n, "0Mk2A9s2UDW4w2A51c912I5G532A5S640k121v2k24g8V0f1SY3P3A0504X2A2P272Cq1g26AUDb21IK")
+    n = writeText(unicodeData, n, "Pz3b22X3X572q12JT35R1l161L434_11I1079512I53570N0A31835S35F4020561FA34_11I1313135")
+    n = writeText(unicodeData, n, "02CB35680J910KY180W161O161_11I131C512L262640h1535RP2F261L434_11I131C512I5356K6A3")
+    n = writeText(unicodeData, n, "1835R12FT101F761973101373767X1BC862940H0f1a1c1DL161Y21j1512I2629K316134535RNI126")
+    n = writeText(unicodeData, n, "1L161Y21R1C512I2629K3D61535R150Z1AO161w342I262A0D8M835s11F261p17b21O104I80BF202L")
+    n = writeText(unicodeData, n, "HR53b1l415IDKL2Rp33101C1b2101T15P04C102I2R49-20a23Hv1202020B4L1f3Bv124EU2f3Q0f5W")
+    n = writeText(unicodeData, n, "4w12RGHAB7275J8Ac1Y12g14l310D04-31aV194I10194u3194W3194I10194g11e5194c656Qv17j1k")
+    n = writeText(unicodeData, n, "1_74F7Xw14m11h2D-687LJr19Pu16Vr13Y1a11623Y1x4z270A205RHRo162UGe8JE4b310Dl6Sw22X1")
+    n = writeText(unicodeData, n, "BX1TSt24CVX4Ah2HUj3a2CA-4R2q25UHRb10Nd45X1x1Di4n1L8Ro1OZ17v2b15SZ4d1Y1h3v1NR78Sf")
+    n = writeText(unicodeData, n, "34UD-346l162z1B1H1570D_H-5_P4F4l34F4L1010101w24y41I10761I794FAa1D61IuA105FD2RGa1")
+    n = writeText(unicodeData, n, "u4W3n10A04R107CG01010191U49DCA02t45CXa2n5f7_1Xx1t2Yg3iLGB73Q04l310D04b5J0i11Y2PI")
+    n = writeText(unicodeData, n, "1I1I1I1I1I1I1I2z2h40zh150g2g11C573A_753461h819D-31t889Sz2k4j1_2Rv2L2g1_2Rq3g1-Tz")
+    n = writeText(unicodeData, n, "fJ-5azW2d6d44aP7l1S3w1i492R1y24n6X1j3O4o94p7w1o1181B1a2CB08FSv4Z14r4p1TRHq1F7015")
+    n = writeText(unicodeData, n, "Vp2L4a2a1Y1q28Ai4d1e12RGE1TSC1w3d1P81N35RGY2727r412754E4210c264W1C483SF4F4FPI1I1")
+    n = writeText(unicodeData, n, "-31d1GuAL235RGftW1Y1Y2Am4guOdY14x9m3IY1CD21R1a11C1013131XAX3-X1q1z54_4s3X1Bj1l1j")
+    n = writeText(unicodeData, n, "1-5C1oCu1RJh2Gh2Ve87F4F4F46d3X11h21s1131g14d1a3kBZ1a4Z1e5o13oA0aCq27m4i1n2A_29Px")
+    n = writeText(unicodeData, n, "11N0Dn3CDt24f3AL2Cy3tE5RGf3Af3Ar3Mv4Y1U1g11I131U1g11I137v4Y1YTP_1SLc2F1x31Oj6F40")
+    n = writeText(unicodeData, n, "1X413704Y25MY25Jw2NOk4s113EDX2FAh2Gh2m3b5B45j15e42623EA9161q256BRZ2s231s26-2L1p2")
+    n = writeText(unicodeData, n, "3BCk1_4S_15Ms1EMp1a2Ik7u6Z5s4b1s4KGh39NRHSn28C1Y2jKw21x32373k1Fr4Gs2S0MX2g1l2r19")
+    n = writeText(unicodeData, n, "y3-1Iw1Y2Q7-4g1W1x2540QAc4UK0b1e2KRH7h3d12RA240Me3040Q7l4e19B92Y1010Bv1Vp11g2X1H")
+    n = writeText(unicodeData, n, "150u5I10191g11RJi4X1ERH91L434_11I131C242I535640H0DE35I8CVR10401l312O2050292D210c")
+    n = writeText(unicodeData, n, "13r2-4q19ERB16u2l4w1310NRmFi4I5OZ2B3a3l4m170W1Rm3W4b10KRHv1o2k25g1BX1AIfHZ4g1j9_")
+    n = writeText(unicodeData, n, "5s1Y1L404L131d2F235A2123Z1Rm6L4q3I5J0120l22St3J29N0M2Vf4j170q1u6q9Lc8W3i1RGO1k3L")
+    n = writeText(unicodeData, n, "2M0i1q2Dt25_12d1v6I131n3F80232J20NRGF131_2C232D0KRGX4BRWNu19Q421a11b3I8Cc1Uz70i1")
+    n = writeText(unicodeData, n, "y1_3hs2n9gAn1fIYt7W9h1ja3l11Hg1SksBDos1fXKv2n2mY5er1Jw22RGg72RGt25CVl4IP9Z1R2I1y")
+    n = writeText(unicodeData, n, "1Ds1ke1a48RmI_5Y2Pe24e2Y4-6B12Y5KAa1-53120W1456P_pLv3z2X9sArlP91I131cRh10r2640e1")
+    n = writeText(unicodeData, n, "9MXb1gu6-9Da17OJR83odCRnm1d45Y2vo1C8FNL5Iv29xD6mBv1Z1v1ZAe2pCy71o6134043491X1101")
+    n = writeText(unicodeData, n, "I1W6194L1I1n2191C107I1vV4e21e21w21e21w21e21w21e21w21e21L5p4_l1Y5Bp4N0f10X2C2g1kd")
+    n = writeText(unicodeData, n, "3w2GF-JI2m15I232CDt5Y30kAa48JI5RA0XUv20n1Z4d1Wi1p2d1WKv242RjIw218151K4E0M3-KI191")
+    n = writeText(unicodeData, n, "31g11iI5j1v3h6J0BRag2k52629Z7a42g1aI91k21310401R191010G0A01010161310401010101013")
+    n = writeText(unicodeData, n, "10491I1919101R1m1D61C1m1hs1a1eb8RmW3zaz3-2twC4dzG4myLh1dw1ad7to1aj4-kEDxxOnivW2j")
+    n = writeText(unicodeData, n, "M")
+    var prev = 127
+    var number = 0
+    var shift = 0
+    for i in 0..n {
+        let c = unicodeData[i]
+        let unit = c == 95 ? 63 : c == 45 ? 62 : c <= 57 ? c - 48 : c <= 90 ? c - 55 : c - 61
+        number |= (unit & 31) << shift
+        if unit >= 32 {
+            shift += 5
+        } else {
+            prev += 1 + number / 3
+            unicodeRuns[unicodeCount] = (prev << 2) | (number % 3)
+            unicodeCount += 1
+            shift = 0
+            number = 0
+        }
+    }
+}
+
+fn wordClass(c: int) -> int {
+    if c < 128 {
+        return letter(c) ? 1 : digit(c) ? 2 : 0
+    }
+    if unicodeCount == 0 {
+        unpackUnicode()
+    }
+    var lo = 0
+    var hi = unicodeCount
+    while lo < hi {
+        let middle = (lo + hi) >> 1
+        if unicodeRuns[middle] >>> 2 <= c {
+            lo = middle + 1
+        } else {
+            hi = middle
+        }
+    }
+    return lo > 0 ? unicodeRuns[lo - 1] & 3 : 0
+}
+
+// JSON escapes can denote a single UTF-16 unit or a surrogate
+// pair. Decode them into the same UTF-8 arena as ordinary string bytes.
+fn unicodeUnit(i: int) -> int {
+    var value = 0
+    for j in i..i + 4 {
+        let digitValue = hexDigit(byte(j))
+        if digitValue < 0 {
+            return report(TOKEN, j)
+        }
+        value = (value << 4) + digitValue
+    }
+    return value
+}
+
+fn unicodeEscape(i: int, dest: int, title: int) -> int {
+    var c = unicodeUnit(i + 1)
+    if c >= 0xd800 && c <= 0xdbff && byte(i + 5) == 92 && byte(i + 6) == 117 {
+        let low = unicodeUnit(i + 7)
+        if low >= 0xdc00 && low <= 0xdfff {
+            c = 65536 + ((c - 0xd800) << 10) + (low - 0xdc00)
+        }
+    }
+    // Text is UTF-8. Replace an isolated UTF-16 half just like the normal
+    // text encoder. Chart titles require well-formed Unicode instead.
+    if c >= 0xd800 && c <= 0xdfff {
+        if title >= 0 {
+            return report(VIEW_TITLE, title)
+        }
+        c = 0xfffd
+    }
+    if failure != 0 {
+        return 0
+    }
+    if c < 128 {
+        characters[dest] = c
+        return 1
+    }
+    let n = c < 2048 ? 2 : c < 65536 ? 3 : 4
+    for j in 1..n {
+        characters[dest + n - j] = 128 | (c & 63)
+        c = c >>> 6
+    }
+    characters[dest] = (n == 2 ? 192 : n == 3 ? 224 : 240) | c
+    return n
+}
+
+// Whitespace in the grammar and at both ends of a view title.
+fn spaceScalar(c: int) -> bool =
+    c == 32 || c >= 9 && c <= 13 || c == 160 || c == 0x1680 ||
+    c >= 0x2000 && c <= 0x200a || c == 0x2028 || c == 0x2029 ||
+    c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff

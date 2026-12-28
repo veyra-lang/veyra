@@ -1,0 +1,274 @@
+// Accelerate a pure forward scan without changing which element ends it.
+// A group can be skipped only if every lane satisfies the while predicate.
+// On a partial group, an invalid boundary or a match we continue with the
+// checked source loop. Even the index after a failed load is observable.
+const OPT_SCAN = 65536
+
+fn scanIncrement(key: int) -> bool {
+    if cursor + 4 >= total || tok[cursor].kind != 123 ||
+        tok[cursor + 1].kind != WORD || !same(key, cursor + 1) ||
+        tok[cursor + 2].kind != UPDATE + 43 {
+        return false
+    }
+    let one = cursor + 3
+    if tok[one].kind != NUM || tok[one].end - tok[one].start != 1 ||
+        source[tok[one].start] != 49 {
+        return false
+    }
+    let last = cursor + 4
+    return tok[last].kind == 125 ||
+        (last + 1 < total && tok[last].kind == 59 && tok[last + 1].kind == 125)
+}
+
+fn scanScalar(q: int, step: int) -> bool {
+    if tree[q].ty != INT {
+        return false
+    }
+    if tree[q].folded {
+        return true
+    }
+    if tree[q].tag != READ {
+        return false
+    }
+    let s = tree[q].x
+    return s != step && (symbol[s].kind == LOCAL || symbol[s].kind == STATE)
+}
+
+fn scanValue(q: int, step: int) -> bool {
+    if scanScalar(q, step) {
+        return true
+    }
+    if tree[q].tag != LOAD || tree[q].ty != INT || tree[q].z != 0 ||
+        tree[q].action != 0 {
+        return false
+    }
+    let col = tree[q].y
+    let at = tree[q].x
+    return column[col].flex == 0 && scanScalar(at, step) &&
+        canProveIndex(at, column[col].count)
+}
+
+// Inputs are fixed columns. Unsigned arithmetic keeps wrapping additions
+// identical to i32.add. memcpy avoids unaligned references or type punning.
+fn cScanGroups(id: int, col: int, predicate: int, value: int, op: int, delta: int, width: int) {
+    append(writeText(output, used, "while(edge>="))
+    decimal(width)
+    append(writeText(output, used, "&&"))
+    reg(id)
+    append(writeText(output, used, ">=0&&"))
+    reg(id)
+    append(writeText(output, used, "<=edge-"))
+    decimal(width)
+    append(writeText(output, used, "){VInt ok={-1,-1,-1,-1};for(I j=0;j<"))
+    decimal(width)
+    append(writeText(output, used, ";j+=4){VInt cell;memcpy(&cell,a"))
+    decimal(col)
+    put(43)
+    reg(id)
+    append(writeText(output, used, "+j,16);\n"))
+    if op != 0 {
+        append(writeText(output, used, "cell=(VInt)((VUInt)cell"))
+        put(op)
+        append(writeText(output, used, "(U)"))
+        reg(delta)
+        append(writeText(output, used, ");\n"))
+    }
+    append(writeText(output, used, "ok&=cell"))
+    if predicate == EQ {
+        append(writeText(output, used, "=="))
+    }
+    else if predicate == NE {
+        append(writeText(output, used, "!="))
+    }
+    else if predicate == LE {
+        append(writeText(output, used, "<="))
+    }
+    else if predicate == GE {
+        append(writeText(output, used, ">="))
+    }
+    else {
+        put(predicate)
+    }
+    reg(value)
+    append(writeText(output, used, ";}if(!(ok[0]&ok[1]&ok[2]&ok[3]))break;"))
+    reg(id)
+    append(writeText(output, used, "+="))
+    decimal(width)
+    append(writeText(output, used, ";}\n"))
+}
+
+fn cScan(id: int, col: int, end: int, predicate: int, value: int, op: int, delta: int, wide: bool) {
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{\n"))
+    append(writeText(output, used, "typedef I VInt __attribute__((vector_size(16)));\n"))
+    append(writeText(output, used, "typedef U VUInt __attribute__((vector_size(16)));\n"))
+    append(writeText(output, used, "I edge=low("))
+    reg(end)
+    put(44)
+    decimal(column[col].count)
+    append(writeText(output, used, ");\n"))
+    if wide {
+        cScanGroups(id, col, predicate, value, op, delta, 16)
+        recordOptimization(OPT_STRIPES)
+    }
+    cScanGroups(id, col, predicate, value, op, delta, 4)
+    append(writeText(output, used, "}\n#endif\n"))
+}
+
+fn scanSplat(q: int) -> int {
+    let v = allocate(VECTOR_LOCAL)
+    emit(q)
+    simdOp(17)
+    localSet(v)
+    return v
+}
+
+fn searchCell(id: int, col: int, target: int, predicate: int, op: int, extra: int, row: int) {
+    localGet(id)
+    intLiteral(2)
+    put(0x74)
+    simdOp(0)
+    put(2)
+    unsigned(column[col].offset + row * 16)
+    if op != 0 {
+        localGet(extra)
+        simdOp(vectorOpcode(op))
+    }
+    localGet(target)
+    simdOp(vectorOpcode(predicate))
+}
+
+// The wide loop only skips complete groups. A failed group leaves the
+// cursor at its first lane, so narrower groups can locate the first miss.
+// Both negative starts and short tails must reach the checked source loop.
+fn scanGroups(id: int, col: int, edge: int, target: int, predicate: int,
+    op: int, extra: int, groups: int) {
+    var last = edge
+    if groups > 1 {
+        last = allocate(INT)
+        localGet(edge)
+        intLiteral(4 * (groups - 1))
+        put(0x6b)
+        put(0x22)
+        unsigned(last)
+        intLiteral(0)
+        put(0x4e)
+        beginIf(0, VOID)
+    }
+    localGet(id)
+    localGet(last)
+    put(0x4d)
+    beginIf(0, VOID)
+    put(3)
+    put(0x40)
+    for i in 0..groups {
+        searchCell(id, col, target, predicate, op, extra, i)
+        if i != 0 {
+            simdOp(78)
+        }
+    }
+    simdOp(163)
+    put(0x45)
+    leaveIf(0)
+    localGet(id)
+    intLiteral(4 * groups)
+    put(0x6a)
+    put(0x22)
+    unsigned(id)
+    localGet(last)
+    put(0x4d)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    endIf()
+    if groups > 1 {
+        endIf()
+    }
+}
+
+fn wasmScan(id: int, col: int, hi: int, predicate: int, value: int, op: int, delta: int) {
+    let edge = allocate(INT)
+    // A non-positive upper bound must skip the prefix even at INT_MIN.
+    emit(hi)
+    intLiteral(4)
+    put(0x4e)
+    beginIf(0, VOID)
+    emit(hi)
+    intLiteral(column[col].count)
+    emit(hi)
+    intLiteral(column[col].count)
+    put(0x48)
+    put(0x1b)
+    intLiteral(4)
+    put(0x6b)
+    localSet(edge)
+    let target = scanSplat(value)
+    let extra = op == 0 ? 0 : scanSplat(delta)
+    if column[col].count >= 64 && (!tree[hi].folded || tree[hi].value >= 32) {
+        scanGroups(id, col, edge, target, predicate, op, extra, 4)
+        recordOptimization(OPT_STRIPES)
+    }
+    scanGroups(id, col, edge, target, predicate, op, extra, 1)
+    endIf()
+}
+
+fn scanPrefix(q: int) {
+    if optimizeLevel != 2 || !scalarProofs() || planning || checkingKernel || rangeBody ||
+        locals > LOCAL_LIMIT - 24 || used > outputRoom - 4096 ||
+        tree[q].tag != LAND || tree[q].folded {
+        return
+    }
+    let bound = tree[q].x
+    let testValue = tree[q].y
+    let pred = tree[testValue].tag
+    if tree[bound].tag != 60 || !compare(pred) || tree[bound].folded || tree[testValue].folded {
+        return
+    }
+    let counter = tree[bound].x
+    if tree[counter].tag != READ || tree[counter].ty != INT {
+        return
+    }
+    let s = tree[counter].x
+    if symbol[s].kind != LOCAL || !symbol[s].mutable || !scanIncrement(symbol[s].key) {
+        return
+    }
+    let hi = tree[bound].y
+    let needle = tree[testValue].y
+    if !scanScalar(hi, s) || !scanValue(needle, s) {
+        return
+    }
+    var cell = tree[testValue].x
+    var op = tree[cell].tag
+    var delta = 0
+    if op == 43 || op == 45 || op == 38 || op == 124 || op == 94 {
+        delta = tree[cell].y
+        cell = tree[cell].x
+        if !scanScalar(delta, s) {
+            return
+        }
+    }
+    else {
+        op = 0
+    }
+    if tree[cell].tag != LOAD || tree[cell].ty != INT || tree[cell].action != 0 ||
+        tree[cell].z != 0 {
+        return
+    }
+    let index = tree[cell].x
+    let col = tree[cell].y
+    if tree[index].tag != READ || tree[index].x != s || column[col].shift != 2 ||
+        column[col].flex != 0 || column[col].count < 4 {
+        return
+    }
+    let id = symbol[s].home
+    if nativeCode {
+        let end = emit(hi)
+        let value = emit(needle)
+        let bias = op == 0 ? 0 : emit(delta)
+        let wide = column[col].count >= 64 && (!tree[hi].folded || tree[hi].value >= 32)
+        cScan(id, col, end, pred, value, op, bias, wide)
+    }
+    else {
+        wasmScan(id, col, hi, pred, needle, op, delta)
+    }
+    recordOptimization(OPT_SCAN)
+}

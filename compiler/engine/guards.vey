@@ -1,0 +1,113 @@
+// Both comparisons read the same fixed integer cell. Their other operands
+// are constants or local variables. Every update of the cursor must
+// independently prove that the next read is within this column.
+const OPT_PAIRED = 1 << 26
+field guardTerm[2] { op: int, slot: int, value: int }
+
+fn guardOperand(i: int, q: int) -> bool {
+    if !compare(tree[q].tag) || tree[q].folded {
+        return false
+    }
+    let right = tree[q].y
+    guardTerm[i].op = tree[q].tag
+    if tree[right].ty != INT {
+        return false
+    }
+    if tree[right].folded {
+        guardTerm[i].slot = -1
+        guardTerm[i].value = int(tree[right].value)
+    } else if sweepLocal(right) {
+        guardTerm[i].slot = symbol[tree[right].x].home
+    } else {
+        return false
+    }
+    return true
+}
+
+fn beginGuard(a: int, b: int) {
+    if !guardOperand(0, a) || !guardOperand(1, b) {
+        return
+    }
+    let x = tree[a].x
+    let y = tree[b].x
+    if !sweepCell(x) || !sweepCell(y) || tree[x].y != tree[y].y {
+        return
+    }
+    let at = tree[x].x
+    sweepColumn = tree[x].y
+    if !sweepLocal(at) || !symbol[tree[at].x].mutable ||
+        !bitRead(tree[y].x, tree[at].x) || !canProveIndex(at, column[sweepColumn].count) {
+        return
+    }
+    sweepLow = proofLow
+    sweepHigh = proofHigh
+    sweepKey = tree[at].x
+    sweepSlot = symbol[sweepKey].home
+    sweepMode = OPT_PAIRED
+    sweepDepth = loopDepth + 1
+}
+
+fn pairedAssignment(left: int, op: int, rhs: int) {
+    if !sweepLocal(left) {
+        sweepDepth = 0
+        return
+    }
+    if tree[left].x == sweepKey {
+        if op != 61 || !canProveIndex(rhs, column[sweepColumn].count) {
+            sweepDepth = 0
+            return
+        }
+        sweepLow = min(sweepLow, proofLow)
+        sweepHigh = max(sweepHigh, proofHigh)
+    }
+}
+
+fn guardCompare(i: int, cached: int) -> int {
+    let v = readLocal(cached)
+    let slot = guardTerm[i].slot
+    let limit = slot < 0 ? intValue(guardTerm[i].value) : readLocal(slot)
+    return binary(guardTerm[i].op, INT, v, limit)
+}
+
+fn pairedLoad(cached: int) {
+    let cell = loadCell(sweepColumn, downAddress(sweepColumn, sweepSlot, false))
+    writeLocal(cached, cell)
+}
+
+fn pairedTest(cached: int, back: bool) {
+    pairedLoad(cached)
+    for i in 0..2 {
+        guardCompare(i, cached)
+        if !back || i == 0 {
+            put(0x45)
+        }
+        put(0x0d)
+        put(back && i == 0 ? 1 : 0)
+    }
+}
+
+fn finishPaired() {
+    let width = sweepEnd - sweepBegin
+    if width <= 0 || width > 2048 {
+        return
+    }
+    for i in 0..width {
+        vTail[i] = output[sweepBegin + i]
+    }
+    used = optLoop[loopDepth - 1].mark
+    let cell = allocate(INT)
+    put(2)
+    put(0x40)
+    pairedTest(cell, false)
+    put(3)
+    put(0x40)
+    for i in 0..width {
+        put(vTail[i])
+    }
+    pairedTest(cell, true)
+    put(0x0b)
+    put(0x0b)
+    proofSpan(sweepLow, sweepHigh)
+    cacheRange(sweepSlot)
+    recordOptimization(OPT_PAIRED | OPT_BOUNDS)
+}

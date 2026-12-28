@@ -1,0 +1,76 @@
+// For an unconditionally evaluated guard, a successful checked read
+// bounds its local subscript until that slot changes or control merges.
+// Skip choices, short-circuit operands, calls and mutable storage sizes.
+state rememberChecks = false
+
+fn unconditionalValue(q: int) -> bool {
+    if q == 0 || proofBudget == 0 || tree[q].action != 0 {
+        return false
+    }
+    proofBudget -= 1
+    let tag = tree[q].tag
+    if tree[q].folded || tag == READ {
+        return true
+    }
+    if tag == LOAD {
+        return tree[q].z == 0 && column[tree[q].y].flex == 0 &&
+            unconditionalValue(tree[q].x)
+    }
+    if compare(tag) || vectorReduction(tag) || tag == SHR || tag == SHL || tag == USHR {
+        return unconditionalValue(tree[q].x) && unconditionalValue(tree[q].y)
+    }
+    return false
+}
+
+fn guardValue(q: int) -> int {
+    if guardDepth != 0 && pairStage == 2 && guardBranches == 1 {
+        pairStage = pairTest(q) ? 3 : -1
+    }
+    if tree[q].tag == LAND && optimizeLevel >= 2 && scalarProofs() &&
+        !checkingKernel && !planning && !tree[q].folded {
+        let left = tree[q].x
+        if tree[left].tag == LAND && !tree[left].folded {
+            let first = symmetricBound(left)
+            if first >= 0 {
+                let saved = nativeCode ? allocate(BOOL) : 0
+                beginIf(first, BOOL)
+                let value = emit(tree[q].y)
+                if nativeCode {
+                    writeLocal(saved, value)
+                }
+                otherwise()
+                let no = emitLiteral(BOOL, 0.0f64)
+                if nativeCode {
+                    writeLocal(saved, no)
+                }
+                endIf()
+                return saved
+            }
+        } else {
+            let fast = symmetricBound(q)
+            if fast >= 0 {
+                return fast
+            }
+        }
+    }
+    if !scalarProofs() || !compare(tree[q].tag) || checkingKernel || planning ||
+        tree[tree[q].x].ty != INT || tree[tree[q].y].ty != INT {
+        return emit(q)
+    }
+    proofBudget = 48
+    rememberChecks = unconditionalValue(q)
+    let result = emit(q)
+    rememberChecks = false
+    return result
+}
+
+fn checkedRead(q: int, size: int) {
+    if !sweepLocal(q) || !symbol[tree[q].x].mutable {
+        return
+    }
+    if guardDepth != 0 {
+        guardChecked = true
+    }
+    proofSpan(0, size - 1)
+    cacheRange(symbol[tree[q].x].home)
+}

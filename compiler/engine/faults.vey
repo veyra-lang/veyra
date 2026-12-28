@@ -1,0 +1,212 @@
+// A release module with metadata stores a one-based site number only when
+// the checked operation fails. No callback, source line or user local is
+// copied. The table is built from typed calls in emission order, so an
+// argument that traps first retains its own location.
+const FAULT_LIMIT = TOKEN_LIMIT / 3
+
+field faultSite[FAULT_LIMIT] { token: int, code: int, owner: int, op: int, caller: int }
+
+buffer faultCounts: int[3]
+
+state faultSites = 0
+state faultControls = 0
+state collectionFlag = -1
+state decimalFlag = -1
+state streamFlag = -1
+
+fn resetFaults() {
+    faultSites = 0
+    faultControls = 0
+    collectionFlag = -1
+    decimalFlag = -1
+    streamFlag = -1
+    for i in 0..3 {
+        faultCounts[i] = 0
+    }
+}
+
+// Plain draws and shuffles operate with a known, non-empty range. They
+// only need the stream's own state, even in a module with metadata.
+fn rangeCalls() -> bool {
+    var stream = false
+    for i in 0..states {
+        if symbol[globals[i]].kind == STREAM {
+            stream = true
+            break
+        }
+    }
+    if !stream {
+        return false
+    }
+    for t in 2..sourceTokens - 1 {
+        if tok[t - 1].kind != 46 || tok[t].kind != WORD || tok[t + 1].kind != 40 {
+            continue
+        }
+        let p = tok[t].start
+        let n = tok[t].end - p
+        if (n == 3 && textAt(source, p, "int") || n == 4 && textAt(source, p, "roll")) &&
+            (testBuild || !trialToken(t)) {
+            return true
+        }
+    }
+    return false
+}
+
+fn newFaultFlag() -> int {
+    let index = states + controlCount()
+    faultControls += 1
+    return index
+}
+
+fn checkedSequenceOp(id: int, op: int) -> bool =
+    op == 1 || sequence[id].kind == TEXT && op == 5 ||
+    sequence[id].kind != TEXT && (op == 3 || op == 5 || op == 6 || op == 7 || op == 9)
+
+// Match the same operations as traceCallSite before declaring globals.
+// Queries and fallible operations (reserve, tryPush, tryAppend) return a
+// value. They need no hidden trap slot or caller context.
+fn collectionCalls() -> bool {
+    if sequences == 0 {
+        return false
+    }
+    for t in 1..sourceTokens {
+        let kind = tok[t].kind
+        if kind != WORD && kind != COPY_CALL {
+            continue
+        }
+        if !testBuild && trialToken(t) {
+            continue
+        }
+        if kind == COPY_CALL {
+            if traceTransfer[tok[t].hash].action != 0 {
+                return true
+            }
+            continue
+        }
+        // Grouping parentheses are allowed around the receiver, for
+        // example ((items)).pop(). Match groupedReference and methodInput.
+        var left = t - 1
+        var right = t + 1
+        while left > 0 && right < sourceTokens && tok[left].kind == 40 &&
+            tok[right].kind == 41 {
+            left -= 1
+            right += 1
+        }
+        let next = tok[right].kind
+        let iteration = left > 0 && tok[left].kind == IN
+        if !iteration && next != 91 && next != 46 {
+            continue
+        }
+        let s = lookup(t)
+        if !sequenceKind(s) || symbol[s].key == t {
+            continue
+        }
+        if iteration || next == 91 {
+            return true
+        }
+        let id = symbol[s].home
+        if right + 1 < sourceTokens && checkedSequenceOp(id, sequenceOperation(id, right + 1)) {
+            return true
+        }
+    }
+    return false
+}
+
+fn prepareFaults() {
+    if collectionCalls() {
+        collectionFlag = newFaultFlag()
+    }
+    if wideCount > 0 {
+        decimalFlag = newFaultFlag()
+    }
+    if rangeCalls() {
+        streamFlag = newFaultFlag()
+    }
+    if faultControls > 0 || testBuild {
+        prepareLocations()
+    }
+}
+
+fn addFaultSite(t: int, code: int, owner: int, op: int) -> int {
+    if faultSites == FAULT_LIMIT {
+        return failAt(LIMIT, t)
+    }
+    faultSite[faultSites].token = t
+    faultSite[faultSites].code = code
+    faultSite[faultSites].owner = owner
+    faultSite[faultSites].op = op
+    faultSite[faultSites].caller = running
+    faultSites += 1
+    faultCounts[code - 3005] += 1
+    return faultCounts[code - 3005]
+}
+
+fn setFaultFlag(index: int) {
+    put(0x24)
+    unsigned(index)
+}
+
+// The pending site stays private until a generated assertion fails.
+// Running out of fuel or trapping while computing a value must not be
+// reported as an exhausted collection or a decimal overflow.
+fn publishHelperFault() {
+    let key = routine[running].key
+    let pos = tok[key].start
+    if pos < originalSize {
+        return
+    }
+    var flag = -1
+    if collectionFlag >= 0 &&
+        (textAt(source, pos, "_seq_") || textAt(source, pos, "__vtransfer")) {
+        flag = collectionFlag
+    }
+    if decimalFlag >= 0 && textAt(source, pos, "_wide_") {
+        flag = decimalFlag
+    }
+    if flag >= 0 {
+        traceGet(0)
+        setFaultFlag(flag)
+    }
+}
+
+fn describeFaults() {
+    for code in 3005..=3007 {
+        if faultCounts[code - 3005] == 0 {
+            continue
+        }
+        if code == 3005 {
+            append(writeText(output, used, ",\"collectionFaults\":["))
+        }
+        else if code == 3006 {
+            append(writeText(output, used, ",\"randomFaults\":["))
+        }
+        else {
+            append(writeText(output, used, ",\"bigFaults\":["))
+        }
+        var site = 0
+        for i in 0..faultSites {
+            if failure != 0 {
+                return
+            }
+            if faultSite[i].code != code {
+                continue
+            }
+            comma(site)
+            site += 1
+            let owner = faultSite[i].owner
+            let op = faultSite[i].op
+            let caller = faultSite[i].caller
+            tracePosition(faultSite[i].token)
+            if code == 3005 {
+                traceCollection(owner, op, site, caller)
+            }
+            else if code == 3006 {
+                traceStream(owner, op, site, caller)
+            }
+            else {
+                traceDecimal(owner, op, site, caller)
+            }
+        }
+        put(93)
+    }
+}

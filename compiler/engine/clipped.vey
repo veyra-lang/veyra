@@ -1,0 +1,216 @@
+// An integer level can rise, fall with a floor, or stay unchanged.
+// Move the choice onto the step only when both tests are local integer
+// comparisons and the incoming interval survives every possible step.
+// The ceiling form uses the reversed proof.
+state clipDepth = 0
+state clipPhase = 0
+state clipAt = 0
+state clipNext = 0
+state clipSlot = 0
+state clipFirst = 0
+state clipSecond = 0
+state clipLimit = 0
+state clipLow = 0
+state clipHigh = 0
+state clipFloor = false
+state clipBraced = false
+
+buffer clipTest: int[2]
+
+field clipOperand[4] { slot: int, value: int }
+
+fn clipInput(i: int, q: int) -> bool {
+    if tree[q].ty != INT {
+        return false
+    }
+    if tree[q].folded {
+        clipOperand[i].slot = -1
+        clipOperand[i].value = int(tree[q].value)
+    } else if sweepLocal(q) {
+        clipOperand[i].slot = symbol[tree[q].x].home
+    } else {
+        return false
+    }
+    return true
+}
+
+fn clipPrefix(t: int) -> bool {
+    let head = optLoop[loopDepth - 1].head
+    if head < 0 || t < head || t - head > 128 {
+        return false
+    }
+    for i in head..t {
+        let tag = tok[i].kind
+        if tag == 123 || tag == 125 || tag == IF || tag == UNLESS || tag == GUARD ||
+            tag == BREAK || tag == CONTINUE || tag == RETURN || tag == 44 {
+            return false
+        }
+    }
+    return true
+}
+
+fn clipCondition(t: int, q: int) {
+    let second = clipDepth > 0 && clipDepth + 1 == nesting && clipPhase == 2 &&
+        clipNext == t
+    clipDepth = 0
+    if !nativeCode || optimizeLevel < 2 || !scalarProofs() || loopDepth == 0 ||
+        rangeFactDepth != loopDepth || checkingKernel || planning || rangeBody ||
+        shortDepth > 0 || !compare(tree[q].tag) || tree[q].folded ||
+        peek() != 123 || cursor + 1 >= total || !second && !clipPrefix(t) {
+        return
+    }
+    let i = int(second)
+    if !clipInput(i * 2, tree[q].x) || !clipInput(i * 2 + 1, tree[q].y) {
+        return
+    }
+    let first = following(cursor + 1)
+    if first + 1 >= total || tok[first].kind != WORD {
+        return
+    }
+    if second {
+        clipPhase = 3
+    } else {
+        clipAt = used
+        clipPhase = 1
+    }
+    clipDepth = nesting - i
+    clipTest[i] = tree[q].tag
+    clipNext = first
+}
+
+fn clipStep(q: int, op: int) -> int {
+    var amount = q
+    var tag = op - UPDATE
+    if op == 61 {
+        tag = tree[q].tag
+        if tag != 43 && tag != 45 || !lagLocal(tree[q].x, clipSlot) {
+            return 0
+        }
+        amount = tree[q].y
+    }
+    if (tag != 43 && tag != 45) || !tree[amount].folded ||
+        tree[amount].ty != INT || abs(tree[amount].value) > 2147483647.0f64 {
+        return 0
+    }
+    let value = int(tree[amount].value)
+    return tag == 43 ? value : -value
+}
+
+fn clipProof() -> bool {
+    let depth = loopDepth - 1
+    let trips = double(optLoop[depth].high) - double(optLoop[depth].low) + 1.0f64
+    if trips < 4.0f64 {
+        return false
+    }
+    let drift = double(clipFirst) * trips
+    let bound = double(clipLimit) + double(clipSecond)
+    if clipFloor {
+        return clipFirst > 0 && clipSecond < 0 && clipLow >= clipLimit &&
+            double(clipHigh) + drift <= 2147483647.0f64 && bound >= -2147483648.0f64
+    }
+    return clipFirst < 0 && clipSecond > 0 && clipHigh <= clipLimit &&
+        double(clipLow) + drift >= -2147483648.0f64 && bound <= 2147483647.0f64
+}
+
+fn clipAssignment(first: int, left: int, op: int, rhs: int) {
+    if first != clipNext || !sweepLocal(left) || rangeFactDepth != loopDepth {
+        return
+    }
+    let end = following(cursor)
+    let s = tree[left].x
+    if tok[end].kind != 125 {
+        return
+    }
+    if clipPhase == 1 && clipDepth == nesting {
+        clipSlot = symbol[s].home
+        if end + 3 >= total || tok[end + 1].kind != ELSE || !rangeEntry(clipSlot) {
+            return
+        }
+        clipBraced = tok[end + 2].kind == 123
+        let child = clipBraced ? following(end + 3) : end + 2
+        if tok[child].kind != IF {
+            return
+        }
+        clipLow = proofLow
+        clipHigh = proofHigh
+        clipFirst = clipStep(rhs, op)
+        if clipFirst != 0 {
+            clipNext = child
+            clipPhase = 2
+        }
+        return
+    }
+    let tag = tree[rhs].tag
+    let close = clipBraced ? following(end + 1) : end
+    if tok[close].kind != 125 || clipPhase != 3 ||
+        clipDepth + 1 != nesting || clipSlot != symbol[s].home ||
+        op != 61 || (tag != MIN && tag != MAX) ||
+        !readsOnlyAfter(symbol[s].key, close + 1) {
+        return
+    }
+    let x = tree[rhs].x
+    let y = tree[rhs].y
+    let bound = tree[x].folded ? x : y
+    if !tree[bound].folded || tree[bound].ty != INT {
+        return
+    }
+    clipFloor = tag == MAX
+    clipLimit = int(tree[bound].value)
+    clipSecond = clipStep(bound == x ? y : x, 61)
+    if clipProof() {
+        clipNext = close + 1
+        clipPhase = 4
+    }
+}
+
+fn clipArg(i: int) {
+    if clipOperand[i].slot < 0 {
+        cLiteral(INT, double(clipOperand[i].value))
+    }
+    else {
+        reg(clipOperand[i].slot)
+    }
+}
+
+fn clipComparison(i: int) {
+    put(40)
+    clipArg(i * 2)
+    let tag = clipTest[i]
+    if tag == LE || tag == GE || tag == EQ || tag == NE {
+        put(tag == LE ? 60 : tag == GE ? 62 : tag == EQ ? 61 : 33)
+        put(61)
+    }
+    else {
+        put(tag)
+    }
+    clipArg(i * 2 + 1)
+    put(41)
+}
+
+fn finishClip() {
+    clipDepth = 0
+    if clipPhase != 4 || cursor != clipNext || failure != 0 || used > outputRoom - 256 {
+        return
+    }
+    used = clipAt
+    assign(clipSlot)
+    if clipFloor {
+        append(writeText(output, used, "high("))
+    }
+    else {
+        append(writeText(output, used, "low("))
+    }
+    cLiteral(INT, double(clipLimit))
+    append(writeText(output, used, ",(I)((U)"))
+    reg(clipSlot)
+    append(writeText(output, used, "+(U)("))
+    clipComparison(0)
+    put(63)
+    cLiteral(INT, double(clipFirst))
+    put(58)
+    clipComparison(1)
+    put(63)
+    cLiteral(INT, double(clipSecond))
+    append(writeText(output, used, ":0)));\n"))
+    recordExtendedOptimization(MORE_CLIPPED_COUNTER)
+}

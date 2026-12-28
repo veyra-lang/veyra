@@ -1,0 +1,224 @@
+// Read-only key streams may share columns with one another, never with
+// the destination. A paired loop only adds known integer constants and
+// cannot observe intermediate values. The second index may be another
+// stream, a sum or difference, and an optional constant displacement.
+const MORE_GROUPED_KEYS = 1 << 24
+const MORE_PAIRED_KEYS = 1 << 25
+const MORE_FREQUENCY = 1 << 26
+
+state groupedSecond = -1
+state groupedOther = -1
+state groupedMinus = false
+state groupedOffset = 0
+state groupedDelta = 0
+
+fn groupedSource(q: int) -> bool =
+    sweepCell(q) && lagLocal(tree[q].x, seriesIndex) &&
+    tree[q].y != indirectDest && indirectEnd <= column[tree[q].y].count
+
+fn pairedAction(left: int, op: int, rhs: int) -> bool {
+    if seriesSteps != 1 || indirectSource < 0 || !indirectChange || indirectSlot >= 0 ||
+        !sweepCell(left) || tree[left].y != indirectDest || !eventLiteral(rhs) ||
+        (op != UPDATE + 43 && op != UPDATE + 45) {
+        return false
+    }
+    let count = column[indirectDest].count
+    if count <= 0 || (count & (count - 1)) != 0 {
+        return false
+    }
+    var key = tree[left].x
+    groupedOffset = 0
+    groupedOther = -1
+    groupedMinus = false
+    if (tree[key].tag == 43 || tree[key].tag == 45) && eventLiteral(tree[key].y) {
+        let n = int(tree[tree[key].y].value)
+        groupedOffset = tree[key].tag == 43 ? n : -n
+        key = tree[key].x
+    }
+    if tree[key].tag == 43 || tree[key].tag == 45 {
+        if !groupedSource(tree[key].y) {
+            return false
+        }
+        groupedMinus = tree[key].tag == 45
+        groupedOther = tree[tree[key].y].y
+        key = tree[key].x
+    }
+    if !groupedSource(key) {
+        return false
+    }
+    groupedSecond = tree[key].y
+    let amount = int(tree[rhs].value)
+    groupedDelta = op == UPDATE + 43 ? amount : -amount
+    seriesSteps += 1
+    seriesPending = false
+    return true
+}
+
+// Across four rows, upper bits of every key have to vanish. If one
+// fails, no update in that group has committed. The checked loop starts
+// at its first row and retains each store up to the exact failing key.
+fn groupBase(col: int) {
+    put(97)
+    decimal(col)
+    put(43)
+    reg(seriesIndex)
+}
+
+fn groupKey(other: bool, lane: int) {
+    put(other ? 113 : 112)
+    put(91)
+    decimal(lane)
+    put(93)
+}
+
+fn groupRead(other: bool, lane: int, delta: int, observe: bool) {
+    append(writeText(output, used, "{U old=(U)dst["))
+    groupKey(other, lane)
+    append(writeText(output, used, "];"))
+    if indirectChange {
+        append(writeText(output, used, "U next=old+(U)"))
+        decimal(delta)
+        append(writeText(output, used, ";dst["))
+        groupKey(other, lane)
+        append(writeText(output, used, "]=(I)next;"))
+    }
+    if observe {
+        assign(indirectSlot)
+        append(writeText(output, used, "(I)((U)"))
+        reg(indirectSlot)
+        put(indirectOp)
+        if indirectAfter {
+            append(writeText(output, used, "next);"))
+        } else {
+            append(writeText(output, used, "old);"))
+        }
+    }
+    put(125)
+}
+
+fn groupUpdates(other: bool, delta: int) {
+    if groupedSecond >= 0 {
+        append(writeText(output, used, "if("))
+        for j in 1..4 {
+            if j != 1 {
+                append(writeText(output, used, "&&"))
+            }
+            groupKey(other, j)
+            append(writeText(output, used, "=="))
+            groupKey(other, 0)
+        }
+        put(41)
+        groupRead(other, 0, delta * 4, false)
+        append(writeText(output, used, "else"))
+    }
+    put(123)
+    for j in 0..4 {
+        groupRead(other, j, delta, indirectSlot >= 0)
+    }
+    put(125)
+}
+
+fn groupSecond() {
+    append(writeText(output, used, "const I *s="))
+    groupBase(groupedSecond)
+    if groupedOther >= 0 {
+        append(writeText(output, used, ",*b="))
+        groupBase(groupedOther)
+    }
+    append(writeText(output, used, ";const U q[4]={"))
+    for j in 0..4 {
+        comma(j)
+        append(writeText(output, used, "(U)s["))
+        decimal(j)
+        put(93)
+        if groupedOther >= 0 {
+            put(groupedMinus ? 45 : 43)
+            append(writeText(output, used, "(U)b["))
+            decimal(j)
+            put(93)
+        }
+        if groupedOffset != 0 {
+            append(writeText(output, used, "+(U)"))
+            decimal(groupedOffset)
+        }
+    }
+    append(writeText(output, used, "};"))
+}
+
+// For identical keys, observations before the addition are an arithmetic
+// progression from old through old + 63 * delta. All arithmetic wraps.
+fn groupRepeated(count: int) {
+    append(writeText(output, used, "for(;"))
+    reg(seriesIndex)
+    append(writeText(output, used, "<="))
+    decimal(indirectEnd - 64)
+    append(writeText(output, used, ";"))
+    reg(seriesIndex)
+    append(writeText(output, used, "+=64){const I *p="))
+    groupBase(indirectSource)
+    append(writeText(output, used, ";if(p[0]!=p[1]||(U)p[0]>="))
+    decimal(count)
+    append(writeText(output, used, "u||memcmp(p,p+1,63*sizeof(I)))break;U old=(U)dst[p[0]];"))
+    if indirectSlot >= 0 {
+        assign(indirectSlot)
+        append(writeText(output, used, "(I)((U)"))
+        reg(indirectSlot)
+        append(writeText(output, used, "+old*64u+(U)"))
+        decimal(indirectDelta * 2016)
+        append(writeText(output, used, ");"))
+    }
+    append(writeText(output, used, "dst[p[0]]=(I)(old+(U)"))
+    decimal(indirectDelta * 64)
+    append(writeText(output, used, ");}"))
+}
+
+fn nativeGroup() {
+    let count = column[indirectDest].count
+    if count <= 0 || (count & (count - 1)) != 0 || used > outputRoom - 8192 {
+        return
+    }
+    let paired = groupedSecond >= 0
+    let repeated = !paired && indirectChange && indirectEnd - indirectFirst >= 512 &&
+        (indirectSlot < 0 || indirectOp == 43 && !indirectAfter)
+    let scalarEnd = used
+    append(writeText(output, used, "{I *dst=a"))
+    decimal(indirectDest)
+    append(writeText(output, used, ";\n"))
+    if repeated {
+        groupRepeated(count)
+        put(10)
+    }
+    if indirectEnd - indirectFirst >= 128 {
+        append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll_count(2)\n#endif\n"))
+    }
+    append(writeText(output, used, "for(;"))
+    reg(seriesIndex)
+    append(writeText(output, used, "<="))
+    decimal(indirectEnd - 4)
+    put(59)
+    reg(seriesIndex)
+    append(writeText(output, used, "+=4){const I *p="))
+    groupBase(indirectSource)
+    put(59)
+    if paired {
+        groupSecond()
+
+    }
+    append(writeText(output, used, "if((U)(p[0]|p[1]|p[2]|p[3]"))
+    if paired {
+        append(writeText(output, used, "|q[0]|q[1]|q[2]|q[3]"))
+    }
+    append(writeText(output, used, ")>="))
+    decimal(count)
+    append(writeText(output, used, "u)break;"))
+    groupUpdates(false, indirectDelta)
+    if paired {
+        groupUpdates(true, groupedDelta)
+    }
+    append(writeText(output, used, "}}\n"))
+    cLoopPrefix(optLoop[loopDepth - 1].mark, scalarEnd,
+        paired ? MORE_PAIRED_KEYS : MORE_GROUPED_KEYS)
+    if repeated && used > scalarEnd {
+        recordExtendedOptimization(MORE_FREQUENCY)
+    }
+}

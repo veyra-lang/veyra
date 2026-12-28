@@ -1,0 +1,87 @@
+// Validate all keys of a group before its first write. The columns used
+// as keys are read-only and disjoint from the destination. On any miss,
+// the original loop replays the group and traps after the correct prefix.
+fn groupLoad(col: int) {
+    localGet(seriesIndex)
+    intLiteral(2)
+    put(0x74)
+    simdOp(0)
+    put(2)
+    unsigned(column[col].offset)
+}
+
+fn wasmGroupKey(col: int, first: int) {
+    if col == indirectSource {
+        localGet(first)
+    } else {
+        groupLoad(col)
+    }
+}
+
+fn groupDeposit(items: int, lane: int, amount: int, at: int) {
+    localGet(items)
+    simdOp(27)
+    put(lane)
+    intLiteral(2)
+    put(0x74)
+    put(0x22)
+    unsigned(at)
+    localGet(at)
+    wasmAccess(indirectDest, false)
+    intLiteral(amount)
+    put(0x6a)
+    wasmAccess(indirectDest, true)
+}
+
+fn wasmGroup() -> bool {
+    if nativeCode || groupedSecond < 0 ||
+        locals > LOCAL_LIMIT - 4 || used > outputRoom - 1024 {
+        return false
+    }
+    vectorDepth = 0
+    let start = optLoop[loopDepth - 1].mark
+    let scalarEnd = used
+    let first = allocate(VECTOR_LOCAL)
+    let second = allocate(VECTOR_LOCAL)
+    let index = allocate(INT)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    groupLoad(indirectSource)
+    put(0x22)
+    unsigned(first)
+    wasmGroupKey(groupedSecond, first)
+    if groupedOther >= 0 {
+        wasmGroupKey(groupedOther, first)
+        simdOp(groupedMinus ? 177 : 174)
+    }
+    if groupedOffset != 0 {
+        vectorConstant(groupedOffset)
+        simdOp(174)
+    }
+    put(0x22)
+    unsigned(second)
+    simdOp(80)
+    vectorConstant(column[indirectDest].count)
+    simdOp(64)
+    simdOp(83)
+    leaveIf(0)
+    for i in 0..4 {
+        groupDeposit(first, i, indirectDelta, index)
+        groupDeposit(second, i, groupedDelta, index)
+    }
+    localGet(seriesIndex)
+    intLiteral(4)
+    put(0x6a)
+    put(0x22)
+    unsigned(seriesIndex)
+    intLiteral(indirectEnd)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    cLoopPrefix(start, scalarEnd, MORE_PAIRED_KEYS)
+    return true
+}

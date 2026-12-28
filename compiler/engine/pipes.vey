@@ -1,0 +1,163 @@
+// A pipeline contributes the first argument of a call. Keep placeholders
+// for named storage or a string only until a builtin consumes the argument.
+// Scalar expressions and argument labels go through the ordinary checker.
+const STORAGE_REF = 458
+const TEXT_LITERAL = 459
+
+fn openGroups() -> int {
+    var count = 0
+    while eat(40) {
+        count += 1
+        if count > DEPTH_LIMIT {
+            return fail(LIMIT)
+        }
+    }
+    return count
+}
+
+fn closeGroups(count: int) {
+    for j in 0..count {
+        need(41)
+    }
+}
+
+fn nameArgument() -> int {
+    let groups = openGroups()
+    let key = name()
+    closeGroups(groups)
+    return key
+}
+
+fn storageOperand(q: int) -> int {
+    if tree[q].tag != STORAGE_REF {
+        return failAt(TYPE, tree[q].spot)
+    }
+    return tree[q].x
+}
+
+fn groupedReference() -> int {
+    let start = cursor
+    var i = start
+    while i < total && tok[i].kind == 40 {
+        i += 1
+        if i - start > DEPTH_LIMIT {
+            return fail(LIMIT)
+        }
+    }
+    if tok[i].kind != WORD || i + 1 + (i - start) >= total {
+        return 0
+    }
+    for j in 0..i - start {
+        if tok[i + 1 + j].kind != 41 {
+            return 0
+        }
+    }
+    let next = i + 1 + (i - start)
+    let tag = tok[next].kind
+    if tag != 40 && tag != 91 && tag != 46 {
+        return 0
+    }
+    cursor = next
+    if privateReference(i) {
+        return failAt(UNKNOWN, i)
+    }
+    return reference(i)
+}
+
+fn methodInput(owner: int, input: int) -> int {
+    let s = lookup(owner)
+    if s == 0 {
+        return missingName(owner, false)
+    }
+    let kind = symbol[s].kind
+    if sequenceKind(s) {
+        return sequenceReference(owner, s, input)
+    }
+    if kind == STREAM {
+        return streamReference(owner, s, input)
+    }
+    if kind == CURVE {
+        return curveReference(owner, s, input)
+    }
+    if kind == BIG {
+        return wideReference(owner, s, input)
+    }
+    if kind == WORLD || kind == VOLUME || kind == PACKET || kind == NETWORK {
+        if (kind == WORLD || kind == VOLUME) &&
+            hiddenTerrain(cursor + 1, kind == VOLUME) {
+            return failAt(UNKNOWN, cursor + 1)
+        }
+        need(46)
+        let key = name()
+        let id = qualifiedMember(s, key)
+        need(40)
+        if failure != 0 {
+            return 0
+        }
+        return call(id, input, true, key)
+    }
+    return failAt(TYPE, owner)
+}
+
+fn pipedCall(input: int) -> int {
+    var groups = openGroups()
+    let key = name()
+    if failure != 0 || privateReference(key) {
+        return failAt(UNKNOWN, key)
+    }
+    while groups > 0 && eat(41) {
+        groups -= 1
+    }
+    let q = peek() == 46 ? methodInput(key, input) : call(key, input, eat(40))
+    closeGroups(groups)
+    if rank(peek()) > 1 {
+        return fail(SYNTAX)
+    }
+    return q
+}
+
+// Tensor and text helpers are specialized once before body checking.
+// Only an unmodified name, a qualified array name or a literal may be
+// their piped operand. Never capture just the last term of an expression.
+fn precedingPipe(t: int) -> int {
+    var j = t - 1
+    while j > 0 && tok[j].kind == 40 {
+        j -= 1
+        if t - j > DEPTH_LIMIT + 1 {
+            return 0
+        }
+    }
+    return j > 0 && tok[j].kind == PIPE ? j : 0
+}
+
+fn pipeOperand(pipe: int) -> int {
+    var first = pipe - 1
+    var wrappers = 0
+    while first > 0 && tok[first].kind == 41 {
+        wrappers += 1
+        first -= 1
+        if wrappers > DEPTH_LIMIT {
+            return failAt(LIMIT, pipe)
+        }
+    }
+    if first < 1 || tok[first].kind != WORD && tok[first].kind != STRING {
+        return failAt(TYPE, pipe)
+    }
+    if first > 2 && tok[first - 1].kind == 46 && tok[first - 2].kind == WORD {
+        first -= 2
+    }
+    repeat wrappers {
+        first -= 1
+        if first < 1 || tok[first].kind != 40 {
+            return failAt(TYPE, pipe)
+        }
+    }
+    let previous = tok[first - 1].kind
+    if rank(previous) != 0 || previous == 33 || previous == 126 || previous == 46 ||
+        wrappers > 0 && (previous == WORD || previous == 41 || previous == NUM ||
+            previous == STRING || previous == TRUE || previous == FALSE ||
+            previous == BIG_NUMBER || previous == 93) {
+        return failAt(TYPE, pipe)
+    }
+    return first
+}

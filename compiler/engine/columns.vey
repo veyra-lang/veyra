@@ -1,0 +1,114 @@
+// For a short monotone search, the first row that fails the predicate
+// can be selected in reverse order. Every candidate load must be valid,
+// even those skipped by the scalar short-circuit path. Only an unchanged
+// local or a literal may be the comparison operand.
+const MORE_COLUMN_SCAN = 1 << 2
+const V_COLUMN_SCAN = 907
+state scanParent = 0
+state scanLast = 0
+state scanRows = 0
+state scanDirection = 0
+state scanStride = 0
+state scanPredicate = 0
+state scanThreshold = 0
+
+fn beginColumnScan(a: int, b: int) {
+    if vectorDepth == 0 || vectorDepth != loopDepth || vExtent >= 0 ||
+        vPending || vArms != 0 || vSteps == 0 || vEnd - vFirst < 12 ||
+        !compare(tree[b].tag) || tree[b].folded {
+        return
+    }
+    let row = tree[a].x
+    let edge = tree[a].y
+    let rel = tree[a].tag
+    if (rel != 60 && rel != 62 && rel != GE && rel != LE) || !sweepLocal(row) ||
+        !symbol[tree[row].x].mutable || !tree[edge].folded || tree[edge].ty != INT {
+        return
+    }
+    let s = tree[row].x
+    let action = vSteps - 1
+    let start = vStep[action].root
+    if vStep[action].dest != symbol[s].home || vStep[action].reduce != 0 ||
+        vTerm[start].op != NUM {
+        return
+    }
+    let direction = rel == GE || rel == 62 ? -1 : 1
+    let bound = tree[edge].value - double(direction) * double(int(rel == 60 || rel == 62))
+    let distance = (bound - double(vTerm[start].x)) * double(direction)
+    if distance < 1 || distance > 15 || bound + double(direction) < -2147483648.0f64 ||
+        bound + double(direction) > 2147483647.0f64 || vTerms > VECTOR_TERMS - 70 {
+        return
+    }
+    let cell = tree[b].x
+    let value = tree[b].y
+    if !sweepCell(cell) || tree[value].ty != INT ||
+        (!tree[value].folded && (!sweepLocal(value) || tree[value].x == s ||
+                vectorSlot(symbol[tree[value].x].home) >= 0)) {
+        return
+    }
+    let col = tree[cell].y
+    let p = tree[cell].x
+    if tree[p].tag != 43 {
+        return
+    }
+    let left = vectorCounter(tree[p].x)
+    let by = left ? tree[p].y : tree[p].x
+    if (!left && !vectorCounter(tree[p].y)) || tree[by].tag != 42 {
+        return
+    }
+    let scaled = bitRead(tree[by].x, s)
+    let k = scaled ? tree[by].y : tree[by].x
+    if (!scaled && !bitRead(tree[by].y, s)) || !tree[k].folded ||
+        tree[k].ty != INT || tree[k].value <= 0 {
+        return
+    }
+    let scale = tree[k].value
+    let low = min(double(vTerm[start].x), bound) * scale
+    let high = max(double(vTerm[start].x), bound) * scale
+    if low + double(vFirst) < 0 || high + double(vEnd - 1) >= double(column[col].count) {
+        return
+    }
+    scanThreshold = vectorExpression(value)
+    if scanThreshold == 0 {
+        return
+    }
+    sweepKey = s
+    sweepColumn = col
+    scanParent = loopDepth
+    scanDirection = direction
+    scanStride = int(scale)
+    scanLast = int(bound)
+    scanRows = int(distance) + 1
+    scanPredicate = tree[b].tag
+    sweepMode = MORE_COLUMN_SCAN
+    sweepDepth = loopDepth + 1
+}
+
+fn columnStep(left: int, op: int, rhs: int) {
+    let move = scanDirection < 0 ? 45 : 43
+    var amount = rhs
+    if op == 61 && tree[rhs].tag == move && bitRead(tree[rhs].x, sweepKey) {
+        amount = tree[rhs].y
+    } else if op != UPDATE + move {
+        sweepDepth = 0
+        return
+    }
+    if sweepSteps != 1 || !bitRead(left, sweepKey) ||
+        !tree[amount].folded || tree[amount].value != 1 {
+        sweepDepth = 0
+    }
+}
+
+fn finishColumnScan() {
+    var result = vectorNode(NUM, scanLast + scanDirection, 0, 0)
+    for i in 0..scanRows {
+        let row = scanLast - i * scanDirection
+        let cell = vectorNode(LOAD, sweepColumn, row * scanStride, 0)
+        let testValue = vectorNode(scanPredicate, cell, scanThreshold, 0)
+        let failed = vectorNode(NUM, row, 0, 0)
+        result = vectorNode(CHOOSE, testValue, result, failed)
+    }
+    vLoads += scanRows
+    vStep[vSteps - 1].root = vectorNode(V_COLUMN_SCAN, result, 0, 0)
+    vectorDepth = scanParent
+}

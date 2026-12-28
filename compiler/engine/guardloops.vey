@@ -1,0 +1,136 @@
+// Clone a short scalar body only when repeated reads or stores through
+// one checked index would otherwise require a fresh guard in each row.
+// Copies execute in source order. No jump, helper call or newly declared
+// local can change the lifetime or target of a cloned instruction.
+state guardDepth = 0
+state guardCounter = 0
+state guardEnd = 0
+state guardStart = 0
+state guardStop = 0
+state guardChecked = false
+state guardPending = false
+state guardBranches = 0
+state guardActions = 0
+
+fn beginGuardRange(idx: int, first: int, end: int, inclusive: bool) {
+    guardDepth = 0
+    if nativeCode || optimizeLevel < 2 || checkingKernel || planning ||
+        rangeBody || inclusive || first < 0 {
+        return
+    }
+    if end == UNKNOWN_BOUND {
+        let i = (idx + 1) & 1
+        if capturedBound[i].slot != idx + 1 || capturedBound[i].low < 0 ||
+            capturedBound[i].high - first < 128 {
+            return
+        }
+    } else if end <= first || end - first < 32 || (end - first) % 4 != 0 {
+        return
+    }
+    pairStage = 0
+    guardDepth = loopDepth
+    guardCounter = idx
+    guardEnd = end
+    guardPending = false
+    guardChecked = false
+    guardBranches = 0
+    guardActions = 0
+}
+
+fn guardStatement(tag: int) {
+    if pairStage == 5 || guardPending || loopDepth != guardDepth || guardActions >= 6 {
+        guardDepth = 0
+        return
+    }
+    if (tag == IF || tag == UNLESS) && guardBranches == 0 {
+        guardBranches = 1
+        pairInvert = tag == UNLESS
+    } else if tag == WORD {
+        guardPending = true
+    } else {
+        guardDepth = 0
+    }
+}
+
+fn guardAssignment(first: int, left: int, op: int, rhs: int) {
+    if pairStage >= 0 && guardPending {
+        if keyPairStep(first, left, op, rhs) {
+            guardPending = false
+            guardActions += 1
+            return
+        }
+        pairStage = -1
+    }
+    proofBudget = 48
+    if !guardPending || tree[left].ty != INT || tree[rhs].ty != INT ||
+        (!sweepLocal(left) && !sweepCell(left)) ||
+        !unconditionalValue(left) || !unconditionalValue(rhs) {
+        guardDepth = 0
+        return
+    }
+    guardPending = false
+    guardActions += 1
+}
+
+fn guardLimit(width: int) {
+    localGet(guardCounter)
+    if guardEnd == UNKNOWN_BOUND {
+        localGet(guardCounter + 1)
+        intLiteral(width - 1)
+        put(0x6b)
+    } else {
+        intLiteral(guardEnd)
+    }
+    put(0x48)
+}
+
+fn finishGuardRange() {
+    let active = guardDepth == loopDepth
+    guardDepth = 0
+    let size = guardStop - guardStart
+    let start = optLoop[loopDepth - 1].mark
+    let count = used - start
+    if active && pairStage == 5 && !guardPending && failure == 0 && count <= 1024 &&
+        vectorDepth == 0 && seriesDepth == 0 && locals < LOCAL_LIMIT - 256 &&
+        used <= outputRoom - 8192 {
+        emitPairs(start, count)
+        return
+    }
+    if !active || !guardChecked || guardPending || guardBranches != 1 ||
+        failure != 0 || vectorDepth != 0 || seriesDepth != 0 ||
+        size <= 0 || size > 200 || count > 512 || used > outputRoom - 2048 {
+        return
+    }
+    for i in 0..count {
+        vTail[i] = output[start + i]
+    }
+    used = start
+    let dynamic = guardEnd == UNKNOWN_BOUND
+    let copies = size <= 120 ? 4 : 2
+    if dynamic {
+        guardLimit(copies)
+        beginIf(0, VOID)
+    }
+    put(3)
+    put(0x40)
+    repeat copies {
+        for j in 0..size {
+            put(vTail[guardStart - start + j])
+        }
+        localGet(guardCounter)
+        intLiteral(1)
+        put(0x6a)
+        localSet(guardCounter)
+    }
+    guardLimit(copies)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if dynamic {
+        endIf()
+        for i in 0..count {
+            put(vTail[i])
+        }
+    }
+    recordOptimization(OPT_SHORT)
+}

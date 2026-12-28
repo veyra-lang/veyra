@@ -1,0 +1,240 @@
+# Veyra compiler
+
+[Veyra source files](engine/) parse programs, resolve names, check types and generate WebAssembly, C11 and WebGPU shaders. A [POSIX driver](driver.c) or [Windows driver](win32.c) handles files and starts local tools. The compiler builds from this repository alone. Browser hosts and project integrations live in [Veyra Labs](https://github.com/veyra-lang/labs).
+
+## Build from a checkout
+
+From the repository root, use Make and a C11 toolchain with the system math library. On macOS or Linux, start with these commands.
+
+```sh
+make verify
+./build/veyra check examples/hello.vey
+./build/veyra run examples/hello.vey main 10
+./build/veyra test examples/factorial.vey
+./build/veyra build examples/hello.vey --metadata -o build/hello.wasm
+```
+
+The third command prints `385`. The fourth checks two tests, including the exact digits of 25 factorial. No Node.js installation, WebAssembly runtime, network connection or package download is required for these steps.
+
+The build has two starting inputs. [A previous compiler saved as C](boot/seed.c) supplies the initial executable. The [source assembler](boot/prepare.c) combines the files in [engine/order](engine/order), the standard Veyra code for decimal integers and terrain, and the optional [thread pool](runtime/pool.h). Each compiler stage consumes this same `build/compiler.vey`.
+
+1. The seed emits C for the current compiler. The local C toolchain builds that first stage.
+2. The first stage emits `build/veyra.c` and `build/veyra.wasm`. The host links the C implementation into `build/veyra`.
+3. The new executable rebuilds both outputs from source. `make verify` requires the C and Wasm files to match byte for byte. Platform linkers may add identifiers to executable files.
+
+The standalone command can now check programs, inspect their interfaces and emit Wasm or C on its own. Linking or running a native program needs `cc`. Archiving a static library also needs `ar`.
+
+## Everyday commands
+
+```sh
+./build/veyra run examples/factorial.vey 25 --show product
+./build/veyra inspect examples/compute.vey -o build/compute.json
+./build/veyra build examples/compute.vey --native --threads 4 -o build/particles
+./build/particles
+./build/veyra test examples/factorial.vey --json
+./build/veyra test examples/factorial.vey --wasm -o build/tests.wasm
+./build/veyra build examples/debug.vey --trace -o build/debug.wasm
+```
+
+The first command prints `15511210043330985984000000`. The program normally returns its digit count. `--show product` selects the decimal integer after the entry function completes.
+
+- Use `--entry NAME` for a different public entry in a native executable. For `run`, a function name can also follow the input file.
+- Pass `--with earlier.vey` repeatedly for preceding source units. The host inserts `\n;\n` between files. A single dash reads one program from standard input.
+- `--max-bytes N` limits declared storage, independently of the compiler workspace. `--budget N` limits function entries and entered loop iterations. Setting or appending UTF-8 text also charges one unit per copied byte before the write. Positive native budgets also cap active calls in recursive cycles at 256. Larger recursive functions can reach the limit earlier. Leave headroom for the stack size of your target.
+- `--scalar` turns off Wasm vector instructions. `--no-opt` disables optional Veyra optimizations. `--size` selects scalar Wasm or native `-Os`. `--balanced` selects `-O2`. Release builds use `-O3` for native applications. `--debug` selects native `-O0 -g` and disables Veyra optimizations.
+- `--metadata` adds the `veyra` custom section with typed interfaces, storage descriptions, charts, computation plans and locations for checked collection, random range and decimal operations. The native driver records only the last component of each source path in ordinary Wasm metadata. The direct command otherwise emits stripped Wasm by default. A raw Wasm export requires every argument, including optional source parameters. Booleans travel as integers.
+- `--trace` adds source excerpts and debugger callbacks to Wasm. It implies metadata. Keep it off in release artifacts that must not contain source lines.
+- `--tests` includes test entries in an artifact. Normal builds validate test bodies and leave them out. The native `test` command resets storage and budget between tests and reports failed samples. It exits with 0 for success, 1 for a failure and 2 for no tests or invalid arguments.
+
+The driver checks destination paths against inputs and writes through a staging location. A path that names an existing source, symbolic link or special file is rejected. Run `./build/veyra --help` for the available command forms.
+
+### Incremental native builds
+
+```sh
+./build/veyra build examples/hello.vey --native --incremental build/hello-cache -o build/hello
+```
+
+Repeat the command to test reuse. The cache holds one local object in a private directory you control. The host checks the preprocessed source, compiler headers, build settings and cached bytes. It always relinks. A changed input can cause a whole-object rebuild. The preprocessing cost can outweigh the saving on a small application. Use a separate trusted cache per project.
+
+## Embed a native library
+
+```sh
+./build/veyra build examples/hello.vey --lib --prefix totals -o build/totals.a
+```
+
+Save this host in `build/customer.c`.
+
+```c
+#include "totals.h"
+#include <stdio.h>
+
+int main(void) {
+    totals_state *program = totals_new();
+    if (!program) return 1;
+    int32_t answer;
+    int status = totals_call_main(program, 10, &answer);
+    if (!status) printf("%d\n", (int)answer);
+    totals_free(program);
+    return status;
+}
+```
+
+```sh
+cc -std=c11 build/customer.c build/totals.a -lm -o build/customer
+./build/customer
+```
+
+Each `totals_new()` creates an independent state. Threads can use separate instances. Serialize calls using the same instance. `totals_reset` restores the initial data and releases growable allocations. `totals_free` ends the lifetime of every borrowed pointer.
+
+All public calls take the state pointer and every argument. A function with a return value also takes an output pointer. Only a successful call writes that result. A failure returns a status and leaves any earlier writes to the program state visible. A fresh public call resets the budget. The immutable JSON returned by `totals_manifest()` includes `library.functions`, mapping original names to exact C symbols. This also handles Unicode identifiers.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Completed |
+| 1 | Invalid index or row range |
+| 2 | Integer division or remainder error |
+| 3 | Work budget exhausted |
+| 4 | Null argument or invalid return path |
+| 5 | Assertion failed |
+| 6 | Collection access or capacity error |
+| 7 | Empty random range |
+| 8 | Decimal overflow or zero divisor |
+| 9 | Metered native call depth exceeded |
+
+Call `totals_error_line` and `totals_error_column` before the next operation to read a saved location. A zero means the trap has no saved source location. The location for collection, random, decimal and depth errors is in the combined source.
+
+Use `totals_buffer(program, "point.x", &bytes)` to borrow a column and `totals_global(program, "elapsed")` for a state variable. A growable collection can start with a null pointer and zero capacity. Reacquire its pointer and size after any operation that can increase capacity. Allocation counters are private. The host is responsible for respecting declared types and sizes.
+
+The default prefix is `vy`. A custom prefix starts with an ASCII letter and uses up to 128 ASCII letters or digits, with optional single underscores between segments. Two separate headers with distinct prefixes can coexist in C or C++. The host stages both files and retains the previous header until archive replacement succeeds. A normal failed second rename triggers rollback. Separate file names cannot guarantee one atomic filesystem transaction across a crash.
+
+`--module-c` is the single-instance interface used to bootstrap the compiler. Its `vx_` functions use static storage and a failed runtime check exits the program. `vy_columns()`, `vy_globals()`, `vy_column(id)` and `vy_global(id)` follow the array and global order in the native inspection report. Out-of-range indices return null pointers. For recoverable errors in a host application, use `--lib`.
+
+## GPU kernels and row ranges
+
+`kernel fn` declares an independent computation. Every target validates it, including a stripped CPU-only build. A pointwise kernel accepts real arguments, immutable real calculations before the loop and one `each` over a field. Each access uses the current row of a fixed real column that covers the whole iteration range. The kernel writes at least one column. A matrix kernel consists of a single `matmul` or `affine` operation with checked dimensions. Use an ordinary `fn` for algorithms with dependencies between rows.
+
+The `compute` array in metadata contains WGSL, workgroup dimensions, input uniforms, read columns and write columns. A write-only output that extends past the dispatched rows is also uploaded so its untouched tail survives the round trip. A `flow` describes an ordered series of kernel calls. Submitting GPU work and copying results back are explicit host actions.
+
+Each `compute[i].range` describes a companion entry for a half-open interval of rows. The first two arguments are signed integers `begin` and `end`, followed by the kernel arguments. The entry checks `0 <= begin <= end <= rows` before its first store. The field `width` in `range.slices` counts elements per row. Zero marks a read-only input needed in full by every partition. The original Wasm entry and its companion share storage. A library exposes the stateful C wrapper through `range.cName`.
+
+`--threads N` selects up to 64 lanes for native executables and C output. The calling thread participates. A failed worker creation can reduce the available parallelism. Multi-lane execution requires an unmetered program. Metered Wasm executes on the CPU. GPU execution depends on the device and floating-point results can differ slightly across backends.
+
+## Compiler interface
+
+A compiler instance owns all mutable working storage. Do not call one instance concurrently. Copy its output before the next operation. The native seed ABI uses `vx_source()`, `vx_output()` and `vx_` prefixes on function names. The Wasm module exposes its source bytes at offset zero and output at offset `1 << 20`.
+
+1. Call `configure(level, budget, tests)`. The optimization level is 0 for checked scalar code, 1 for scalar optimizations or 2 for the default speed profile. Zero budget disables metering.
+2. For optional settings, `chooseEntry`, `choosePrefix` and `chooseShow` copy a UTF-8 name from the source buffer. Pass its length in bytes, or zero to clear the setting. `parallelism(1)` restores serial native execution.
+3. Call `tracing(0)` to clear earlier debugger settings and file registrations. For targets 3 and 4, optionally register source files with `traceUnit` as described below. This gives test declarations and runtime faults file-local coordinates even with tracing disabled.
+4. Copy the source to the input buffer. Call `compile(length, target, maximum)`. On success the return value is the number of output bytes. A negative result is the negated diagnostic number. `errorOffset()` reports the byte position. The host displays one-based lines and UTF-16 columns.
+
+| Target | Output |
+| ---: | --- |
+| 0 | Stripped Wasm |
+| 1 | C11 executable source or C test runner |
+| 2 | C11 single-instance module |
+| 3 | Wasm with a `veyra` metadata section |
+| 4 | JSON describing a Wasm build |
+| 5 | JSON describing a native module |
+| 6 | C11 library source followed by its header. `headerOffset()` gives the split byte. |
+
+For C targets, copy the code and any header out before calling `copyManifest()`. This optional operation writes the JSON for the completed build into the same output buffer. Read that JSON before another operation. The library version lists exact public symbols and any row-range wrappers. A library reuses the embedded description. For C code without embedded shaders, this request regenerates only the shader bodies needed for the report.
+
+### Source diagnostics
+
+On a failed build, keep the low-level status returned by `compile`. Read `errorOffset()` for the zero-based UTF-8 byte position and `errorWidth()` for the token's width in UTF-16 code units. The first line and column are both 1. Treat a carriage return followed by a line feed as one line break.
+
+`errorCode()` gives the language-level diagnostic number. An unresolved identifier has compiler status `V8006` and language diagnostic `V2102`. A zero value means that only the original compiler status is available. The native driver's JSON and the browser's `CompilerDiagnostic` expose these as `code` and `sourceCode`. The top-level language API and editor show the language diagnostic.
+
+Call `errorText(0)` for a specific message and `errorText(1)` for a suggestion. Each returns a UTF-8 byte count and replaces the output buffer. Copy the first part before requesting the second. Zero means to use the standard message or omit the suggestion, respectively. Suggestions use names visible at the error site. Each compilation resets this information.
+
+### Runtime faults in release metadata
+
+An optimized Wasm module can identify an invalid operation without debugger callbacks. The metadata for a site gives its file, line, column, function and operation. The names come from the source units registered by the host. Pass public display names when sharing a build. Source excerpts and local values require tracing.
+
+| Diagnostic | Exported global | Metadata array |
+| --- | --- | --- |
+| `V3005` | `$collectionFault` | `collectionFaults` |
+| `V3006` | `$randomFault` | `randomFaults` |
+| `V3007` | `$bigFault` | `bigFaults` |
+
+For raw exports, clear each available global to zero before a call. After a trap, a positive number selects the record at that number minus one. Leave other traps unclassified when every global stays zero. The package's `vm.call` handles this automatically. A stripped module omits these globals and metadata tables.
+
+### Debugging and replay
+
+`tracing(1)` enables `debug.step`, `debug.value` and `debug.trap`. `tracing(2)` adds `debug.frame` for resumable recordings. Use target 3 or 4. Both modes disable optional optimization. Calling `tracing` again clears the file table. If you have multiple files, copy each UTF-8 file name into the output buffer and call `traceUnit(nameBytes, startByte)` for each file in order. The first start is zero. Starts are byte positions in the combined source. With no file registrations the source name is `<source>`.
+
+| Callback | Contract |
+| --- | --- |
+| `step(site: i32) -> i32` | Return 0 to continue, or 1 to request the live values at this statement. |
+| `value(number: f64)` | Receive the next local in `manifest.debug.sites[site].visible` order. |
+| `frame(site: i32)` | Finish a selected event and allow execution to resume. |
+| `trap(site: i32, a: f64, b: f64)` | Report a paused statement or failed condition with its original operands. |
+
+A non-recording breakpoint uses `trap` with code `V0000`. Faults `V3001` through `V3007` distinguish invalid indices, integer arithmetic, assertions, the work budget, collections, random ranges and decimal integers. The debugger receives each operand exactly once. If a trap callback returns, the module executes an unreachable instruction. This prevents an unchecked operation from proceeding.
+
+Frame recordings and snapshots across generated collection or decimal helpers retain up to 32 live variables. Statement sites include file coordinates, current bindings and the original source excerpt, limited to 320 UTF-16 units. The table accepts up to 256 source units and 65,536 bytes of UTF-8 file names. Recording is a debugging aid. Apply execution and memory limits when hosting editable programs.
+
+## Windows
+
+Install LLVM-MinGW and put its `bin` folder on `PATH`. Open a Windows command prompt in the root of the source tree. The [build script](../build-windows.cmd) starts from the same C seed as the POSIX build. A [C11 comparison tool](boot/compare.c) checks both rebuilt outputs byte for byte.
+
+```bat
+build-windows.cmd
+build\veyra.exe check examples\hello.vey
+for %I in (clang.exe) do set "VEYRA_CC=%~$PATH:I"
+build\veyra.exe run examples\hello.vey main 10 --cc "%VEYRA_CC%"
+build\veyra.exe build examples\hello.vey --lib --cc "%VEYRA_CC%" -o totals.a
+```
+
+The `run` command prints `385`. The library build writes `totals.a` and `totals.h`. The `for` command resolves the full compiler path. Use `%%I` and `%%~$PATH:I` in a batch file.
+
+After installation the Windows host writes Wasm, C or JSON directly. Pass a full compiler path with `--cc` for native executables, `run`, native tests and static libraries. For an archive, the driver looks for `llvm-ar.exe` or `ar.exe` beside the compiler. To choose another archiver, pass its full path with `--ar`. The driver recognizes `zig.exe` and uses its `cc` and `ar` subcommands.
+
+The Windows driver uses UTF-16 paths and UTF-8 program text. Cross-compilation and tests under Wine cover a subset of hardware and toolchains. See [the Windows verification harness](../tests/host/windows.py) for the exact commands.
+
+## Unicode and workspace limits
+
+Identifiers start with an underscore or a Unicode letter. Subsequent characters may also be numbers or combining marks. Spellings are compared as UTF-8 without normalization. Text literals accept JSON escapes, including surrogate pairs. The scanner rejects malformed UTF-8 before parsing.
+
+The identifier table derives from [UnicodeData.txt for Unicode 17.0](https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt). The [Unicode license](UNICODE-LICENSE.txt) ships with the compiler. The packed table is part of [unicode.vey](engine/unicode.vey), so building requires no download. To check a local copy of the data file, run the following in a checkout.
+
+```sh
+cc -std=c11 -O2 tests/host/unicode.c -o build/check-unicode
+./build/check-unicode UnicodeData.txt compiler/engine/unicode.vey
+```
+
+| Resource | Bound |
+| --- | ---: |
+| Input including separators and generated helpers | 1 MiB |
+| Output including optional metadata and header | 8 MiB |
+| Tokens including final marker | 196,606 or fewer |
+| Functions plus test bodies and generated helpers | 8,192 |
+| Parameters per source function | 128 |
+| Parameter slots across the file | 32,768 |
+| Live bindings | 32,767 |
+| Array columns | 8,192 |
+| Expression nodes per statement | 8,191 |
+| Parser and expression depth | 96 |
+| Storage in a compiled program | 256 MiB by default |
+| Decimal integers | 1,024 variables of up to 65,536 decimal digits each |
+| Charts | 32 distinct titles of up to 100 UTF-16 units each |
+| Release fault records | 65,536 per Wasm module with metadata |
+
+Large metadata records use the free end of the output arena. The compiler reserves a small gap for fixed compiler literals. A build can reach a workspace limit before the final file reaches 8 MiB. On `V8002`, reduce the program or omit optional metadata. This diagnostic is independent of the program's `--max-bytes` setting.
+
+## Independent checks
+
+The source checkout includes extra checks for maintainers. The diagnostic check uses the Python standard library to run the native driver and a compiled program. It checks Unicode locations, suggestions, source limits and runtime faults. The lesson check links all ten tutorial projects and one deliberately incorrect ticket edit under distinct C prefixes. It uses two preceding units per build, compares 33 answers from 22 independent states and checks the lamp kernel's last partial row. The library check uses Python, C11 and C++17. The Wasm checks additionally use the Python `wasmtime` package. GPU device execution requires a WebGPU browser.
+
+```sh
+python3 -B tests/host/diagnostics.py --build-dir build
+python3 -B tests/host/library.py --build-dir build
+python3 -B tests/host/ten.py --build-dir build
+python3 -B tests/host/kernel.py --build-dir build
+python3 -B tests/host/debug.py --build-dir build
+python3 -B tests/host/optimizer.py --build-dir build --native
+python3 -B tests/host/windows.py --build-dir build --zig zig --cpu aarch64
+```
+
+The last command builds a Windows test directory. Running `sh verify.sh /path/to/wine` in that directory checks the standalone host. Run `sh clang.sh /path/to/wine 'Z:\path\to\clang.exe' 'Z:\path\to\llvm-ar.exe'` to exercise a Windows C toolchain. See [debug.py](../tests/host/debug.py) for the corresponding Linux cross-build and the [numerical test corpus](../tests/atlas/) for the cross-target checks.

@@ -1,0 +1,306 @@
+// An initializer belongs to the storage declaration. Its data is placed
+// before the first call, including calls made by an embedding application.
+// There is no constructor to call and no hidden work on each game tick.
+const INIT_TYPE = 2601
+const INIT_WIDTH = 2602
+const INIT_EMPTY = 2603
+const INIT_CONSTANT = 2604
+const INIT_COUNT = 2605
+
+field preset[COLUMN_LIMIT] { col: int, first: int, copies: bool }
+buffer presetValue: double[TOKEN_LIMIT / 2]
+state presets = 0
+state presetWords = 0
+state presetFills = 0
+
+// Ordinary unsuffixed numbers take their neighbours' type. All-int
+// expressions keep integer division unless the whole list is real.
+fn initializerType() -> int {
+    let saved = cursor
+    var choice = INTEGER
+    while failure == 0 && peek() != 93 {
+        nodes = 0
+        let q = expression(0)
+        if failure != 0 {
+            break
+        }
+        let h = tree[q].hint
+        if h != INTEGER && h != DECIMAL {
+            if choice != INTEGER && choice != DECIMAL && choice != h {
+                return failAt(INIT_TYPE, tree[q].spot)
+            }
+            choice = h
+        } else if h == DECIMAL && choice == INTEGER {
+            choice = DECIMAL
+        }
+        if !eat(44) {
+            break
+        }
+    }
+    cursor = saved
+    return precision(choice, INTEGER)
+}
+
+fn initElement(ty: int, packed: bool) -> double {
+    nodes = 0
+    let at = cursor
+    let q = expression(0)
+    if failure != 0 {
+        return 0.0f64
+    }
+    let h = tree[q].hint
+    if h != INTEGER && h != DECIMAL && h != ty ||
+        h == DECIMAL && ty != REAL && ty != DOUBLE ||
+        h == INTEGER && ty == BOOL {
+        failAt(INIT_TYPE, at)
+        return 0.0f64
+    }
+    checkValue(q, ty)
+    if !tree[q].folded {
+        failAt(INIT_CONSTANT, at)
+        return 0.0f64
+    }
+    let value = tree[q].value
+    return packed ? double(int(value) & 255) : value
+}
+
+fn newBuffer(key: int) {
+    var ty = INTEGER
+    var count = 0
+    var packed = false
+    if eat(58) {
+        let i = tok[cursor].start
+        packed = tok[cursor].end - i == 4 && textAt(source, i, "byte")
+        if packed {
+            ty = INT
+            cursor += 1
+        } else {
+            ty = scalar(false)
+        }
+        if eat(91) {
+            if peek() != 93 {
+                count = int(tree[constantValue(INT)].value)
+                if count <= 0 {
+                    failAt(BOUNDS, key)
+                    return
+                }
+            }
+            need(93)
+        }
+    }
+    var id = 0
+    if eat(61) {
+        need(91)
+        if peek() == 93 {
+            fail(INIT_EMPTY)
+            return
+        }
+        if ty == INTEGER {
+            ty = initializerType()
+        }
+        let start = presetWords
+        var filled = 0
+        var copies = false
+        var zero = true
+        while failure == 0 && peek() != 93 {
+            if presetWords >= presetValue.len {
+                fail(LIMIT)
+                return
+            }
+            let v = initElement(ty, packed)
+            if v != 0.0f64 || 1.0f64 / v < 0.0f64 {
+                zero = false
+            }
+            presetValue[presetWords] = v
+            presetWords += 1
+            filled += 1
+            if filled == 1 && eat(59) {
+                let at = cursor
+                filled = int(tree[constantValue(INT)].value)
+                if filled <= 0 {
+                    failAt(INIT_COUNT, at)
+                    return
+                }
+                copies = true
+                break
+            }
+            if !eat(44) {
+                break
+            }
+        }
+        need(93)
+        if failure != 0 {
+            return
+        }
+        if count != 0 && count != filled {
+            failAt(INIT_WIDTH, key)
+            return
+        }
+        count = filled
+        if !zero {
+            if presets >= COLUMN_LIMIT {
+                failAt(LIMIT, key)
+                return
+            }
+            preset[presets].col = columns
+            preset[presets].first = start
+            preset[presets].copies = copies
+            presets += 1
+            id = presets
+            if copies && count > 32 {
+                presetFills += 1
+            }
+        }
+    }
+    if count <= 0 {
+        failAt(INIT_EMPTY, key)
+        return
+    }
+    if failure != 0 {
+        return
+    }
+    let s = bind(key, BUFFER, ty, columns, false)
+    let col = columns
+    addColumn(key, ty, count, packed)
+    if failure == 0 {
+        column[col].init = id
+        symbol[s].width = 1
+    }
+}
+
+fn isBigFill(p: int) -> bool = preset[p].copies && column[preset[p].col].count > 32
+
+fn cElements(p: int) {
+    let col = preset[p].col
+    put(123)
+    for i in 0..column[col].count {
+        if failure != 0 {
+            return
+        }
+        if i > 0 {
+            put(44)
+        }
+        if i % 16 == 15 {
+            put(10)
+        }
+        cLiteral(column[col].ty, presetValue[preset[p].first + (preset[p].copies ? 0 : i)])
+    }
+    put(125)
+}
+
+fn cPresetReset(onlyFills: bool) {
+    for p in 0..presets {
+        let col = preset[p].col
+        if isBigFill(p) {
+            append(writeText(output, used, "for(I idx=0;idx<"))
+            decimal(column[col].count)
+            append(writeText(output, used, ";++idx)a"))
+            decimal(col)
+            append(writeText(output, used, "[idx]="))
+            cLiteral(column[col].ty, presetValue[preset[p].first])
+            append(writeText(output, used, ";\n"))
+        } else if !onlyFills {
+            append(writeText(output, used, "{static const "))
+            if column[col].shift == 0 {
+                append(writeText(output, used, "uint8_t"))
+            } else {
+                cType(column[col].ty)
+            }
+            append(writeText(output, used, " elements[]="))
+            cElements(p)
+            append(writeText(output, used, ";memcpy(a"))
+            decimal(col)
+            append(writeText(output, used, ",elements,sizeof elements);}\n"))
+        }
+    }
+}
+
+// Explicit C11 initialization for the standalone single-instance module.
+// Libraries instead reset each supplied state independently.
+fn cPresetSetup() {
+    if presetFills == 0 || testBuild || libraryBuild {
+        return
+    }
+    append(writeText(output, used, "static void startData(void){static int ready;if(ready)return;ready=1;\n"))
+    cPresetReset(true)
+    append(writeText(output, used, "}\n"))
+}
+
+fn cPresetCall() {
+    if presetFills != 0 && !testBuild && !libraryBuild {
+        append(writeText(output, used, "startData();"))
+    }
+}
+
+fn presetData() {
+    for p in 0..presets {
+        if isBigFill(p) {
+            continue
+        }
+        let col = preset[p].col
+        put(0)
+        intLiteral(column[col].offset)
+        put(0x0b)
+        unsigned(column[col].count << column[col].shift)
+        for i in 0..column[col].count {
+            let v = presetValue[preset[p].first + (preset[p].copies ? 0 : i)]
+            if column[col].shift == 0 {
+                put(int(v))
+            }
+            else if column[col].ty == DOUBLE {
+                splitDouble(v)
+                little(lowBits)
+                little(highBits)
+            }
+            else {
+                little(column[col].ty == REAL ? floatBits(real(v)) : int(v))
+            }
+        }
+    }
+}
+
+// Store one value and double the written prefix. A million equal values
+// add logarithmic code, with no million-element data section.
+fn presetStart() {
+    if presetFills == 0 {
+        return
+    }
+    let mark = reserve()
+    put(0)
+    for p in 0..presets {
+        if !isBigFill(p) {
+            continue
+        }
+        let col = preset[p].col
+        let base = column[col].offset
+        let n = column[col].count << column[col].shift
+        let ty = column[col].ty
+        let value = presetValue[preset[p].first]
+        intLiteral(base)
+        wasmLiteral(ty, value)
+        if column[col].shift == 0 {
+            intLiteral(n)
+            put(0xfc)
+            put(11)
+            put(0)
+            continue
+        }
+        put(ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+        put(column[col].shift)
+        put(0)
+        var done = 1 << column[col].shift
+        while done < n {
+            let len = min(done, n - done)
+            intLiteral(base + done)
+            intLiteral(base)
+            intLiteral(len)
+            put(0xfc)
+            put(10)
+            put(0)
+            put(0)
+            done += len
+        }
+    }
+    put(11)
+    patch(mark)
+}

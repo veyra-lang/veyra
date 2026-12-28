@@ -1,0 +1,108 @@
+buffer band: int[160]
+buffer bias: int[40]
+state observed = 0
+
+pub fn boundary(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    for i in 0..edge {
+        if band[i] > seed {
+            band[edge] = max(band[edge], band[i] + seed)
+        }
+    }
+    return band[edge]
+}
+
+pub fn additive(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    for i in 0..edge {
+        band[edge] += band[i] ^ seed
+    }
+    return band[edge]
+}
+
+pub fn variableSubset(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    var current = seed
+    var best = -2147483648
+    for i in ((seed >>> 8) & 31)..edge {
+        current = band[i] * 5 + seed
+        best = max(best, current)
+    }
+    observed = current
+    return best
+}
+
+pub fn upperEdge(seed: int) -> int {
+    let start = 2147483540 + (seed & 31)
+    var result = 0
+    for i in start..2147483647 {
+        result += band[i - 2147483540]
+    }
+    return result
+}
+
+pub fn emptySigned(seed: int) -> int {
+    let stop = -2147483648 + (seed & 127)
+    var result = 0
+    for i in 0..stop {
+        result += band[i]
+    }
+    return result
+}
+
+pub fn feedbackCell(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    for i in 0..edge {
+        if band[edge] > band[i] {
+            band[edge] = min(band[edge], band[i] + seed)
+        }
+    }
+    return band[edge]
+}
+
+pub fn crossesEdge(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    for i in 0..edge {
+        band[edge] = min(band[edge], band[i + 1] + seed)
+    }
+    return band[edge]
+}
+
+pub fn visibleWrite(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    for i in 0..edge {
+        band[edge] = min(band[edge], band[i])
+        observed += band[edge]
+    }
+    return band[edge]
+}
+
+pub fn shortInput(seed: int) -> int {
+    let edge = min(159, seed & 255)
+    for i in 0..edge {
+        band[edge] = min(band[edge], bias[i])
+    }
+    return band[edge]
+}
+
+pub fn changedBound(seed: int) -> int {
+    var edge = 1 + (seed & 127)
+    for i in 0..edge {
+        if seed > 0 {
+            edge = 160
+            break
+        }
+        edge = i
+    }
+    return band[edge]
+}
+
+pub fn changedPair(seed: int) -> int {
+    var edge = 1 + (seed & 127)
+    var other = 160
+    for i in 0..edge {
+        edge, other = other, edge
+        break
+    }
+    return band[edge]
+}

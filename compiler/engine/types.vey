@@ -1,0 +1,345 @@
+// Numeric choices and folding follow the source language. Integer operations
+// run in int even when the arena stores the result in a double. Never fold a
+// trapping division. It may be on an untaken branch.
+fn normalized(ty: int, value: double) -> double {
+    if ty == BOOL {
+        return double(value != 0)
+    }
+    if ty == INT {
+        return double(int(value))
+    }
+    if ty == REAL {
+        return double(real(value))
+    }
+    return value
+}
+
+fn folded(q: int, value: double) {
+    tree[q].folded = true
+    tree[q].value = value
+}
+
+fn integerBinary(op: int, a: int, b: int) -> int {
+    if op == 43 {
+        return a + b
+    }
+    if op == 45 {
+        return a - b
+    }
+    if op == 42 {
+        return a * b
+    }
+    if op == 47 {
+        return a / b
+    }
+    if op == 37 {
+        return a % b
+    }
+    if op == 38 || op == LAND {
+        return a & b
+    }
+    if op == 124 || op == LOR {
+        return a | b
+    }
+    if op == 94 {
+        return a ^ b
+    }
+    if op == SHL {
+        return a << b
+    }
+    if op == SHR {
+        return a >> b
+    }
+    return a >>> b
+}
+
+fn foldBinary(q: int, ty: int) {
+    let x = tree[q].x
+    let y = tree[q].y
+    if !tree[x].folded || !tree[y].folded {
+        return
+    }
+    let a = tree[x].value
+    let b = tree[y].value
+    let op = tree[q].tag
+    if op == EQ {
+        folded(q, double(a == b))
+    }
+    else if op == NE {
+        folded(q, double(a != b))
+    }
+    else if op == 60 {
+        folded(q, double(a < b))
+    }
+    else if op == 62 {
+        folded(q, double(a > b))
+    }
+    else if op == LE {
+        folded(q, double(a <= b))
+    }
+    else if op == GE {
+        folded(q, double(a >= b))
+    }
+    else if ty == INT || ty == BOOL {
+        if (op == 47 || op == 37) && b == 0 {
+            return
+        }
+        if op == 47 && a == -2147483648.0f64 && b == -1 {
+            return
+        }
+        folded(q, double(integerBinary(op, int(a), int(b))))
+    } else {
+        var result = 0.0f64
+        if op == 43 {
+            result = a + b
+        }
+        else if op == 45 {
+            result = a - b
+        }
+        else if op == 42 {
+            result = a * b
+        }
+        else {
+            result = a / b
+        }
+        folded(q, normalized(ty, result))
+    }
+}
+
+fn binaryType(op: int, ty: int, t: int) -> int {
+    if op == LAND || op == LOR {
+        if ty != BOOL {
+            return explainAt(TYPE, t, BOOLEAN_REQUIRED)
+        }
+    } else if bits(op) {
+        if ty != INT {
+            return explainAt(TYPE, t, INTEGER_REQUIRED)
+        }
+    } else if ty == BOOL && op != EQ && op != NE {
+        return explainAt(TYPE, t, BOOLEAN_OPERAND)
+    }
+    return compare(op) ? BOOL : ty
+}
+
+fn infer(q: int, want: int) -> int {
+    let tag = tree[q].tag
+    let t = tree[q].spot
+    let x = tree[q].x
+    let y = tree[q].y
+    let z = tree[q].z
+    let ty = precision(tree[q].hint, want)
+    if tag == PLANNED {
+        return ty
+    }
+    if tag == BIG_REF || tag == BIG_LITERAL ||
+        tag == STORAGE_REF || tag == TEXT_LITERAL {
+        return failAt(TYPE, t)
+    }
+    if tag == NUM {
+        var value = tree[q].value
+        if ty == INT && value > 2147483647.0f64 {
+            if x != 1 || value > 4294967295.0f64 {
+                return explainAt(NUMBER, t, INTEGER_RANGE)
+            }
+            value -= 4294967296.0f64
+        }
+        value = normalized(ty, value)
+        if value - value != 0 {
+            return failAt(NUMBER, t)
+        }
+        folded(q, value)
+        return ty
+    }
+    if tag == READ {
+        return ty
+    }
+    if tag == MASK_VALUE {
+        return failAt(TYPE, t)
+    }
+    if tag == MASK_COUNT {
+        return INT
+    }
+    if tag == MASK_BIT {
+        checkValue(x, INT)
+        if tree[x].folded && (tree[x].value < 0 || tree[x].value >= double(bitsIn(y))) {
+            return explainAt(BOUNDS, tree[x].spot, INDEX_RANGE, bitsIn(y))
+        }
+        return BOOL
+    }
+    if tag == DOT {
+        return checkDot(q)
+    }
+    if tag == LOAD {
+        if z != 0 {
+            let width = column[y].cols
+            checkIndex(x, column[y].count / width)
+            checkIndex(z, width)
+            return ty
+        }
+        checkValue(x, INT)
+        if tree[x].folded && (tree[x].value < 0 ||
+                tree[x].value >= double(column[y].count)) {
+            return explainAt(BOUNDS, tree[x].spot, INDEX_RANGE, column[y].count)
+        }
+        return ty
+    }
+    if tag == CALL {
+        var item = x
+        while item != 0 && failure == 0 {
+            let p = routine[y].first + tree[item].argument
+            checkValue(item, param[p].ty)
+            item = tree[item].next
+        }
+        return ty
+    }
+    if tag >= SEED && tag <= SHUFFLE {
+        if tag == PICK || tag == SHUFFLE {
+            return ty
+        }
+        if x != 0 {
+            checkValue(x, tag == CHANCE ? REAL : INT)
+        }
+        if y != 0 {
+            checkValue(y, INT)
+        }
+        return ty
+    }
+    if tag == TEXT_AT || tag == WRITE_TEXT {
+        checkValue(x, INT)
+        return ty
+    }
+    if tag >= CAST_INT && tag <= CAST_DOUBLE {
+        checkValue(x, INTEGER)
+        if tree[x].folded {
+            folded(q, normalized(ty, tree[x].value))
+        }
+        return ty
+    }
+    if tag == FLOAT_BITS || tag == FROM_BITS {
+        checkValue(x, tag == FLOAT_BITS ? REAL : INT)
+        return ty
+    }
+    if tag >= ABS && tag <= ROUND || tag >= MIX &&
+        tag <= FRACT || tag >= SIN && tag <= LOG10 {
+        if ty == BOOL || tag >= SQRT && ty == INT {
+            return failAt(TYPE, t)
+        }
+        checkValue(x, ty)
+        if y != 0 {
+            checkValue(y, ty)
+        }
+        if z != 0 {
+            checkValue(z, ty)
+        }
+        return ty
+    }
+    if tag == MATCH {
+        let key = checkValue(x, INTEGER)
+        var arm = y
+        while arm != 0 && failure == 0 {
+            let pattern = tree[arm].x
+            if pattern != 0 {
+                checkValue(pattern, key)
+                if !tree[pattern].folded {
+                    return failAt(CONSTANT, tree[arm].spot)
+                }
+                let candidate = tree[pattern].value
+                var old = y
+                while old != arm {
+                    let before = tree[tree[old].x].value
+                    if before == candidate ||
+                        before != before && candidate != candidate {
+                        return failAt(DUPLICATE, tree[arm].spot)
+                    }
+                    old = tree[old].next
+                }
+            }
+            checkValue(tree[arm].y, ty)
+            arm = tree[arm].next
+        }
+        return ty
+    }
+    if tag == CHOOSE {
+        checkValue(x, BOOL)
+        checkValue(y, ty)
+        checkValue(z, ty)
+        if tree[x].folded {
+            let side = tree[x].value != 0 ? y : z
+            if tree[side].folded {
+                folded(q, tree[side].value)
+            }
+        }
+        return ty
+    }
+    if tag == NEG || tag == POS || tag == 33 || tag == 126 {
+        if tag == NEG && tree[x].tag == NUM && tree[x].hint == INTEGER &&
+            tree[x].value == 2147483648.0f64 && ty == INT {
+            folded(q, -2147483648.0f64)
+            return INT
+        }
+        checkValue(x, ty)
+        if ty == BOOL && tag != 33 {
+            return explainAt(TYPE, t, BOOLEAN_OPERAND)
+        }
+        if tree[x].folded {
+            let a = tree[x].value
+            if tag == POS {
+                folded(q, a)
+            }
+            if tag == NEG {
+                folded(q, ty == INT ? double(-int(a)) : -a)
+            }
+            if tag == 33 {
+                folded(q, double(a == 0))
+            }
+            if tag == 126 {
+                folded(q, double(~int(a)))
+            }
+        }
+        return ty
+    }
+    let hint = combined(tree[x].hint, tree[y].hint)
+    var input = precision(hint, compare(tag) ? INTEGER : want)
+    if tag == LAND || tag == LOR {
+        input = BOOL
+    }
+    if bits(tag) {
+        input = INT
+    }
+    checkValue(x, input)
+    checkValue(y, input)
+    let out = binaryType(tag, input, t)
+    if failure == 0 {
+        foldBinary(q, input)
+    }
+    return out
+}
+
+fn validate(q: int, want: int, discard: bool) -> int {
+    if failure != 0 {
+        return 0
+    }
+    if checking >= DEPTH_LIMIT {
+        return failAt(LIMIT, tree[q].spot)
+    }
+    checking += 1
+    let ty = infer(q, want)
+    checking -= 1
+    if ty == VOID && !discard || want != INTEGER && want != ty {
+        return explainAt(TYPE, tree[q].spot, TYPE_MISMATCH, want, ty)
+    }
+    tree[q].ty = ty
+    return ty
+}
+
+fn checkValue(q: int, want: int) -> int = validate(q, want, false)
+
+fn constantValue(want: int) -> int {
+    nodes = 0
+    let q = expression(0)
+    checkValue(q, want)
+    if !tree[q].folded {
+        return failAt(CONSTANT, tree[q].spot)
+    }
+    return q
+}

@@ -1,0 +1,281 @@
+// A row-major product broadcasts one left element across neighbouring
+// right columns. Every lane accumulates k in source order. The enclosing
+// row, if present, must be independent of both blocked indices.
+state fpMatrix = false
+state fpARow = -1
+state fpAStride = 0
+state fpBStride = 0
+state fpCRow = -1
+state fpCStride = 0
+
+fn fpMatrixCell(q: int) -> bool =
+    tree[q].tag == LOAD && tree[q].ty == lagType && tree[q].action == 0 &&
+    column[tree[q].y].flex == 0
+
+fn fpMatrixRow(q: int, idx: int, extent: int, dest: bool) -> bool {
+    let col = tree[q].y
+    let x = tree[q].x
+    let y = tree[q].z
+    var stride = 0
+    var row = 0
+    if y != 0 {
+        if !lagLocal(y, idx) {
+            return false
+        }
+        row = x
+        stride = column[col].cols
+    } else if !lagLocal(x, idx) {
+        if tree[x].tag != 43 || tree[x].action != 0 {
+            return false
+        }
+        let a = tree[x].x
+        let b = tree[x].y
+        let offset = lagLocal(a, idx) ? b : lagLocal(b, idx) ? a : 0
+        if tree[offset].tag != 42 || tree[offset].action != 0 {
+            return false
+        }
+        let m = tree[offset].x
+        let n = tree[offset].y
+        if !tree[m].folded && !tree[n].folded {
+            return false
+        }
+        row = tree[m].folded ? n : m
+        stride = int(tree[tree[m].folded ? m : n].value)
+    }
+    var slot = -1
+    if row != 0 {
+        let s = tree[row].x
+        if tree[row].tag != READ || tree[row].action != 0 || symbol[s].kind != LOCAL ||
+            symbol[s].mutable || stride < extent || symbol[s].home >= lagIndex ||
+            !proofLocal(s) || proofLow < 0 ||
+            double(proofHigh) * double(stride) +
+            double(extent) > double(column[col].count) {
+            return false
+        }
+        slot = symbol[s].home
+    } else if column[col].count < extent {
+        return false
+    }
+    if dest {
+        fpCRow = slot
+        fpCStride = stride
+    } else {
+        fpARow = slot
+        fpAStride = stride
+    }
+    return true
+}
+
+fn fpMatrixPair(a: int, b: int) -> bool {
+    let col = tree[b].y
+    let x = tree[b].x
+    let y = tree[b].z
+    if y != 0 {
+        if !lagLocal(y, lagIndex) || !lagLocal(x, lagInner) {
+            return false
+        }
+        fpBStride = column[col].cols
+    } else {
+        if tree[x].tag != 43 || tree[x].action != 0 {
+            return false
+        }
+        let u = tree[x].x
+        let v = tree[x].y
+        let offset = lagLocal(u, lagIndex) ? v : lagLocal(v, lagIndex) ? u : 0
+        if tree[offset].tag != 42 || tree[offset].action != 0 {
+            return false
+        }
+        let m = tree[offset].x
+        let n = tree[offset].y
+        let factor = lagLocal(m, lagInner) ? n : lagLocal(n, lagInner) ? m : 0
+        if factor == 0 || !tree[factor].folded {
+            return false
+        }
+        fpBStride = int(tree[factor].value)
+    }
+    if fpBStride < lagEnd ||
+        double(lagCutoff - 1) * double(fpBStride) +
+        double(lagEnd) > double(column[col].count) ||
+        !fpMatrixRow(a, lagInner, lagCutoff, false) {
+        return false
+    }
+    lagBasis = tree[a].y
+    lagSample = col
+    fpMatrix = true
+    return true
+}
+
+fn fpMatrixStore(left: int, op: int, rhs: int, next: int) {
+    if op != 61 || !fpMatrixCell(left) || !lagLocal(rhs, lagAcc) ||
+        tok[next].kind != 125 || tree[left].y == lagBasis ||
+        tree[left].y == lagSample ||
+        !fpMatrixRow(left, lagIndex, lagEnd, true) {
+        lagDepth = 0
+        return
+    }
+    lagStore = tree[left].y
+    lagPhase = 6
+    lagNext = next
+}
+
+fn fpColumnBase(slot: int, stride: int, bytes: int, columnIndex: bool) {
+    if slot >= 0 {
+        localGet(slot)
+        intLiteral(stride * bytes)
+        put(0x6c)
+    }
+    if columnIndex {
+        localGet(lagIndex)
+        intLiteral(bytes)
+        put(0x6c)
+        if slot >= 0 {
+            put(0x6a)
+        }
+    } else if slot < 0 {
+        intLiteral(0)
+    }
+}
+
+fn fpColumnsWasm(groups: int, lanes: int, limit: int) {
+    let narrow = lagType == REAL
+    let shift = narrow ? 2 : 3
+    let bytes = 1 << shift
+    let p = allocate(INT)
+    let q = allocate(INT)
+    let end = allocate(INT)
+    let dst = allocate(INT)
+    let broadcast = allocate(VECTOR_LOCAL)
+    let sums = locals
+    repeat groups {
+        allocate(VECTOR_LOCAL)
+    }
+    put(3)
+    put(0x40)
+    fpColumnBase(fpARow, fpAStride, bytes, false)
+    localSet(p)
+    localGet(p)
+    intLiteral(lagCutoff * bytes)
+    put(0x6a)
+    localSet(end)
+    fpColumnBase(-1, 0, bytes, true)
+    localSet(q)
+    fpColumnBase(fpCRow, fpCStride, bytes, true)
+    localSet(dst)
+    for i in 0..groups {
+        wasmLiteral(lagType, lagSeed)
+        simdOp(narrow ? 19 : 20)
+        localSet(sums + i)
+    }
+    put(3)
+    put(0x40)
+    lagLoad(lagBasis, p, 0, narrow ? 9 : 10)
+    localSet(broadcast)
+    for i in 0..groups {
+        localGet(sums + i)
+        if !lagReverse {
+            localGet(broadcast)
+        }
+        lagLoad(lagSample, q, i * 16, 0)
+        if lagReverse {
+            localGet(broadcast)
+        }
+        simdOp(narrow ? 230 : 242)
+        simdOp(narrow ? 228 : 240)
+        localSet(sums + i)
+    }
+    lagAdvance(q, fpBStride * bytes)
+    lagAdvance(p, bytes, true)
+    localGet(end)
+    put(0x47)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    for i in 0..groups {
+        localGet(dst)
+        localGet(sums + i)
+        simdOp(11)
+        put(shift)
+        unsigned(column[lagStore].offset + i * 16)
+    }
+    lagAdvance(lagIndex, groups * lanes, true)
+    intLiteral(limit)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    if lagShared {
+        localGet(sums + groups - 1)
+        simdOp(narrow ? 31 : 33)
+        put(lanes - 1)
+        localSet(lagAcc)
+    }
+}
+
+fn fpCRowBase(row: int, stride: int) {
+    if row >= 0 {
+        reg(row)
+        put(42)
+        decimal(stride)
+        put(43)
+    }
+}
+
+fn fpColumnsNative(groups: int, lanes: int, limit: int) {
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\nfor(;"))
+    reg(lagIndex)
+    put(60)
+    decimal(limit)
+    put(59)
+    reg(lagIndex)
+    append(writeText(output, used, "+="))
+    decimal(groups * lanes)
+    append(writeText(output, used, "){typedef "))
+    cType(lagType)
+    append(writeText(output, used, " T;typedef T V __attribute__((vector_size(16)));enum{L="))
+    decimal(lanes)
+    append(writeText(output, used, ",G="))
+    decimal(groups)
+    append(writeText(output, used, "};V sum[G];I base="))
+    reg(lagIndex)
+    append(writeText(output, used, ";for(I j=0;j<G;j++){V s={0};for(I l=0;l<L;l++)s[l]="))
+    cLiteral(lagType, lagSeed)
+    append(writeText(output, used, ";sum[j]=s;}\nfor(I k=0;k<"))
+    decimal(lagCutoff)
+    append(writeText(output, used, ";k++){T x=a"))
+    decimal(lagBasis)
+    put(91)
+    fpCRowBase(fpARow, fpAStride)
+    append(writeText(output, used, "k];for(I j=0;j<G;j++){V y;memcpy(&y,a"))
+    decimal(lagSample)
+    append(writeText(output, used, "+k*"))
+    decimal(fpBStride)
+    append(writeText(output, used, "+base+j*L,16);sum[j]+="))
+    productOfPair()
+    append(writeText(output, used, "}}\nmemcpy(a"))
+    decimal(lagStore)
+    put(43)
+    fpCRowBase(fpCRow, fpCStride)
+    append(writeText(output, used, "base,sum,sizeof(sum));"))
+    if lagShared {
+        assign(lagAcc)
+        append(writeText(output, used, "sum[G-1][L-1];"))
+    }
+    append(writeText(output, used, "}\n#endif\n"))
+}
+
+fn fpColumns(lanes: int, span: int) {
+    let count = span / lanes
+    let groups = count % 8 == 0 ? 8 : count % 4 == 0 ? 4 : count % 2 == 0 ? 2 : 1
+    let limit = lagFirst + count * lanes
+    let start = optLoop[loopDepth - 1].mark
+    let finish = used
+    let before = locals
+    if nativeCode {
+        fpColumnsNative(groups, lanes, limit)
+    } else {
+        fpColumnsWasm(groups, lanes, limit)
+    }
+    if fpReplace(start, finish, before, limit != lagEnd) {
+        recordExtraOptimization(lagType == REAL ? EXTRA_F32_COLUMNS : EXTRA_F64_COLUMNS)
+    }
+}

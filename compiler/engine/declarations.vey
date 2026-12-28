@@ -1,0 +1,346 @@
+// Resolve storage and signatures first. Bodies may refer to later functions.
+// A braced body is skipped by matching braces, including conditional values.
+// A short body ends at a declaration keyword or a semicolon.
+fn skipBody(id: int) {
+    routine[id].body = cursor
+    if routine[id].short {
+        while peek() != 0 && peek() != 59 && collectionTag(cursor) == 0 &&
+            !viewTag(cursor) && !curveTag(cursor) &&
+            !flowTag(cursor) && (peek() < FIRST_DECL ||
+                peek() > EXTENSION || tok[cursor - 1].kind == 46) {
+            cursor += 1
+        }
+    } else {
+        need(123)
+        var depth = 1
+        while failure == 0 && depth != 0 {
+            let tag = peek()
+            if tag == 0 {
+                explainAt(SYNTAX, routine[id].body, OPEN_BODY)
+                return
+            }
+            if tag == 123 {
+                depth += 1
+            }
+            if tag == 125 {
+                depth -= 1
+            }
+            cursor += 1
+        }
+    }
+    routine[id].end = cursor
+}
+
+fn signature(exposed: bool) {
+    let id = functions
+    if id + trials == FUNCTION_LIMIT {
+        fail(LIMIT)
+        return
+    }
+    let key = name()
+    let first = parameters
+    need(40)
+    var optional = false
+    while peek() != 41 && failure == 0 {
+        if parameters == PARAM_LIMIT || parameters - first == ARITY_LIMIT {
+            fail(LIMIT)
+            return
+        }
+        let t = name()
+        need(58)
+        let ty = scalar(false)
+        param[parameters].key = t
+        param[parameters].ty = ty
+        param[parameters].optional = eat(61)
+        if param[parameters].optional {
+            optional = true
+            let q = constantValue(ty)
+            param[parameters].value = tree[q].value
+        } else if optional {
+            failAt(ARITY, t)
+            return
+        }
+        parameters += 1
+        if !eat(44) {
+            break
+        }
+    }
+    need(41)
+    let result = eat(ARROW) ? scalar(true) : VOID
+    bind(key, FN, result, id, false)
+    routine[id].key = key
+    routine[id].reserve = 0
+    routine[id].motion = 0
+    routine[id].first = first
+    routine[id].arity = parameters - first
+    routine[id].exposed = exposed
+    routine[id].result = result
+    routine[id].short = eat(61)
+    if exposed {
+        exports += 1
+        let i = tok[key].start
+        if tok[key].end - i == 4 && textAt(source, i, "main") {
+            entry = id
+        }
+    }
+    functions += 1
+    skipBody(id)
+}
+
+fn storage(kind: int) {
+    let key = name()
+    if kind == BUFFER {
+        newBuffer(key)
+        return
+    }
+    need(91)
+    let q = constantValue(INT)
+    let count = int(tree[q].value)
+    need(93)
+    if count <= 0 {
+        failAt(BOUNDS, key)
+        return
+    }
+    let first = columns
+    let s = bind(key, kind, INT, first, false)
+    need(123)
+    while failure == 0 && peek() != 125 {
+        let prop = name()
+        let i = tok[prop].start
+        if tok[prop].end - i == 5 && textAt(source, i, "index") {
+            failAt(DUPLICATE, prop)
+            return
+        }
+        for j in first..columns {
+            if same(prop, column[j].key) {
+                failAt(DUPLICATE, prop)
+                return
+            }
+        }
+        need(58)
+        addColumn(prop, scalar(false), count, false)
+        if !eat(44) {
+            break
+        }
+    }
+    if first == columns {
+        failAt(SYNTAX, key)
+    }
+    need(125)
+    symbol[s].width = columns - first
+}
+
+fn globalValue(kind: int) {
+    let key = name()
+    let want = eat(58) ? scalar(false) : INTEGER
+    need(61)
+    let q = constantValue(want)
+    let s = bind(key, kind, tree[q].ty, states, kind == STATE)
+    symbol[s].value = tree[q].value
+    if kind == STATE && failure == 0 {
+        globals[states] = s
+        states += 1
+    }
+}
+
+// Test signatures occupy the other end of the function arena. A normal
+// build type-checks them, then discards their bodies and private helpers.
+state trials = 0
+state checkingTrial = false
+
+fn sampleCount(minimum: int, maximum: int) -> int {
+    let spot = cursor
+    if !eat(NUM) {
+        return fail(SYNTAX)
+    }
+    nodes = 0
+    let q = number(spot)
+    if tree[q].hint != INTEGER || tree[q].value < double(minimum) ||
+        tree[q].value > double(maximum) {
+        return failAt(NUMBER, spot)
+    }
+    return int(tree[q].value)
+}
+
+fn trial() {
+    if functions + trials == FUNCTION_LIMIT {
+        fail(LIMIT)
+        return
+    }
+    let index = trials
+    if index == 0 {
+        resetTrialLines()
+    }
+    trials += 1
+    let id = FUNCTION_LIMIT - trials
+    let title = cursor
+    trialInfo[index].line = trialLine(title - 1)
+    trialInfo[index].title = title
+    trialInfo[index].count = 0
+    trialInfo[index].seed = 1
+    need(STRING)
+    let first = parameters
+    if eat(FOR) {
+        while failure == 0 {
+            if parameters == PARAM_LIMIT || parameters - first == 16 {
+                fail(LIMIT)
+                return
+            }
+            param[parameters].key = name()
+            param[parameters].ty = INT
+            param[parameters].optional = false
+            parameters += 1
+            if !eat(44) {
+                break
+            }
+        }
+        need(IN)
+        let samples = name()
+        let i = tok[samples].start
+        if tok[samples].end - i != 7 || !textAt(source, i, "samples") {
+            failAt(SYNTAX, samples)
+            return
+        }
+        need(40)
+        trialInfo[index].count = sampleCount(1, 65536)
+        if eat(44) {
+            let seed = name()
+            let j = tok[seed].start
+            if tok[seed].end - j != 4 || !textAt(source, j, "seed") {
+                failAt(SYNTAX, seed)
+                return
+            }
+            need(58)
+            trialInfo[index].seed = sampleCount(0, 2147483647)
+        }
+        need(41)
+    }
+    routine[id].key = title
+    routine[id].reserve = 0
+    routine[id].motion = 0
+    routine[id].first = first
+    routine[id].arity = parameters - first
+    routine[id].exposed = false
+    routine[id].result = VOID
+    routine[id].short = false
+    skipBody(id)
+    trialInfo[index].first = first
+    trialInfo[index].arity = parameters - first
+    trialInfo[index].body = routine[id].body
+    trialInfo[index].end = routine[id].end
+}
+
+fn checkTrials() {
+    if trials == 0 {
+        return
+    }
+    let oldSymbols = symbols
+    let oldFunctions = functions
+    let oldParameters = parameters
+    let oldKernels = kernels
+    let oldSegments = segments
+    let oldSize = sourceSize
+    let oldTokens = total
+    let oldText = longText
+    checkingTrial = true
+    if !testBuild {
+        planText()
+        if failure == 0 {
+            tensorKernels()
+        }
+    }
+    for j in 1..=trials {
+        if failure != 0 {
+            break
+        }
+        functionBody(FUNCTION_LIMIT - j)
+        used = 0
+        serial = 0
+    }
+    checkingTrial = false
+    unwind(oldSymbols)
+    functions = oldFunctions
+    parameters = oldParameters
+    kernels = oldKernels
+    segments = oldSegments
+    sourceSize = oldSize
+    total = oldTokens
+    longText = oldText
+    if !testBuild && longText {
+        excludeTrialText()
+    }
+}
+
+fn declarations() {
+    while failure == 0 && peek() != 0 {
+        if eat(59) {
+            continue
+        }
+        let afStart = cursor
+        let next = symbols + 1
+        let exposed = eat(PUB)
+        let kernelFunction = eat(KERNEL)
+        let tag = peek()
+        if eat(FN) {
+            let id = functions
+            signature(exposed || kernelFunction)
+            if kernelFunction && failure == 0 {
+                registerKernel(id)
+            }
+        }
+        else if !kernelFunction && flowTag(cursor) {
+            flowDeclaration()
+        }
+        else if exposed || kernelFunction {
+            fail(SYNTAX)
+        }
+        else if viewWord(cursor) {
+            viewDeclaration()
+        }
+        else if curveTag(cursor) {
+            curveDeclaration()
+        }
+        else if collectionTag(cursor) != 0 {
+            collectionDeclaration(collectionTag(cursor))
+        }
+        else if eat(BIG) {
+            wideDeclaration()
+        }
+        else if eat(WORLD) || eat(VOLUME) {
+            terrainDeclaration(tag)
+        }
+        else if eat(NETWORK) {
+            networkDeclaration()
+        }
+        else if eat(TENSOR) {
+            tensorDeclaration()
+        }
+        else if eat(PACKET) {
+            packetDeclaration()
+        }
+        else if eat(MASK) {
+            maskDeclaration()
+        }
+        else if eat(STREAM) {
+            streamDeclaration()
+        }
+        else if eat(TEST) {
+            trial()
+        }
+        else if eat(CONST) || eat(STATE) {
+            globalValue(tag)
+        }
+        else if eat(BUFFER) || eat(FIELD) {
+            storage(tag)
+        }
+        else {
+            fail(tag == WORD ? UNSUPPORTED : SYNTAX)
+        }
+        if afActive != 0 && !expanding && failure == 0 {
+            afRecord(afStart, cursor)
+        }
+        if chartSyntax && !expanding && failure == 0 && next <= symbols {
+            recordViewInput(next, cursor)
+        }
+    }
+}

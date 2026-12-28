@@ -1,0 +1,162 @@
+// The JavaScript math namespace accepts a Number. Share one f64 signature
+// per imported function, promoting real arguments exactly before the call
+// and rounding the result back to its declared precision immediately.
+buffer mathNames: int[13]
+buffer mathSlots: int[13]
+
+state imports = 0
+
+fn builtinArity(tag: int) -> int {
+    if tag == MIX || tag == CLAMP {
+        return 3
+    }
+    if tag == MIN || tag == MAX || tag == POW || tag == ATAN2 {
+        return 2
+    }
+    return 1
+}
+
+fn calledIntrinsic(t: int) -> bool {
+    var previous = t - 1
+    var next = t + 1
+    while previous > 0 && next < total &&
+        tok[previous].kind == 40 && tok[next].kind == 41 {
+        previous -= 1
+        next += 1
+    }
+    return tok[next].kind == 40 || tok[previous].kind == PIPE
+}
+
+fn findImports() {
+    imports = 0
+    for i in 0..mathSlots.len {
+        mathSlots[i] = -1
+    }
+    for id in 0..functions {
+        for t in routine[id].body..routine[id].end {
+            if tok[t].kind != WORD || !calledIntrinsic(t) {
+                continue
+            }
+            let length = tok[t].end - tok[t].start
+            if length < 3 || length > 5 {
+                continue
+            }
+            let tag = builtin(t)
+            if tag >= SIN && tag <= LOG10 && mathSlots[tag - SIN] < 0 {
+                mathSlots[tag - SIN] = imports
+                mathNames[imports] = t
+                imports += 1
+            }
+        }
+    }
+    mathCount = imports
+    if traceActive {
+        imports += traceMode == 2 ? 4 : 3
+    }
+}
+
+fn mathTypes() {
+    for i in 0..mathCount {
+        let n = builtinArity(builtin(mathNames[i]))
+        put(0x60)
+        put(n)
+        repeat n {
+            put(0x7c)
+        }
+        put(1)
+        put(0x7c)
+    }
+    if traceActive {
+        debugTypes()
+    }
+}
+
+fn mathImports() {
+    if imports == 0 {
+        return
+    }
+    let mark = section(2, imports)
+    for i in 0..mathCount {
+        put(4)
+        append(writeText(output, used, "math"))
+        exportName(mathNames[i], 0, i)
+    }
+    if traceActive {
+        debugImports()
+    }
+    patch(mark)
+}
+
+fn emitMath(q: int) -> int {
+    let ty = tree[q].ty
+    let a = emit(tree[q].x)
+    if !nativeCode && ty == REAL {
+        put(0xbb)
+    }
+    var b = 0
+    if tree[q].y != 0 {
+        b = emit(tree[q].y)
+        if !nativeCode && ty == REAL {
+            put(0xbb)
+        }
+    }
+    if !nativeCode {
+        // A discarded checking pass precedes import numbering. Never
+        // read a slot left by the preceding compilation in this instance.
+        let id = checkingTrial || planning ? 0 : mathSlots[tree[q].tag - SIN]
+        if id < 0 {
+            return failAt(UNSUPPORTED, tree[q].spot)
+        }
+        put(0x10)
+        unsigned(id)
+        if ty == REAL {
+            put(0xb6)
+        }
+        return 0
+    }
+    let dst = allocate(ty)
+    assign(dst)
+    let key = tree[q].spot
+    for j in tok[key].start..tok[key].end {
+        put(source[j])
+    }
+    put(40)
+    reg(a)
+    if tree[q].y != 0 {
+        put(44)
+        reg(b)
+    }
+    append(writeText(output, used, ");"))
+    return dst
+}
+
+fn interpolation(q: int) -> int {
+    let ty = tree[q].ty
+    let op = tree[q].tag
+    let a = emit(tree[q].x)
+    if op == FRACT {
+        if !nativeCode {
+            duplicate(ty)
+        }
+        return binary(45, ty, a, unary(FLOOR, ty, ty, a))
+    }
+    if op == MIX {
+        let saved = allocate(ty)
+        writeLocal(saved, a)
+        let left = readLocal(saved)
+        let delta = binary(45, ty, emit(tree[q].y), readLocal(saved))
+        let product = binary(42, ty, delta, emit(tree[q].z))
+        return binary(43, ty, left, product)
+    }
+    let low = binary(MAX, ty, a, emitLiteral(ty, 0.0f64))
+    let satValue = binary(MIN, ty, low, emitLiteral(ty, 1.0f64))
+    if op == SAT {
+        return satValue
+    }
+    let t = allocate(ty)
+    writeLocal(t, satValue)
+    let square = binary(42, ty, readLocal(t), readLocal(t))
+    let three = emitLiteral(ty, 3.0f64)
+    let twice = binary(42, ty, emitLiteral(ty, 2.0f64), readLocal(t))
+    return binary(42, ty, square, binary(45, ty, three, twice))
+}

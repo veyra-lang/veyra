@@ -1,0 +1,321 @@
+// Prefix a checked scalar loop with a guarded fast path. Declining a
+// runtime guard must leave the cursor and every user variable untouched.
+// An incomplete group always stays with the original statement sequence.
+fn cLoopPrefix(start: int, scalarEnd: int, plan: int) {
+    let n = used - scalarEnd
+    if n < 1 || n > vTail.len {
+        used = scalarEnd
+        return
+    }
+    for i in 0..n {
+        vTail[i] = output[scalarEnd + i]
+    }
+    for i in 0..scalarEnd - start {
+        output[used - 1 - i] = output[scalarEnd - 1 - i]
+    }
+    for i in 0..n {
+        output[start + i] = vTail[i]
+    }
+    recordExtendedOptimization(plan)
+}
+
+fn eventRelation(tag: int) {
+    if tag == LE || tag == GE || tag == EQ || tag == NE {
+        put(tag == LE ? 60 : tag == GE ? 62 : tag == EQ ? 61 : 33)
+        put(61)
+    } else {
+        put(tag)
+    }
+}
+
+fn eventProjection() {
+    let tag = eventProject
+    if tag == 0 {
+        return
+    }
+    if tag == SHR {
+        append(writeText(output, used, "v=(V)((S)v>>"))
+        decimal(eventArgument & 31)
+        append(writeText(output, used, ");"))
+        return
+    }
+    put(118)
+    if tag == SHL || tag == USHR {
+        put(tag == SHL ? 60 : 62)
+        put(tag == SHL ? 60 : 62)
+        put(61)
+        decimal(eventArgument & 31)
+    } else {
+        put(tag)
+        append(writeText(output, used, "=(U)"))
+        decimal(eventArgument)
+    }
+    put(59)
+}
+
+fn eventLoad4() {
+    if column[eventCol].shift == 2 {
+        append(writeText(output, used, "V v;memcpy(&v,p,16);"))
+    } else {
+        append(writeText(output, used, "V v={p[0],p[1],p[2],p[3]};"))
+    }
+    eventProjection()
+}
+
+fn eventInput() {
+    if column[eventCol].shift == 2 {
+        append(writeText(output, used, "const I *p=a"))
+    } else {
+        append(writeText(output, used, "const uint8_t *p=a"))
+    }
+    decimal(eventCol)
+    append(writeText(output, used, "+("))
+    reg(eventIndex)
+    if eventOffset != 0 {
+        put(43)
+        decimal(eventOffset)
+    }
+    append(writeText(output, used, ");"))
+}
+
+fn eventGroups(width: int) {
+    append(writeText(output, used, "for(;"))
+    reg(eventIndex)
+    append(writeText(output, used, "<="))
+    decimal(eventEnd - width)
+    put(59)
+    reg(eventIndex)
+    append(writeText(output, used, "+="))
+    decimal(width)
+    append(writeText(output, used, "){\n"))
+    eventInput()
+    append(writeText(output, used, "V bits={0};\n"))
+    if eventPlan == MORE_CAPPED {
+        append(writeText(output, used, "V prior={0,0,0,(U)"))
+        reg(eventPrevious)
+        append(writeText(output, used, "};\n"))
+    }
+    append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll(full)\n#endif\n"))
+    append(writeText(output, used, "for(I z=0;z<"))
+    decimal(width)
+    append(writeText(output, used, ";z+=4,p+=4){"))
+    eventLoad4()
+    if eventPlan == MORE_CAPPED {
+        append(writeText(output, used, "V w={prior[3],v[0],v[1],v[2]};prior=v;V test=(V)(v!=w);"))
+    } else {
+        append(writeText(output, used, "V test=(V)((S)v"))
+        eventRelation(eventTest)
+        append(writeText(output, used, "(I)"))
+        decimal(eventValue)
+        append(writeText(output, used, ");"))
+    }
+    append(writeText(output, used, "bits|=(test&(V){1,2,4,8})<<z;}\n"))
+    append(writeText(output, used, "U flags=bits[0]|bits[1]|bits[2]|bits[3];\n"))
+}
+
+// A change closes the previous run. A block shorter than or equal to
+// the cap can need at most one extra split, in its leading unchanged run.
+fn cappedCode() {
+    let width = eventLimit >= 32 ? 32 : eventLimit >= 16 ? 16 : 8
+    append(writeText(output, used, "if((U)"))
+    reg(eventSpan)
+    append(writeText(output, used, "<="))
+    decimal(eventLimit)
+    append(writeText(output, used, "u){\n"))
+    eventGroups(width)
+    append(writeText(output, used, "U leading=flags?(U)bottom(flags):"))
+    decimal(width)
+    append(writeText(output, used, "u;U split=(U)"))
+    reg(eventSpan)
+    append(writeText(output, used, "+leading>"))
+    decimal(eventLimit)
+    append(writeText(output, used, "u;"))
+    assign(eventPeak)
+    append(writeText(output, used, "(I)((U)"))
+    reg(eventPeak)
+    append(writeText(output, used, "+(U)"))
+    decimal(eventChange)
+    append(writeText(output, used, "*((U)__builtin_popcount(flags)+split));"))
+    assign(eventSpan)
+    append(writeText(output, used, "flags?top(flags)-"))
+    decimal(32 - width)
+    append(writeText(output, used, "+1:(I)((U)"))
+    reg(eventSpan)
+    put(43)
+    decimal(width)
+    append(writeText(output, used, "u-split*"))
+    decimal(eventLimit)
+    append(writeText(output, used, "u);"))
+    assign(eventPrevious)
+    append(writeText(output, used, "(I)prior[3];"))
+    if eventPersistent {
+        assign(eventCurrent)
+        append(writeText(output, used, "(I)prior[3];"))
+    }
+    append(writeText(output, used, "}}\n"))
+}
+
+fn eventBest(name: int) {
+    assign(eventPeak)
+    append(writeText(output, used, "high("))
+    reg(eventPeak)
+    put(44)
+    if name == 0 {
+        reg(eventSpan)
+        append(writeText(output, used, "+bottom(stops)"))
+    } else {
+        append(writeText(output, used, "longest"))
+    }
+    append(writeText(output, used, ");"))
+}
+
+// Mark the final bit of each run of length at least k. Extending a
+// surviving endpoint by successive powers of two finds the maximum
+// inside the word. The boundary run and the open tail are separate.
+fn streakCode() {
+    append(writeText(output, used, "if((U)"))
+    reg(eventSpan)
+    append(writeText(output, used, "<="))
+    decimal(2147483647 - (eventEnd - eventFirst))
+    put(117)
+    if !eventBefore {
+        append(writeText(output, used, "&&"))
+        reg(eventSpan)
+        append(writeText(output, used, "<="))
+        reg(eventPeak)
+    }
+    append(writeText(output, used, "){\n"))
+    eventGroups(32)
+    append(writeText(output, used, "U stops="))
+    if eventInvert == eventBefore {
+        put(126)
+    }
+    append(writeText(output, used, "flags;"))
+    if eventBefore {
+        append(writeText(output, used, "if(stops){"))
+    }
+    eventBest(0)
+    append(writeText(output, used, "U ends=~stops;"))
+    assign(eventSpan)
+    if eventBefore {
+        append(writeText(output, used, "top(stops);ends&=UINT32_MAX>>"))
+        reg(eventSpan)
+        put(59)
+    } else {
+        append(writeText(output, used, "stops?top(stops):"))
+        reg(eventSpan)
+        append(writeText(output, used, "+32;"))
+    }
+    append(writeText(output, used, "U run1=ends;"))
+    var step = 1
+    repeat 4 {
+        append(writeText(output, used, "U run"))
+        decimal(step * 2)
+        append(writeText(output, used, "=run"))
+        decimal(step)
+        append(writeText(output, used, "&(run"))
+        decimal(step)
+        append(writeText(output, used, "<<"))
+        decimal(step)
+        append(writeText(output, used, ");"))
+        step *= 2
+    }
+    append(writeText(output, used, "I longest=ends!=0;"))
+    repeat 5 {
+        append(writeText(output, used, "{U grow=run"))
+        decimal(step)
+        append(writeText(output, used, "&(ends<<"))
+        decimal(step)
+        append(writeText(output, used, ");longest+=(grow!=0)*"))
+        decimal(step)
+        if step > 1 {
+            append(writeText(output, used, ";ends=grow?grow:ends"))
+        }
+        append(writeText(output, used, ";}"))
+        step /= 2
+    }
+    eventBest(1)
+    if eventBefore {
+        append(writeText(output, used, "}else{"))
+        reg(eventSpan)
+        append(writeText(output, used, "+=32;}"))
+    }
+    append(writeText(output, used, "}}\n"))
+}
+
+// Distinct head and tail values make matches non-overlapping. Retain two
+// samples after a vector to consume a cross-block tail and publish the
+// final scalar sample exactly as the original loop does.
+fn pairSumCode() {
+    append(writeText(output, used, "if((U)"))
+    reg(eventIndex)
+    append(writeText(output, used, "<="))
+    decimal(eventEnd - 6)
+    append(writeText(output, used, "u){V carry={0},sum={0};\n"))
+    append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll_count(4)\n#endif\n"))
+    append(writeText(output, used, "for(;"))
+    reg(eventIndex)
+    append(writeText(output, used, "<="))
+    decimal(eventEnd - 6)
+    put(59)
+    reg(eventIndex)
+    append(writeText(output, used, "+=4){"))
+    eventInput()
+    eventLoad4()
+    append(writeText(output, used, "V head=(V)(v==(U)"))
+    decimal(eventValue)
+    append(writeText(output, used, "),tail=(V)(v==(U)"))
+    decimal(eventLimit)
+    append(writeText(output, used, ");V prior={carry[3],head[0],head[1],head[2]};"))
+    append(writeText(output, used, "V mapped=(head&(U)"))
+    decimal(eventChange)
+    append(writeText(output, used, ")|(~head&v);sum+=mapped&~(prior&tail);carry=head;}\n"))
+    assign(eventPeak)
+    append(writeText(output, used, "(I)((U)"))
+    reg(eventPeak)
+    append(writeText(output, used, "+sum[0]+sum[1]+sum[2]+sum[3]);"))
+    append(writeText(output, used, "if(carry[3]&&(a"))
+    decimal(eventCol)
+    put(91)
+    reg(eventIndex)
+    put(93)
+    if eventProject == 38 {
+        put(38)
+        decimal(eventArgument)
+    }
+    append(writeText(output, used, ")=="))
+    decimal(eventLimit)
+    append(writeText(output, used, ")++"))
+    reg(eventIndex)
+    append(writeText(output, used, ";}\n"))
+}
+
+fn finishEvents() {
+    eventDepth = 0
+    if !eventReady() || eventPhase != EVENT_FINISHED || cursor != eventNext + 1 ||
+        tok[eventNext].kind != 125 || used > outputRoom - 8192 {
+        return
+    }
+    let start = optLoop[loopDepth - 1].mark
+    let scalarEnd = used
+    if !nativeCode {
+        if eventPlan == MORE_PAIR_SUM && locals <= LOCAL_LIMIT - 4 {
+            emitPairSum()
+            cLoopPrefix(start, scalarEnd, eventPlan)
+        }
+        return
+    }
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\n{"))
+    append(writeText(output, used, "typedef U V __attribute__((vector_size(16)));typedef I S __attribute__((vector_size(16)));\n"))
+    if eventPlan == MORE_CAPPED {
+        cappedCode()
+    }
+    else if eventPlan == MORE_STREAK {
+        streakCode()
+    }
+    else {
+        pairSumCode()
+    }
+    append(writeText(output, used, "}\n#endif\n"))
+    cLoopPrefix(start, scalarEnd, eventPlan)
+}

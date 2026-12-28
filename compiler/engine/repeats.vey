@@ -1,0 +1,173 @@
+// One inner range appends a copy of the current outer element on every
+// iteration. The write cursor belongs to the enclosing function. Prove
+// both the worst possible final position and the absence of other writes
+// before replacing any per-element checks.
+const EXTRA_RUN_FILL = 1
+state repeatHeader = 0
+state repeatPhase = 0
+state repeatSummary = 0
+state repeatIndex = 0
+state repeatMinimum = 0
+state repeatMaximum = 0
+state repeatFirst = 0
+state repeatCount = 0
+state repeatEmpty = false
+state repeatSource = 0
+state repeatTarget = 0
+
+fn repeatBounds(idx: int, first: int, end: int) {
+    repeatPhase = 0
+    if nativeCode || shortDepth != 0 || repeatHeader != loopDepth ||
+        loopDepth < 2 || first < 0 || optLoop[loopDepth - 2].slot < 0 {
+        return
+    }
+    var high = end
+    repeatEmpty = false
+    if end == UNKNOWN_BOUND {
+        let i = (idx + 1) & 1
+        if capturedBound[i].slot != idx + 1 {
+            return
+        }
+        high = capturedBound[i].high
+        repeatEmpty = capturedBound[i].low <= first
+    }
+    if high <= first || high - first > 8 {
+        return
+    }
+    repeatFirst = first
+    repeatCount = high - first
+    repeatPhase = 1
+}
+
+fn repeatStore(left: int, rhs: int) -> bool {
+    if !sweepCell(left) || !sweepCell(rhs) || tree[left].y == tree[rhs].y {
+        return false
+    }
+    let pos = tree[left].x
+    let at = tree[rhs].x
+    let outer = loopDepth - 2
+    if !sweepLocal(pos) || !symbol[tree[pos].x].mutable || !sweepLocal(at) ||
+        symbol[tree[at].x].home != optLoop[outer].slot ||
+        !canProveIndex(at, column[tree[rhs].y].count) {
+        return false
+    }
+    let id = symbol[tree[pos].x].home
+    let slot = id & 63
+    if optCache[slot].slot != id || optCache[slot].epoch != optEpoch ||
+        optCache[slot].flow != optFlow - 2 || optCache[slot].low < 0 {
+        return false
+    }
+    let trips = double(optLoop[outer].high) - double(optLoop[outer].low) + 1.0f64
+    let limit = double(optCache[slot].high) + trips * double(repeatCount)
+    if trips <= 0 || limit > double(column[tree[left].y].count) {
+        return false
+    }
+    repeatMinimum = optCache[slot].low
+    repeatMaximum = int(limit)
+    repeatIndex = id
+    repeatSource = tree[rhs].y
+    repeatTarget = tree[left].y
+    return true
+}
+
+fn repeatedAction(left: int, op: int, rhs: int) -> bool {
+    if repeatPhase == 1 {
+        if seriesSteps != 0 || op != 61 || !repeatStore(left, rhs) {
+            repeatPhase = 0
+            return false
+        }
+    } else if repeatPhase != 2 || !sweepLocal(left) ||
+        symbol[tree[left].x].home != repeatIndex || !eventIncrement(left, op, rhs) {
+        seriesDepth = 0
+        return true
+    }
+    repeatPhase += 1
+    seriesSteps += 1
+    seriesPending = false
+    return true
+}
+
+fn fillRun() {
+    let next = following(cursor)
+    if repeatPhase != 3 || next >= total || tok[next].kind != 125 {
+        return
+    }
+    vectorDepth = 0
+    used = optLoop[loopDepth - 1].mark
+    let value = allocate(INT)
+    let stop = allocate(INT)
+    let end = seriesIndex + 1
+    if repeatEmpty {
+        beginIf(numberOp(62, readLocal(end), repeatFirst), VOID)
+    }
+    let sourceIndex = optLoop[loopDepth - 2].slot
+    downAddress(repeatSource, sourceIndex, false)
+    wasmAccess(repeatSource, false)
+    localSet(value)
+    localGet(repeatIndex)
+    localGet(end)
+    if repeatFirst != 0 {
+        intLiteral(repeatFirst)
+        put(0x6b)
+    }
+    put(0x6a)
+    localSet(stop)
+    localGet(stop)
+    localGet(repeatIndex)
+    put(0x6b)
+    intLiteral(4)
+    put(0x4e)
+    beginIf(0, VOID)
+    downAddress(repeatTarget, repeatIndex, false)
+    localGet(value)
+    simdOp(17)
+    simdOp(11)
+    put(2)
+    unsigned(column[repeatTarget].offset)
+    localGet(stop)
+    intLiteral(4)
+    put(0x6b)
+    wasmAddress(repeatTarget, true)
+    localGet(value)
+    simdOp(17)
+    simdOp(11)
+    put(2)
+    unsigned(column[repeatTarget].offset)
+    otherwise()
+    downAddress(repeatTarget, repeatIndex, false)
+    localGet(value)
+    wasmAccess(repeatTarget, true)
+    localGet(stop)
+    intLiteral(1)
+    put(0x6b)
+    wasmAddress(repeatTarget, true)
+    localGet(value)
+    wasmAccess(repeatTarget, true)
+    localGet(stop)
+    localGet(repeatIndex)
+    put(0x6b)
+    intLiteral(3)
+    put(0x46)
+    beginIf(0, VOID)
+    downAddress(repeatTarget, repeatIndex, false)
+    localGet(value)
+    put(0x36)
+    put(2)
+    unsigned(column[repeatTarget].offset + 4)
+    endIf()
+    endIf()
+    localGet(stop)
+    localSet(repeatIndex)
+    if repeatEmpty {
+        endIf()
+    }
+    repeatSummary = loopDepth - 1
+    recordOptimization(OPT_BOUNDS)
+    recordExtraOptimization(EXTRA_RUN_FILL)
+}
+
+fn finishRepeatSummary() {
+    repeatSummary = 0
+    proofSpan(repeatMinimum, repeatMaximum)
+    cacheRange(repeatIndex)
+}

@@ -1,0 +1,436 @@
+// Collection declarations are contextual. A local variable named text
+// or list is still valid. The storage and state symbols use the same
+// private namespace as the package runtime.
+const LIST = 290
+const RING = 289
+const TEXT = 288
+const COPY_CALL = 275
+
+field sequence[512] {
+    key: int, kind: int, ty: int, limit: int, flex: bool,
+    col: int, length: int, head: int,
+    room: int, start: int, first: int, region: int
+}
+
+buffer flexible: int[512]
+
+state sequences = 0
+state dynamicCount = 0
+state staticBytes = 0
+state currentSequence = 0
+state sourceTokens = 0
+
+fn collectionTag(t: int) -> int {
+    if t + 2 > total || tok[t].kind != WORD || tok[t + 1].kind != WORD {
+        return 0
+    }
+    let i = tok[t].start
+    if tok[t].end - i != 4 {
+        return 0
+    }
+    if tok[t + 2].kind == 91 && textAt(source, i, "text") {
+        return TEXT
+    }
+    if tok[t + 2].kind == 58 {
+        if textAt(source, i, "ring") {
+            return RING
+        }
+        if textAt(source, i, "list") {
+            return LIST
+        }
+    }
+    return 0
+}
+
+fn sequenceKind(s: int) -> bool = symbol[s].kind >= TEXT && symbol[s].kind <= LIST
+
+fn sequencePrefix(id: int) {
+    append(writeText(output, used, "_seq_"))
+    qualify(sequence[id].key)
+}
+
+fn seqTemplate(n: int) {
+    let id = currentSequence
+    var i = 0
+    while i < n {
+        let c = patternText[i]
+        i += 1
+        if c != 36 {
+            put(c)
+            continue
+        }
+        let op = patternText[i]
+        i += 1
+        if op == 99 {
+            decimal(sequence[id].limit)
+        }
+        else if op == 116 {
+            printedType(sequence[id].ty)
+        }
+        else {
+            sequencePrefix(id)
+            if op == 100 {
+                append(writeText(output, used, "data"))
+            }
+            if op == 110 {
+                append(writeText(output, used, "length"))
+            }
+            if op == 104 {
+                append(writeText(output, used, "head"))
+            }
+            if op == 114 {
+                append(writeText(output, used, "reserve"))
+            }
+        }
+    }
+}
+
+fn sequenceStorage(id: int) {
+    if sequence[id].kind == TEXT {
+        seqTemplate(writeText(patternText, 0, "buffer $d:byte[$c]\n"))
+    }
+    else {
+        seqTemplate(writeText(patternText, 0, "buffer $d:$t[$c]\n"))
+    }
+    seqTemplate(writeText(patternText, 0, "state $n=0\n"))
+    if sequence[id].kind == RING {
+        seqTemplate(writeText(patternText, 0, "state $h=0\n"))
+    }
+    if sequence[id].flex {
+        seqTemplate(writeText(patternText, 0, "state $proom=0 state $pstart=0\n"))
+        seqTemplate(writeText(patternText, 0, "pub fn $r(count:int)->bool{return false}\n"))
+    } else {
+        seqTemplate(writeText(patternText, 0, "fn $r(count:int)->bool=count>=0&&count<=$c\n"))
+    }
+    seqTemplate(writeText(patternText, 0, "fn $pindex(i:int)->int {assert i>=0 assert i<$n return "))
+    if sequence[id].kind == RING {
+        seqTemplate(writeText(patternText, 0, "($h+i)%$c}\n"))
+    }
+    else {
+        append(writeText(output, used, "i}\n"))
+    }
+    seqTemplate(writeText(patternText, 0, "fn $pclear(){$n=0\n"))
+    if sequence[id].kind == RING {
+        seqTemplate(writeText(patternText, 0, "$h=0\n"))
+    }
+    put(125)
+    newline()
+}
+
+fn sequenceQueue(id: int) {
+    let cyclic = sequence[id].kind == RING
+    seqTemplate(writeText(patternText, 0, "fn $ppush(value:$t){\n"))
+    if cyclic {
+        seqTemplate(writeText(patternText, 0, "if $n==$c {$d[$h]=value $h=($h+1)%$c return}\n"))
+        seqTemplate(writeText(patternText, 0, "$d[($h+$n)%$c]=value\n"))
+    } else {
+        seqTemplate(writeText(patternText, 0, "assert $r($n+1) $d[$n]=value\n"))
+    }
+    seqTemplate(writeText(patternText, 0, "$n+=1}\nfn $ptryPush(value:$t)->bool{\n"))
+    seqTemplate(writeText(patternText, 0, "guard $n<$c&&$r($n+1) else{return false}\n"))
+    if cyclic {
+        seqTemplate(writeText(patternText, 0, "$d[($h+$n)%$c]=value\n"))
+    }
+    else {
+        seqTemplate(writeText(patternText, 0, "$d[$n]=value\n"))
+    }
+    seqTemplate(writeText(patternText, 0, "$n+=1 return true}\n"))
+    seqTemplate(writeText(patternText, 0, "fn $pfirst()->$t=$d[$pindex(0)]\nfn $plast()->$t=$d[$pindex($n-1)]\n"))
+    seqTemplate(writeText(patternText, 0, "fn $ppop()->$t{let v=$plast() $n-=1 return v}\n"))
+    seqTemplate(writeText(patternText, 0, "fn $pget(i:int,fallback:$t)->$t{guard i>=0&&i<$n else{return fallback} return $d[$pindex(i)]}\n"))
+    if cyclic {
+        seqTemplate(writeText(patternText, 0, "fn $pshift()->$t{let v=$pfirst() $n-=1 $h=($h+1)%$c return v}\n"))
+    }
+}
+
+fn sequenceText() {
+    seqTemplate(writeText(patternText, 0, "fn $pcodepoints()->int{var n=0 for i in 0..$n {if ($d[i]&192)!=128 {n+=1}} return n}\n"))
+    // Keep the magnitude negative so the minimum signed integer works.
+    seqTemplate(writeText(patternText, 0, "fn $ptryAppendInt(value:int)->bool{\n"))
+    seqTemplate(writeText(patternText, 0, "var part=value>0?-value:value var digits=1 var x=part while x<=-10{x/=10 digits+=1}\n"))
+    seqTemplate(writeText(patternText, 0, "let end=$n+digits+int(value<0) guard $r(end) else{return false}\n"))
+    seqTemplate(writeText(patternText, 0, "var at=end repeat digits{at-=1 $d[at]=48-part%10 part/=10}\n"))
+    seqTemplate(writeText(patternText, 0, "if value<0{$d[$n]=45} $n=end return true}\n"))
+    seqTemplate(writeText(patternText, 0, "fn $pappendInt(value:int){assert $ptryAppendInt(value)}\n"))
+}
+
+fn collectionDeclaration(kind: int) {
+    if sequences >= 512 {
+        fail(LIMIT)
+        return
+    }
+    cursor += 1
+    let key = name()
+    let id = sequences
+    let owner = bind(key, kind, VOID, id, false)
+    var ty = INT
+    if kind != TEXT {
+        need(58)
+        ty = scalar(false)
+    }
+    need(91)
+    let flex = eat(93)
+    var limit = 65536
+    if flex {
+        if kind == RING {
+            failAt(TYPE, key)
+            return
+        }
+        let i = tok[cursor].start
+        if peek() == WORD && tok[cursor].end - i == 5 && textAt(source, i, "limit") {
+            cursor += 1
+            limit = int(tree[constantValue(INT)].value)
+        }
+    } else {
+        limit = int(tree[constantValue(INT)].value)
+        need(93)
+    }
+    if limit < 1 || limit > 16777216 {
+        explainAt(BOUNDS, key, SEQUENCE_CAPACITY)
+        return
+    }
+    if failure != 0 {
+        return
+    }
+    sequence[id].key = key
+    sequence[id].kind = kind
+    sequence[id].ty = ty
+    sequence[id].limit = limit
+    sequence[id].flex = flex
+    sequence[id].col = columns
+    sequence[id].length = owner + 2
+    sequence[id].head = kind == RING ? owner + 3 : 0
+    sequence[id].room = flex ? owner + 3 : 0
+    sequence[id].start = flex ? owner + 4 : 0
+    sequence[id].first = functions
+    currentSequence = id
+    sequenceStorage(id)
+    if kind == TEXT {
+        sequenceText()
+    }
+    else {
+        sequenceQueue(id)
+    }
+    expand(owner)
+    if failure != 0 {
+        return
+    }
+    if flex {
+        sequence[id].region = dynamicCount
+        flexible[dynamicCount] = id
+        dynamicCount += 1
+        routine[sequence[id].first].reserve = id + 1
+        column[sequence[id].col].flex = id + 1
+    }
+    sequences += 1
+}
+
+fn sequenceOperation(id: int, t: int) -> int {
+    let i = tok[t].start
+    let n = tok[t].end - i
+    if n == 7 && textAt(source, i, "reserve") {
+        return 0
+    }
+    if n == 5 && textAt(source, i, "clear") {
+        return 2
+    }
+    if sequence[id].kind == TEXT {
+        if n == 10 && textAt(source, i, "codepoints") {
+            return 3
+        }
+        if n == 12 && textAt(source, i, "tryAppendInt") {
+            return 4
+        }
+        if n == 9 && textAt(source, i, "appendInt") {
+            return 5
+        }
+    } else {
+        if n == 4 && textAt(source, i, "push") {
+            return 3
+        }
+        if n == 7 && textAt(source, i, "tryPush") {
+            return 4
+        }
+        if n == 5 && textAt(source, i, "first") {
+            return 5
+        }
+        if n == 4 && textAt(source, i, "last") {
+            return 6
+        }
+        if n == 3 && textAt(source, i, "pop") {
+            return 7
+        }
+        if n == 3 && textAt(source, i, "get") {
+            return 8
+        }
+        if n == 5 && textAt(source, i, "shift") && sequence[id].kind == RING {
+            return 9
+        }
+    }
+    return -1
+}
+
+fn sequenceIndex(t: int, id: int, index: int) -> int {
+    let fnId = sequence[id].first + 1
+    let pos = node(CALL, t, index, fnId, 0, INT)
+    let q = node(LOAD, t, pos, sequence[id].col, 0, sequence[id].ty)
+    if sequence[id].kind == TEXT {
+        tree[q].action = -1
+    }
+    return q
+}
+
+fn sequenceProperty(t: int, slot: int) -> int {
+    let q = node(READ, t, slot, 0, 0, INT)
+    tree[q].action = -1
+    return q
+}
+
+fn sequenceReference(t: int, s: int, input: int = 0) -> int {
+    let id = symbol[s].home
+    if eat(91) {
+        let index = expression(0)
+        need(93)
+        return sequenceIndex(t, id, index)
+    }
+    need(46)
+    let method = name()
+    if failure != 0 {
+        return 0
+    }
+    let i = tok[method].start
+    let n = tok[method].end - i
+    if input != 0 && peek() != 40 {
+        return failAt(ARITY, method)
+    }
+    if eat(40) {
+        let op = sequenceOperation(id, method)
+        if op < 0 {
+            return failAt(UNKNOWN, method)
+        }
+        let fnId = sequence[id].first + op
+        let q = call(routine[fnId].key, input, true, method)
+        tree[q].spot = t
+        if tree[q].z != 0 {
+            return failAt(ARITY, t)
+        }
+        return q
+    }
+    if n == 3 && textAt(source, i, "len") {
+        return sequenceProperty(t, sequence[id].length)
+    }
+    if n == 8 && textAt(source, i, "capacity") {
+        if sequence[id].flex {
+            return sequenceProperty(t, sequence[id].room)
+        }
+        return literal(t, INT, double(sequence[id].limit))
+    }
+    if n == 5 && textAt(source, i, "limit") {
+        return literal(t, INT, double(sequence[id].limit))
+    }
+    let empty = n == 5 && textAt(source, i, "empty")
+    if empty || n == 4 && textAt(source, i, "full") {
+        let size = sequenceProperty(t, sequence[id].length)
+        let limit = literal(t, INT, empty ? 0.0f64 : double(sequence[id].limit))
+        return node(EQ, t, size, limit, 0, BOOL)
+    }
+    return failAt(UNKNOWN, method)
+}
+
+fn sequenceIteration(id: int, indexKey: int, item: int) {
+    let idx = allocate(INT)
+    let end = allocate(INT)
+    writeLocal(idx, intValue(0))
+    writeLocal(end, readSymbol(sequence[id].length))
+    if indexKey != 0 {
+        bind(indexKey, LOCAL, INT, idx, false)
+    }
+    loopOpen()
+    leaveIf(binary(GE, INT, readLocal(idx), readLocal(end)))
+    let ty = sequence[id].ty
+    let local = allocate(ty)
+    bind(item, LOCAL, ty, local, false)
+    let fnId = sequence[id].first + 1
+    if nativeCode {
+        if nativeSites {
+            librarySite(6, item)
+        }
+        if callGraph {
+            captureCall(fnId)
+        }
+        assign(local)
+        put(97)
+        decimal(sequence[id].col)
+        append(writeText(output, used, "[f"))
+        decimal(fnId)
+        put(40)
+        if libraryBuild {
+            append(writeText(output, used, "ctx,"))
+        }
+        reg(idx)
+        append(writeText(output, used, ")];"))
+        if nativeSites {
+            endLibraryCall()
+        }
+    } else {
+        localGet(idx)
+        if traceActive || collectionFlag >= 0 {
+            traceSequenceCall(item, id, 1)
+        }
+        put(0x10)
+        unsigned(imports + fnId)
+        if traceActive || collectionFlag >= 0 {
+            traceClearCall()
+        }
+        wasmAddress(sequence[id].col, true)
+        wasmAccess(sequence[id].col, false)
+        localSet(local)
+    }
+    loopBody()
+    incrementWord(idx)
+    loopClose()
+}
+
+fn describeSequences() {
+    if sequences == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"collections\":["))
+    for i in 0..sequences {
+        comma(i)
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(sequence[i].key)
+        if sequence[i].kind == TEXT {
+            append(writeText(output, used, ",\"kind\":\"text\",\"type\":\"byte\""))
+        }
+        else {
+            if sequence[i].kind == RING {
+                append(writeText(output, used, ",\"kind\":\"ring\",\"type\":"))
+            }
+            else {
+                append(writeText(output, used, ",\"kind\":\"list\",\"type\":"))
+            }
+            jsonType(sequence[i].ty)
+        }
+        append(writeText(output, used, ",\"capacity\":"))
+        decimal(sequence[i].limit)
+        append(writeText(output, used, ",\"storage\":"))
+        jsonName(column[sequence[i].col].key)
+        append(writeText(output, used, ",\"count\":"))
+        jsonName(symbol[sequence[i].length].key)
+        if sequence[i].kind == RING {
+            append(writeText(output, used, ",\"head\":"))
+            jsonName(symbol[sequence[i].head].key)
+        }
+        if sequence[i].flex {
+            append(writeText(output, used, ",\"room\":"))
+            jsonName(symbol[sequence[i].room].key)
+            append(writeText(output, used, ",\"start\":"))
+            jsonName(symbol[sequence[i].start].key)
+            append(writeText(output, used, ",\"reserve\":"))
+            jsonName(routine[sequence[i].first].key)
+        }
+        put(125)
+    }
+    put(93)
+}

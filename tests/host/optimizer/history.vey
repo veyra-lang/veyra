@@ -1,0 +1,111 @@
+buffer values: int[274]
+buffer codes: byte[274]
+state observed = 0
+
+pub fn rising(seed: int) -> int {
+    var previous = seed
+    var result = seed
+    for i in 3..70 {
+        let term = values[i] & 127
+        if (term >= 5 && term < 12) || (term > 36 && term <= 43) {
+            if previous == 7 {
+                result += 3
+            }
+            previous = 12
+        } else {
+            previous = 7
+        }
+    }
+    observed = previous
+    return result
+}
+
+pub fn falling(seed: int) -> int {
+    var previous = seed
+    var result = 0
+    for i in 1..257 {
+        if codes[i] < 177 {
+            if previous != -3 {
+                result -= 1
+            }
+            previous = -3
+        } else {
+            previous = 4
+        }
+    }
+    observed = previous
+    return result
+}
+
+pub fn carry(seed: int) -> int {
+    var sum = seed
+    var running = seed
+    for i in 1..258 {
+        running = (running + (values[i] ^ seed)) & 1023
+        sum += running
+    }
+    observed = running
+    return sum
+}
+
+pub fn highMask(seed: int) -> int {
+    var sum = seed
+    var running = seed
+    for i in 2..258 {
+        running = (running + values[i]) & 2147483647
+        sum ^= running
+    }
+    observed = running
+    return sum
+}
+
+pub fn nonMask(seed: int) -> int {
+    var sum = seed
+    var running = seed
+    for i in 2..65 {
+        running = (running + values[i]) & 41
+        sum += running
+    }
+    observed = running
+    return sum
+}
+
+pub fn feedback(seed: int) -> int {
+    var sum = seed
+    var running = seed
+    for i in 1..128 {
+        running = (running + (values[i] ^ running)) & 1023
+        sum += running
+    }
+    return sum
+}
+
+pub fn repeatedRead(seed: int) -> int {
+    var previous = seed
+    var result = seed
+    for i in 1..68 {
+        result += previous
+        if values[i] < 0 {
+            if previous == 1 {
+                result += 1
+            }
+            previous = 0
+        } else {
+            previous = 1
+        }
+    }
+    observed = previous
+    return result
+}
+
+pub fn boundaries(seed: int) -> int {
+    var total = seed
+    for i in 1..131 {
+        let x = values[i]
+        if x >= -2147483648 && x <= 2147483647 { total += 1 }
+        if x >= -35 && x < 42 { total -= 2 }
+        if x > 2147483647 && x <= 2147483647 { total += 9 }
+        if x >= -2147483648 && x < -2147483648 { total += 17 }
+    }
+    return total
+}

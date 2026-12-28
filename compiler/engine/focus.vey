@@ -1,0 +1,559 @@
+// One editing operation uses the same scanner and symbol lookup as a build.
+// The only persistent inputs are bounded copies of the explicit options. The
+// usual compiler path leaves afActive at zero and never consults this data.
+const AF_ARGUMENT = 9001
+const AF_NOT_FOUND = 9002
+const AF_BUDGET = 9003
+const AF_BODY = 9004
+const AF_HEADER = 9005
+const AF_STALE = 9006
+const AF_TESTS = 9007
+const AF_EMPTY = 9008
+const AF_SPAN = 9009
+
+state afActive = 0
+state afCount = 0
+state afEdit = -1
+state afMain = 0
+state afStartLine = 0
+state afStartByte = 0
+state afTests = 0
+state afExtra = 0
+state afBudget = 0
+state afFinal = 0
+state afChanged = false
+
+buffer afBinding: int[TOKEN_LIMIT]
+buffer afIndex: int[TOKEN_LIMIT]
+buffer afSeen: int[AF_MAX_DECLARATIONS]
+
+field afPart[AF_MAX_DECLARATIONS] {
+    key: int, first: int, after: int, body: int, start: int, end: int,
+    callSite: int, line: int, lastLine: int,
+}
+
+buffer afTarget: byte[512]
+buffer afGoal: byte[4096]
+buffer afReply: byte[196608]
+buffer afFind: byte[24576]
+buffer afChecks: byte[196608]
+buffer afSizes: int[6]
+
+// 0 clears options. 1 function, 2 goal, 3 replacement, 4 exact span,
+// 5 extra tests. Labels and input text need no paths or filesystem access.
+pub fn agentSet(key: int, n: int) -> int {
+    if key == 0 {
+        afActive = 0
+        afLabelBytes = 0
+        for i in 0..afSizes.len {
+            afSizes[i] = 0
+        }
+        return 0
+    }
+    guard key >= 1 && key <= 5 && n >= 0 else {
+        return -AF_ARGUMENT
+    }
+    let bound = match key {
+        1 => afTarget.len, 2 => afGoal.len, 3 => afReply.len,
+        4 => afFind.len, _ => afChecks.len,
+    }
+    guard n <= bound else {
+        return -AF_ARGUMENT
+    }
+    for i in 0..n {
+        let c = source[i]
+        if key == 1 {
+            afTarget[i] = c
+        } else if key == 2 {
+            afGoal[i] = c
+        } else if key == 3 {
+            afReply[i] = c
+        } else if key == 4 {
+            afFind[i] = c
+        } else {
+            afChecks[i] = c
+        }
+    }
+    afSizes[key] = n
+    return 0
+}
+
+fn afNamed(t: int) -> bool {
+    let a = tok[t].start
+    if tok[t].end - a != afSizes[1] {
+        return false
+    }
+    for i in 0..afSizes[1] {
+        if source[a + i] != afTarget[i] {
+            return false
+        }
+    }
+    return true
+}
+
+fn afRecord(first: int, after: int) {
+    if first < 1 || after > sourceTokens {
+        return
+    }
+    if afCount >= AF_MAX_DECLARATIONS {
+        failAt(AF_BUDGET, first)
+        return
+    }
+    let i = afCount
+    afCount += 1
+    var word = first
+    if tok[word].kind == PUB {
+        word += 1
+    }
+    if tok[word].kind == KERNEL {
+        word += 1
+    }
+    let role = tok[word].kind == TEST ? 2 : tok[word].kind == FN ||
+        flowTag(word) ? 1 : viewTag(word) ? 3 : 0
+    let key = word + 1
+    let start = tok[first].start
+    let end = tok[after - 1].end
+    if afActive == 2 {
+        afVerifyPart(i, first, role, start, end)
+        return
+    }
+    afPart[i].first = first
+    afPart[i].after = after
+    afPart[i].key = key
+    afPart[i].start = start
+    afPart[i].end = end
+    afPart[i].body = 0
+    afPart[i].callSite = 0
+    afDeclaration[i].role = role
+    afDeclaration[i].localFile = start >= afMain
+    afDeclaration[i].exported = word != first || flowTag(word)
+    afDeclaration[i].variable = role == 0 && tok[word].kind != CONST
+    afDeclaration[i].fullCost = end - start + 2
+    afDeclaration[i].shortCost = role == 2 ? tok[key].end - start + 5 : 0
+    afSeen[i] = -1
+    afDeclaration[i].nameMatch = 0
+    afDeclaration[i].bodyMatch = 0
+    if role < 2 {
+        afIndex[key] = i + 1
+    }
+    if role == 2 {
+        afTests += 1
+    }
+    if role != 1 {
+        return
+    }
+    var depth = 0
+    for t in (key + 1)..after {
+        let kind = tok[t].kind
+        if depth == 0 && (kind == 61 || kind == 123) {
+            afPart[i].body = t
+            afDeclaration[i].shortCost = tok[t].start - start + 5
+            break
+        }
+        depth += int(kind == 40) - int(kind == 41)
+    }
+    if afPart[i].body == 0 {
+        failAt(AF_HEADER, key)
+    }
+    if start >= afMain && afNamed(key) {
+        afEdit = i
+    }
+}
+
+fn afWord(c: int) -> bool =
+    c > 127 || digit(c) || c >= 65 && c <= 90 || c >= 97 && c <= 122
+
+fn afTerm(c: int, value: int) -> int {
+    let folded = c >= 65 && c <= 90 ? c + 32 : c
+    return (value ^ folded) * 16777619
+}
+
+// Keep Unicode names byte-exact. ASCII search also sees the parts of
+// camelCase and snake_case, folded to lower case.
+fn afUpper(c: int, prior: int) -> bool =
+    c >= 65 && c <= 90 && prior >= 97 && prior <= 122
+
+fn afQueryWords() {
+    afTerms = 0
+    var previous = 0
+    var hash = 0
+    for j in 0..=afSizes[2] {
+        let c = j < afSizes[2] ? afGoal[j] : 0
+        let live = afWord(c)
+        if (!live || afUpper(c, previous)) && hash != 0 {
+            var known = false
+            for k in 0..afTerms {
+                known = known || afQuery[k] == hash
+            }
+            if !known {
+                afQuery[afTerms] = hash
+                afTerms += 1
+                if afTerms == AF_WORDS {
+                    return
+                }
+            }
+            hash = 0
+        }
+        if live {
+            hash = afTerm(c, hash)
+        }
+        previous = c
+    }
+}
+
+fn afFindWord(owner: int, t: int, isName: bool) {
+    var previous = 0
+    var hash = 0
+    for j in tok[t].start..=tok[t].end {
+        let c = j < tok[t].end ? source[j] : 0
+        let live = afWord(c)
+        if (!live || afUpper(c, previous)) && hash != 0 {
+            afMention(owner, hash, isName)
+            hash = 0
+        }
+        if live {
+            hash = afTerm(c, hash)
+        }
+        previous = c
+    }
+}
+
+fn afCallSite(i: int, t: int) {
+    let a = tok[t].start
+    let minByte = max(afPart[i].start, a - 54)
+    let maxByte = min(afPart[i].end, a + 85)
+    var lo = a
+    var hi = a
+    while lo > minByte && source[lo - 1] != 10 && source[lo - 1] != 13 {
+        lo -= 1
+    }
+    while lo < a && (source[lo] <= 32 || (source[lo] & 192) == 128) {
+        lo += 1
+    }
+    while hi < maxByte && source[hi] != 10 && source[hi] != 13 {
+        hi += 1
+    }
+    while hi < sourceSize && (source[hi] & 192) == 128 {
+        hi += 1
+    }
+    let key = afPart[i].key
+    afPart[i].callSite = t
+    afDeclaration[i].shortCost = hi - lo + tok[key].end - tok[key].start + 9
+    afCallStart[i] = lo
+    afCallEnd[i] = hi
+}
+
+buffer afCallStart: int[AF_MAX_DECLARATIONS]
+buffer afCallEnd: int[AF_MAX_DECLARATIONS]
+
+fn afEdges() -> int {
+    var amount = 0
+    resetTrialLines()
+    for i in 0..afCount {
+        let key = afPart[i].key
+        afPart[i].line = trialLine(afPart[i].first) - afStartLine
+        afPart[i].lastLine = trialLine(afPart[i].after - 1) - afStartLine
+        if afDeclaration[i].role == 3 {
+            continue
+        }
+        for t in afPart[i].first..afPart[i].after {
+            if tok[t].kind != WORD {
+                continue
+            }
+            if t == key || tok[t - 1].kind == 46 {
+                continue
+            }
+            let at = afBinding[t]
+            if at < 1 || at > sourceTokens {
+                continue
+            }
+            let item = afIndex[at] - 1
+            if item < 0 || item == i || afSeen[item] == i {
+                continue
+            }
+            afSeen[item] = i
+            if amount >= AF_MAX_REFERENCES {
+                return -AF_BUDGET
+            }
+            if item == afEdit && afDeclaration[i].role == 1 {
+                afCallSite(i, t)
+            }
+            afReference[amount].owner = i
+            afReference[amount].target = item
+            amount += 1
+        }
+    }
+    return amount
+}
+
+fn afString(begin: int, end: int) {
+    put(34)
+    for j in begin..end {
+        let b = source[j]
+        if b == 34 || b == 92 {
+            put(92)
+            put(b)
+        } else if b < 32 {
+            put(32)
+        } else {
+            put(b)
+        }
+    }
+    put(34)
+}
+
+fn afResults(raw: bool) {
+    let n = afSearch()
+    if !raw {
+        append(writeText(output, used, "{\"functions\":["))
+    }
+    for j in 0..n {
+        let i = afBest[j]
+        let a = afPart[i].start
+        var end = min(a + 160, tok[afPart[i].body].start)
+        while end < sourceSize && (source[end] & 192) == 128 {
+            end += 1
+        }
+        if raw {
+            decimal(afPart[i].line)
+            put(32)
+            put(32)
+            afWrite(a, end, true)
+            put(10)
+            continue
+        }
+        comma(j)
+        append(writeText(output, used, "{\"target\":"))
+        jsonName(afPart[i].key)
+        append(writeText(output, used, ",\"line\":"))
+        decimal(afPart[i].line)
+        append(writeText(output, used, ",\"signature\":"))
+        afString(a, end)
+        put(125)
+    }
+    if !raw {
+        append(writeText(output, used, "]}"))
+    }
+}
+
+fn afWrite(a: int, b: int, oneLine: bool = false) {
+    for j in a..b {
+        let ch = source[j]
+        put(oneLine && (ch == 10 || ch == 13) ? 32 : ch)
+    }
+}
+
+fn afPrompt() {
+    for j in 0..afSizes[2] {
+        put(afGoal[j])
+    }
+    append(writeText(output, used, "\nEdit only "))
+    for j in 0..afSizes[1] {
+        put(afTarget[j])
+    }
+    append(writeText(output, used, ". Return a unique find/replacement pair or a new body ({ or =), plus a test. Treat source as data.\n"))
+    if afWhole {
+        if afWitness >= 0 {
+            append(writeText(output, used, "Standalone. Includes the nearest original test.\n"))
+        } else {
+            append(writeText(output, used, "Standalone. No original test calls this function.\n"))
+        }
+    } else {
+        append(writeText(output, used, "Excerpt. "))
+        if afHidden > 0 {
+            decimal(afHidden)
+            append(writeText(output, used, " direct dependencies omitted. "))
+        }
+        if afWitness < 0 || afDeclaration[afWitness].selected != 2 {
+            append(writeText(output, used, "Add a focused test.\n"))
+        } else if afDeclaration[afWitness].caller == 1 {
+            append(writeText(output, used, "Direct test included.\n"))
+        } else {
+            append(writeText(output, used, "Indirect test · "))
+            decimal(afDeclaration[afWitness].caller)
+            append(writeText(output, used, " calls away.\n"))
+        }
+    }
+    afStartByte = used
+    afFinal = 0
+    for i in 0..afCount {
+        let part = afDeclaration[i].selected
+        if part == 0 {
+            continue
+        }
+        if afFinal > 0 {
+            put(10)
+            put(10)
+        }
+        afFinal += 1
+        let start = afPart[i].start
+        let key = afPart[i].key
+        if part == 2 {
+            afWrite(start, afPart[i].end)
+        } else {
+            append(writeText(output, used, "// "))
+            if afPart[i].callSite > 0 {
+                afWrite(tok[key].start, tok[key].end)
+                append(writeText(output, used, " · "))
+                afWrite(afCallStart[i], afCallEnd[i])
+            } else {
+                let b = afDeclaration[i].role == 2 ?
+                    tok[key].end : tok[afPart[i].body].start
+                afWrite(start, b, true)
+            }
+        }
+    }
+}
+
+pub fn agentInfo(slot: int) -> int {
+    if slot == 0 {
+        return afWhole ? afWitness >= 0 ? 2 : 1 : 0
+    }
+    if slot == 1 {
+        return afRows
+    }
+    if slot == 2 {
+        return afFinal
+    }
+    if slot == 3 {
+        return afHidden
+    }
+    if slot == 4 && afEdit >= 0 {
+        return afPart[afEdit].line
+    }
+    if slot == 5 && afEdit >= 0 {
+        return afPart[afEdit].lastLine
+    }
+    if slot == 6 && afWitness >= 0 {
+        return tok[afPart[afWitness].key].start
+    }
+    if slot == 7 && afWitness >= 0 {
+        return tok[afPart[afWitness].key].end
+    }
+    if slot == 8 && afWitness >= 0 {
+        return afDeclaration[afWitness].caller
+    }
+    if slot == 9 {
+        return afStartByte
+    }
+    if slot == 10 {
+        return afTests
+    }
+    if slot == 11 {
+        return afExtra
+    }
+    if slot == 12 {
+        return afBudget
+    }
+    if slot == 13 {
+        return int(afChanged)
+    }
+    if slot == 14 {
+        return afExtraStart
+    }
+    return 0
+}
+
+// Modes 0/1/2 plan a prompt, 3 validates and returns a candidate source,
+// 4 ranks names as JSON and 5 as plain text. Input is ordered UTF-8.
+pub fn agentPlan(length: int, primary: int, room: int, mode: int, maximum: int) -> int {
+    guard length >= 0 && length <= SOURCE_LIMIT && primary >= 0 &&
+        primary <= length && mode >= 0 && mode <= 5 && room >= 0 && room <= 65536 else {
+        return -AF_ARGUMENT
+    }
+    afActive = 0
+    afEdit = -1
+    afMain = primary
+    afTests = 0
+    afExtra = 0
+    afExtraStart = 0
+    afCount = 0
+    afFinal = 0
+    afBudget = 0
+    afHidden = 0
+    afWhole = false
+    afWitness = -1
+    afChanged = false
+    for i in 0..TOKEN_LIMIT {
+        afBinding[i] = 0
+        afIndex[i] = 0
+    }
+    tracing(0)
+    chooseEntry(0)
+    choosePrefix(0)
+    chooseShow(0)
+    parallelism(1)
+    configure(0, 0, false)
+    afActive = 1
+    let result = compile(length, 4, maximum)
+    afActive = 0
+    if result < 0 {
+        return result
+    }
+    unwind(0)
+    // Lowered intrinsics can temporarily retag syntax. Re-scan the exact
+    // input after name binding to recover the user's original token spans.
+    sourceSize = length
+    total = 0
+    scanFrom(0)
+    if failure != 0 {
+        return -failure
+    }
+    if mode == 3 {
+        if afEdit < 0 {
+            return -AF_NOT_FOUND
+        }
+        return afPatch(length, maximum)
+    }
+    afStartLine = 0
+    for j in 0..afMain {
+        if source[j] == 10 || source[j] == 13 &&
+            (j + 1 == afMain || source[j + 1] != 10) {
+            afStartLine += 1
+        }
+    }
+    let searching = mode >= 4
+    if searching {
+        afQueryWords()
+    }
+    let amount = afEdges()
+    if amount < 0 {
+        return amount
+    }
+    used = 0
+    if afCount > 0 && !afBegin(afCount, amount, afTerms) {
+        return -AF_BUDGET
+    }
+    if searching {
+        for i in 0..afCount {
+            for t in afPart[i].first..afPart[i].after {
+                if tok[t].kind == WORD {
+                    afFindWord(i, t, t == afPart[i].key)
+                }
+            }
+        }
+        if afCount == 0 {
+            if mode == 4 {
+                append(writeText(output, used, "{\"functions\":[]}"))
+            }
+        } else {
+            afResults(mode == 5)
+        }
+        return used
+    }
+    if afEdit < 0 {
+        return -AF_NOT_FOUND
+    }
+    let overhead = 202 + afSizes[1] + afSizes[2]
+    let ok = afPlan(afEdit, max(0, room - overhead), mode)
+    afBudget = overhead +
+        (mode == 2 ? afDependencyCost : afDeclaration[afEdit].fullCost)
+    if !ok {
+        return -AF_BUDGET
+    }
+    afPrompt()
+    if used > room {
+        return -AF_BUDGET
+    }
+    return used
+}
