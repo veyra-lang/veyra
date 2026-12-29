@@ -1,6 +1,6 @@
-// Run next to a copy of records.json with Node.js. This checks exported
-// aggregates and health samples. Individual mining latencies are not in
-// the report, so their percentiles must remain reported observations.
+// Run with Node.js next to records.json, n33b-long40.json and n33b-long18.json.
+// Check the totals and health samples. Individual mining times are unavailable,
+// so the mining percentiles remain reported observations.
 import assert from 'node:assert/strict'
 import { readFileSync as file } from 'node:fs'
 const records = JSON.parse(file(new URL('./records.json', import.meta.url)))
@@ -50,4 +50,53 @@ for (const [id, run] of Object.entries(records)) {
     c.mismatches,
     'mismatches',
   )
+}
+
+// Raw native reports have no queue-byte telemetry or server-side Node runtime.
+// Keep them separate from the five normalized reports in the earlier archive.
+for (const [id, budget] of [
+  ['n33b-long40', 40000],
+  ['n33b-long18', 18000],
+]) {
+  const { summary: run, samples } = JSON.parse(file(new URL('./' + id + '.json', import.meta.url)))
+  const { consistency: c, latencyMs: ms, cgroup, healthMs, ticks } = run
+  assert.equal(run.mode, 'veyra-native')
+  assert.equal(run.node, null)
+  assert.equal(run.scenario, 'quarry')
+  assert.equal(run.duration, 900)
+  assert.equal(cgroup.cpuMax, budget + ' 100000')
+  assert.equal(+cgroup.memoryMax, 2 ** 30)
+  assert.equal(run.cpuAffinity, 2)
+  assert.equal(run.players, 1000)
+  assert.equal(run.connected, run.players)
+  assert.equal(c.diggers, run.players)
+  assert.equal(c.observers, run.players)
+  assert.equal(ms.simultaneous.n, run.players)
+  assert.equal(ms.simultaneous.n + ms.mine.n, c.excavated)
+  assert.equal(c.excavated, run.minePackets)
+  assert.equal(c.excavated + 2 * run.players, c.addresses)
+  assert.equal(+(c.excavated / run.duration).toFixed(1), c.minedPerSecond)
+  assert.equal(c.peerLatencyMs.n, run.editsReceived)
+  assert.ok(c.checked > 0)
+  assert.equal(c.mismatches, 0)
+  assert.equal(run.timeoutCount, 0)
+  assert.equal(run.kicked, 0)
+  assert.equal(run.pendingAtEnd, 0)
+  assert.equal(ticks.dropped, 0)
+  assert.equal(ticks.hz, 20)
+  assert.equal(samples.length, healthMs.n)
+  assert.equal(samples[0].start, 0)
+  for (const [i, row] of samples.entries()) {
+    assert.equal(row.online, run.players)
+    assert.ok(i === 0 || samples[i - 1].start < row.start)
+    for (const k of ['ms', 'tickMs', 'waiting']) assert.ok(Number.isFinite(row[k]) && row[k] >= 0)
+  }
+  const health = samples.map(row => row.ms).sort((a, b) => a - b)
+  for (const q of [50, 95, 99])
+    assert.equal(health[Math.floor((health.length * q) / 100)], healthMs['p' + q])
+  assert.equal(health.at(-1), healthMs.max)
+  for (const t of [...Object.values(ms), c.peerLatencyMs]) {
+    assert.ok(t.n > 0 && t.p50 <= t.p95 && t.p95 <= t.p99 && t.p99 <= t.max)
+  }
+  console.log(id, c.excavated, 'blocks,', c.checked, 'values checked,', c.mismatches, 'mismatches')
 }

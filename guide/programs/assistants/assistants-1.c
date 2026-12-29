@@ -60,9 +60,14 @@ static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
-static I f0(VState *ctx,I v0,I v1);
-static I f0(VState *ctx,I v0,I v1){
-I v2;v2=(I)((U)v0*v1);return v2;stop(4);}
+static I f0(VState *ctx,I v0);
+static I f1(VState *ctx);
+static I f0(VState *ctx,I v0){
+I v1;v1=4;I v2;v2=(I)((U)v1*v0);return v2;stop(4);}
+static I f1(VState *ctx){
+I v0;I v1;v1=18;v0=v1;
+I v2;v2=f0(ctx,v0);return v2;
+stop(4);}
 static void releaseData(VState *ctx){
 }
 void vy_reset(VState *ctx){if(!ctx)return;releaseData(ctx);memset(ctx,0,sizeof(*ctx));
@@ -76,8 +81,9 @@ if(bytes)*bytes=0;if(!ctx||!name)return NULL;
 return NULL;}
 void *vy_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;
 return NULL;}
-int vy_call_total(vy_state *ctx, int32_t v0, int32_t v1, int32_t *out){
+int vy_call_total(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-*out=f0(ctx,v0,v1);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042total\042,\042kind\042:\042native-scalar-entry\042}],\042memory\042:0,\042arrays\042:[],\042globals\042:[],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:0},\042functions\042:[{\042name\042:\042total\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042count\042,\042type\042:\042int\042},{\042name\042:\042fare\042,\042type\042:\042int\042,\042default\042:18}]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042total\042,\042cName\042:\042vy_call_total\042}]}}";}
+if(setjmp(ctx->jump))return ctx->error;
+*out=f1(ctx);return 0;}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:0,\042arrays\042:[],\042globals\042:[],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:0},\042functions\042:[{\042name\042:\042total\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042total\042,\042cName\042:\042vy_call_total\042}]}}";}
