@@ -15,7 +15,7 @@ uses one context per worker.
 | --- | --- | --- |
 | Simulate a frame from elapsed time | A bounded `int` delta in milliseconds | Validate the clock order and range before narrowing. Decide how to handle a suspended client. |
 | Preserve every bit of a revision | Two `int` words, high then low, or eight bytes | Keep unsigned comparisons and rollover policy in the host. |
-| Share one packet with WebAssembly | A typed view of the current linear memory | Borrow the view while the producer is idle. Renew it after memory growth. |
+| Share one packet with WebAssembly | A typed view of the current linear memory | Borrow the view while the producer is idle. Renew it after a list can move or memory can grow. |
 | Call from multiple native workers | One `--lib` state per worker | A single state requires serialized calls. No pointers survive a free. |
 | Own the entire process and its failure path | A `--module-c` translation unit | It uses module storage and can terminate on a trap. It gives no general reentrancy guarantee. |
 
@@ -112,6 +112,30 @@ even integer wins. This matters when serializing positions and scores.
 Give quantization one owner. Running the same Veyra function on both sides
 also avoids divergent rounding rules. Validate that the input is finite and
 within your packet range before conversion.
+
+## Link more than one program
+
+Two libraries can each declare `pub fn step(x: int) -> int`. Give each build
+a separate prefix. The functions in this example become `gain_call_step`
+and `spend_call_step`.
+
+```sh
+./build/veyra build examples/host/link/step_a.vey --lib --prefix gain -o build/libgain.a
+./build/veyra build examples/host/link/step_b.vey --lib --prefix spend -o build/libspend.a
+rustc --edition=2024 -O examples/host/link/pair.rs -L build -l static=gain -l static=spend -l m -o build/pair
+./build/pair
+```
+
+The [host](../examples/host/link/pair.rs) prints `9 13`. Each counter has
+separate storage and a checked call. It also opens a second pair and
+checks that the new counters start at 3 and 20.
+
+If a build needs the C snapshots themselves, see [two small C wrappers](../examples/host/link/README.md#keep-portable-c-snapshots).
+The 0.2.0 and 0.2.1 `--module-c` interfaces each export `vy_column`,
+`vy_columns`, `vy_global` and `vy_globals`, even for programs without any
+fields. A wrapper renames those four symbols within one translation unit.
+Also rename any overlapping `vx_` exports. This preserves static storage
+and the process exit on a failed check.
 
 ## Run the Rust host
 

@@ -111,7 +111,7 @@ Use `totals_buffer(program, "point.x", &bytes)` to borrow a column and `totals_g
 
 The default prefix is `vy`. A custom prefix starts with an ASCII letter and uses up to 128 ASCII letters or digits, with optional single underscores between segments. Two separate headers with distinct prefixes can coexist in C or C++. The host stages both files and retains the previous header until archive replacement succeeds. A normal failed second rename triggers rollback. Separate file names cannot guarantee one atomic filesystem transaction across a crash.
 
-`--module-c` is the single-instance interface used to bootstrap the compiler. Its `vx_` functions use static storage and a failed runtime check exits the program. `vy_columns()`, `vy_globals()`, `vy_column(id)` and `vy_global(id)` follow the array and global order in the native inspection report. Out-of-range indices return null pointers. For recoverable errors in a host application, use `--lib`.
+`--module-c` is the single-instance interface used to bootstrap the compiler. Its `vx_` functions use static storage and a failed runtime check exits the program. `vy_columns()`, `vy_globals()`, `vy_column(id)` and `vy_global(id)` follow the array and global order in the native inspection report. Out-of-range indices return null pointers. For recoverable errors in a host application, use `--lib`. See [how to link two programs](../examples/host/link/) for a checked Rust host and separate C wrappers.
 
 ## GPU kernels and row ranges
 
