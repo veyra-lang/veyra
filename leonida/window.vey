@@ -1,0 +1,158 @@
+// Leonida Drive · selected item codes and gameplay rules.
+const AIR = 0
+const WATER = 5
+const LOG = 6
+const PLANK = 11
+const MASONRY = 12
+const LIME = 14
+const COPPER = 17
+const CRYSTAL = 18
+const LAMP = 19
+const GLASS = 20
+const CHEST = 22
+const BUSH = 23
+const TUFT = 27
+const ROOT = 30
+const COAL = 35
+const SPROUT = 38
+const WHEAT = 39
+const DOOR = 40
+const OPEN = 41
+const DARK = 45
+const CACHE = 52
+const CONCRETE = 54
+const SHELL = 58
+const PICK = 64
+const BERRY = 68
+const SEEDS = 69
+const GRAIN = 70
+const SHARD = 73
+const CARBON = 74
+const DRILL = 75
+const PEARL = 79
+const MAX_STACK = 999
+
+// World rules
+pub fn deposit(current: int, n: int) -> int {
+    if n < 0 || current < 0 || n > MAX_STACK || current > MAX_STACK - n {
+        return -1
+    }
+    return current + n
+}
+
+fn reward(item: int, n: int, xp: int) -> int = item + 256 * n + 65536 * xp
+
+pub fn dig(block: int, expected: int, tool: int, owned: bool,
+    creative: bool, stored: bool, recycled: bool) -> int {
+    if block != expected || block == AIR || block == ROOT || block == WATER {
+        return -1
+    }
+    if !creative && tool != AIR && !owned {
+        return -2
+    }
+    if !creative && (block == CRYSTAL || block == COPPER || block == COAL) &&
+        tool != PICK && tool != DRILL {
+        return -3
+    }
+    // A filled chest is returned in one transaction with its contents.
+    // The host can reject the entire operation if any stack would overflow.
+    if block == CHEST && stored {
+        return reward(CHEST, 1, 0)
+    }
+    let xp = int(!recycled && !creative)
+    if block == BUSH {
+        return reward(BERRY, 3, xp)
+    }
+    if block == SHELL {
+        return reward(PEARL, 2, 5 * xp)
+    }
+    if block == WHEAT {
+        return reward(GRAIN, 2, xp)
+    }
+    if block == TUFT || block == SPROUT {
+        return reward(SEEDS, 1, xp)
+    }
+    if block == OPEN {
+        return reward(DOOR, 1, xp)
+    }
+    if block == DARK {
+        return reward(LAMP, 1, xp)
+    }
+    if block == CRYSTAL {
+        return reward(SHARD, 1, 5 * xp)
+    }
+    if block == COAL {
+        return reward(CARBON, 2, xp)
+    }
+    if block == CACHE {
+        return reward(LOG, 5, 5 * xp)
+    }
+    return reward(block, 1, xp)
+}
+
+pub fn facadeBlock(style: int, u: int, v: int) -> int {
+    var span = 310
+    var rise = 360
+    if style == 3 {
+        rise = 310
+    }
+    if style == 2 {
+        span = 160
+    }
+    if style == 4 {
+        span = 600
+    }
+    let x = u % span * 100
+    let y = max(v, 0) % rise * 100
+    if v < 0 {
+        return CONCRETE
+    }
+    if style < 3 && v < rise {
+        if x >= span * 13 && x <= span * 87 && y >= rise * 16 && y <= rise * 76 {
+            return GLASS
+        }
+    } else if style == 2 || style >= 6 {
+        if x >= span * 7 && x <= span * 93 && y >= rise * 14 && y <= rise * 93 {
+            return GLASS
+        }
+    } else if style == 4 {
+        if v >= 400 && x >= span * 20 && x <= span * 80 &&
+            y >= rise * 55 && y <= rise * 85 {
+            return GLASS
+        }
+    } else {
+        if x >= span * 20 && x <= span * 80 && y >= rise * 28 && y <= rise * 82 {
+            return GLASS
+        }
+    }
+    if style == 3 {
+        return PLANK
+    }
+    if style == 1 {
+        return LIME
+    }
+    if style == 0 {
+        return MASONRY
+    }
+    return CONCRETE
+}
+
+// Authority rules
+pub fn act(foot: bool, bound: bool, waiting: bool, inRange: bool) -> int {
+    if !foot {
+        return 2
+    }
+    if !bound {
+        return 1
+    }
+    if waiting {
+        return 3
+    }
+    if !inRange {
+        return 4
+    }
+    return 0
+}
+
+pub fn delta(owner: bool, edited: bool, felled: bool) -> bool =
+    !owner && (edited || felled)

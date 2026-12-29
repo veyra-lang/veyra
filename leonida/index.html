@@ -1,0 +1,1801 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-MYzrZk7pTDQziu4a5ffjza/lEX973xwNqojWFtIOMjo=' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leonida Drive · Multiplayer field notes · Veyra</title><meta name="description" content="Observe a window break in two clients, try competing claims with Veyra rules, and inspect five recorded load tests with 1,000 WebSocket clients."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/leonida/"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Leonida Drive · Multiplayer field notes · Veyra"><meta property="og:description" content="Observe a window break in two clients, try competing claims with Veyra rules, and inspect five recorded load tests with 1,000 WebSocket clients."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>#ld {
+  --night: #132d29;
+  --mist: #cae0d6;
+  --mint: #bcf2d9;
+  --warm: #ffaf8a;
+  --fern: #0c755e;
+  --rule: #bfbeb1;
+  font-variant-numeric: tabular-nums;
+}
+#ld * {
+  min-width: 0;
+}
+#ld button,
+#ld a,
+#ld select,
+#ld input {
+  touch-action: manipulation;
+}
+#ld a:focus-visible,
+#ld button:focus-visible,
+#ld input:focus-visible,
+#ld select:focus-visible,
+#ld summary:focus-visible,
+#ld pre:focus-visible {
+  outline: 3px solid #e76d36;
+  outline-offset: 4px;
+}
+#ld :is(a, button):focus-visible {
+  position: relative;
+  z-index: 3;
+}
+#ld :is(button, input, select):disabled {
+  cursor: default;
+  opacity: 0.46;
+}
+#ld a {
+  text-underline-offset: 0.24em;
+}
+#ld h2,
+#ld h3 {
+  text-wrap: balance;
+}
+.ld-head,
+.ld-intro,
+.ld-cta,
+.ld-note,
+.ld-downloads,
+.ld-slider,
+.ld-source-header,
+.ld-race-title,
+.ld-key,
+.ld-time,
+#ld .ld-button,
+.ld-dials {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.ld-head {
+  padding: clamp(35px, 4vw, 66px) 0 clamp(28px, 3vw, 54px);
+  align-items: end;
+  justify-content: space-between;
+}
+#ld .ld-label {
+  color: var(--red);
+  font: 500 13px/1.3 var(--mono);
+  letter-spacing: 0.088em;
+  text-transform: uppercase;
+  margin-bottom: 14px;
+}
+#ld h1 {
+  font-size: clamp(58px, 7vw, 107px);
+  line-height: 1.04;
+}
+.ld-deck {
+  margin-top: 17px;
+  font-size: clamp(18px, 1.56vw, 25px);
+  line-height: 1.4;
+  letter-spacing: -0.03em;
+  max-width: 38em;
+}
+.ld-cta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 11px;
+  padding-bottom: 3px;
+}
+#ld .ld-button {
+  background: var(--mint);
+  color: var(--night);
+  width: fit-content;
+  min-height: 51px;
+  justify-content: space-between;
+  padding: 13px 20px;
+  border-radius: 7px;
+  font-size: 16px;
+  font-weight: 800;
+  text-decoration: none;
+  line-height: 1.3;
+}
+#ld .ld-button.hot {
+  background: var(--red);
+  color: white;
+}
+#ld .ld-button.hot:hover {
+  background: #972a12;
+}
+#ld .ld-button:not(.hot):hover {
+  background: white;
+}
+#ld .ld-button span {
+  font-size: 21px;
+  line-height: 1;
+}
+.ld-cta a:nth-child(2) {
+  font-size: 14px;
+  font-weight: 800;
+}
+.story {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(347px, 1fr);
+  background: var(--night);
+  overflow: hidden;
+  border-radius: 15px;
+}
+.ld-film {
+  display: flex;
+  flex-direction: column;
+}
+.ld-lens {
+  --cut: 44%;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: clamp(330px, 28vw, 440px);
+  flex: 1;
+  background: #102126;
+}
+#ld .ld-lens img,
+#priorFrame,
+#compareLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 48% 51%;
+}
+#priorFrame {
+  clip-path: inset(0 calc(100% - var(--cut)) 0 0);
+}
+.ld-bug {
+  position: absolute;
+  top: 17px;
+  left: 17px;
+  background: #162529ed;
+  color: #f9fff9;
+  font: 500 12px/1.1 var(--mono);
+  padding: 8px 11px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+#ld #hitPane {
+  position: absolute;
+  z-index: 1;
+  top: 53.7%;
+  left: 48%;
+  transform: translate(-50%, -50%);
+  width: 70px;
+  height: 70px;
+  padding: 8px;
+  border-radius: 50%;
+  border: 1px solid #fff9;
+  background: #ffdf9429;
+  box-shadow: 0 2px 6px #18342b3b;
+}
+#hitPane span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffefb5;
+  color: #1b201d;
+  font: 500 34px/1 var(--mono);
+  box-shadow: 0 4px 12px #1115;
+}
+#hitPane:hover span {
+  background: white;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hitPane {
+    animation: invite 2.7s ease-in-out infinite;
+  }
+  @keyframes invite {
+    50% {
+      box-shadow: 0 0 0 8px #fff4bb36;
+    }
+  }
+}
+#compare {
+  position: absolute;
+  inset: 0;
+  opacity: 0.001;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: ew-resize;
+}
+.ld-cut {
+  position: absolute;
+  inset: 0 auto 0 var(--cut);
+  width: 3px;
+  background: white;
+  box-shadow: 0 0 10px #0007;
+}
+.ld-cut b {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: white;
+  color: #182920;
+  width: 42px;
+  height: 42px;
+  font-size: 24px;
+}
+#compareLayer:focus-within .ld-cut b {
+  outline: 4px solid var(--warm);
+}
+.ld-film-controls {
+  display: flex;
+  align-items: stretch;
+  color: var(--mist);
+  background: #0b211f;
+}
+#steps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  flex: 1;
+}
+#ld #steps button,
+#ld #toggleCompare {
+  padding: 13px clamp(4px, 0.75vw, 14px);
+  font-size: 13px;
+  font-weight: 800;
+  min-height: 68px;
+  line-height: 1.3;
+}
+#ld #steps button {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 3px;
+  padding-left: clamp(9px, 1.33vw, 23px);
+}
+#steps button span {
+  font: 500 11px/1.25 var(--mono);
+  letter-spacing: 0.04em;
+}
+#ld #steps button[aria-pressed='true'] {
+  color: var(--night);
+  background: var(--mint);
+}
+#ld #steps button:not([aria-pressed='true']):hover,
+#ld #toggleCompare:hover {
+  color: white;
+  background: #2c4b46;
+}
+#ld #toggleCompare {
+  border-left: 1px solid #fff3;
+  width: 92px;
+  color: var(--warm);
+}
+#ld #steps button:focus-visible,
+#ld #toggleCompare:focus-visible {
+  outline-offset: -4px;
+}
+#toggleCompare[aria-pressed='true'] {
+  background: #2c4b46;
+}
+.ld-proof {
+  color: #fbfaf1;
+  padding: clamp(23px, 2.3vw, 39px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+#ld .ld-proof .ld-label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--mint);
+  font-size: 12px;
+  margin: 0;
+}
+#ld .ld-proof h2 {
+  font-size: clamp(27px, 2.08vw, 39px);
+  line-height: 1.15;
+  letter-spacing: -0.038em;
+}
+.ld-proof p:not(.ld-label) {
+  color: #e1ebe4;
+  line-height: 1.53;
+  margin: 10px 0 0;
+  font-size: 15px;
+}
+.evidence {
+  margin: 0;
+}
+.evidence div,
+#runFacts div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 7px;
+  border-top: 1px solid #aec5b23a;
+  padding: 8px 0;
+  font-size: 14px;
+}
+.evidence dt,
+#runFacts span {
+  color: var(--mist);
+}
+.evidence dd,
+#runFacts b {
+  font: 500 14px/1.35 var(--mono);
+  margin: 0;
+}
+#ld .ld-proof .ld-button {
+  width: 100%;
+  gap: 10px;
+}
+.ld-note {
+  margin-top: 14px;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--sub);
+}
+.ld-note a {
+  flex: none;
+  color: var(--ink);
+  font-weight: 800;
+}
+.ld-part,
+.ld-band {
+  padding-block: clamp(64px, 7vw, 115px);
+}
+.ld-intro {
+  justify-content: space-between;
+  align-items: end;
+  gap: 40px;
+  margin-bottom: clamp(27px, 3.8vw, 56px);
+}
+#ld .ld-intro h2,
+#ld .ld-stack h2 {
+  font-size: clamp(38px, 4.2vw, 70px);
+}
+.ld-intro > p {
+  max-width: 505px;
+  flex: 0 1 40%;
+  color: #3f4943;
+  line-height: 1.55;
+  font-size: clamp(16px, 1.27vw, 20px);
+}
+.ld-race,
+.ld-micro,
+.ld-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(22px, 3vw, 47px);
+}
+.ld-control,
+.ld-source,
+.ld-measure {
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: clamp(16px, 2.3vw, 38px);
+}
+.ld-control,
+.ld-measure {
+  background: #fffcf5;
+}
+.ld-control {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ld-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+}
+#ld fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ld-choices legend,
+.ld-choices label,
+.ld-slider,
+.ld-dials legend {
+  width: 100%;
+  font-weight: 800;
+  font-size: 14px;
+}
+#ld :is(legend, label):has(+ .ld-seg) {
+  margin-bottom: 8px;
+}
+.ld-seg,
+.ld-terms {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ld-seg {
+  background: #e8e8df;
+  border-radius: 8px;
+  padding: 4px;
+}
+#ld .ld-seg button {
+  flex: 1;
+  white-space: nowrap;
+  padding: 5px 8px;
+  font-size: 15px;
+  line-height: 1.2;
+  min-height: 37px;
+  border-radius: 5px;
+}
+#ld .ld-seg button[aria-pressed='true'] {
+  background: var(--night);
+  color: white;
+  box-shadow: 0 1px 5px #0002;
+}
+#ld select {
+  display: block;
+  background: transparent;
+  border: 1px solid #aeb8ab;
+  padding: 0 10px;
+  border-radius: 8px;
+  min-height: 45px;
+  font-size: 15px;
+}
+#condition {
+  width: 100%;
+  margin-top: 8px;
+}
+.ld-slider {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px;
+}
+.ld-slider output {
+  justify-self: end;
+  font: 500 13px/1.2 var(--mono);
+  color: var(--fern);
+}
+#ld .ld-slider input {
+  width: 100%;
+  grid-column: 1/-1;
+  margin: 0;
+  height: 26px;
+  accent-color: var(--fern);
+}
+.ld-race-title {
+  border-top: 1px solid var(--hair);
+  padding-top: 20px;
+  justify-content: space-between;
+}
+#ld .ld-race-title h3 {
+  font-size: clamp(20px, 1.9vw, 31px);
+  letter-spacing: -0.04em;
+}
+#raceRev {
+  flex: none;
+  color: var(--fern);
+  font: 500 13px var(--mono);
+}
+#grid {
+  display: block;
+  width: 100%;
+  height: clamp(139px, 14vw, 200px);
+  cursor: crosshair;
+}
+.ld-key {
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #44483d;
+}
+.ld-key span:before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: var(--fern);
+  margin-right: 7px;
+}
+.ld-key span:nth-child(2):before {
+  background: #d8d8ca;
+}
+.ld-key span:nth-child(3):before {
+  background: #ce471f;
+}
+.ld-log {
+  display: grid;
+  padding-top: 12px;
+  margin: 0;
+  gap: 3px;
+  border-top: 1px solid var(--hair);
+}
+.ld-log b {
+  font-size: 18px;
+  line-height: 1.28;
+}
+.ld-log span {
+  font: 500 12px/1.6 var(--mono);
+  color: var(--sub);
+}
+.ld-source {
+  background: #192325;
+  color: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+}
+.ld-source-header,
+.ld-terms {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ld-source-header {
+  color: var(--mist);
+  font: 500 13px/1.44 var(--mono);
+}
+.ld-source a:hover {
+  color: white;
+}
+.ld-terms {
+  justify-content: flex-start;
+  gap: 6px;
+}
+#ld .ld-terms button {
+  font: 500 clamp(13px, 1vw, 16px)/1.22 var(--mono);
+  padding: 10px 9px;
+  border-radius: 5px;
+  background: #31403f;
+  color: #f9fbf4;
+}
+#ld .ld-terms button[aria-pressed='true'] {
+  background: #b4eddd;
+  color: var(--night);
+}
+.ld-source pre {
+  flex: 1;
+  padding: 18px 0;
+  overflow: auto;
+  min-height: 202px;
+  max-height: 328px;
+  border-block: 1px solid #c1e0cf48;
+}
+#ld .ld-source code {
+  font: 500 clamp(13px, 1.15vw, 17px)/1.72 var(--mono);
+  color: #fff9e7;
+  padding: 0;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ld-source p {
+  color: #d5e0d6;
+  font-size: 16px;
+}
+#ld .ld-source samp {
+  background: #0b1518;
+  color: var(--warm);
+  display: block;
+  padding: 18px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ld-scope {
+  font-size: 16px;
+  color: var(--sub);
+  margin-top: 22px;
+  max-width: 890px;
+}
+.ld-band {
+  background: var(--night);
+  color: var(--paper);
+}
+#ld .ld-band .ld-label {
+  color: var(--warm);
+}
+.ld-band .ld-intro > p,
+.ld-band p,
+.ld-band legend,
+.ld-band .ld-log span {
+  color: var(--mist);
+}
+.ld-dials {
+  align-items: flex-start;
+  gap: clamp(20px, 4vw, 85px);
+  border-top: 1px solid #fff3;
+  padding-top: 24px;
+  flex-wrap: wrap;
+}
+.ld-dials fieldset:first-child {
+  flex: 1;
+}
+.ld-band .ld-seg {
+  background: #294840;
+}
+#ld .ld-band .ld-seg button {
+  padding-inline: clamp(9px, 1.3vw, 24px);
+}
+#ld .ld-band .ld-seg button:hover {
+  color: white;
+  background: #345a52;
+}
+#ld .ld-band .ld-seg button[aria-pressed='true'] {
+  color: var(--night);
+  background: var(--mint);
+}
+#runText {
+  margin-block: 24px 28px;
+  max-width: 825px;
+}
+#runNumbers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  padding: 30px 0 34px;
+  border-block: 1px solid #c9ddd24a;
+}
+#runNumbers div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#runNumbers div + div {
+  padding-left: clamp(12px, 1.7vw, 34px);
+  border-left: 1px solid #c9ddd23a;
+}
+#runNumbers b {
+  font-size: clamp(34px, 3.8vw, 63px);
+  color: var(--mint);
+  line-height: 1.13;
+  letter-spacing: -0.05em;
+}
+#runNumbers span {
+  font-size: 15px;
+}
+.ld-comparison {
+  margin: clamp(37px, 4vw, 63px) 0;
+}
+#ld .ld-comparison h3,
+.trace-title {
+  min-height: 44px;
+  font-size: clamp(23px, 2vw, 33px);
+  letter-spacing: -0.035em;
+  font-weight: 800;
+  line-height: 1.1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#ld .trace-title select {
+  border-color: #658978;
+  color: var(--paper);
+  font: 500 14px/1.35 var(--mono);
+  max-width: 63%;
+}
+#ld .trace-title option {
+  color: var(--ink);
+  background: var(--paper);
+}
+.ld-comparison p {
+  font-size: 14px;
+  margin: 9px 0 25px;
+}
+.ld-bar {
+  display: grid;
+  grid-template-columns: 1fr max-content;
+  gap: 3px 14px;
+  font-size: clamp(15px, 1.22vw, 20px);
+}
+.ld-bar + .ld-bar {
+  margin-top: 21px;
+}
+.ld-bar strong {
+  font: 500 clamp(15px, 1.35vw, 22px)/1.44 var(--mono);
+  color: #ffc3a0;
+}
+.ld-bar span {
+  font-size: 13px;
+  font-weight: 600;
+  color: #b1c8c0;
+}
+.ld-bar div,
+.ld-bar span {
+  grid-column: 1/-1;
+}
+.ld-bar div {
+  margin-top: 6px;
+  border-radius: 4px;
+  background: #48685f;
+  height: 8px;
+  overflow: hidden;
+}
+.ld-bar i {
+  display: block;
+  height: 100%;
+  background: #ff986c;
+  border-radius: 4px;
+}
+.ld-sample {
+  position: relative;
+  margin: 30px 0 12px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+#plot {
+  width: 100%;
+  height: clamp(155px, 14vw, 225px);
+  display: block;
+  overflow: visible;
+}
+#ld #moment {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.001;
+}
+.ld-sample:focus-within {
+  outline: 2px solid var(--warm);
+  outline-offset: 3px;
+}
+.ld-time {
+  justify-content: space-between;
+  color: var(--mist);
+  font: 500 12px/1.4 var(--mono);
+}
+#probe {
+  border-color: #aacfc244;
+  margin-top: 22px;
+  gap: 7px;
+}
+.ld-method {
+  border-top: 1px solid #c9ddd245;
+  padding-block: 5px;
+}
+#ld .ld-method summary {
+  color: #fff9e9;
+  font-size: clamp(18px, 1.45vw, 22px);
+  font-weight: 800;
+  padding: 16px 0;
+  list-style-type: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+.ld-method summary::-webkit-details-marker {
+  display: none;
+}
+.ld-method summary::after {
+  content: '+';
+  color: var(--mint);
+  font-size: 27px;
+}
+.ld-method[open] summary::after {
+  content: '−';
+}
+.ld-method p {
+  font-size: 15px;
+  max-width: 960px;
+  margin-bottom: 22px;
+}
+#runFacts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 40px;
+  margin-bottom: 21px;
+}
+#runFacts div {
+  flex-wrap: wrap;
+}
+#runFacts b {
+  overflow-wrap: anywhere;
+}
+.ld-method code,
+#command {
+  padding: 5px 8px;
+  background: #304b44;
+  color: #fff4db;
+  overflow-wrap: anywhere;
+}
+#command {
+  padding: 14px 20px;
+  white-space: pre-wrap;
+  max-width: 720px;
+}
+.ld-downloads {
+  margin-bottom: 26px;
+  flex-wrap: wrap;
+}
+.ld-band .ld-link,
+.ld-downloads a {
+  color: var(--mint);
+  font-weight: 800;
+}
+.ld-band .ld-link {
+  margin: 12px 0 0;
+  text-decoration: underline;
+  text-underline-offset: 0.23em;
+}
+#ld .ld-band :is(a, .ld-link):hover {
+  color: white;
+}
+.ld-micro > div:first-child {
+  padding-block: 10px;
+}
+.ld-micro p {
+  font-size: 17px;
+  max-width: 530px;
+  margin-bottom: 17px;
+}
+.ld-micro .ld-button {
+  margin-top: 25px;
+}
+#takeBench:not([hidden]) {
+  display: inline-block;
+  margin-top: 17px;
+  font-size: 15px;
+}
+#status {
+  font-size: clamp(18px, 1.62vw, 25px);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
+}
+#histogram {
+  display: grid;
+  grid-template-columns: repeat(21, 1fr);
+  height: 124px;
+  gap: 6px;
+  align-items: end;
+  margin: 22px 0 11px;
+  border-bottom: 1px solid var(--rule);
+}
+#histogram:has(p) {
+  align-items: center;
+  background: repeating-linear-gradient(0deg, #0000 0px 30px, #9fbeb944 30px 31px);
+}
+#histogram p {
+  grid-column: 1/-1;
+  color: var(--sub);
+  font-size: 14px;
+  margin: 0;
+}
+#histogram i {
+  background: var(--fern);
+  border-radius: 4px 4px 0 0;
+}
+#calibration:not(:empty) {
+  display: block;
+  color: var(--sub);
+  margin-top: 17px;
+  font-size: 13px;
+}
+#localRange {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+#localRange span {
+  display: grid;
+  font-size: 13px;
+  gap: 1px;
+}
+#localRange b {
+  font: 500 14px/1.28 var(--mono);
+}
+#ld .ld-stack {
+  border-top: 1px solid var(--rule);
+}
+.ld-stack ol {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 26px;
+  margin: 40px 0 24px;
+  counter-reset: flow;
+}
+.ld-stack li {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 17px;
+  border-top: 2px solid var(--ink);
+  position: relative;
+  counter-increment: flow;
+}
+.ld-stack li:before {
+  content: '0' counter(flow);
+  font: 500 13px var(--mono);
+  color: var(--red);
+}
+.ld-stack li:not(:last-child):after {
+  content: '→';
+  position: absolute;
+  top: 8px;
+  right: 3px;
+  font-size: 22px;
+}
+.ld-stack li b {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+}
+.ld-stack li span {
+  color: #40443e;
+  font-size: 16px;
+}
+#ld .ld-stack .ld-button {
+  margin-top: 32px;
+}
+@media (min-width: 1000px) {
+  #ld .ld-head .ld-button {
+    white-space: nowrap;
+  }
+  .ld-intro > div {
+    flex: 1;
+  }
+}
+@media (max-width: 1050px) {
+  .story {
+    grid-template-columns: minmax(0, 1.6fr) minmax(309px, 1fr);
+  }
+  .ld-proof {
+    padding: 23px;
+  }
+  #ld #steps button {
+    font-size: 12px;
+    padding: 8px 5px;
+  }
+  #ld #toggleCompare {
+    width: 67px;
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .ld-head {
+    gap: 20px;
+  }
+  .ld-cta {
+    flex: none;
+  }
+  .ld-dials {
+    gap: 20px;
+  }
+  #ld .ld-band .ld-seg button {
+    padding-inline: 11px;
+  }
+  #runNumbers b {
+    font-size: clamp(29px, 3.8vw, 44px);
+  }
+  #runFacts,
+  .ld-stack ol {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ld-choices {
+    gap: 11px;
+  }
+  #ld .ld-choices button {
+    font-size: 13px;
+    padding: 3px 6px;
+  }
+  .ld-intro > p {
+    flex-basis: 46%;
+  }
+}
+@media (max-width: 850px) {
+  .ld-head {
+    align-items: start;
+    flex-direction: column;
+  }
+  .ld-cta {
+    flex-direction: row;
+    align-items: center;
+    gap: 23px;
+  }
+  .story {
+    grid-template-columns: 1fr;
+  }
+  .ld-lens {
+    aspect-ratio: 2.08;
+    min-height: 0;
+  }
+  #ld #steps button {
+    padding: 8px 12px;
+    font-size: 14px;
+    min-height: 56px;
+  }
+  #ld #toggleCompare {
+    width: 88px;
+    font-size: 14px;
+  }
+  .ld-proof {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 14px 25px;
+    padding: 26px;
+  }
+  .ld-proof > div {
+    grid-column: 1;
+  }
+  .ld-proof .evidence {
+    grid-column: 2;
+    grid-row: 1/4;
+    align-self: center;
+  }
+  .ld-proof .evidence div:first-child {
+    border-top: none;
+  }
+  #ld .ld-proof .ld-button {
+    grid-column: 1;
+  }
+  .ld-intro {
+    display: grid;
+    gap: 15px;
+    margin-bottom: 25px;
+  }
+  .ld-intro > p {
+    max-width: 640px;
+  }
+  .ld-race,
+  .ld-micro,
+  .ld-comparison {
+    grid-template-columns: 1fr;
+    gap: 29px;
+  }
+  .ld-control,
+  .ld-source,
+  .ld-measure {
+    padding: 25px;
+  }
+  #grid {
+    height: 196px;
+  }
+  #ld .ld-source code {
+    font-size: 15px;
+  }
+  .ld-dials {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+  }
+  .ld-dials fieldset:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .ld-bar + .ld-bar {
+    margin-top: 13px;
+  }
+  #runNumbers {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px 12px;
+    padding: 21px 0;
+  }
+  #runNumbers div:nth-child(odd) {
+    padding-left: 0;
+    border-left: none;
+  }
+  .ld-micro p {
+    font-size: 16px;
+  }
+}
+@media (max-width: 620px) {
+  #ld .frame {
+    width: calc(100% - 34px);
+  }
+  #ld h1 {
+    font-size: clamp(39px, 11.4vw, 62px);
+  }
+  .ld-head {
+    padding: 28px 0 23px;
+    gap: 17px;
+  }
+  #ld .ld-head .ld-label {
+    font-size: 11px;
+    margin-bottom: 11px;
+  }
+  .ld-deck {
+    font-size: 17px;
+    margin-top: 11px;
+  }
+  #ld .ld-button {
+    padding: 11px 15px;
+    gap: 9px;
+    min-height: 46px;
+    font-size: 15px;
+  }
+  #ld .ld-cta .ld-button {
+    font-size: 14px;
+    padding-inline: 12px;
+  }
+  #ld .ld-cta {
+    gap: 15px;
+    flex-wrap: wrap;
+  }
+  #ld .ld-cta a:nth-child(2) {
+    font-size: 13px;
+  }
+  .ld-lens {
+    aspect-ratio: 1.32;
+  }
+  .ld-bug {
+    top: 12px;
+    left: 12px;
+    font-size: 11px;
+    padding: 7px;
+  }
+  #ld #hitPane {
+    width: 56px;
+    height: 56px;
+    padding: 5px;
+  }
+  #hitPane span {
+    font-size: 30px;
+  }
+  .ld-film-controls {
+    position: relative;
+  }
+  #steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #ld #steps button {
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 43px;
+    gap: 6px;
+    padding: 5px 3px;
+  }
+  #ld #steps button span {
+    font-size: 10px;
+  }
+  #ld #toggleCompare {
+    position: absolute;
+    right: 10px;
+    bottom: calc(100% + 10px);
+    min-height: 38px;
+    min-width: 80px;
+    border: 0;
+    border-radius: 5px;
+    background: #132d29;
+    color: #ffcbab;
+  }
+  .ld-proof {
+    display: flex;
+    padding: 21px;
+    gap: 13px;
+  }
+  #ld .ld-proof h2 {
+    font-size: 25px;
+  }
+  .ld-proof p:not(.ld-label) {
+    font-size: 14px;
+    margin-top: 6px;
+  }
+  .ld-proof .evidence {
+    align-self: stretch;
+  }
+  .ld-proof .evidence div {
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .ld-proof .evidence dd {
+    font-size: 13px;
+  }
+  .ld-note {
+    gap: 8px;
+    display: grid;
+    font-size: 13px;
+  }
+  #ld .ld-intro h2,
+  #ld .ld-stack h2 {
+    font-size: clamp(32px, 8.65vw, 47px);
+  }
+  #ld .ld-label {
+    font-size: 11px;
+  }
+  .ld-part,
+  .ld-band {
+    padding-block: 52px;
+  }
+  .ld-control,
+  .ld-source,
+  .ld-measure {
+    padding: 18px 15px;
+  }
+  .ld-slider output,
+  .ld-source-header {
+    font-size: 12px;
+  }
+  .ld-dials {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .ld-choices {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .ld-choices label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  #condition {
+    margin: 0;
+    font-size: 14px;
+    width: 55%;
+  }
+  #ld .ld-choices button {
+    font-size: 15px;
+  }
+  #grid {
+    height: 145px;
+  }
+  .ld-key {
+    gap: 6px 14px;
+    font-size: 12px;
+  }
+  .ld-log span {
+    font-size: 12px;
+  }
+  .ld-terms {
+    gap: 5px;
+  }
+  .ld-source {
+    gap: 14px;
+  }
+  #ld .ld-source code {
+    font-size: 13px;
+  }
+  .ld-source pre {
+    min-height: 84px;
+    max-height: 280px;
+    padding: 14px 0;
+    flex: auto;
+  }
+  #runNumbers b {
+    font-size: clamp(26px, 7vw, 36px);
+  }
+  #runNumbers span {
+    font-size: 13px;
+  }
+  #runFacts,
+  .ld-stack ol {
+    grid-template-columns: 1fr;
+  }
+  #ld .trace-title {
+    font-size: 22px;
+  }
+  .ld-stack li b {
+    font-size: 19px;
+  }
+  .ld-stack li {
+    padding-top: 12px;
+    gap: 5px;
+  }
+  .ld-stack li:not(:last-child):after {
+    content: '↓';
+  }
+  .ld-stack ol {
+    gap: 20px;
+    margin-top: 27px;
+  }
+}
+@media (max-width: 365px) {
+  #ld .ld-cta .ld-button {
+    font-size: 13px;
+    padding: 9px;
+    gap: 5px;
+  }
+  #ld .ld-cta {
+    gap: 10px;
+  }
+  .ld-dials legend {
+    font-size: 13px;
+  }
+  #ld .ld-band .ld-seg button {
+    font-size: 13px;
+  }
+  #ld .ld-terms button {
+    font-size: 12px;
+  }
+}
+
+.ld-journal {
+  margin-top: 17px;
+  border-block: 1px solid var(--hair);
+}
+.ld-journal summary {
+  padding: 15px 0;
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 17px;
+}
+.ld-journal > p {
+  max-width: 790px;
+  color: var(--sub);
+  margin: 4px 0 17px;
+}
+#entries {
+  display: grid;
+  padding-bottom: 12px;
+}
+#entries button {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr 1fr;
+  gap: 13px;
+  border-top: 1px solid var(--hair);
+  text-align: left;
+  align-items: start;
+  width: 100%;
+  padding: 13px 15px;
+  font-size: 15px;
+}
+#entries button:hover {
+  background: #e2ece4;
+}
+#entries button[aria-current='step'] {
+  background: var(--mint);
+}
+#entries small,
+#entries em {
+  display: block;
+  font: 500 12px/1.5 var(--mono);
+  color: #394944;
+}
+#entries small {
+  margin-bottom: 4px;
+}
+#entries em {
+  font-size: 11px;
+  margin-top: 3px;
+}
+#ld .ld-source-header {
+  justify-content: flex-start;
+}
+#ld .ld-source-header span {
+  margin-right: auto;
+}
+#wall {
+  aspect-ratio: 8/3;
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 13px;
+}
+#ld #materials button {
+  font-size: 13px;
+  padding: 8px 11px;
+}
+.ld-source:has(#facade:not([hidden])) pre {
+  min-height: 110px;
+  max-height: 210px;
+}
+#ld #hitPane:focus-visible,
+#ld #toggleCompare:focus-visible {
+  outline: 3px solid var(--warm);
+}
+#ld #hitPane:focus-visible {
+  position: absolute;
+}
+#ld .ld-choices select {
+  font-size: 16px;
+}
+#ld .ld-band .ld-seg button[aria-pressed='true']:hover {
+  background: var(--mint);
+  color: var(--night);
+}
+#ld .ld-seg button:hover {
+  background: #d9ded0;
+}
+#ld .ld-band .ld-seg button:not([aria-pressed='true']):hover {
+  background: #396058;
+}
+#ld .ld-slider input {
+  height: 31px;
+}
+@media (max-width: 850px) {
+  #entries button {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+  }
+  #ld #condition {
+    font-size: 16px;
+  }
+}
+@media (max-width: 620px) {
+  #entries button {
+    font-size: 13px;
+    gap: 10px;
+    padding: 14px 9px;
+  }
+  #entries small {
+    font-size: 11px;
+  }
+  #ld #toggleCompare:focus-visible {
+    position: absolute;
+  }
+  #ld #materials button {
+    font-size: 12px;
+    padding: 9px 7px;
+  }
+  #ld .ld-choices label {
+    gap: 7px;
+  }
+  #ld #condition {
+    width: 59%;
+  }
+  .ld-journal > p {
+    font-size: 14px;
+  }
+}
+@media (max-width: 365px) {
+  #ld #condition {
+    width: 62%;
+    font-size: 14px;
+  }
+  #ld .ld-choices label {
+    font-size: 13px;
+  }
+  #ld #materials button {
+    font-size: 11px;
+    padding: 9px 5px;
+  }
+}
+</style></head><body class="streetStudy">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="https://veyra-lang.github.io/engine/" >Engine</a><a href="../index.html#gallery" aria-current="page">Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" >Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><article id="ld">
+  <header class="frame ld-head">
+    <div>
+      <p class="ld-label">Multiplayer rules in Veyra</p>
+      <h1>Leonida Drive</h1>
+      <p class="ld-deck">Break a window. Both players see the hole. Only one gets the glass.</p>
+    </div>
+    <div class="ld-cta">
+      <a class="ld-button hot" href="https://leonida-drive.io/" rel="noreferrer">Play Leonida Drive <span aria-hidden="true">↗</span></a>
+      <a href="#server">Server results ↓</a>
+    </div>
+  </header>
+
+  <section class="frame story" aria-label="Two-browser recording">
+    <div class="ld-film">
+      <div class="ld-lens" id="lens">
+        <img id="filmFrame" width="992" height="384" src="frames/observer-before.jpg" alt="The blue shop window before the hit">
+        <div id="priorFrame" hidden><img width="992" height="384" src="frames/observer-before.jpg" alt=""></div>
+        <span id="filmRole" class="ld-bug">Observer</span>
+        <button id="hitPane" aria-label="Remove the glass pane"><span aria-hidden="true"><svg width="26" height="26" viewBox="0 0 16 16" fill="currentColor"><path d="M7 1h5v2h2v2h1v5h-2V7h-2v2H9v2H7v2H5v2H2v-3h2v-2h2V8h2V6h2V4H7V3H4V2h3z"/></svg></span></button>
+        <div id="compareLayer" hidden>
+          <div class="ld-cut"><b aria-hidden="true">↔</b></div>
+          <input type="range" min="0" max="100" value="44" id="compare" aria-label="Reveal original window from the left">
+        </div>
+      </div>
+      <div class="ld-film-controls">
+        <div id="steps" role="group" aria-label="Recording steps"></div>
+        <button id="toggleCompare" aria-pressed="false" hidden>Compare</button>
+      </div>
+    </div>
+    <div class="ld-proof">
+      <p class="ld-label"><span id="revision">Revision 0</span><span id="fraction">01 / 06</span></p>
+      <div aria-live="polite" aria-atomic="true">
+        <h2 id="storyTitle">The window is intact</h2>
+        <p id="storyDetail"></p>
+      </div>
+      <dl class="evidence" id="summary"></dl>
+      <button id="advance" class="ld-button">Break the pane <span aria-hidden="true">→</span></button>
+    </div>
+  </section>
+  <div class="frame ld-note">
+    <p>Six frames from two Chromium clients. Each step pairs the recorded image with the world state and collision checks.</p>
+    <a href="visits.json" download>Two-client record ↓</a>
+  </div>
+  <details class="frame ld-journal" id="journal">
+    <summary>World revision log</summary>
+    <p>These are the states both clients recorded after each step. The server sends a private receipt to the player who collects a stack. Choose a row to revisit its frame.</p>
+    <div id="entries"></div>
+  </details>
+
+  <section class="frame ld-part" id="claims">
+    <div class="ld-intro">
+      <div><p class="ld-label">01 / Run the rules</p><h2>Who gets the glass?</h2></div>
+      <p>Every request names the same pane. A successful write replaces it with air. Try a full bag, or give another player the first turn.</p>
+    </div>
+    <div class="ld-race">
+      <div class="ld-control">
+        <div class="ld-choices">
+          <fieldset><legend>Requests</legend><div class="ld-seg" id="players">
+            <button data-count="2">2</button><button data-count="8" aria-pressed="true">8</button><button data-count="1000">1,000</button>
+          </div></fieldset>
+          <label>First request<select id="condition">
+            <option value="ready">Ready</option><option value="full">Full bag</option>
+            <option value="range">Out of reach</option><option value="wait">On cooldown</option>
+            <option value="away">No subscription</option>
+          </select></label>
+        </div>
+        <label class="ld-slider">First to arrive <output id="firstLabel" for="first"></output>
+          <input type="range" min="1" max="8" value="1" id="first">
+        </label>
+        <div class="ld-race-title"><h3 id="raceTitle" aria-live="polite"></h3><span id="raceRev"></span></div>
+        <canvas id="grid" width="600" height="150" aria-label="One square per request. Inspect a request with the slider below."></canvas>
+        <div class="ld-key" id="key"></div>
+        <label class="ld-slider">Inspect arrival <output id="attemptLabel" for="attempt"></output>
+          <input type="range" min="1" max="8" value="1" id="attempt">
+        </label>
+        <div id="log" class="ld-log" role="status"></div>
+      </div>
+      <div class="ld-source">
+        <div class="ld-source-header"><span>Veyra</span><a href="window.vey" download>Source ↓</a><a href="window.wasm" download>Wasm ↓</a></div>
+        <div class="ld-terms" id="functions" role="group" aria-label="Choose a function"></div>
+        <div id="facade" hidden>
+          <canvas id="wall" width="576" height="216" aria-label="Generated wall elevation. Choose a style below."></canvas>
+          <div class="ld-terms" id="materials" role="group" aria-label="Facade styles">
+            <button data-material="1">Lime</button><button data-material="0">Stone</button>
+            <button data-material="3">Timber</button><button data-material="4">Concrete</button>
+          </div>
+        </div>
+        <pre tabindex="0" aria-label="Veyra function"><code id="source"></code></pre>
+        <p id="sourceExplanation"></p>
+        <samp id="calls"></samp>
+      </div>
+    </div>
+    <p class="ld-scope">This browser runs the game’s Veyra functions on a local queue. Players take turns in number order, wrapping back to player 1. The page applies accepted changes to one temporary cell. The server uses a database transaction.</p>
+  </section>
+
+  <section id="server" class="ld-band">
+    <div class="frame">
+      <div class="ld-intro">
+        <div><p class="ld-label">02 / Recorded server tests</p><h2>1,000 clients, one server</h2></div>
+        <p>Independent WebSocket clients exercised the full server stack over loopback. Change the workload and CPU quota to inspect a different recorded run.</p>
+      </div>
+      <div class="ld-dials">
+       <fieldset><legend>Workload</legend><div id="workloads" class="ld-seg">
+        <button data-set="quarry" aria-pressed="true">Quarry</button><button data-set="facade">One window</button><button data-set="coast">Coast</button>
+       </div></fieldset>
+       <fieldset><legend>Server CPU quota</legend><div id="quotas" class="ld-seg">
+        <button data-cpu="0.18">0.18</button><button data-cpu="0.4" aria-pressed="true">0.40</button>
+       </div></fieldset>
+       <fieldset><legend>Latency</legend><div id="percentiles" class="ld-seg">
+        <button data-stat="p50">P50</button><button data-stat="p95" aria-pressed="true">P95</button><button data-stat="p99">P99</button><button data-stat="max">Max</button>
+       </div></fieldset>
+      </div>
+      <p id="runText"></p>
+      <div id="runNumbers" role="status"></div>
+      <div class="ld-comparison">
+        <section>
+          <h3 id="barTitle">Latency</h3>
+          <p id="meaning"></p>
+          <div id="bars"></div>
+        </section>
+        <section class="ld-trace">
+          <label class="trace-title">Timeline
+           <select id="measure">
+             <option value="healthMs">Health request</option><option value="waiting">Open requests</option><option value="queueBytes">Queue size</option><option value="online">Online clients</option>
+           </select>
+          </label>
+          <p>Probes ran about every two seconds, with a final reading after the run.</p>
+          <div class="ld-sample" id="trace">
+            <svg id="plot" viewBox="0 0 640 186" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <input id="moment" type="range" min="0" max="35" value="0" aria-label="Inspect a probe on the timeline">
+          </div>
+          <div class="ld-time" id="times"></div>
+          <div class="ld-log" role="status" id="probe"></div>
+        </section>
+      </div>
+      <details class="ld-method" open>
+        <summary>What this run measured</summary>
+        <p id="method"></p>
+        <div id="runFacts"></div>
+        <p>Each panel represents one run. Durations differ. The CPU quota and 1 GiB memory limit apply to the server container. The load generator ran separately. These timings include the gateway, server logic, storage and local transport. Internet latency and graphics are outside the measurement.</p>
+      </details>
+      <details class="ld-method">
+        <summary>Check the numbers or repeat a run</summary>
+        <p>Download the five reports and the checker into the same folder. Run <code>node verify.mjs</code> to verify the totals and health percentiles. The reports contain summary distributions and probe readings. They omit individual request traces.</p>
+        <div class="ld-downloads">
+          <a href="records.json" download>Five runs · JSON ↓</a><a href="verify.mjs" download>Offline checker ↓</a>
+        </div>
+        <p>To repeat this workload, use the matching Leonida Drive checkout, its server release archive, the test harness and Docker. Run the command from the game directory. Timings depend on the machine.</p>
+        <pre id="command" tabindex="0"></pre>
+        <button id="copyCommand" class="ld-link">Copy command</button>
+      </details>
+    </div>
+  </section>
+  <section id="local-test" class="frame ld-part">
+   <div class="ld-intro">
+    <div><p class="ld-label">03 / A local measurement</p><h2>Time one mining rule</h2></div>
+    <p>The timer measures the JavaScript loop, input reads and calls to <code>dig</code> in WebAssembly. No sockets, database writes or graphics run inside the loop.</p>
+   </div>
+   <div class="ld-micro">
+    <div>
+     <p>Each batch runs 100,000 calls across four cases. Break glass, hit an empty cell, use an unowned pick and try mining crystal without a tool.</p>
+     <p>Five warmup rounds choose a group size that the browser clock can measure. Each of the next 21 readings uses that size. A checksum verifies every batch.</p>
+     <button id="bench" class="ld-button hot">Run on this device <span aria-hidden="true">→</span></button>
+     <a id="takeBench" hidden download="veyra-mining-batches.json">Download batches ↓</a>
+    </div>
+    <div class="ld-measure">
+     <div id="status" role="status">Ready to measure · Veyra <span id="version"></span></div>
+     <div id="histogram" aria-label="Local batch duration distribution"></div>
+     <div id="localRange"></div>
+     <small id="calibration"></small>
+    </div>
+   </div>
+  </section>
+  <section class="frame ld-part ld-stack">
+   <div><p class="ld-label">04 / System specification</p><h2>From input to inventory</h2></div>
+   <ol>
+    <li><b>Browser</b><span>JavaScript controls the client. Rust and Veyra modules run as WebAssembly. Three.js draws the world.</span></li>
+    <li><b>Gateway</b><span>Node.js and uWebSockets.js carry live traffic. Clients send actions and name the block they expect.</span></li>
+    <li><b>Game rules</b><span>Veyra checks the action, chooses the reward and decides which other clients need the world update.</span></li>
+    <li><b>World and storage</b><span>Rust resolves spatial state. SQLite commits changes. Nearby clients receive the edit. The player gets the inventory result.</span></li>
+   </ol>
+   <p class="ld-scope" id="provenance"></p>
+   <a class="ld-button hot" href="https://leonida-drive.io/" rel="noreferrer">Play Leonida Drive <span aria-hidden="true">↗</span></a>
+  </section>
+</article>
+</main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.1 · Preview</small></div>
+<nav aria-label="Project links"><a href="../cookbook/index.html">Cookbook</a><a href="../install/index.html">Install 0.2.1</a><a href="../mark/index.html">Motion</a><a href="https://github.com/veyra-lang/veyra/releases">Releases</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(()=>{var L={delta:`<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">delta</span>(owner: <span class="lit-type">bool</span>, edited: <span class="lit-type">bool</span>, felled: <span class="lit-type">bool</span>) -&gt; <span class="lit-type">bool</span> =
+    !owner &amp;&amp; (edited || felled)`,act:`<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">act</span>(foot: <span class="lit-type">bool</span>, bound: <span class="lit-type">bool</span>, waiting: <span class="lit-type">bool</span>, inRange: <span class="lit-type">bool</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> !foot {
+        <span class="lit-keyword">return</span> <span class="lit-value">2</span>
+    }
+    <span class="lit-keyword">if</span> !bound {
+        <span class="lit-keyword">return</span> <span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> waiting {
+        <span class="lit-keyword">return</span> <span class="lit-value">3</span>
+    }
+    <span class="lit-keyword">if</span> !inRange {
+        <span class="lit-keyword">return</span> <span class="lit-value">4</span>
+    }
+    <span class="lit-keyword">return</span> <span class="lit-value">0</span>
+}`,deposit:`<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">deposit</span>(current: <span class="lit-type">int</span>, n: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> n &lt; <span class="lit-value">0</span> || current &lt; <span class="lit-value">0</span> || n &gt; MAX_STACK || current &gt; MAX_STACK - n {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">return</span> current + n
+}`,dig:`<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">dig</span>(block: <span class="lit-type">int</span>, expected: <span class="lit-type">int</span>, tool: <span class="lit-type">int</span>, owned: <span class="lit-type">bool</span>,
+    creative: <span class="lit-type">bool</span>, stored: <span class="lit-type">bool</span>, recycled: <span class="lit-type">bool</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">if</span> block != expected || block == AIR || block == ROOT || block == WATER {
+        <span class="lit-keyword">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword">if</span> !creative &amp;&amp; tool != AIR &amp;&amp; !owned {
+        <span class="lit-keyword">return</span> -<span class="lit-value">2</span>
+    }
+    <span class="lit-keyword">if</span> !creative &amp;&amp; (block == CRYSTAL || block == COPPER || block == COAL) &amp;&amp;
+        tool != PICK &amp;&amp; tool != DRILL {
+        <span class="lit-keyword">return</span> -<span class="lit-value">3</span>
+    }
+    <span class="lit-comment">// A filled chest is returned in one transaction with its contents.</span>
+    <span class="lit-comment">// The host can reject the entire operation if any stack would overflow.</span>
+    <span class="lit-keyword">if</span> block == CHEST &amp;&amp; stored {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(CHEST, <span class="lit-value">1</span>, <span class="lit-value">0</span>)
+    }
+    <span class="lit-keyword">let</span> xp = <span class="lit-type">int</span>(!recycled &amp;&amp; !creative)
+    <span class="lit-keyword">if</span> block == BUSH {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(BERRY, <span class="lit-value">3</span>, xp)
+    }
+    <span class="lit-keyword">if</span> block == SHELL {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(PEARL, <span class="lit-value">2</span>, <span class="lit-value">5</span> * xp)
+    }
+    <span class="lit-keyword">if</span> block == WHEAT {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(GRAIN, <span class="lit-value">2</span>, xp)
+    }
+    <span class="lit-keyword">if</span> block == TUFT || block == SPROUT {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(SEEDS, <span class="lit-value">1</span>, xp)
+    }
+    <span class="lit-keyword">if</span> block == OPEN {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(DOOR, <span class="lit-value">1</span>, xp)
+    }
+    <span class="lit-keyword">if</span> block == DARK {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(LAMP, <span class="lit-value">1</span>, xp)
+    }
+    <span class="lit-keyword">if</span> block == CRYSTAL {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(SHARD, <span class="lit-value">1</span>, <span class="lit-value">5</span> * xp)
+    }
+    <span class="lit-keyword">if</span> block == COAL {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(CARBON, <span class="lit-value">2</span>, xp)
+    }
+    <span class="lit-keyword">if</span> block == CACHE {
+        <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(LOG, <span class="lit-value">5</span>, <span class="lit-value">5</span> * xp)
+    }
+    <span class="lit-keyword">return</span> <span class="lit-call">reward</span>(block, <span class="lit-value">1</span>, xp)
+}`,facadeBlock:`<span class="lit-keyword">pub</span> <span class="lit-keyword">fn</span> <span class="lit-call">facadeBlock</span>(style: <span class="lit-type">int</span>, u: <span class="lit-type">int</span>, v: <span class="lit-type">int</span>) -&gt; <span class="lit-type">int</span> {
+    <span class="lit-keyword">var</span> span = <span class="lit-value">310</span>
+    <span class="lit-keyword">var</span> rise = <span class="lit-value">360</span>
+    <span class="lit-keyword">if</span> style == <span class="lit-value">3</span> {
+        rise = <span class="lit-value">310</span>
+    }
+    <span class="lit-keyword">if</span> style == <span class="lit-value">2</span> {
+        span = <span class="lit-value">160</span>
+    }
+    <span class="lit-keyword">if</span> style == <span class="lit-value">4</span> {
+        span = <span class="lit-value">600</span>
+    }
+    <span class="lit-keyword">let</span> x = u % span * <span class="lit-value">100</span>
+    <span class="lit-keyword">let</span> y = <span class="lit-call">max</span>(v, <span class="lit-value">0</span>) % rise * <span class="lit-value">100</span>
+    <span class="lit-keyword">if</span> v &lt; <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> CONCRETE
+    }
+    <span class="lit-keyword">if</span> style &lt; <span class="lit-value">3</span> &amp;&amp; v &lt; rise {
+        <span class="lit-keyword">if</span> x &gt;= span * <span class="lit-value">13</span> &amp;&amp; x &lt;= span * <span class="lit-value">87</span> &amp;&amp; y &gt;= rise * <span class="lit-value">16</span> &amp;&amp; y &lt;= rise * <span class="lit-value">76</span> {
+            <span class="lit-keyword">return</span> GLASS
+        }
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> style == <span class="lit-value">2</span> || style &gt;= <span class="lit-value">6</span> {
+        <span class="lit-keyword">if</span> x &gt;= span * <span class="lit-value">7</span> &amp;&amp; x &lt;= span * <span class="lit-value">93</span> &amp;&amp; y &gt;= rise * <span class="lit-value">14</span> &amp;&amp; y &lt;= rise * <span class="lit-value">93</span> {
+            <span class="lit-keyword">return</span> GLASS
+        }
+    } <span class="lit-keyword">else</span> <span class="lit-keyword">if</span> style == <span class="lit-value">4</span> {
+        <span class="lit-keyword">if</span> v &gt;= <span class="lit-value">400</span> &amp;&amp; x &gt;= span * <span class="lit-value">20</span> &amp;&amp; x &lt;= span * <span class="lit-value">80</span> &amp;&amp;
+            y &gt;= rise * <span class="lit-value">55</span> &amp;&amp; y &lt;= rise * <span class="lit-value">85</span> {
+            <span class="lit-keyword">return</span> GLASS
+        }
+    } <span class="lit-keyword">else</span> {
+        <span class="lit-keyword">if</span> x &gt;= span * <span class="lit-value">20</span> &amp;&amp; x &lt;= span * <span class="lit-value">80</span> &amp;&amp; y &gt;= rise * <span class="lit-value">28</span> &amp;&amp; y &lt;= rise * <span class="lit-value">82</span> {
+            <span class="lit-keyword">return</span> GLASS
+        }
+    }
+    <span class="lit-keyword">if</span> style == <span class="lit-value">3</span> {
+        <span class="lit-keyword">return</span> PLANK
+    }
+    <span class="lit-keyword">if</span> style == <span class="lit-value">1</span> {
+        <span class="lit-keyword">return</span> LIME
+    }
+    <span class="lit-keyword">if</span> style == <span class="lit-value">0</span> {
+        <span class="lit-keyword">return</span> MASONRY
+    }
+    <span class="lit-keyword">return</span> CONCRETE
+}`};var D=[{step:"before",revision:0,wall:[14,20],physics:[3.987,3.987],loose:[],miner:{glass:16,lime:0,impact:[],claim:[]},observer:{glass:16,lime:0,impact:[],claim:[]}},{step:"pane",revision:1,wall:[14,0],physics:[3.987,null],loose:[],miner:{glass:17,lime:0,impact:[],claim:[]},observer:{glass:16,lime:0,impact:[],claim:[]}},{step:"opening",revision:2,wall:[0,0],physics:[null,null],loose:[],miner:{glass:17,lime:1,impact:[],claim:[]},observer:{glass:16,lime:0,impact:[],claim:[]}},{step:"rubble",revision:3,wall:[0,0],physics:[null,null],loose:[[14,27],[20,22],[54,10]],miner:{glass:17,lime:1,impact:[59],claim:[]},observer:{glass:16,lime:0,impact:[59],claim:[]}},{step:"rejoined",revision:3,wall:[0,0],physics:[null,null],loose:[[14,27],[20,22],[54,10]],miner:{glass:17,lime:1,impact:[],claim:[]},observer:{glass:16,lime:0,impact:[],claim:[]}},{step:"picked",revision:4,wall:[0,0],physics:[null,null],loose:[[14,27],[20,22]],miner:{glass:17,lime:1,impact:[],claim:[[54,10]]},observer:{glass:16,lime:0,impact:[],claim:[]}}];var V={"q25b-040":{scenario:"quarry",cpu:.4,cpuLimit:[4e4,1e5],memoryLimit:1073741824,serverPeak:372940800,cpuUsed:.2885,node:"v24.24.0",arch:"arm64",transport:"uws",mode:"colocated",duration:70,players:1e3,connected:1e3,kicked:0,timeoutCount:0,pendingAtEnd:0,cpuAffinity:2,workers:1,slots:1064,frames:287953,packets:709662,editsReceived:1621978,healthMs:{n:36,p50:2,p95:25,p99:71,max:71},latencyMs:{welcome:{n:1e3,p50:12.2,p95:100.15,p99:104.23,max:186.6},loginView:{n:1e3,p50:1.39,p95:72.07,p99:406.49,max:406.57},wild:{n:287953,p50:4.5,p95:53.38,p99:240.75,max:531.79},simultaneous:{n:1e3,p50:376.84,p95:471.83,p99:473.07,max:473.3},mine:{n:148876,p50:2.72,p95:48.35,p99:163.22,max:424.03},crossing:{n:2224,p50:5.37,p95:43.66,p99:88.52,max:186.88}},consistency:{checked:1795498,mismatches:0,addresses:151876,observers:1e3,drainMs:393,diggers:1e3,firstWaveMs:15.51,excavated:149876,minedPerPlayer:{n:1e3,p50:150,p95:151,p99:151,max:151},peerLatencyMs:{n:1621978,p50:34,p95:195,p99:365,max:749},minedPerSecond:2141},ticks:{hz:20,skipped:0,dropped:0,gatewayLag:0,lateMs:{n:175,p50:22.39,p95:78.93,p99:78.93,max:78.93},visible:{n:175,p50:1e3,p95:1e3,p99:1e3,max:1e3}},peakPacket:3982,queueBytes:{n:175,p50:18444,p95:77952,p99:97008,max:107048},writePendingBytes:{n:175,p50:0,p95:0,p99:0,max:55313},columns:["elapsedMs","healthMs","tick","tickMs","tickP99Ms","online","queueBytes","waiting","queued"],samples:[[0,25,98,.698,78.378,1e3,0,0,0],[2005,71,140,2.657,75.06,1e3,43511,353,0],[4006,1,179,4.995,75.06,1e3,27474,0,0],[6007,2,219,.931,76.88,1e3,70595,0,0],[8008,2,259,1.24,75.684,1e3,40488,24,0],[10009,2,299,.422,75.684,1e3,31152,0,0],[12010,1,339,2.793,75.06,1e3,52670,0,0],[14014,4,379,.644,75.06,1e3,97008,0,0],[16015,2,419,.32,75.684,1e3,9473,0,0],[18018,3,459,.287,75.06,1e3,66084,0,0],[20019,2,499,.327,75.06,1e3,59281,0,0],[22019,2,539,.331,75.06,1e3,5685,15,0],[24022,0,579,.289,71.986,1e3,77952,0,0],[26026,4,619,.673,71.986,1e3,440,0,0],[28025,0,659,.555,23.865,1e3,13994,0,0],[30025,1,699,.42,23.865,1e3,21783,0,0],[32027,9,739,.45,23.865,1e3,11428,0,0],[34028,1,779,.495,1.718,1e3,33333,0,0],[36029,1,819,.515,1.718,1e3,6655,0,0],[38030,4,859,.505,1.718,1e3,34100,0,0],[40031,2,899,.51,1.561,1e3,2804,0,0],[42034,1,939,.439,1.561,1e3,7322,0,0],[44034,1,979,.413,1.18,1e3,68604,0,0],[46035,1,1019,.439,1.18,1e3,78156,67,0],[48036,1,1059,.43,1.211,1e3,2910,0,0],[50040,6,1099,1.363,1.226,1e3,0,0,0],[52040,3,1139,.497,1.226,1e3,0,74,0],[54041,0,1179,.406,1.226,1e3,15246,0,0],[56048,9,1220,.426,1.226,1e3,6991,0,0],[58051,2,1260,.405,1.226,1e3,4339,0,0],[60052,1,1300,.395,1.191,1e3,14103,0,0],[62055,1,1340,.431,1.191,1e3,50,57,0],[64054,1,1380,.399,1.191,1e3,10026,0,0],[66056,0,1420,.394,1.191,1e3,10772,0,0],[68059,1,1460,.398,1.191,1e3,5216,0,0],[70721,5,1513,.417,1.087,1e3,0,0,0]]},"q25b-018":{scenario:"quarry",cpu:.18,cpuLimit:[18e3,1e5],memoryLimit:1073741824,serverPeak:357556224,cpuUsed:.178,node:"v24.24.0",arch:"arm64",transport:"uws",mode:"colocated",duration:75,players:1e3,connected:1e3,kicked:0,timeoutCount:0,pendingAtEnd:0,cpuAffinity:2,workers:1,slots:1064,frames:135131,packets:403235,editsReceived:907522,healthMs:{n:39,p50:179,p95:447,p99:638,max:638},latencyMs:{welcome:{n:1e3,p50:7.11,p95:291.57,p99:299.37,max:299.88},loginView:{n:1e3,p50:1.06,p95:92.97,p99:1202.42,max:1202.63},wild:{n:135131,p50:361.29,p95:979.88,p99:2055.75,max:2881},simultaneous:{n:1e3,p50:650.26,p95:967.83,p99:970.14,max:970.24},mine:{n:82490,p50:348.13,p95:1144.04,p99:2160.58,max:2762.53},crossing:{n:1180,p50:364.03,p95:954.04,p99:1347.16,max:2373.19}},consistency:{checked:1014748,mismatches:0,addresses:85490,observers:1e3,drainMs:319,diggers:1e3,firstWaveMs:26.98,excavated:83490,minedPerPlayer:{n:1e3,p50:84,p95:87,p99:88,max:88},peerLatencyMs:{n:907522,p50:457,p95:1351,p99:2374,max:3089},minedPerSecond:1113.2},ticks:{hz:20.02,skipped:0,dropped:0,gatewayLag:0,lateMs:{n:156,p50:71.13,p95:74.36,p99:74.36,max:74.36},visible:{n:156,p50:1e3,p95:1e3,p99:1e3,max:1e3}},peakPacket:3973,queueBytes:{n:156,p50:48556,p95:77556,p99:85669,max:86994},writePendingBytes:{n:156,p50:0,p95:169201,p99:298750,max:349702},columns:["elapsedMs","healthMs","tick","tickMs","tickP99Ms","online","queueBytes","waiting","queued"],samples:[[0,18,142,1.766,73.527,1e3,0,0,0],[2e3,179,186,.926,73.527,1e3,59075,1085,0],[4001,183,226,.788,68.947,1e3,75016,1303,0],[6003,84,264,.526,66.575,1e3,57635,806,0],[8005,90,304,.514,66.575,1e3,44755,1024,0],[10007,181,346,.948,66.575,1e3,69232,1680,0],[12008,273,388,.891,8.08,1e3,54775,1349,0],[14008,98,424,.768,8.08,1e3,67408,508,0],[16010,177,466,.514,4.786,1e3,82054,630,0],[18012,168,506,.586,4.786,1e3,51103,1356,0],[20015,170,546,.509,4.786,1e3,45717,1733,0],[22017,264,588,.771,4.666,1e3,33822,1075,0],[24020,165,626,1.008,4.666,1e3,64355,1184,0],[26021,256,668,1.623,4.666,1e3,58299,1037,0],[28022,255,708,1.089,4.707,1e3,80110,1079,0],[30024,159,746,.789,4.707,1e3,45802,1145,0],[32025,250,788,.807,4.527,1e3,64969,1489,0],[34025,255,828,.736,4.527,1e3,64461,1189,0],[36026,150,866,.68,4.527,1e3,57048,1372,0],[38026,255,908,1.054,4.647,1e3,42983,945,0],[40026,251,948,1.29,4.647,1e3,74724,1452,0],[42027,255,988,.926,4.786,1e3,36602,1503,0],[44028,345,1028,.672,4.707,1e3,48236,1661,0],[46028,253,1068,.888,4.707,1e3,43099,1602,0],[48029,64,1104,.833,4.707,1e3,56708,566,0],[50031,60,1144,2.506,4.707,1e3,14161,422,0],[52032,148,1186,.883,5.119,1e3,17309,930,0],[54033,58,1224,.707,5.119,1e3,62709,530,0],[56033,150,1266,.608,5.119,1e3,41447,949,0],[58036,141,1306,.91,4.647,1e3,0,1497,0],[60037,44,1344,.632,4.647,1e3,52505,1152,0],[62037,146,1386,.572,4.647,1e3,66375,974,0],[64038,447,1432,1.045,4.647,1e3,76082,1777,0],[66039,444,1472,4.255,6.173,1e3,56512,1619,0],[68039,441,1512,5.128,6.173,1e3,48556,1490,0],[70041,437,1552,6.422,9.722,1e3,32256,1820,0],[72042,279,1588,2.211,9.722,1e3,44162,1562,0],[74042,638,1636,1.765,94.173,1e3,51799,1649,0],[76352,2,1669,2.435,94.173,1e3,0,0,0]]},"city16c-facade-040":{scenario:"facade",cpu:.4,cpuLimit:[4e4,1e5],memoryLimit:1073741824,serverPeak:296292352,cpuUsed:.3885,node:"v24.24.0",arch:"arm64",transport:"uws",mode:"colocated",duration:105.01,players:1e3,connected:1e3,kicked:0,timeoutCount:0,pendingAtEnd:0,cpuAffinity:2,workers:1,slots:1064,frames:413964,packets:421962,editsReceived:57999,healthMs:{n:54,p50:28,p95:150,p99:390,max:390},latencyMs:{welcome:{n:1e3,p50:391.68,p95:1128.53,p99:2022.94,max:2024.52},loginView:{n:1e3,p50:4.02,p95:104.15,p99:941.45,max:941.65},wild:{n:413964,p50:26.98,p95:186.85,p99:345.48,max:761.84},window:{n:1e3,p50:239.5,p95:527.02,p99:530.95,max:532.43},salvage:{n:1e3,p50:488.81,p95:781.99,p99:782.8,max:782.95},craft:{n:2e3,p50:171.44,p95:370.92,p99:797.77,max:815.04}},consistency:{checked:58e3,mismatches:0,addresses:58,observers:1e3,drainMs:1,fanout:{mine:{n:1e3,p50:239.47,p95:248.29,p99:248.97,max:249.12},blast:{n:1e3,p50:1745.34,p95:1774.77,p99:1782.55,max:1786.25},pickup:{n:1e3,p50:114.31,p95:125.68,p99:126.08,max:126.16}}},ticks:{hz:20,skipped:0,dropped:0,gatewayLag:0,lateMs:{n:256,p50:50.94,p95:363.23,p99:368.87,max:368.87},visible:{n:256,p50:1e3,p95:1e3,p99:1e3,max:1e3}},peakPacket:2179,queueBytes:{n:256,p50:0,p95:0,p99:0,max:0},writePendingBytes:{n:256,p50:0,p95:0,p99:5508,max:101090},contest:{windows:1,stacks:1,minedBy:1e3,blastAt:1e3,count:25,expected:25,rejectedPane:999,rejectedLoot:999},columns:["elapsedMs","healthMs","tick","tickMs","tickP99Ms","online","queueBytes","waiting","queued"],samples:[[0,38,449,1.027,99.4,1e3,0,0,0],[2009,150,490,.789,99.4,1e3,0,801,0],[4042,390,536,1.449,99.4,1e3,0,1705,0],[6043,101,571,1.077,99.4,1e3,0,268,0],[8043,11,610,.881,93.123,1e3,0,405,0],[10044,218,654,2.291,93.123,1e3,0,503,0],[12054,2,690,1.152,93.123,1e3,0,0,0],[14060,74,731,.864,69.491,1e3,0,440,0],[16068,75,772,.914,69.491,1e3,0,315,0],[18070,1,810,.66,69.491,1e3,0,0,0],[20070,70,852,1.149,69.491,1e3,0,549,0],[22073,76,892,1.037,69.491,1e3,0,146,0],[24075,63,932,.671,69.491,1e3,0,443,0],[26076,53,970,.631,11.981,1e3,0,7,0],[28078,4,1010,.513,11.981,1e3,0,167,0],[30080,75,1052,1.585,6.381,1e3,0,488,0],[32082,1,1090,.824,6.41,1e3,0,0,0],[34084,60,1132,1.447,6.41,1e3,0,490,0],[36087,145,1173,.862,6.41,1e3,0,978,0],[38090,86,1212,1.672,6.41,1e3,0,62,0],[40091,1,1251,2.872,8.292,1e3,0,64,0],[42092,60,1292,1.425,8.292,1e3,0,440,0],[44093,40,1331,2.487,8.292,1e3,0,127,0],[46095,57,1372,1.37,40.609,1e3,0,305,0],[48097,31,1411,.674,40.609,1e3,0,550,0],[50099,9,1451,.492,40.609,1e3,0,0,0],[52108,2,1491,.533,40.609,1e3,0,0,0],[54109,23,1531,2.03,40.609,1e3,0,419,0],[56112,2,1571,.726,41.648,1e3,0,0,0],[58115,38,1612,.589,41.648,1e3,0,305,0],[60117,21,1652,4.124,41.648,1e3,0,126,0],[62124,18,1692,1.764,41.943,1e3,0,752,0],[64126,31,1732,1.009,41.648,1e3,0,8,0],[66127,18,1772,1.923,41.648,1e3,0,222,0],[68130,64,1811,2.916,41.648,1e3,0,70,0],[70133,9,1852,2.672,41.648,1e3,0,0,0],[72135,1,1891,.999,41.943,1e3,0,0,0],[74136,1,1931,.566,41.622,1e3,0,0,0],[76137,1,1971,2.036,41.622,1e3,0,0,0],[78139,4,2012,1.177,41.943,1e3,0,0,0],[80141,4,2052,.799,41.943,1e3,0,434,0],[82172,116,2094,.975,41.943,1e3,0,208,0],[84174,1,2132,.792,41.943,1e3,0,0,0],[86177,1,2172,1.44,41.943,1e3,0,0,0],[88197,38,2213,1.043,41.622,1e3,0,152,0],[90199,37,2253,.684,41.622,1e3,0,0,0],[92202,18,2293,.661,41.622,1e3,0,42,0],[94203,31,2333,.625,40.668,1e3,0,0,0],[96205,2,2373,.543,39.454,1e3,0,0,0],[98207,28,2413,.659,39.454,1e3,0,572,0],[100207,1,2453,.502,6.448,1e3,0,0,0],[102210,1,2493,.499,6.448,1e3,0,0,0],[104214,1,2533,.429,4.083,1e3,0,0,0],[105014,1,2549,.408,4.083,1e3,0,0,0]]},"city16c-facade-018":{scenario:"facade",cpu:.18,cpuLimit:[18e3,1e5],memoryLimit:1073741824,serverPeak:287645696,cpuUsed:.1694,node:"v24.24.0",arch:"arm64",transport:"uws",mode:"colocated",duration:150,players:1e3,connected:1e3,kicked:0,timeoutCount:0,pendingAtEnd:0,cpuAffinity:2,workers:1,slots:1064,frames:555218,packets:563216,editsReceived:57999,healthMs:{n:76,p50:11,p95:143,p99:455,max:455},latencyMs:{welcome:{n:1e3,p50:65.79,p95:392.17,p99:493.77,max:586.77},loginView:{n:1e3,p50:1.39,p95:94.74,p99:1909.36,max:1913.62},wild:{n:555218,p50:17.94,p95:297.36,p99:487.37,max:1092.68},window:{n:1e3,p50:347.85,p95:440.01,p99:440.13,max:440.2},salvage:{n:1e3,p50:502.23,p95:889.27,p99:889.96,max:890.01},craft:{n:2e3,p50:3.97,p95:193.58,p99:198.16,max:288.15}},consistency:{checked:58e3,mismatches:0,addresses:58,observers:1e3,drainMs:1,fanout:{mine:{n:1e3,p50:255.49,p95:260.01,p99:260.47,max:260.55},blast:{n:1e3,p50:1683.93,p95:1733.77,p99:1736.65,max:1736.97},pickup:{n:1e3,p50:194.26,p95:198.33,p99:198.71,max:198.79}}},ticks:{hz:20.01,skipped:0,dropped:0,gatewayLag:0,lateMs:{n:354,p50:52,p95:201.02,p99:207.33,max:207.33},visible:{n:354,p50:1e3,p95:1e3,p99:1e3,max:1e3}},peakPacket:2179,queueBytes:{n:354,p50:0,p95:0,p99:0,max:0},writePendingBytes:{n:354,p50:0,p95:0,p99:0,max:115788},contest:{windows:1,stacks:1,minedBy:1e3,blastAt:1e3,count:25,expected:25,rejectedPane:999,rejectedLoot:999},columns:["elapsedMs","healthMs","tick","tickMs","tickP99Ms","online","queueBytes","waiting","queued"],samples:[[0,22,217,3.871,90.388,1e3,0,0,0],[2001,58,259,3.837,93.51,1e3,0,379,0],[4003,455,307,1.554,93.51,1e3,0,1223,0],[6004,142,340,2.131,96.855,1e3,0,388,0],[8004,150,381,.569,96.855,1e3,0,3,0],[10010,1,418,.311,93.748,1e3,0,0,0],[12012,1,458,.287,93.51,1e3,0,0,0],[14014,2,498,.287,93.51,1e3,0,0,0],[16016,1,538,.267,93.51,1e3,0,0,0],[18019,4,578,.267,91.573,1e3,0,0,0],[20020,1,618,.279,91.573,1e3,0,0,0],[22023,1,658,2.259,89.962,1e3,0,0,0],[24022,1,698,.702,89.962,1e3,0,0,0],[26025,32,739,1.249,89.962,1e3,0,441,0],[28025,35,779,.561,52.371,1e3,0,210,0],[30026,1,818,.42,52.371,1e3,0,0,0],[32027,17,858,.383,48.864,1e3,0,65,0],[34029,18,898,.423,3.885,1e3,0,0,0],[36031,1,938,.436,3.885,1e3,0,114,0],[38031,14,978,2.957,2.195,1e3,0,45,0],[40034,1,1018,.668,2.195,1e3,0,0,0],[42034,2,1058,.481,3.344,1e3,0,167,0],[44034,1,1098,.398,3.344,1e3,0,0,0],[46037,18,1138,2.507,3.344,1e3,0,505,0],[48037,14,1178,.821,43.058,1e3,0,62,0],[50039,16,1218,.637,43.058,1e3,0,114,0],[52044,14,1259,5.022,43.058,1e3,0,1e3,0],[54044,4,1298,1.13,3.344,1e3,0,231,0],[56049,9,1339,.579,3.344,1e3,0,296,0],[58051,103,1381,.681,2.976,1e3,0,1e3,0],[60051,118,1421,.824,3.09,1e3,0,270,0],[62064,126,1460,3.368,3.09,1e3,0,699,0],[64068,7,1499,2.095,43.058,1e3,0,0,0],[66070,20,1539,3.872,44.091,1e3,0,344,0],[68071,2,1579,1.555,44.091,1e3,0,0,0],[70100,61,1621,2.16,46.976,1e3,0,183,0],[72105,45,1660,.764,46.976,1e3,0,333,0],[74108,144,1702,8.855,46.976,1e3,0,324,0],[76111,45,1741,1.808,94.635,1e3,0,0,0],[78111,42,1781,.651,94.635,1e3,0,683,0],[80115,35,1820,2.534,94.635,1e3,0,301,0],[82120,36,1861,.753,94.635,1e3,0,0,0],[84122,31,1901,.48,94.635,1e3,0,743,0],[86122,137,1942,1.347,91.58,1e3,0,652,0],[88122,25,1980,.764,91.58,1e3,0,310,0],[90127,30,2021,.491,91.58,1e3,0,0,0],[92131,1,2060,.403,86.644,1e3,0,0,0],[94132,1,2100,1.22,86.644,1e3,0,112,0],[96133,1,2140,.902,49.721,1e3,0,0,0],[98135,1,2180,.407,49.022,1e3,0,0,0],[100136,1,2220,.384,49.022,1e3,0,0,0],[102139,1,2260,.344,41.072,1e3,0,0,0],[104139,1,2300,.387,41.072,1e3,0,0,0],[106139,1,2340,.328,3.996,1e3,0,0,0],[108139,1,2380,.339,3.996,1e3,0,0,0],[110143,4,2420,.357,3.996,1e3,0,180,0],[112143,11,2461,.413,2.963,1e3,0,0,0],[114143,1,2500,.405,2.963,1e3,0,0,0],[116144,1,2540,.776,2.963,1e3,0,196,0],[118144,1,2580,.373,1.647,1e3,0,0,0],[120145,1,2620,.368,1.647,1e3,0,0,0],[122153,1,2661,.367,1.549,1e3,0,0,0],[124154,10,2701,2.317,1.133,1e3,0,690,0],[126154,1,2741,.763,1.133,1e3,0,0,0],[128157,1,2781,.756,1.955,1e3,0,0,0],[130163,102,2823,2.144,2.515,1e3,0,569,0],[132211,80,2863,2.414,2.515,1e3,0,580,0],[134214,50,2903,1.044,5.317,1e3,0,140,0],[136216,143,2945,.793,5.317,1e3,0,1e3,0],[138220,1,2982,.684,5.317,1e3,0,0,0],[140221,36,3023,.499,5.34,1e3,0,852,0],[142225,47,3063,1.423,5.34,1e3,0,541,0],[144227,36,3102,.743,8.825,1e3,0,6,0],[146228,42,3143,.699,5.34,1e3,0,332,0],[148228,1,3182,2.338,5.34,1e3,0,0,0],[150014,1,3218,.72,8.825,1e3,0,0,0]]},"city16-018":{scenario:"coast",cpu:.18,cpuLimit:[18e3,1e5],memoryLimit:1073741824,serverPeak:306573312,cpuUsed:.1788,node:"v24.24.0",arch:"arm64",transport:"uws",mode:"colocated",duration:900.03,players:1e3,connected:1e3,kicked:0,timeoutCount:0,pendingAtEnd:0,cpuAffinity:2,workers:1,slots:1064,frames:2836241,packets:4551359,editsReceived:8326399,healthMs:{n:450,p50:87,p95:359,p99:492,max:646},latencyMs:{welcome:{n:1e3,p50:84.24,p95:296.94,p99:906.68,max:907.5},loginView:{n:1e3,p50:2.32,p95:195.59,p99:1342.1,max:1342.44},wild:{n:2836241,p50:94.84,p95:451.19,p99:671.91,max:1880.63},crossing:{n:157987,p50:122.43,p95:527.94,p99:791.25,max:1754.91},place:{n:40063,p50:126.81,p95:518.71,p99:811.14,max:1694.04},mine:{n:4e4,p50:126.86,p95:523.85,p99:756.42,max:1269.49}},consistency:{checked:26252,mismatches:0,addresses:250,observers:1e3,drainMs:218},ticks:{hz:20,skipped:0,dropped:0,gatewayLag:0,lateMs:{n:2028,p50:64.85,p95:74.13,p99:162.87,max:162.87},visible:{n:2028,p50:1e3,p95:1e3,p99:1e3,max:1e3}},peakPacket:1336,queueBytes:{n:2028,p50:33514,p95:84753,p99:110438,max:134849},writePendingBytes:{n:2028,p50:0,p95:0,p99:2821,max:41387},columns:["elapsedMs","healthMs","tick","tickMs","tickP99Ms","online","queueBytes","waiting","queued"],samples:[[0,28,217,.718,94.21,1e3,0,0,0],[2001,248,262,1.959,94.21,1e3,33793,1279,0],[4026,147,300,4.648,94.21,1e3,42428,1007,0],[6027,127,340,1.434,94.21,1e3,47691,441,0],[8027,323,384,.778,89.052,1e3,79892,1141,0],[10029,330,424,1.121,89.052,1e3,52994,623,0],[12031,119,460,.738,58.612,1e3,51328,463,0],[14032,122,500,.615,58.612,1e3,50944,727,0],[16033,37,538,.901,58.612,1e3,41096,625,0],[18035,232,582,1.134,8.207,1e3,42530,698,0],[20035,218,622,.947,8.207,1e3,42114,1112,0],[22037,50,658,3.302,8.207,1e3,44113,495,0],[24038,208,700,6.365,8.207,1e3,45590,839,0],[26040,220,742,1.588,8.207,1e3,47521,697,0],[28042,116,780,1.405,8.207,1e3,43734,558,0],[30046,121,820,1.315,8.207,1e3,36047,406,0],[32049,15,858,1.052,8.207,1e3,97212,690,0],[34049,107,900,.936,6.933,1e3,25868,369,0],[36051,216,942,1.046,6.933,1e3,20305,453,0],[38051,108,980,1.062,6.933,1e3,104721,552,0],[40050,112,1020,2.023,6.933,1e3,19647,398,0],[42055,383,1064,1.355,7.428,1e3,71311,559,0],[44055,407,1106,.899,7.565,1e3,56506,879,0],[46059,196,1142,2.786,7.565,1e3,45843,622,0],[48070,90,1180,1.04,9.957,1e3,28039,655,0],[50073,176,1220,.828,9.957,1e3,14966,613,0],[52074,177,1262,1.64,9.957,1e3,37384,824,0],[54077,176,1302,1.006,7.565,1e3,31065,392,0],[56084,65,1338,.807,7.565,1e3,60393,602,0],[58086,72,1380,.669,7.428,1e3,4164,654,0],[60087,75,1420,.672,6.94,1e3,41076,331,0],[62089,176,1462,.976,6.94,1e3,40877,699,0],[64106,247,1504,1.062,6.94,1e3,81134,883,0],[66108,142,1542,1.593,6.94,1e3,43269,589,0],[68112,50,1580,.728,6.94,1e3,29329,613,0],[70112,57,1620,.633,6.766,1e3,16149,150,0],[72115,42,1660,.764,6.766,1e3,32520,574,0],[74116,242,1704,.9,6.766,1e3,60591,704,0],[76117,35,1740,.47,5.898,1e3,25295,443,0],[78175,176,1784,.854,5.898,1e3,11040,691,0],[80177,91,1822,.872,5.898,1e3,15389,470,0],[82179,84,1862,2.816,5.608,1e3,46806,238,0],[84184,285,1906,1.223,5.608,1e3,0,864,0],[86185,163,1942,1.219,6.859,1e3,25380,804,0],[88185,210,1984,1.311,7.345,1e3,67953,769,0],[90187,76,2022,1.114,7.345,1e3,27576,172,0],[92191,178,2064,1.161,7.345,1e3,66538,723,0],[94191,295,2106,1.068,7.345,1e3,71459,735,0],[96203,247,2146,1.158,6.957,1e3,52758,932,0],[98208,160,2184,1.151,7.288,1e3,63221,109,0],[100209,159,2224,.982,7.288,1e3,31334,586,0],[102210,42,2262,.853,6.957,1e3,67934,325,0],[104211,457,2310,3.721,7.288,1e3,8877,882,0],[106213,149,2344,1.478,7.288,1e3,36969,693,0],[108214,146,2384,.964,7.288,1e3,85217,654,0],[110215,263,2426,1.364,7.288,1e3,34853,848,0],[112216,437,2470,3.057,7.281,1e3,19599,1112,0],[114217,243,2506,1.297,7.281,1e3,52303,989,0],[116225,330,2548,.954,7.281,1e3,46239,998,0],[118231,432,2590,6.204,6.957,1e3,78284,1195,0],[120234,27,2622,2.15,6.957,1e3,20707,487,0],[122237,29,2662,.829,6.764,1e3,28753,398,0],[124239,13,2702,.754,6.764,1e3,2064,264,0],[126240,13,2742,.525,6.764,1e3,72597,255,0],[128240,16,2782,.589,6.764,1e3,28792,475,0],[130241,117,2824,1.072,6.1,1e3,67145,554,0],[132243,11,2862,3.836,6.1,1e3,34333,591,0],[134244,5,2902,2.552,6.764,1e3,32057,312,0],[136271,181,2946,.995,6.764,1e3,59054,915,0],[138273,133,2984,1.192,6.764,1e3,26813,206,0],[140273,1,3022,1.067,53.479,1e3,24986,401,0],[142274,131,3064,.802,53.479,1e3,45095,348,0],[144275,279,3108,.812,7.372,1e3,32042,703,0],[146277,1,3142,.909,7.372,1e3,36231,0,0],[148278,2,3182,.718,7.372,1e3,19132,0,0],[150278,175,3226,1.069,6.181,1e3,42225,671,0],[152282,286,3268,.756,6.181,1e3,15998,693,0],[154282,69,3304,.73,6.181,1e3,81833,780,0],[156283,192,3346,.969,6.181,1e3,46529,891,0],[158287,1,3382,2.346,6.181,1e3,49004,0,0],[160290,163,3426,2.255,7.372,1e3,35547,688,0],[162296,1,3463,.938,53.479,1e3,60528,0,0],[164296,59,3504,.516,53.479,1e3,38995,297,0],[166298,356,3550,.818,7.372,1e3,62195,812,0],[168313,143,3586,1.063,5.147,1e3,47133,738,0],[170314,1,3623,.476,5.147,1e3,40260,192,0],[172319,33,3664,.331,4.86,1e3,60169,183,0],[174331,26,3704,.554,4.86,1e3,43720,524,0],[176334,86,3744,1.798,5.052,1e3,50162,108,0],[178334,69,3784,.573,5.147,1e3,36811,4,0],[180334,24,3824,.765,5.147,1e3,15206,311,0],[182334,91,3864,.489,5.147,1e3,78255,402,0],[184336,16,3904,.434,5.147,1e3,22123,303,0],[186338,71,3944,.43,5.147,1e3,0,124,0],[188339,1,3983,.365,5.147,1e3,60046,0,0],[190339,1,4023,.942,5.147,1e3,13754,268,0],[192339,184,4066,3.756,4.923,1e3,104247,1076,0],[194342,16,4104,1.002,5.147,1e3,19299,259,0],[196343,15,4144,.8,5.147,1e3,28789,991,0],[198343,50,4184,.546,5.147,1e3,39444,1,0],[200343,58,4224,.361,4.923,1e3,33485,51,0],[202344,75,4264,.435,4.923,1e3,20831,87,0],[204345,6,4304,.386,5.292,1e3,40262,207,0],[206346,66,4344,2.833,5.292,1e3,27614,121,0],[208347,4,4384,.729,4.078,1e3,0,27,0],[210348,104,4426,1.034,5.292,1e3,0,1056,0],[212349,62,4464,.656,5.292,1e3,23533,63,0],[214350,55,4504,.499,5.292,1e3,82769,9,0],[216351,11,4544,.372,5.459,1e3,37569,31,0],[218385,26,4585,1.085,5.459,1e3,63357,0,0],[220408,4,4625,.534,5.459,1e3,16685,79,0],[222456,314,4672,2.547,5.292,1e3,61201,798,0],[224527,139,4710,2.433,5.292,1e3,28275,411,0],[226527,126,4750,1.094,8.398,1e3,29875,610,0],[228528,26,4788,.539,8.398,1e3,36714,411,0],[230528,228,4832,4.06,8.398,1e3,74869,1130,0],[232529,34,4868,3.716,54.245,1e3,41298,145,0],[234531,131,4910,1.406,54.245,1e3,33723,689,0],[236532,322,4954,1.212,56.201,1e3,47679,831,0],[238532,30,4988,3.038,56.201,1e3,31529,320,0],[240565,190,5032,1.112,56.723,1e3,3619,452,0],[242565,95,5070,2.19,56.91,1e3,26901,105,0],[244569,86,5110,.765,56.91,1e3,0,357,0],[246571,81,5150,.829,56.91,1e3,50082,143,0],[248575,182,5192,1.146,56.91,1e3,38512,763,0],[250575,399,5236,1.115,56.91,1e3,46670,1131,0],[252577,2,5268,2.698,56.91,1e3,11937,61,0],[254577,207,5312,1.061,11.148,1e3,20194,192,0],[256579,179,5352,.943,11.148,1e3,66909,849,0],[258628,32,5390,.969,11.148,1e3,0,625,0],[260634,68,5430,.954,11.148,1e3,37595,942,0],[262635,20,5470,.773,7.851,1e3,25974,320,0],[264637,19,5510,.52,6.866,1e3,3648,746,0],[266638,215,5554,1.649,6.866,1e3,21264,799,0],[268639,19,5590,1.782,7.851,1e3,39301,42,0],[270642,9,5630,.672,7.851,1e3,50253,145,0],[272642,69,5670,.577,6.866,1e3,17404,1029,0],[274648,3,5710,.495,6.613,1e3,7899,578,0],[276648,4,5750,.469,6.613,1e3,0,570,0],[278669,520,5800,4.532,6.613,1e3,46951,861,0],[280670,153,5832,1.539,7.637,1e3,1254,371,0],[282674,81,5872,.65,7.637,1e3,62793,981,0],[284675,154,5912,.558,7.551,1e3,73621,385,0],[286675,132,5952,1.468,7.637,1e3,17176,346,0],[288678,128,5992,.739,7.637,1e3,58079,20,0],[290679,127,6032,.646,7.637,1e3,0,703,0],[292681,1,6070,.692,7.637,1e3,11263,0,0],[294682,1,6110,.461,7.637,1e3,47060,0,0],[296685,72,6152,.38,7.551,1e3,38712,39,0],[298687,115,6192,.716,7.551,1e3,61121,702,0],[300703,105,6232,1.823,7.133,1e3,37770,156,0],[302706,106,6272,.705,7.551,1e3,13773,522,0],[304708,450,6320,3.895,7.551,1e3,53164,1130,0],[306710,43,6352,1.279,7.637,1e3,0,346,0],[308713,43,6392,.772,7.637,1e3,21729,470,0],[310715,100,6432,.59,5.405,1e3,33514,194,0],[312716,93,6472,.668,5.521,1e3,0,313,0],[314719,27,6512,.553,5.521,1e3,68021,73,0],[316721,82,6552,.381,5.405,1e3,44480,81,0],[318723,1,6591,2.345,5.405,1e3,0,0,0],[320724,26,6632,.653,5.405,1e3,36119,499,0],[322725,1,6671,.503,5.271,1e3,0,82,0],[324734,18,6712,3.668,5.271,1e3,0,245,0],[326735,117,6754,1.126,49.27,1e3,0,1093,0],[328735,63,6792,.555,49.27,1e3,5526,3,0],[330737,117,6834,.7,49.27,1e3,42889,619,0],[332737,20,6872,2.795,5.538,1e3,34614,277,0],[334738,66,6912,2,55.108,1e3,47916,1,0],[336738,15,6952,2.177,55.108,1e3,0,24,0],[338737,228,6996,1.141,56.929,1e3,37485,804,0],[340739,112,7034,1.071,56.929,1e3,69579,354,0],[342739,213,7076,.917,56.929,1e3,63166,1100,0],[344741,63,7112,2.811,56.929,1e3,42226,111,0],[346741,12,7152,.704,56.929,1e3,58327,346,0],[348746,58,7192,.619,56.929,1e3,32539,213,0],[350751,109,7234,2.963,57.924,1e3,56804,263,0],[352791,25,7273,.856,57.924,1e3,0,146,0],[354810,42,7314,.481,57.924,1e3,82733,787,0],[356815,47,7354,.579,57.924,1e3,39499,547,0],[358818,30,7394,1.028,55.108,1e3,15543,169,0],[360848,206,7438,.99,56.694,1e3,44321,535,0],[362871,192,7478,1.057,56.694,1e3,46331,742,0],[364873,1,7514,.831,55.108,1e3,13141,337,0],[366875,173,7556,.953,6.212,1e3,0,571,0],[368877,2,7594,.589,6.212,1e3,44489,0,0],[370877,5,7634,.56,6.212,1e3,23259,0,0],[372880,73,7676,2.492,6.212,1e3,0,529,0],[374882,67,7716,.826,7.069,1e3,53369,100,0],[376883,1,7754,.576,6.212,1e3,49984,0,0],[378885,63,7794,4.883,6.212,1e3,10053,510,0],[380885,0,7834,1.022,7.069,1e3,0,0,0],[382891,299,7880,.814,7.069,1e3,16642,679,0],[384894,128,7916,.546,7.069,1e3,4447,14,0],[386895,56,7956,.457,7.069,1e3,12267,290,0],[388894,55,7996,.497,7.069,1e3,0,557,0],[390895,104,8036,.513,6.212,1e3,49152,256,0],[392896,100,8076,1.195,7.069,1e3,0,67,0],[394899,95,8116,.607,7.069,1e3,0,831,0],[396901,51,8156,1.013,55.294,1e3,54459,34,0],[398901,49,8196,.582,55.294,1e3,12262,18,0],[400902,55,8236,.479,55.294,1e3,0,25,0],[402902,52,8276,1.383,55.364,1e3,47108,249,0],[404904,81,8316,.765,55.364,1e3,0,4,0],[406906,42,8356,.423,55.294,1e3,0,392,0],[408906,46,8396,1.984,4.742,1e3,4361,18,0],[410908,102,8436,.69,4.742,1e3,95245,188,0],[412913,76,8476,.527,4.742,1e3,17910,89,0],[414917,31,8516,.703,4.742,1e3,62573,444,0],[416919,2,8555,.517,4.742,1e3,51599,0,0],[418921,34,8596,.544,4.742,1e3,35321,17,0],[420924,85,8636,.497,4.742,1e3,72275,143,0],[422930,22,8676,.522,4.742,1e3,0,19,0],[424929,70,8716,.408,3.363,1e3,78074,80,0],[426942,105,8758,.57,3.363,1e3,22036,829,0],[428942,65,8796,.414,3.18,1e3,64953,194,0],[430941,57,8836,.535,3.18,1e3,5634,695,0],[432943,50,8876,.456,3.18,1e3,0,367,0],[434981,1,8916,.419,2.639,1e3,0,0,0],[436982,2,8956,.38,2.639,1e3,39018,0,0],[438993,1,8997,.482,2.515,1e3,110538,0,0],[440998,156,9040,.63,2.325,1e3,52569,654,0],[443005,43,9077,.602,2.325,1e3,0,255,0],[445009,147,9120,.768,2.515,1e3,36492,759,0],[447014,42,9158,2.799,2.515,1e3,0,499,0],[449016,33,9198,.781,2.515,1e3,0,472,0],[451015,37,9238,.482,2.515,1e3,46470,221,0],[453017,40,9278,2.787,2.515,1e3,72138,351,0],[455023,30,9318,2.925,3.537,1e3,62007,254,0],[457026,131,9360,1.182,4.287,1e3,55510,811,0],[459040,27,9398,7.129,4.287,1e3,52167,269,0],[461043,12,9438,3.978,54.44,1e3,31736,524,0],[463045,19,9478,1.573,57.829,1e3,0,154,0],[465048,3,9518,.551,57.829,1e3,10393,109,0],[467052,16,9558,1.893,57.829,1e3,100726,79,0],[469054,1,9598,.663,57.829,1e3,77479,0,0],[471055,5,9638,.5,57.829,1e3,36084,437,0],[473072,82,9680,.618,57.829,1e3,0,15,0],[475076,4,9718,.724,57.829,1e3,35669,0,0],[477080,75,9760,.582,57.829,1e3,0,313,0],[479085,72,9800,2.442,56.495,1e3,0,300,0],[481087,194,9842,2.79,56.495,1e3,23499,724,0],[483088,1,9878,1.972,56.495,1e3,15956,0,0],[485090,123,9920,.746,55.617,1e3,13146,81,0],[487092,124,9960,.563,55.617,1e3,28031,790,0],[489093,63,9999,.809,55.617,1e3,36382,472,0],[491097,173,10042,.876,55.617,1e3,29347,797,0],[493099,111,10080,1.377,7.496,1e3,25057,46,0],[495101,118,10120,.754,7.496,1e3,66131,957,0],[497103,164,10162,.673,7.496,1e3,52728,473,0],[499103,152,10202,1.334,6.861,1e3,25379,1036,0],[501111,105,10240,.849,7.496,1e3,0,106,0],[503113,106,10280,.863,7.496,1e3,16947,187,0],[505116,138,10322,.983,12.326,1e3,68708,750,0],[507118,73,10360,.682,12.326,1e3,79143,398,0],[509119,116,10400,.66,12.326,1e3,21919,523,0],[511125,129,10442,.397,8.113,1e3,78837,282,0],[513128,28,10480,.66,8.113,1e3,63779,393,0],[515132,221,10524,1.15,4.933,1e3,36935,845,0],[517133,330,10566,1.556,8.113,1e3,4644,842,0],[519135,321,10606,5.641,8.113,1e3,85155,787,0],[521140,116,10642,1.492,12.326,1e3,55428,642,0],[523142,115,10682,.785,12.326,1e3,7261,778,0],[525145,107,10722,1.714,10.731,1e3,11864,1105,0],[527147,51,10760,.814,12.326,1e3,0,1,0],[529147,110,10802,.64,12.326,1e3,49216,597,0],[531149,12,10840,.663,10.731,1e3,34542,134,0],[533149,3,10880,.982,12.326,1e3,58357,238,0],[535151,73,10920,.633,12.326,1e3,26932,350,0],[537151,99,10960,.47,10.731,1e3,3111,607,0],[539152,122,11002,.458,10.731,1e3,65462,376,0],[541153,76,11040,.429,10.731,1e3,2940,440,0],[543226,34,11082,.591,10.731,1e3,100426,547,0],[545229,29,11122,.748,10.731,1e3,21354,467,0],[547231,28,11162,.549,8.806,1e3,38666,771,0],[549234,17,11202,.601,5.692,1e3,33747,31,0],[551235,11,11242,.547,5.692,1e3,0,2,0],[553235,19,11282,1.251,7.073,1e3,57643,119,0],[555239,19,11322,2.408,7.073,1e3,32734,473,0],[557245,8,11362,.863,7.073,1e3,20342,499,0],[559245,252,11406,1.139,5.692,1e3,0,869,0],[561246,4,11442,.676,5.692,1e3,9856,212,0],[563255,9,11482,.698,5.311,1e3,37204,0,0],[565255,5,11522,2.247,6.219,1e3,51697,0,0],[567255,1,11562,.775,6.219,1e3,20409,0,0],[569256,10,11602,3.358,6.219,1e3,49947,0,0],[571269,492,11652,6.661,55.063,1e3,56429,749,0],[573285,271,11688,1.771,55.063,1e3,5616,738,0],[575285,1,11722,.751,55.24,1e3,0,16,0],[577286,266,11768,2.147,55.24,1e3,39345,834,0],[579287,367,11810,1.578,56.192,1e3,35023,982,0],[581334,646,11856,1.471,56.192,1e3,48554,1085,0],[583351,114,11886,1.445,56.192,1e3,42101,1009,0],[585351,104,11926,1.153,56.192,1e3,27568,814,0],[587354,8,11964,2.539,56.192,1e3,0,46,0],[589356,209,12008,2.06,56.563,1e3,0,81,0],[591357,404,12052,1.193,56.563,1e3,70583,813,0],[593365,389,12092,1.109,56.563,1e3,23316,1010,0],[595370,87,12126,.879,56.563,1e3,72054,250,0],[597371,107,12166,.508,56.563,1e3,0,155,0],[599372,295,12210,.74,56.563,1e3,87211,661,0],[601372,423,12252,1.509,53.925,1e3,55199,239,0],[603377,184,12288,1.074,10.211,1e3,79397,1087,0],[605379,1,12324,.678,10.211,1e3,15118,0,0],[607380,1,12364,.533,8.966,1e3,15669,0,0],[609382,88,12406,.696,8.966,1e3,0,133,0],[611384,185,12448,.952,8.454,1e3,92400,451,0],[613386,283,12490,.645,7.414,1e3,5436,691,0],[615387,1,12524,1.439,7.414,1e3,52517,0,0],[617390,2,12565,.616,7.414,1e3,0,192,0],[619392,59,12606,.472,7.414,1e3,44062,296,0],[621392,1,12645,.427,6.754,1e3,41093,0,0],[623403,3,12685,.469,6.754,1e3,7704,0,0],[625411,44,12726,.368,6.754,1e3,0,624,0],[627417,139,12768,.594,6.754,1e3,23508,1113,0],[629420,4,12805,.757,6.754,1e3,0,0,0],[631423,32,12846,2.746,6.754,1e3,0,594,0],[633423,0,12885,.714,6.548,1e3,768,0,0],[635424,4,12925,.468,6.548,1e3,0,0,0],[637422,164,12968,.69,5.288,1e3,85969,396,0],[639425,42,13006,1.06,5.288,1e3,69020,696,0],[641456,407,13054,1.098,5.288,1e3,25477,695,0],[643461,152,13088,.815,5.117,1e3,64525,610,0],[645464,1,13126,.762,4.35,1e3,7559,0,0],[647463,150,13168,.874,4.35,1e3,78359,995,0],[649466,1,13206,1.463,5.258,1e3,27147,425,0],[651467,1,13246,.668,5.258,1e3,66100,0,0],[653469,207,13290,.75,5.288,1e3,24978,582,0],[655470,157,13328,.712,5.461,1e3,12760,690,0],[657471,2,13366,.61,5.461,1e3,31860,18,0],[659480,170,13410,2.044,5.461,1e3,0,581,0],[661517,436,13456,4.521,5.461,1e3,26784,549,0],[663518,150,13490,1.469,5.461,1e3,21977,858,0],[665531,145,13530,1.261,6.385,1e3,6713,279,0],[667532,120,13570,1.165,8.866,1e3,77193,975,0],[669537,19,13608,.921,8.866,1e3,67530,433,0],[671538,212,13652,.85,8.866,1e3,71560,1164,0],[673539,115,13690,1.013,8.866,1e3,63331,793,0],[675541,111,13730,.851,8.866,1e3,38431,1078,0],[677543,18,13768,.983,9.342,1e3,16490,609,0],[679576,75,13810,1.495,9.342,1e3,27602,594,0],[681653,304,13856,1.12,8.866,1e3,49925,771,0],[683652,313,13896,3.14,11.235,1e3,46008,977,0],[685653,104,13932,2.153,11.235,1e3,59232,600,0],[687672,180,13974,.859,12.798,1e3,43793,794,0],[689694,61,14012,.572,12.798,1e3,5459,576,0],[691696,125,14052,1.699,11.235,1e3,0,797,0],[693696,120,14092,1.131,12.798,1e3,64932,774,0],[695697,118,14132,.479,12.798,1e3,60736,18,0],[697699,104,14172,.417,12.798,1e3,89757,3,0],[699699,130,14212,.587,12.798,1e3,0,277,0],[701700,558,14262,1.207,12.798,1e3,15622,1151,0],[703702,153,14294,.851,12.798,1e3,97567,722,0],[705707,5,14331,.525,12.798,1e3,30659,0,0],[707709,49,14372,.482,12.798,1e3,83855,292,0],[709709,153,14414,.804,11.123,1e3,20793,389,0],[711710,349,14458,.818,11.123,1e3,65720,961,0],[713717,555,14502,3.666,11.123,1e3,71150,912,0],[715717,136,14534,1.741,6.879,1e3,52457,466,0],[717729,135,14574,1.022,6.879,1e3,46319,994,0],[719730,38,14612,1.015,6.879,1e3,48641,408,0],[721733,25,14652,.751,6.879,1e3,8277,557,0],[723742,19,14692,.903,6.324,1e3,72287,492,0],[725742,13,14732,.641,6.324,1e3,81010,292,0],[727743,17,14772,.999,6.324,1e3,19722,826,0],[729746,109,14814,1.11,6.324,1e3,34860,646,0],[731753,5,14852,.773,5.575,1e3,54994,547,0],[733783,376,14900,.951,5.575,1e3,0,1171,0],[735786,75,14934,.837,5.432,1e3,24251,216,0],[737789,72,14974,.904,5.432,1e3,20115,729,0],[739831,220,15018,.983,5.432,1e3,54929,971,0],[741832,418,15062,2.382,5.575,1e3,72613,1032,0],[743831,24,15094,3.153,5.575,1e3,0,304,0],[745833,26,15134,.974,5.575,1e3,28279,591,0],[747836,21,15174,1.166,6.851,1e3,21359,786,0],[749837,19,15214,.465,6.851,1e3,57538,107,0],[751841,15,15254,.431,5.575,1e3,0,470,0],[753842,17,15294,.355,5.575,1e3,0,395,0],[755846,114,15336,2.853,5.575,1e3,35127,459,0],[757849,19,15374,2.909,6.855,1e3,0,634,0],[759849,16,15414,.904,6.855,1e3,63543,51,0],[761850,302,15460,.611,6.988,1e3,0,782,0],[763851,126,15496,1.21,7.338,1e3,18989,908,0],[765852,214,15538,.707,7.338,1e3,52051,419,0],[767853,102,15576,1.074,7.338,1e3,0,756,0],[769857,375,15616,1.283,8.503,1e3,33144,1053,0],[771868,190,15658,.794,8.503,1e3,38108,1040,0],[773870,148,15696,.875,7.338,1e3,0,998,0],[775873,287,15740,.895,7.338,1e3,20152,705,0],[777874,155,15776,2.741,6.555,1e3,56089,850,0],[779876,77,15816,.896,7.338,1e3,72045,790,0],[781878,143,15856,.772,7.338,1e3,72184,577,0],[783879,186,15898,1.73,7.991,1e3,24371,308,0],[785882,169,15938,1.021,7.338,1e3,13135,493,0],[787888,133,15976,.53,7.338,1e3,918,524,0],[789888,143,16016,.615,6.555,1e3,0,511,0],[791888,113,16056,1.834,6.555,1e3,55892,644,0],[793891,129,16096,.577,7.338,1e3,23306,631,0],[795891,0,16135,.632,6.555,1e3,1127,370,0],[797893,167,16178,1.088,6.555,1e3,67731,446,0],[799894,1,16215,2.022,6.376,1e3,0,0,0],[801904,359,16262,3.976,6.376,1e3,100163,497,0],[803905,150,16298,1.159,6.376,1e3,10209,912,0],[805906,147,16338,.904,10.442,1e3,59925,712,0],[807907,112,16376,.472,10.442,1e3,0,447,0],[809912,150,16418,.939,6.323,1e3,32313,949,0],[811913,399,16462,2.097,10.442,1e3,1927,444,0],[813916,213,16498,2.018,10.442,1e3,0,1061,0],[815917,140,16538,1.658,54.419,1e3,6934,273,0],[817922,33,16576,.774,54.419,1e3,6761,257,0],[819927,130,16618,.802,54.419,1e3,0,973,0],[821928,32,16656,.779,10.442,1e3,25765,225,0],[823929,87,16696,1.336,10.442,1e3,105243,407,0],[825930,122,16738,.666,54.419,1e3,0,653,0],[827932,19,16776,.779,54.419,1e3,108891,223,0],[829935,20,16816,.923,54.419,1e3,95820,529,0],[831935,131,16858,1.822,56.269,1e3,0,779,0],[833936,229,16900,.823,55.623,1e3,36433,577,0],[835940,116,16938,.478,55.623,1e3,21467,864,0],[837944,154,16978,2.211,56.269,1e3,0,437,0],[839945,71,17016,.802,56.269,1e3,87374,789,0],[841945,247,17060,4.094,56.269,1e3,55760,758,0],[843948,113,17098,1.118,56.092,1e3,0,817,0],[845950,98,17136,.671,56.092,1e3,29913,1038,0],[847950,64,17176,.58,56.092,1e3,0,379,0],[849951,54,17216,.582,56.092,1e3,0,0,0],[852008,156,17260,2.668,56.092,1e3,127001,306,0],[854019,31,17298,.736,56.092,1e3,0,275,0],[856019,138,17340,.563,56.092,1e3,35425,599,0],[858051,98,17378,.626,56.092,1e3,8952,381,0],[860054,127,17420,1.084,55.623,1e3,4775,758,0],[862061,191,17462,2.674,55.623,1e3,0,590,0],[864065,1,17498,1.925,55.583,1e3,69286,0,0],[866129,24,17540,.689,56.092,1e3,118809,503,0],[868134,109,17580,.548,56.092,1e3,40154,6,0],[870139,153,17622,.79,51.865,1e3,0,555,0],[872144,31,17660,.649,51.865,1e3,64897,558,0],[874146,79,17700,.873,6.311,1e3,19892,639,0],[876148,15,17740,.445,6.311,1e3,0,32,0],[878152,14,17780,.593,6.311,1e3,67602,283,0],[880152,62,17820,.556,6.104,1e3,98565,116,0],[882153,1,17860,.478,5.885,1e3,0,129,0],[884201,248,17906,1.921,5.885,1e3,0,611,0],[886217,34,17942,.645,6.104,1e3,46236,344,0],[888219,97,17982,1.47,6.104,1e3,36790,200,0],[890219,29,18022,.542,6.104,1e3,0,352,0],[892224,31,18062,.451,5.885,1e3,23289,251,0],[894226,28,18102,.798,5.885,1e3,30389,570,0],[896251,231,18146,1.3,4.895,1e3,23871,595,0],[898253,13,18182,1.133,5.475,1e3,22835,275,0],[900417,1,18225,3.376,5.475,1e3,13636,0,0]]}};var N=[{image:"observer-before",label:"Intact",title:"The window is intact",action:"Break the pane",description:"Each browser casts two rays at the shopfront to test collisions. The upper ray hits glass. The lower one hits the wall.",alt:"An intact blue shop window in a stone facade, with a pick held in the foreground."},{image:"observer-window",label:"Glass",title:"The miner gains a pane",action:"Remove the block below",description:"Both browsers report an opening at eye height. Only the miner gains glass. The lower ray still meets the wall.",alt:"The centre pane is gone. An opening into the building is visible behind the crosshair."},{image:"observer-door",label:"Doorway",title:"The lower ray clears",action:"Trigger the test blast",description:"A second hit removes the block below the pane. Both collision checks now pass through the opening. The miner gains one wall block.",alt:"The former window now opens all the way to the pavement."},{image:"observer-blast",label:"Blast",title:"59 pieces, three stacks",action:"Restart the server",description:"The test script triggers a server blast. Both clients receive the same 59-piece impact and see three stacks of salvage.",alt:"Blocks fly out from the shopfront. Marked loose stacks appear on the ground."},{image:"observer-restored",label:"Restart",title:"The opening survives",action:"Collect the concrete",description:"Both clients reconnect after a server restart. Revision 3, the opening and all three stacks persist. The old impact stays silent.",alt:"View across the open shop floor after reconnection. The missing section and loose blocks remain."},{image:"pickup",label:"Pickup",title:"One private receipt",action:"Return to the first frame",description:"The miner collects ten concrete blocks. Both views lose the same stack. Only the miner receives a pickup event.",alt:"The collecting player faces the two remaining stacks of glass and wall blocks."}];function Q(e){let s=e.claim.find(([a])=>a===54);return e.glass+" glass · "+e.lime+" wall"+(s?" · +"+s[1]+" concrete":"")}function Z(e){let[s,a]=e.wall,l=e.loose.reduce((h,[,i])=>h+i,0),d=a?"Intact window":s?"Pane removed":"Open doorway",m=e.miner.impact[0];return{world:l?e.loose.length+" stacks · "+l+" pieces":d,miner:Q(e.miner),observer:Q(e.observer),event:m?"Impact seen by both":e.step==="rejoined"?"No repeated impact":null}}var y0={20:["#75d7eb","#58b7d1"],14:["#fff0cc","#e2c99e"],12:["#ef9b74","#dc845a"],11:["#ce975b","#b47a3f"],54:["#d8d6ca","#b3bab9"]},W=48,F=18,J=40;function f0(e,s,a){let l=0;for(let d=0;d<F;d++)for(let m=0;m<W;m++){let h=e(s,m*J,(F-1-d)*J);h===20&&l++,a(m,d,h)}return{glass:l,samples:W*F}}function z(e,s,a){let l=window.devicePixelRatio||1,d=e.getBoundingClientRect();e.width=Math.round(d.width*l),e.height=Math.round(d.height*l);let m=e.getContext("2d"),h=u=>Math.round(u/W*e.width),i=u=>Math.round(u/F*e.height),w=Math.max(1,Math.round(l*.7));return f0(s,a,(u,b,o)=>{let[r,c]=y0[o],p=h(u),t=i(b),y=h(u+1)-p,f=i(b+1)-t;m.fillStyle=c,m.fillRect(p,t,y,f),m.fillStyle=r,m.fillRect(p,t,o===20&&(u+b)%11>2?w:y-w,f-w),o===20&&(m.fillStyle="#267792",m.fillRect(p+y-w,t,w,f),m.fillRect(p,t+f-w,y,w))})}function $(e,s,a,l){if(![2,8,1e3].includes(s)||!Number.isInteger(a)||a<1||a>s||!["ready","full","range","wait","away"].includes(l))throw RangeError("Choose a listed race.");let d=20,m=[],h=d,i=0,w=0,u=0,b=0;for(let o=0;o<s;o++){let r=(a-1+o)%s+1,c=o?"ready":l,p=c==="full"?999:16,t={player:r,slot:o+1,before:p,after:p,cell:h,act:e.act(1,c!=="away",c==="wait",c!=="range"),dig:null,deposit:null};if(t.act!==0)t.reason={1:"No subscription",3:"Still on cooldown",4:"Outside reach"}[t.act],u++;else{let y=t.dig=e.dig(h,d,64,1,0,0,0);if(y<0)t.reason="Block changed",w++;else{let f=y>>>8&255,v=t.deposit=e.deposit(p,f);v<0?(t.reason="Bag full",u++):(t.after=v,t.reason="Committed",i=r,h=0,b++)}}t.revision=b,m.push(t)}return{results:m,cell:h,winner:i,stale:w,other:u,revision:b,owner:!!e.delta(1,!!b,0),observer:!!e.delta(0,!!b,0)}}var w0=[[20,20,64,1,0,0,0],[0,20,64,1,0,0,0],[20,20,64,0,0,0,0],[18,18,0,1,0,0,0]],O=1e5,P=5,_=21;function k0(e){let s=0;for(let a=0;a<O;a++){let l=w0[a&3];s=s+e(l[0],l[1],l[2],l[3],l[4],l[5],l[6])|0}return s}var K=O/4*65806;function e0(e,s){return s<6?Math.min(32,e*2):e}function s0(e,s,a){if(!Number.isInteger(s)||s<1||s>32)throw RangeError("Unexpected group size");let l=a();for(let d=0;d<s;d++)if(k0(e)!==K)throw Error("The result changed. Timing discarded.");return a()-l}function a0(e){if(!e.length||e.some(l=>!Number.isFinite(l)||l<0))throw Error("Invalid timings");let s=e.slice().sort((l,d)=>l-d),a=l=>s[Math.min(s.length-1,Math.floor(s.length*l))];return{n:e.length,min:s[0],p50:a(.5),p95:a(.95),p99:a(.99),max:s.at(-1)}}var n0={quarry:{title:"Quarry",copy:"Each client mines its own lane, one block at a time. Every two successful replies let the miner move one metre. The first 1,000 requests are measured separately."},facade:{title:"One window",copy:"All clients try to take the same pane. A scripted server blast then drops rubble. All clients race for one stack from that pile."},coast:{title:"Coast",copy:"Clients send movement and wildlife requests. One in four repeatedly places and removes a plank. The others cross subscription boundaries."}},t0=[["healthMs","Health request","ms"],["waiting","Open requests",""],["queueBytes","Queue size","B"],["online","Online clients",""]];var l0={p50:"Median time in each row.",p95:"About 95 in 100 observations finished within this time.",p99:"About 99 in 100 observations finished within this time.",max:"Longest observation in each row."};function i0(e){let s=e.latencyMs,a=e.consistency;switch(e.scenario){case"quarry":return[["Mining reply","After the first wave",s.mine],["Opening wave","First request from each client",s.simultaneous],["Peer update","Send to shared update, rounded up to ms",a.peerLatencyMs],["Area crossing","Subscription change",s.crossing]];case"facade":return[["Pane reply","Request to reply, including denials",s.window],["Pane visible","From start of the pane race",a.fanout.mine],["Blast visible","From the same start, including scripted delay",a.fanout.blast],["Pickup reply","Request to reply, including denials",s.salvage],["Pickup visible","From start of the pickup race",a.fanout.pickup]];case"coast":return[["Place plank","Request to reply",s.place],["Mine plank","Request to reply",s.mine],["Area crossing","Subscription change",s.crossing],["Wildlife","Request to reply",s.wild]];default:throw Error("No matching measurement set")}}function r0(e){let s={scenario:e.scenario,count:e.players,duration:Math.round(e.duration),cpu:e.cpu.toFixed(2),node:24,cores:e.cpuAffinity,workers:e.workers,slots:e.slots};return"node tools/voxel/stand.mjs "+Object.entries(s).map(([a,l])=>"--"+a+"="+l).join(" ")}function o0(e,s){let a=e.columns.indexOf(s);if(a<0)throw RangeError("Unknown series");return e.samples.map(l=>[l[0],l[a]])}function c0(e,s){let a=e.at(-1)[0]*s,l=0;for(let d=1;d<e.length;d++)Math.abs(e[d][0]-a)<Math.abs(e[l][0]-a)&&(l=d);return l}function p0(e,s,a){let l=Object.entries(e).filter(([,d])=>d.scenario===s);return l.find(([,d])=>d.cpu===a)??l[0]}var n=e=>document.getElementById(e),k=e=>e.toLocaleString("en-US"),H=e=>e.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}),d0=e=>String(e).padStart(2,"0"),g=(e,s)=>n(e).textContent=String(s),g0=(e,s,a)=>Math.max(s,Math.min(e,a));function C(e,s,a){for(let l of n(e).querySelectorAll("button"))l.setAttribute("aria-pressed",String(l.dataset[s]===String(a)))}function b0(){let e=0,s=!1,a=n("steps"),l=n("filmFrame"),d=n("compare");for(let[i,w]of N.entries()){let u=document.createElement("button");u.type="button",u.dataset.step=i,u.innerHTML="<span>"+d0(i+1)+"</span>"+w.label,u.onclick=()=>h(i),a.append(u);let b=D[i],o=Z(b),r=document.createElement("button");r.type="button",r.innerHTML="<b>Rev "+b.revision+" · "+w.label+"</b><span><small>Shared world</small>"+o.world+(o.event?"<em>"+o.event+"</em>":"")+"</span><span><small>Miner</small>"+o.miner+"</span><span><small>Observer</small>"+o.observer+"</span>",r.onclick=()=>{h(i),u.focus({preventScroll:!0}),n("lens").scrollIntoView({block:"start"})},n("entries").append(r)}function m(){n("priorFrame").hidden=!s,n("compareLayer").hidden=!s,n("toggleCompare").setAttribute("aria-pressed",String(s)),n("toggleCompare").textContent=s?"Close split":"Compare",n("lens").style.setProperty("--cut",d.value+"%")}d.oninput=m,n("toggleCompare").onclick=()=>{s=!s,m(),s&&d.focus({preventScroll:!0})};function h(i){e=i;let w=D[i],u=N[i],[b,o]=w.physics;s=!1,C("steps","step",i);for(let[c,p]of[...n("entries").children].entries())p.setAttribute("aria-current",c===i?"step":"false");l.src="frames/"+u.image+".jpg",l.alt=u.alt,g("filmRole",i===5?"Miner’s view":"Observer’s view"),g("storyTitle",u.title),g("storyDetail",u.description),g("revision","Revision "+w.revision),g("fraction",d0(i+1)+" / 06"),n("advance").innerHTML=u.action+' <span aria-hidden="true">→</span>';let r=[["Glass · miner",w.miner.glass+" panes"],["Glass · observer",w.observer.glass+" panes"],...i<3?[["Upper ray",o===null?"Clear for 6 m":o+" m"],["Lower ray",b===null?"Clear for 6 m":b+" m"]]:[["Loose stacks",w.loose.length],i===5?["Miner’s pickup","+"+w.miner.claim[0][1]+" concrete"]:["Active impact",w.observer.impact.length?w.observer.impact[0]+" pieces":"None"]]];n("summary").innerHTML=r.map(([c,p])=>"<div><dt>"+c+"</dt><dd>"+p+"</dd></div>").join(""),n("hitPane").hidden=i!==0,n("toggleCompare").hidden=i===0||i>3,m()}a.addEventListener("keydown",i=>{["ArrowLeft","ArrowRight","Home","End"].includes(i.key)&&(i.preventDefault(),h(i.key==="Home"?0:i.key==="End"?5:g0(e+(i.key==="ArrowRight"?1:-1),0,5)),a.children[e].focus({preventScroll:!0}))}),n("advance").onclick=()=>h((e+1)%N.length),n("hitPane").onclick=()=>{h(1),n("advance").focus({preventScroll:!0})},h(0)}var X={act:"Before mining, check whether the player is on foot, subscribed, ready and close enough. Zero means the action can proceed.",dig:"The request carries the expected block. A missing pane returns −1. A successful result packs item ID, quantity and XP into a single integer.",deposit:"Reject a stack over 999. The host can decline the whole write before removing the cell.",delta:"The owner already gets the result. A nearby observer needs an update when a block or tree changes.",facadeBlock:"Each square shows one sample of the wall rule. Blue is glass. Change the style to see where windows fit. The colours are a diagram."},U=e=>e===null?"skipped":e<0?"−"+Math.abs(e):String(e);function v0(e){let s=n("first"),a=n("attempt"),l=n("condition"),d=n("grid"),m=8,h,i="act",w,u=1,b=n("functions");for(let t of Object.keys(X)){let y=document.createElement("button");y.dataset.name=t,y.type="button",y.textContent=t,y.onclick=()=>{i=t,o()},b.appendChild(y)}function o(){let t=h.results[+a.value-1],y={act:"act → "+t.act,dig:"dig → "+U(t.dig),deposit:"deposit → "+U(t.deposit),delta:"After commit   /   Owner "+Number(h.owner)+"   /   Observer "+Number(h.observer)};if(n("facade").hidden=i!=="facadeBlock",i==="facadeBlock"){C("materials","material",u);let{glass:f,samples:v}=z(n("wall"),e.facadeBlock,u);y.facadeBlock="Style "+u+" · "+k(f)+" glass cells in "+k(v)+" samples"}C("functions","name",i),n("source").dataset.function!==i&&(n("source").dataset.function=i,n("source").innerHTML=L[i],n("source").parentElement.scrollTop=0),g("sourceExplanation",X[i]),g("calls",y[i])}n("materials").onclick=t=>{let y=t.target.closest("button");y&&(u=+y.dataset.material,o())};function r(){let t=d.getBoundingClientRect(),y=t.width,f=t.height,v=window.devicePixelRatio||1;d.width=Math.round(y*v),d.height=Math.round(f*v);let x=d.getContext("2d");x.scale(v,v);let T=m===1e3?50:m===8?4:2,S=m/T,M=Math.min(y/T,f/S),A=M>24?5:1,j=(y-T*M)/2,B=(f-S*M)/2;w={x:j,y:B,columns:T,rows:S,unit:M};for(let[q,R]of h.results.entries()){let E=j+q%T*M+A*.5,G=B+Math.floor(q/T)*M+A*.5,Y=R.after>R.before?"#0c755e":R.reason==="Block changed"?"#d8d8ca":"#ce471f";x.fillStyle=Y,x.fillRect(E,G,M-A,M-A),q+1===+a.value&&(x.strokeStyle="#1b201d",x.lineWidth=M>20?2:1.75,x.strokeRect(E-.8,G-.8,M-A+1.6,M-A+1.6)),M>24&&(x.textAlign="center",x.textBaseline="middle",x.font="800 "+Math.min(21,M/3)+"px Manrope",x.fillStyle=Y==="#d8d8ca"?"#3b3e39":"#fff",x.fillText(R.player,E+(M-A)*.5,G+(M-A)*.5))}}function c(){let t=h.results[+a.value-1];g("attemptLabel",k(t.slot)+" / "+k(m)),a.setAttribute("aria-valuetext","Arrival "+t.slot+", player "+t.player),n("log").innerHTML="<b>Player "+k(t.player)+" · "+t.reason+"</b><span>"+(t.cell?"Glass":"Air")+" → "+(t.revision?"air":"glass")+" · Bag "+t.before+" → "+t.after+" · Rev "+t.revision+"</span><span>act "+t.act+" / dig "+U(t.dig)+" / deposit "+U(t.deposit)+"</span>",r(),o()}function p(){s.max=a.max=m,C("players","count",m),h=$(e,m,+s.value,l.value),g("firstLabel","Player "+k(+s.value)),g("raceTitle","Player "+k(h.winner)+" takes the pane"),g("raceRev","Rev "+h.revision),n("key").innerHTML="<span>1 accepted</span><span>"+k(h.stale)+" stale</span>"+(h.other?"<span>1 denied</span>":""),a.value=1,c()}s.oninput=l.onchange=p,a.oninput=c,n("players").onclick=t=>{let y=t.target.closest("button");y&&(m=+y.dataset.count,p())},d.onclick=t=>{let y=d.getBoundingClientRect(),f=w,v=Math.floor((t.clientX-y.left-f.x)/f.unit),x=Math.floor((t.clientY-y.top-f.y)/f.unit);v<0||v>=f.columns||x<0||x>=f.rows||(a.value=1+x*f.columns+v,c())},p(),new ResizeObserver(r).observe(d),new ResizeObserver(()=>{i==="facadeBlock"&&z(n("wall"),e.facadeBlock,u)}).observe(n("wall"))}function x0(){let e="quarry",s=.4,a="p95",l,d=n("measure"),m=n("moment");function h(){let[o,r]=p0(V,e,s);l=r,C("workloads","set",e),C("quotas","cpu",r.cpu);for(let f of n("quotas").querySelectorAll("button")){let v=Object.values(V).some(x=>x.scenario===e&&x.cpu===+f.dataset.cpu);f.disabled=!v,f.title=v?"":"No run recorded at this quota"}let c=r,p=c.consistency;g("runText",n0[e].copy+(e==="coast"?" Only the 0.18 CPU run was recorded.":""));let t=e==="quarry"?[[k(p.excavated),"blocks mined"],[k(p.minedPerSecond),"blocks / second"],[k(p.checked),"values checked"],[p.mismatches,"mismatches"]]:e==="facade"?[[c.contest.windows,"pane awarded"],[c.contest.rejectedPane,"stale requests"],[c.contest.count,"items in one pickup"],[p.mismatches,"mismatches"]]:[[k(c.latencyMs.place.n),"place requests"],[k(c.latencyMs.mine.n),"mine requests"],[k(p.checked),"values checked"],[p.mismatches,"mismatches"]];n("runNumbers").innerHTML=t.map(([f,v])=>"<div><b>"+f+"</b><span>"+v+"</span></div>").join("");let y=e==="quarry"?"The load generator sent the first "+k(c.latencyMs.simultaneous.n)+" requests over "+H(p.firstWaveMs)+" ms. The remaining "+k(c.latencyMs.mine.n)+" mining replies form the steady sample. The test tracked "+k(p.addresses)+" cell positions, including two starting cells per miner.":e==="facade"?"One pane and one "+c.contest.count+"-item stack were awarded. There were "+c.contest.rejectedPane+" stale pane requests and "+c.contest.rejectedLoot+" stale pickup requests. All "+k(p.observers)+" clients received the changes. The blast measurement starts at the pane race and includes the scripted delay. This contest was separate from the two-browser recording.":"The clients alternated placement and removal at "+k(p.addresses)+" positions. The test recorded "+k(c.latencyMs.crossing.n)+" subscription changes.";g("method",y+" The load generator compared visible values with confirmed writes. It spent "+p.drainMs+" ms waiting and rechecking after the initial comparison."),n("runFacts").innerHTML=[["Run",o],["Duration",k(c.duration)+" s"],["Server","Linux ARM64"],["Runtime","Node.js "+c.node.slice(1)],["CPU quota",c.cpu.toFixed(2)+" of one core"],["Mean CPU",c.cpuUsed.toFixed(4)+" cores"],["Peak memory",(c.serverPeak/1048576).toFixed(1)+" MiB"],["Checked values",k(p.checked)],["Mismatches",p.mismatches],["Connected",k(c.connected)],["Timeouts",c.timeoutCount],["Pending at end",c.pendingAtEnd]].map(([f,v])=>"<div><span>"+f+"</span><b>"+v+"</b></div>").join(""),g("command",r0(c)),g("copyCommand","Copy command"),m.max=c.samples.length-1,m.value=0,i(),w(!0)}function i(){C("percentiles","stat",a);let o=i0(l),r=Math.max(...o.map(([,,c])=>c[a]));g("barTitle",(a==="max"?"Maximum":a.toUpperCase())+" latency"),g("meaning",l0[a]),n("bars").innerHTML=o.map(([c,p,t])=>'<div class="ld-bar"><b>'+c+"</b><strong>"+H(t[a])+" ms</strong><span>"+p+" · n = "+k(t.n)+'</span><div><i style="width:'+t[a]*100/r+'%"></i></div></div>').join("")}function w(o=!1){let r=o0(l,d.value),c=Math.max(...r.map(([,R])=>R)),p=r.at(-1)[0];o&&(m.value=r.findIndex(([,R])=>R===c));let t=+m.value,y=R=>4+R/Math.max(1,p)*632,f=R=>174-R/Math.max(1,c)*162,[v,x]=r[t],T=t0.find(R=>R[0]===d.value)[2],S=R=>k(R)+(T?" "+T:""),M="M"+r.map(([R,E])=>y(R).toFixed(2)+" "+f(E).toFixed(2)).join(" L"),A=y(v);n("plot").innerHTML='<path d="'+M+' L636 174 H4 Z" fill="#abead3" opacity=".14"/><path d="M4 12H636 M4 93H636 M4 174H636" fill="none" stroke="#69837a" stroke-dasharray="3 5"/><path d="'+M+'" fill="none" stroke="#aeefd2" stroke-width="2.3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/><path d="M'+A+' 3V182" stroke="#ffac84" stroke-width="2" vector-effect="non-scaling-stroke"/><circle cx="'+A+'" cy="'+f(x)+'" r="6" fill="#ffb38d"/>';let j=(p/1e3).toFixed(1);n("times").innerHTML="<span>0 s</span><span>Peak "+S(c)+"</span><span>"+j+" s</span>";let B=l.samples[t],q=S(x)+" at "+(v/1e3).toFixed(2)+" s";m.setAttribute("aria-valuetext",q),n("probe").innerHTML="<b>"+q+"</b><span>"+k(B[5])+" online · "+k(B[7])+" waiting · "+k(B[6])+" bytes queued</span>"}n("workloads").onclick=o=>{let r=o.target.closest("button");r&&(e=r.dataset.set,h())},n("quotas").onclick=o=>{let r=o.target.closest("button");r&&!r.disabled&&(s=+r.dataset.cpu,h())},n("percentiles").onclick=o=>{let r=o.target.closest("button");r&&(a=r.dataset.stat,i())},d.onchange=()=>w(!0),m.oninput=()=>w();let u=n("trace");function b(o){let r=u.getBoundingClientRect(),c=((o.clientX-r.left)*640/r.width-4)/632,p=c0(l.samples,c);p!==+m.value&&(m.value=p,w())}u.onpointerdown=o=>{!o.isPrimary||o.button!==0||(u.setPointerCapture(o.pointerId),m.focus({preventScroll:!0}),b(o))},u.onpointermove=o=>{u.hasPointerCapture(o.pointerId)&&b(o)},n("copyCommand").onclick=async()=>{try{await navigator.clipboard.writeText(n("command").textContent),g("copyCommand","Copied")}catch{let o=document.createRange(),r=getSelection();o.selectNodeContents(n("command")),r.removeAllRanges(),r.addRange(o),g("copyCommand","Text selected · copy to continue")}},h()}function M0(e){let s=n("bench"),a=n("takeBench"),l=()=>new Promise(i=>requestAnimationFrame(i)),d=null,m=!1,h=!1;document.addEventListener("visibilitychange",()=>{document.hidden&&m&&(h=!0)}),g("version","0.2.1"),n("histogram").innerHTML="<p>One bar per reading. Shorter bars mean less time.</p>",s.onclick=async()=>{if(m)return;m=!0,h=!1,s.disabled=!0,a.hidden=!0,n("histogram").replaceChildren(),n("localRange").replaceChildren(),g("calibration","");let i=[],w=[],u=[],b=1,o=()=>performance.now();try{d&&(URL.revokeObjectURL(d),d=null);for(let p=0;p<_+P;p++){if(g("status",p<P?"Warmup "+(p+1)+" / "+P:"Measuring "+(p+1-P)+" / "+_),await l(),h||document.hidden)throw Error("Page hidden. Run again in a visible tab.");let t=s0(e.dig,b,o);if(p<P){u.push({batches:b,elapsed:t}),b=e0(b,t);continue}w.push(t),i.push(t/b);let y=Math.max(.001,...i);n("histogram").innerHTML=i.map((f,v)=>'<i title="Reading '+(v+1)+" · "+H(f)+' ms" style="height:'+Math.max(1,100*f/y)+'%"></i>').join("")}let r=a0(i);if(!r.min)throw Error("Clock resolution is too coarse. No rate reported.");g("status","Median "+H(r.p50)+" ms per 100,000 calls"),g("calibration",_+" readings · "+k(O*b)+" calls per reading · times scaled to one batch"),n("localRange").innerHTML=[["Minimum",r.min],["P95",r.p95],["Maximum",r.max]].map(([p,t])=>"<span>"+p+" <b>"+H(t)+" ms</b></span>").join("");let c={compiler:"0.2.1",callsPerBatch:O,warmups:P,warmup:u,batchesPerReading:b,rawDurationMs:w,sampleBasis:"One batch of 100,000 calls",checkedSum:K,unit:"ms",samples:i,stats:r};d=URL.createObjectURL(new Blob([JSON.stringify(c,null,2)],{type:"application/json"})),a.href=d,a.hidden=!1}catch(r){n("histogram").replaceChildren(),g("status",r.message)}finally{s.disabled=!1,m=!1,s.innerHTML='Run again <span aria-hidden="true">→</span>'}}}b0();x0();g("provenance","The game used Veyra 0.2.0 for server rules, events, player profiles and browser WebAssembly. The recorded 70-second quarry run used release 0.2.1. This page compiles the selected rules with Veyra 0.2.1.");var I;try{let e=Uint8Array.from(atob("AGFzbQEAAAABr4CAAAZgAn9/AX9gA39/fwF/YAd/f39/f39/AX9gA39/fwF/YAR/f39/AX9gA39/fwF/A4eAgAAGAAECAwQFB62AgAAFB2RlcG9zaXQAAANkaWcAAgtmYWNhZGVCbG9jawADA2FjdAAEBWRlbHRhAAUKjYiAAAa6gIAAACABQQBIBH9BAQUgAEEASAsEf0EBBSABQecHSgsEf0EBBSAAQecHIAFrSgsEQEF/DwsgACABag8AC5WAgAAAIABBgAIgAWxqQYCABCACbGoPAAuLg4AAAQF/IANFRSEDIARFRSEEIAVFRSEFIAZFRSEGIAAgAUcEf0EBBSAAQQBGCwR/QQEFIABBHkYLBH9BAQUgAEEFRgsEQEF/DwsgBEUEfyACQQBHBUEACwR/IANFBUEACwRAQX4PCyAERQR/IABBEkYEf0EBBSAAQRFGCwR/QQEFIABBI0YLBUEACwR/IAJBwABHBUEACwR/IAJBywBHBUEACwRAQX0PCyAAQRZGBH8gBQVBAAsEQEEWQQFBABABDwsgBkUEfyAERQVBAAshByAAQRdGBEBBxABBAyAHEAEPCyAAQTpGBEBBzwBBAkEFIAdsEAEPCyAAQSdGBEBBxgBBAiAHEAEPCyAAQRtGBH9BAQUgAEEmRgsEQEHFAEEBIAcQAQ8LIABBKUYEQEEoQQEgBxABDwsgAEEtRgRAQRNBASAHEAEPCyAAQRJGBEBByQBBAUEFIAdsEAEPCyAAQSNGBEBBygBBAiAHEAEPCyAAQTRGBEBBBkEFQQUgB2wQAQ8LIABBASAHEAEPAAuwg4AAAQZ/QbYCIQNB6AIhBCAAQQNGBEBBtgIhBAsgAEECRgRAQaABIQMLIABBBEYEQEHYBCEDCyABIANvQeQAbCEFIAJBACEIIQcgByAIIAcgCEobIARvQeQAbCEGIAJBAEgEQEE2DwsgAEEDSAR/IAIgBEgFQQALBEAgBSADQQ1sTgR/IAUgA0HXAGxMBUEACwR/IAYgBEEQbE4FQQALBH8gBiAEQcwAbEwFQQALBEBBFA8LBSAAQQJGBH9BAQUgAEEGTgsEQCAFIANBB2xOBH8gBSADQd0AbEwFQQALBH8gBiAEQQ5sTgVBAAsEfyAGIARB3QBsTAVBAAsEQEEUDwsFIABBBEYEQCACQZADTgR/IAUgA0EUbE4FQQALBH8gBSADQdAAbEwFQQALBH8gBiAEQTdsTgVBAAsEfyAGIARB1QBsTAVBAAsEQEEUDwsFIAUgA0EUbE4EfyAFIANB0ABsTAVBAAsEfyAGIARBHGxOBUEACwR/IAYgBEHSAGxMBUEACwRAQRQPCwsLCyAAQQNGBEBBCw8LIABBAUYEQEEODwsgAEEARgRAQQwPC0E2DwALwYCAAAAgAEVFIQAgAUVFIQEgAkVFIQIgA0VFIQMgAEUEQEECDwsgAUUEQEEBDwsgAgRAQQMPCyADRQRAQQQPC0EADwALqYCAAAAgAEVFIQAgAUVFIQEgAkVFIQIgAEUEfyABBH9BAQUgAgsFQQALDwAL"),s=>s.charCodeAt(0));I=new WebAssembly.Instance(new WebAssembly.Module(e)).exports}catch{for(let e of document.querySelectorAll("#claims button,#claims select,#claims input"))e.disabled=!0;n("grid").hidden=!0,g("raceTitle","This browser could not load WebAssembly. The recording and server results still work."),g("status","WebAssembly is unavailable."),n("bench").disabled=!0}I?(v0(I),M0(I)):(n("source").innerHTML=L.act,g("sourceExplanation",X.act),n("calls").hidden=!0);})();
+</script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>
