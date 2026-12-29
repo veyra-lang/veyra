@@ -4,7 +4,9 @@
 
 [Releases](releases/) · [Learn the language](docs/language.md) · [Game engine](https://github.com/veyra-lang/engine) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
 
-The [compiler core](compiler/engine/) is written in Veyra. It generates WebAssembly directly and emits C11 for native builds. The [command-line driver](compiler/driver.c) and parts of the runtime use C. A [generated C11 snapshot](compiler/boot/) lets you build the compiler with Make and a C toolchain, then rebuild it from its own source.
+The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.vey), [optimizer](compiler/engine/optimizer.vey) and [code generators](compiler/engine/) are written in Veyra. A C11 toolchain builds the [first compiler](compiler/boot/). Veyra then compiles itself.
+
+**Compiler source in 0.2.1** · **89.9% Veyra** · **10.1% C** · [How to verify](#source-and-community)
 
 ## Try it
 
@@ -86,7 +88,16 @@ See the [engine comparison](https://veyra-lang.github.io/engine/compare/) for mo
 
 ## Source and community
 
-Run `make sources` to count the Veyra and C implementation directly from this checkout. GitHub's language bar currently omits `.vey` files. The command excludes the generated bootstrap and test fixtures.
+The [0.2.1 compiler](https://github.com/veyra-lang/veyra/tree/v0.2.1/compiler) has 1,109,801 bytes of implementation source. Run `make sources` to count the files in your checkout.
+
+| Source under `compiler/` | Files | Bytes | Share |
+| --- | ---: | ---: | ---: |
+| Veyra · language implementation and code generation | 118 | 997,704 | 89.9% |
+| C · command-line hosts, runtime and bootstrap tools | 13 | 112,097 | 10.1% |
+
+The count includes `.vey`, `.c` and `.h` files. It lists the [generated C translation](compiler/boot/seed.c) separately so the compiler is counted once. The standard library, examples and tests sit outside `compiler/`.
+
+[GitHub Linguist](https://github.com/github-linguist/linguist/blob/main/lib/linguist/languages.yml) currently omits `.vey` files from the repository language bar. The Python files belong to the [host test suite](tests/host/). Building and running the compiler requires no Python installation.
 
 - [compiler/engine](compiler/engine/) holds the language implementation, optimizers and code generators. [compiler/boot](compiler/boot/) contains the starting compiler in C. The [native driver](compiler/driver.c) handles files and calls the system toolchain.
 - [library](library/) contains the Veyra sources embedded in the compiler. [tests](tests/) covers language behaviour, errors, interoperability and numerical correctness.

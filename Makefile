@@ -48,10 +48,21 @@ PYTHON ?= python3
 PREFIX ?= /usr/local
 
 sources:
-	@printf 'Source files (bytes, excluding generated bootstrap and fixtures)\n'
-	@wc -c compiler/engine/*.vey library/*.vey | awk 'END {print "Veyra compiler and library", $$1}'
-	@wc -c compiler/driver.c compiler/win32.c compiler/object-cache.h compiler/host/*.h compiler/boot/prepare.c compiler/boot/stage.c compiler/boot/compare.c compiler/runtime/*.h | awk 'END {print "C hosts, runtime and bootstrap tools", $$1}'
-	@wc -c examples/*.vey examples/*/*.vey tests/*.vey tests/host/*.vey tests/host/optimizer/*.vey tests/reject/*.vey | awk 'END {print "Veyra examples and tests", $$1}'
+	@printf 'Compiler implementation by source bytes (excluding generated compiler/boot/seed.c)\n'
+	@find compiler -type f \( -name '*.vey' -o -name '*.c' -o -name '*.h' \) \
+	  ! -path 'compiler/boot/seed.c' -exec wc -c {} + | LC_ALL=C awk '\
+	    $$NF ~ /\.vey$$/ {v += $$1; nv++} \
+	    $$NF ~ /\.[ch]$$/ {c += $$1; nc++} \
+	    END {if (!v || !c) exit 1; \
+	      printf "Veyra  %3d files  %8d bytes  %5.1f%%\n", nv, v, v*100/(v+c); \
+	      printf "C      %3d files  %8d bytes  %5.1f%%\n", nc, c, c*100/(v+c)}'
+	@printf '\nOther source groups (excluded from the percentages)\n'
+	@wc -c library/*.vey | awk 'END {print "Veyra standard library", $$1}'
+	@wc -c compiler/boot/seed.c | awk 'END {print "Generated C bootstrap", $$1}'
+	@find examples tests -type f -name '*.vey' ! -path 'tests/atlas/suite.vey' \
+	  -exec wc -c {} + | awk '$$NF ~ /\.vey$$/ {bytes += $$1} END {print "Veyra examples and tests", bytes}'
+	@find tests/host -type f -name '*.py' -exec wc -c {} + | \
+	  awk '$$NF ~ /\.py$$/ {n++; bytes += $$1} END {print "Python host tests", n, "files", bytes, "bytes"}'
 
 check: test
 test: verify
