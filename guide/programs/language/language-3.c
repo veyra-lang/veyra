@@ -34,13 +34,29 @@ static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}
 #endif
 #if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)
 static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}
+static F rLow(F a,F b){return __builtin_elementwise_minimum(a,b);}
 static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}
+static F rHigh(F a,F b){return __builtin_elementwise_maximum(a,b);}
 #elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
 static D fLow(D a,D b){D c;__asm__("fmin %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rLow(F a,F b){F c;__asm__("fmin %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 static D fHigh(D a,D b){D c;__asm__("fmax %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rHigh(F a,F b){F c;__asm__("fmax %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 #else
 static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
+static F rLow(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
 static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+static F rHigh(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+#endif
+#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+static D vyEven(D a){D b;__asm__("frintn %d0,%d1":"=w"(b):"w"(a));return b;}
+static F vyEvenF(F a){F b;__asm__("frintn %s0,%s1":"=w"(b):"w"(a));return b;}
+#elif defined(__SSE4_1__) && __has_builtin(__builtin_roundeven) && __has_builtin(__builtin_roundevenf)
+static D vyEven(D a){return __builtin_roundeven(a);}
+static F vyEvenF(F a){return __builtin_roundevenf(a);}
+#else
+static D vyEven(D a){if(!(fabs(a)<0x1p52))return a;D i=trunc(a),r=fabs(a-i);return r>.5||(r==.5&&((int64_t)i&1))?i+copysign(1.,a):i;}
+static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
@@ -49,7 +65,7 @@ static F f1(VState *ctx);
 static F f0(VState *ctx,F v0,F v1,F v2){
 F v3;v3=v0-v1;F v4;v4=v3*v2;return v4;stop(4);}
 static F f1(VState *ctx){
-F v0;v0=0x1.8000000000000p3f;F v1;v1=0x1.0000000000000p-2f;F v2;v2=0x1.0000000000000p2f;F v3;v3=f0(ctx,v0,v2,v1);F v4;v4=0x0.0000000000000p-1022f;F v5;v5=fHigh(v3,v4);F v6;v6=0x1.0000000000000p0f;F v7;v7=fLow(v5,v6);return v7;stop(4);}
+F v0;v0=0x1.8000000000000p3f;F v1;v1=0x1.0000000000000p-2f;F v2;v2=0x1.0000000000000p2f;F v3;v3=f0(ctx,v0,v2,v1);F v4;v4=0x0.0000000000000p-1022f;F v5;v5=rHigh(v3,v4);F v6;v6=0x1.0000000000000p0f;F v7;v7=rLow(v5,v6);return v7;stop(4);}
 static void releaseData(VState *ctx){
 }
 void vy_reset(VState *ctx){if(!ctx)return;releaseData(ctx);memset(ctx,0,sizeof(*ctx));
@@ -68,4 +84,4 @@ if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
 if(setjmp(ctx->jump))return ctx->error;
 *out=f1(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:0,\042arrays\042:[],\042globals\042:[],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:0},\042functions\042:[{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:0,\042arrays\042:[],\042globals\042:[],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:0},\042functions\042:[{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

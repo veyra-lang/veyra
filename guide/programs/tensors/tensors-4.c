@@ -13,9 +13,12 @@ _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric 
 #endif
 static inline I vy_product(const uint8_t *a,const uint8_t *b,U n){U i=0,total=0;
 #if defined(__ARM_FEATURE_DOTPROD)
-int32x4_t sum=vdupq_n_s32(0);for(;i+16<=n;i+=16){
+int32x4_t sum=vdupq_n_s32(0);if(n>=128){int32x4_t p[4]={sum,sum,sum,sum};
+for(;i+64<=n;i+=64)for(U k=0;k<4;k++){U j=i+k*16;
+p[k]=vdotq_s32(p[k],vreinterpretq_s8_u8(vld1q_u8(a+j)),vreinterpretq_s8_u8(vld1q_u8(b+j)));}
+for(U k=0;k<4;k++)total+=vaddvq_u32(vreinterpretq_u32_s32(p[k]));}for(;i+16<=n;i+=16){
 int8x16_t x=vreinterpretq_s8_u8(vld1q_u8(a+i)),y=vreinterpretq_s8_u8(vld1q_u8(b+i));
-sum=vdotq_s32(sum,x,y);}total=vaddvq_u32(vreinterpretq_u32_s32(sum));
+sum=vdotq_s32(sum,x,y);}total+=vaddvq_u32(vreinterpretq_u32_s32(sum));
 #elif defined(__SSE2__)
 __m128i sum=_mm_setzero_si128(),zero=sum;for(;i+16<=n;i+=16){__m128i x,y;
 memcpy(&x,a+i,16);memcpy(&y,b+i,16);__m128i sx=_mm_cmpgt_epi8(zero,x),sy=_mm_cmpgt_epi8(zero,y);
@@ -56,13 +59,29 @@ static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}
 #endif
 #if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)
 static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}
+static F rLow(F a,F b){return __builtin_elementwise_minimum(a,b);}
 static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}
+static F rHigh(F a,F b){return __builtin_elementwise_maximum(a,b);}
 #elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
 static D fLow(D a,D b){D c;__asm__("fmin %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rLow(F a,F b){F c;__asm__("fmin %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 static D fHigh(D a,D b){D c;__asm__("fmax %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rHigh(F a,F b){F c;__asm__("fmax %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 #else
 static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
+static F rLow(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
 static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+static F rHigh(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+#endif
+#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+static D vyEven(D a){D b;__asm__("frintn %d0,%d1":"=w"(b):"w"(a));return b;}
+static F vyEvenF(F a){F b;__asm__("frintn %s0,%s1":"=w"(b):"w"(a));return b;}
+#elif defined(__SSE4_1__) && __has_builtin(__builtin_roundeven) && __has_builtin(__builtin_roundevenf)
+static D vyEven(D a){return __builtin_roundeven(a);}
+static F vyEvenF(F a){return __builtin_roundevenf(a);}
+#else
+static D vyEven(D a){if(!(fabs(a)<0x1p52))return a;D i=trunc(a),r=fabs(a-i);return r>.5||(r==.5&&((int64_t)i&1))?i+copysign(1.,a):i;}
+static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
@@ -101,4 +120,4 @@ if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
 if(setjmp(ctx->jump))return ctx->error;
 *out=f1(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042weights\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:8,\042offset\042:0,\042bytes\042:8},{\042name\042:\042features\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:4,\042offset\042:16,\042bytes\042:4}],\042globals\042:[],\042footprint\042:{\042payload\042:12,\042alignment\042:8,\042pages\042:1,\042unused\042:65516,\042globals\042:0},\042functions\042:[{\042name\042:\042score\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042row\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042score\042,\042cName\042:\042vy_call_score\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042weights\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:8,\042offset\042:0,\042bytes\042:8},{\042name\042:\042features\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:4,\042offset\042:16,\042bytes\042:4}],\042globals\042:[],\042footprint\042:{\042payload\042:12,\042alignment\042:8,\042pages\042:1,\042unused\042:65516,\042globals\042:0},\042functions\042:[{\042name\042:\042score\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042row\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042score\042,\042cName\042:\042vy_call_score\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

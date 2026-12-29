@@ -10,12 +10,10 @@ _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric 
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
-_Alignas(16) F data0[10003];
+_Alignas(16) I data0[6];
 #define a0 (ctx->data0)
-_Alignas(16) F data1[10003];
-#define a1 (ctx->data1)
-_Alignas(16) F data2[10003];
-#define a2 (ctx->data2)
+_Alignas(16) I vy_tmp1[4];
+#define a1 (ctx->vy_tmp1+0)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
 ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
@@ -40,51 +38,53 @@ static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}
 #endif
 #if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)
 static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}
+static F rLow(F a,F b){return __builtin_elementwise_minimum(a,b);}
 static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}
+static F rHigh(F a,F b){return __builtin_elementwise_maximum(a,b);}
 #elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
 static D fLow(D a,D b){D c;__asm__("fmin %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rLow(F a,F b){F c;__asm__("fmin %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 static D fHigh(D a,D b){D c;__asm__("fmax %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rHigh(F a,F b){F c;__asm__("fmax %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 #else
 static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
+static F rLow(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
 static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+static F rHigh(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+#endif
+#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+static D vyEven(D a){D b;__asm__("frintn %d0,%d1":"=w"(b):"w"(a));return b;}
+static F vyEvenF(F a){F b;__asm__("frintn %s0,%s1":"=w"(b):"w"(a));return b;}
+#elif defined(__SSE4_1__) && __has_builtin(__builtin_roundeven) && __has_builtin(__builtin_roundevenf)
+static D vyEven(D a){return __builtin_roundeven(a);}
+static F vyEvenF(F a){return __builtin_roundevenf(a);}
+#else
+static D vyEven(D a){if(!(fabs(a)<0x1p52))return a;D i=trunc(a),r=fabs(a-i);return r>.5||(r==.5&&((int64_t)i&1))?i+copysign(1.,a):i;}
+static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
-static void f0(VState *ctx,F v0);
-static F f1(VState *ctx);
-static void f0(VState *ctx,F v0){
-I v1;I v2;I v3;v3=0;v1=v3;I v4;v4=10003;v2=v4;
-#if defined(__clang__) || defined(__GNUC__)
-{typedef F V __attribute__((vector_size(16)));enum{L=4};
-V p2=(V){0};for(I l=0;l<L;l++)p2[l]=v0;
-V p6=(V){0};for(I l=0;l<L;l++)p6[l]=v0;
-for(;v1<10000;v1+=L){
-V p1;memcpy(&p1,a2+(I)((U)0+((U)v1)),16);
-V p3=p1+p2;
-V p4;memcpy(&p4,a0+(I)((U)0+((U)v1)),16);
-V p5;memcpy(&p5,a1+(I)((U)0+((U)v1)),16);
-V p7=p5*p6;
-V p8=p4+p7;
-memcpy(a2+(I)((U)0+((U)v1)),&p3,16);
-memcpy(a0+(I)((U)0+((U)v1)),&p8,16);
-}}
-#endif
-for(;;){
-I v5;v5=v1>=v2;if(v5)break;
-{F v6;v6=a2[v1];F v7;v7=v6+v0;a2[v1]=v7;
-F v8;v8=a0[v1];F v9;v9=a1[v1];F v10;v10=v9*v0;F v11;v11=v8+v10;a0[v1]=v11;
-}next1:;
-I v12;v12=1;I v13;v13=(I)((U)v1+v12);v1=v13;}
-
+static I f0(VState *ctx);
+static I f0(VState *ctx){
+memset(a1,0,16);
+I v0;I v1;v1=0;v0=v1;
+I v2;I v3;I v4;v4=0;v2=v4;I v5;v5=6;v3=v5;for(;;){
+I v6;v6=v2>=v3;if(v6)break;
+{I v7;I v8;v8=a0[v2];v7=v8;
+I v9;v9=indexOf(v7,4);I v10;v10=!!a1[v9];I v11;v11=!(v10);if(v11){
+I v12;v12=indexOf(v7,4);I v13;v13=1;a1[v12]=v13;
+I v14;v14=1;I v15;v15=(I)((U)v0+v14);v0=v15;
 }
-static F f1(VState *ctx){
-I v0;v0=10002;F v1;v1=0x1.9000000000000p4f;a1[v0]=v1;
-F v2;v2=0x1.47ae140000000p-5f;f0(ctx,v2);
-I v3;v3=10002;F v4;v4=a0[v3];return v4;
+
+}next1:;
+I v16;v16=1;I v17;v17=(I)((U)v2+v16);v2=v17;}
+
+return v0;
 stop(4);}
 static void releaseData(VState *ctx){
 }
 void vy_reset(VState *ctx){if(!ctx)return;releaseData(ctx);memset(ctx,0,sizeof(*ctx));
+{static const I elements[]={2,0,2,1,2,0};memcpy(a0,elements,sizeof elements);}
 }
 VState *vy_new(void){VState *ctx=calloc(1,sizeof *ctx);if(ctx)vy_reset(ctx);return ctx;}
 void vy_free(VState *ctx){if(ctx){releaseData(ctx);free(ctx);}}
@@ -92,18 +92,13 @@ int vy_error_line(const VState *ctx){return ctx?ctx->line:0;}
 int vy_error_column(const VState *ctx){return ctx?ctx->column:0;}
 void *vy_buffer(VState *ctx,const char *name,size_t *bytes){
 if(bytes)*bytes=0;if(!ctx||!name)return NULL;
-if(!strcmp(name,"mote.x")){if(bytes)*bytes=sizeof(a0);return a0;}
-if(!strcmp(name,"mote.speed")){if(bytes)*bytes=sizeof(a1);return a1;}
-if(!strcmp(name,"mote.age")){if(bytes)*bytes=sizeof(a2);return a2;}
+if(!strcmp(name,"shots")){if(bytes)*bytes=sizeof(a0);return a0;}
 return NULL;}
 void *vy_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;
 return NULL;}
-int vy_call_step(vy_state *ctx, float v0){
-if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-f0(ctx,v0);return 0;}
-int vy_call_main(vy_state *ctx, float *out){
+int vy_call_main(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
 if(setjmp(ctx->jump))return ctx->error;
-*out=f1(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042step\042,\042kind\042:\042f32x4\042},{\042fn\042:\042step\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042step\042,\042kind\042:\042native-direct-entry\042}],\042memory\042:131072,\042arrays\042:[{\042name\042:\042mote.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:10003,\042offset\042:0,\042bytes\042:40012},{\042name\042:\042mote.speed\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:10003,\042offset\042:40016,\042bytes\042:40012},{\042name\042:\042mote.age\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:10003,\042offset\042:80032,\042bytes\042:40012}],\042globals\042:[],\042footprint\042:{\042payload\042:120036,\042alignment\042:8,\042pages\042:2,\042unused\042:11028,\042globals\042:0},\042functions\042:[{\042name\042:\042step\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042dt\042,\042type\042:\042real\042}]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042step\042,\042cName\042:\042vy_call_step\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+*out=f0(ctx);return 0;}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042main\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042shots\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:6,\042offset\042:0,\042bytes\042:24}],\042globals\042:[],\042footprint\042:{\042payload\042:24,\042alignment\042:8,\042scratch\042:16,\042pages\042:1,\042unused\042:65488,\042globals\042:0},\042functions\042:[{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

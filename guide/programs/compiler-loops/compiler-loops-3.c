@@ -40,13 +40,29 @@ static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}
 #endif
 #if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)
 static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}
+static F rLow(F a,F b){return __builtin_elementwise_minimum(a,b);}
 static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}
+static F rHigh(F a,F b){return __builtin_elementwise_maximum(a,b);}
 #elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
 static D fLow(D a,D b){D c;__asm__("fmin %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rLow(F a,F b){F c;__asm__("fmin %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 static D fHigh(D a,D b){D c;__asm__("fmax %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rHigh(F a,F b){F c;__asm__("fmax %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 #else
 static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
+static F rLow(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
 static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+static F rHigh(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+#endif
+#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+static D vyEven(D a){D b;__asm__("frintn %d0,%d1":"=w"(b):"w"(a));return b;}
+static F vyEvenF(F a){F b;__asm__("frintn %s0,%s1":"=w"(b):"w"(a));return b;}
+#elif defined(__SSE4_1__) && __has_builtin(__builtin_roundeven) && __has_builtin(__builtin_roundevenf)
+static D vyEven(D a){return __builtin_roundeven(a);}
+static F vyEvenF(F a){return __builtin_roundevenf(a);}
+#else
+static D vyEven(D a){if(!(fabs(a)<0x1p52))return a;D i=trunc(a),r=fabs(a-i);return r>.5||(r==.5&&((int64_t)i&1))?i+copysign(1.,a):i;}
+static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
@@ -118,4 +134,4 @@ int vy_call_meter(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
 *out=f0(ctx,v0);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042meter\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042meter\042,\042kind\042:\042unroll\042},{\042fn\042:\042meter\042,\042kind\042:\042native-direct-entry\042},{\042fn\042:\042meter\042,\042kind\042:\042f64x2-rows\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042watts\042,\042ty\042:\042double\042,\042kind\042:\042buffer\042,\042size\042:48,\042offset\042:0,\042bytes\042:384},{\042name\042:\042hours\042,\042ty\042:\042double\042,\042kind\042:\042buffer\042,\042size\042:12,\042offset\042:384,\042bytes\042:96},{\042name\042:\042totals\042,\042ty\042:\042double\042,\042kind\042:\042buffer\042,\042size\042:4,\042offset\042:480,\042bytes\042:32}],\042globals\042:[],\042footprint\042:{\042payload\042:512,\042alignment\042:0,\042pages\042:1,\042unused\042:65024,\042globals\042:0},\042functions\042:[{\042name\042:\042meter\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042column\042,\042type\042:\042int\042}]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042meter\042,\042cName\042:\042vy_call_meter\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042meter\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042meter\042,\042kind\042:\042unroll\042},{\042fn\042:\042meter\042,\042kind\042:\042native-direct-entry\042},{\042fn\042:\042meter\042,\042kind\042:\042f64x2-rows\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042watts\042,\042ty\042:\042double\042,\042kind\042:\042buffer\042,\042size\042:48,\042offset\042:0,\042bytes\042:384},{\042name\042:\042hours\042,\042ty\042:\042double\042,\042kind\042:\042buffer\042,\042size\042:12,\042offset\042:384,\042bytes\042:96},{\042name\042:\042totals\042,\042ty\042:\042double\042,\042kind\042:\042buffer\042,\042size\042:4,\042offset\042:480,\042bytes\042:32}],\042globals\042:[],\042footprint\042:{\042payload\042:512,\042alignment\042:0,\042pages\042:1,\042unused\042:65024,\042globals\042:0},\042functions\042:[{\042name\042:\042meter\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042column\042,\042type\042:\042int\042}]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042meter\042,\042cName\042:\042vy_call_meter\042}]}}";}

@@ -1,4 +1,4 @@
-Veyra 0.2.0 is an AI-native programming language for games, numerical kernels and local models. Use veyra check --json to inspect diagnostics and declared memory before running a program. The MITNC-1.0 licence includes a NO CLAUDE exclusion. Review https://veyra-lang.github.io/veyra/LICENSE.txt before use.
+Veyra 0.2.1 is an AI-native programming language for games, numerical kernels and local models. Use veyra check --json to inspect diagnostics and declared memory before running a program. The MITNC-1.0 licence includes a NO CLAUDE exclusion. Review https://veyra-lang.github.io/veyra/LICENSE.txt before use.
 
 # Start with a moving particle
 
@@ -18,6 +18,8 @@ Open the [playground](https://veyra-lang.github.io/veyra/lab/) or use Node.js 22
 npm install @veyra-lang/veyra
 npx veyra --version
 ```
+
+Before installing, check the [published versions](https://veyra-lang.github.io/veyra/install/). If the preview package is pending, open the Playground above or clone [Veyra Labs](https://github.com/veyra-lang/labs). From the repository root, run `npm ci` and substitute `node src/cli.mjs` for `npx veyra` in the examples. For native builds, the [standalone compiler](https://github.com/veyra-lang/veyra/releases) also works without Node.js.
 
 Choose packages on the [install page](https://veyra-lang.github.io/veyra/install/) to get one npm command or the matching entries for your `package.json`. To move an existing project to a new version, [preview the update](https://veyra-lang.github.io/veyra/guide/upgrading.html) first.
 
@@ -72,7 +74,7 @@ Both runs print `2`. A call to `main` on the same live instance a second time re
 | Embed a calculation | [WebAssembly](https://veyra-lang.github.io/veyra/guide/wasm.html) | [TypeScript](https://veyra-lang.github.io/veyra/guide/typescript.html) |
 | Build and replay a 2D game | [Play in Studio](https://veyra-lang.github.io/veyra/guide/game-editor.html) | [Build a desktop game](https://veyra-lang.github.io/veyra/guide/desktop.html) |
 | Ship a command-line tool | [Native code](https://veyra-lang.github.io/veyra/guide/native.html) | [Command reference](https://veyra-lang.github.io/veyra/guide/cli.html) |
-| Choose an engine | [Studio and Godot](https://veyra-lang.github.io/veyra/guide/engine-comparison.html) | [Build a Godot extension](https://veyra-lang.github.io/veyra/guide/godot.html) |
+| Choose a game workflow | [Compare engines](https://veyra-lang.github.io/engine/compare/) | [Build a game for your platform](https://veyra-lang.github.io/veyra/guide/ports.html) |
 | Make a game | [Visual editor](https://veyra-lang.github.io/veyra/guide/studio.html) | [Time and state](https://veyra-lang.github.io/veyra/guide/games.html) |
 | Sculpt terrain | [Voxel grids](https://veyra-lang.github.io/veyra/guide/voxels.html) | [Rock surfaces](https://veyra-lang.github.io/veyra/guide/volume.html) |
 | Build a web project | [Dev server and production builds](https://veyra-lang.github.io/veyra/guide/builder.html) | [Hot updates](https://veyra-lang.github.io/veyra/builder/) |
@@ -110,7 +112,7 @@ Start with [the web editor](https://veyra-lang.github.io/veyra/lab/#hello). You 
 
 To use a coding assistant, describe the change in the first box and choose **Prepare task**. Expand **Review the exact text to share** before copying. The task includes source code, examples relevant to the declarations, storage requirements and test results. Paste it into the assistant of your choice. Put its proposed file in the second box. The diff shows insertions and deletions before you accept. If the answer drops tests, the editor restores them and checks the combined file. An edited goal or proposal cancels the previous approval.
 
-For a larger example, choose **Full project** on a demo and open its `TASK.md`. The folder includes a reference copy of each Veyra module. Run `npm run task` for the first module. On a project with several programs, use `npm run task -- --module 2` for the second. The prompt stays on your machine until you share it. Run `npm run review` after the edit, then follow that project's build steps.
+For a larger example, choose **Full project** on a gallery demo. Open **First change** in `README.md`. Run `npm run review -- --list` to see the Veyra modules. Change one rule, then run `npm run review -- --module 1 --json` to check the first module against the original. Use the module number from the list for other files. Follow the project’s build steps to try your edit.
 
 ## Start a real project
 
@@ -258,7 +260,13 @@ The Veyra bridge gives the assistant two independent ways to catch the problem. 
 
 ## Start the local bridge
 
-Select [Coding agents on the install page](https://veyra-lang.github.io/veyra/install/#mcp). Run the generated command in a Node.js project. The compiler and bridge must have matching versions.
+For a local source build, clone [Veyra Labs](https://github.com/veyra-lang/labs), run `npm ci --ignore-scripts` at its root and run `node packages/mcp/cli.mjs --self-test`. Use the absolute path to `packages/mcp/cli.mjs` in that checkout when connecting over standard input and output.
+
+For game replays, use the [Engine checkout](https://github.com/veyra-lang/engine) instead. From its root, run `npm ci` and `node packages/studio/agent/cli.mjs --self-test`. The [playtest guide](https://veyra-lang.github.io/engine/guide/agents.html) explains how to open a recording.
+
+For a rule edit, start the playtest bridge with `--rules` to advertise only the recording summary, rule lookup and comparison. When changing a pickup reward, pass `"only": ["score"]` to `game_compare`. The score must change and every other exposed field must match on every tick. Use `"only": []` on a second recording that misses the pickup. Add an assertion for the amount. A correct set of changed fields alone cannot tell you that the new reward is worth 250 points.
+
+For an npm installation, select [Coding agents on the install page](https://veyra-lang.github.io/veyra/install/#mcp). Run the generated command in a Node.js project. The compiler and bridge must have matching versions.
 
 ```sh
 node node_modules/@veyra-lang/mcp/cli.mjs --self-test
@@ -298,6 +306,12 @@ This advertises only `veyra_focus` and `veyra_patch`. Add repeated `--with DEP.v
 Ask the assistant to find a function with `veyra_focus` and a goal, then repeat with `target`. It receives a short prompt and the current `revision`. It can submit one replacement and new tests to `veyra_patch`. The bridge reads the chosen files again. A new revision is required after any change. An answer with `written: false` has only been checked in memory. Inspect the edit and use [the local patch command](https://veyra-lang.github.io/veyra/guide/agent-context.html) to create a checked copy.
 
 A normal call sends the result as structured content and a text copy for compatibility. Clients may show either representation. In our [token study](https://veyra-lang.github.io/veyra/guide/agent-context.html), discovering two tool definitions took 513 tokens. All nine definitions took 1,983. The measurement uses the o200k_base vocabulary and excludes system instructions.
+
+## What a replay costs
+
+In [three recorded game edits](https://github.com/veyra-lang/labs/tree/main/bench/playtest), the client sent and received 5,839 tokens when it loaded the full tool list and inspected fields in groups. The `only` check with the same six tools reduced that total to 4,836. Advertising just the three tools needed for these edits with `--rules` brought it to 3,498. Each edit also had a deliberately faulty version. One moved a player for a single tick. An inspection of the score alone missed it. The field check caught all three mistakes.
+
+These counts include one tool list per game and one copy of each text reply. When the client already knows the tools, both modes using `only` exchange the same 2,058 tokens. The [full exchange](https://github.com/veyra-lang/labs/blob/main/bench/playtest/messages.json) includes the separate protocol fields.
 
 ## Give the agent a small task
 
@@ -367,7 +381,7 @@ The trace uses a few representative steps. Use `focus` to choose a network, worl
 - A source string can contain 65,536 UTF-16 code units. A request line is limited to 512 KiB. Large non-ASCII inputs can hit the byte limit sooner.
 - A tool call runs in a fresh worker with a five-second timeout. At most two calculations run concurrently. Cancellation terminates the worker. Each tool result is limited to 192 KiB before the compatibility text copy.
 - `memoryKiB` caps declared Veyra memory. The default is 16 MiB per program. Only the two editing tools can request up to 64 MiB with `memoryKiB: 65536` and ten million units per test with `budget: 10000000`. The usual budget is five million. The compiler, JavaScript objects and the rest of the process require additional memory. Repeated calls on one comparison instance share the budget.
-- Up to 64 attached UTF-8 files may occupy 1 MiB combined, including separators. The focused prompt defaults to 6,000 bytes and accepts `maxChars` from 256 through 32,768. Excerpts can omit dependencies and need not compile alone.
+- Up to 64 attached UTF-8 files may occupy 2 MiB combined, including separators. The focused prompt defaults to 6,000 bytes and accepts `maxChars` from 256 through 32,768. Excerpts can omit dependencies and need not compile alone.
 - Compare up to 4,096 calls. Restrict observations to at most 32 named fields if scanning the full arrays would exceed 128 MiB of reads. The comparison uses numeric values, including the sign of zero. It cannot prove equivalence for untested inputs or detect differences in omitted fields.
 - A tool result can contain names, comments or test messages supplied by the program author. Treat those strings as data. A local worker has resource limits but is not an operating-system sandbox.
 
@@ -482,7 +496,7 @@ This prints `1`. The verified source is `check.source`. Neither method writes it
 
 ## Limits
 
-- Up to 64 UTF-8 files with 1 MiB combined, including separators. The editable file comes last. Limit each patch text and test addition to 65,536 UTF-16 code units in the JavaScript adapter.
+- Up to 64 UTF-8 files with 2 MiB combined, including separators. The editable file comes last. Limit each patch text and test addition to 65,536 UTF-16 code units in the JavaScript adapter.
 - The prompt defaults to 6,000 UTF-8 bytes. `--max-chars` accepts 256 to 65,536 and conservatively counts bytes. The MCP request caps this at 32,768.
 - Declared storage defaults to 16 MiB including list capacities. Use `--max-bytes 67108864` for at most 64 MiB if necessary. The compiler and host require additional memory.
 - Each test has a five-million step budget by default. Check for an unintended loop before trying `--budget 10000000`. Every suite accepts up to 512 tests. The Wasm adapter also bounds total test work and memory allocations. The command-line worker times out after ten seconds, the page after eight and MCP after five.
@@ -498,7 +512,7 @@ The release you want to install includes a migration tool. It can check your cod
 Run this in your project directory with Node.js 22.18 or newer. A preview leaves your files untouched.
 
 ```sh
-npx --package=@veyra-lang/veyra@0.2.0 veyra upgrade --to 0.2.0
+npx --package=@veyra-lang/veyra@0.2.1 veyra upgrade --to 0.2.1
 ```
 
 This preview requests public metadata for your direct Veyra dependencies. By default it selects the highest common stable version at or below each package's `latest` tag. The example pins the tool and the requested version. Deprecated releases and unpublished placeholders are excluded. Use `--json` to return the plan to an editor or coding agent.
@@ -541,7 +555,9 @@ On macOS and Linux the installer starts `npm` from the executable search path. O
 
 # Command reference
 
-With a local installation, prefix each command below with `npx` or run it from an npm script. A checkout can substitute `node src/cli.mjs` for `veyra`.
+This reference covers the `@veyra-lang/veyra` developer tools. With a local npm installation, prefix commands with `npx`. In a [Labs checkout](https://github.com/veyra-lang/labs) use `node src/cli.mjs` in place of `veyra`. Project commands such as `new`, `review`, `task` and `upgrade` use these developer tools.
+
+The [standalone compiler](https://github.com/veyra-lang/veyra/releases) also uses the command name `veyra`. It can check, test and build Veyra files without Node.js. Run `veyra --help` to see the commands in your installation.
 
 ## Check your first file
 
@@ -903,7 +919,7 @@ Use `//` or `#` for a line comment. Block comments between `/*` and `*/` can nes
 
 # Storage, records and masks
 
-All storage declarations have a positive capacity known at compile time. Buffers start at zero unless you give initial values. Data survives across function calls on that instance. Indices start at zero.
+Module-level buffers have a positive capacity known at compile time. They start at zero unless you give initial values. Their data survives across function calls on that instance. A local buffer is initialized again on every call. Indices start at zero.
 
 ## Buffers
 
@@ -973,6 +989,110 @@ test "byte writes keep the low eight bits" {
 ```
 
 A constant invalid index is a compile-time error. A dynamic invalid index traps unless the compiler proves the access is within the same allocation. Both negative indices and indices equal to `buffer.len` are outside the buffer. A Wasm bounds check alone would miss a write into the next column, so the language checks the logical allocation too.
+
+## Local arrays and persistent arrays
+
+[Play two rounds and step through the compiled code](https://veyra-lang.github.io/veyra/scratch/).
+
+Use `buffer` for either array. **Where you declare it controls how long its values last.**
+
+- Outside a function, the values belong to the program instance and survive the next call.
+- Inside a function, the array is local. Each call starts from the given values, or from zero if no values were supplied.
+
+Suppose a game gives you one point for each different target you hit in a round. You hit target 2 three times. It earns one point.
+
+```veyra
+// Score each target once.
+buffer shots = [2, 0, 2, 1, 2, 0]
+
+pub fn main() -> int {
+    buffer hit: bool[4]
+    var score = 0
+    for i in 0..shots.len {
+        let target = shots[i]
+        if !hit[target] {
+            hit[target] = true
+            score += 1
+        }
+    }
+    return score
+}
+```
+
+Read `hit[2]` as “Have I already hit target 2 in this round?” A check mark means yes.
+
+| Shot | Target 0 | Target 1 | Target 2 | Target 3 | Score |
+| --- | :---: | :---: | :---: | :---: | ---: |
+| Start | · | · | · | · | 0 |
+| 2 | · | · | ✓ | · | 1 |
+| 0 | ✓ | · | ✓ | · | 2 |
+| 2 again | ✓ | · | ✓ | · | 2 |
+| 1 | ✓ | ✓ | ✓ | · | 3 |
+| 2 again | ✓ | ✓ | ✓ | · | 3 |
+| 0 again | ✓ | ✓ | ✓ | · | 3 |
+
+The function returns **3**. Run it again with the same shots and you get **3** again. Move the line `buffer hit: bool[4]` above `main` and leave the marks in place. The second round now scores **0**.
+
+| What the game needs | What to use |
+| --- | --- |
+| The list of shots, available after the function returns | `buffer shots` |
+| One number that changes as you score | `var score` |
+| A private checklist for just this round | `buffer hit` inside `main` |
+
+Try [the full example](https://veyra-lang.github.io/veyra/examples/targets.vey). Change the last `0` to `3`. All four targets now score. Restore the original list before running the tests.
+
+```sh
+veyra run examples/targets.vey
+veyra test examples/targets.vey
+```
+
+### When does this save memory?
+
+Two functions that run one after the other can share temporary storage. If one calls the other while still using its own array, both arrays need separate space. The compiler calculates the reservation before the program runs. There is no heap allocation on entry. Clearing the elements still takes time. Keep a large map in a regular buffer if you only change a few tiles per frame.
+
+The [larger arena example](https://veyra-lang.github.io/veyra/examples/scratch.vey) has two tasks. First count the occupied cells in a wave. Then count repeated projectile hits. Each task uses 4,096 integers. A third array in the calling function keeps the results.
+
+| Array | Time in use | Bytes for elements |
+| --- | --- | ---: |
+| `heat` | First task only | 16,384 |
+| `hits` | Second task only | 16,384 |
+| `frame` | Across both tasks | 64 |
+
+The first two arrays share a slot. The temporary reservation is **16,384 + 64 = 16,448 bytes**. Giving each array its own permanent space would take 32,832 bytes before any alignment. The four public display counters use another 16 bytes either way.
+
+```sh
+veyra inspect examples/scratch.vey
+veyra run examples/scratch.vey main 17
+veyra test examples/scratch.vey
+```
+
+The run counts 906 occupied cells and 11 repeated hits. It combines the two counts as `906 * 1000 + 11`, returning `906011`. Inspection gives `footprint.payload = 16` bytes and `footprint.scratch = 16448` bytes. The report calls this reusable space `scratch`. It omits the field if a build uses no temporary arrays. Alignment and unused page tails are counted separately.
+
+### Lifetime rules
+
+- Declare local arrays at the start of a function or test, before executable statements. Give each a positive constant length. A call always starts with the declared initial state, even after an earlier call returned early or trapped.
+- A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. You can return one element. You cannot return the buffer or borrow it from another function.
+- `byte`, `int`, `bool`, `real` and `double` are supported. For example, `buffer hit = [false; 4]` works in either position. Lists of literal values, explicit element types and repeated constants follow the same rules in both scopes. Runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
+- The compiler builds a conservative call graph, including helpers and pipelines. A direct or indirect cycle that can re-enter an owner is rejected. Recursion without an owned temporary is permitted. A helper called through that recursion still reserves its own space alongside its active callers.
+- The compiler keeps distinct storage for byte, integer/Boolean, real and double elements. For each family it reserves the longest simultaneously active chain, including the owner’s local buffers. The temporary figure sums these family peaks. It can exceed the largest sum along one mixed-type path. This preserves typed native access without unsafe pointer casts.
+- Each slab begins at a 16-byte boundary. Alignment, permanent storage, scratch and the declared upper bounds of growing data must fit `--max-bytes`. The program performs no heap allocation to enter a scratch scope.
+- With metering enabled, entry still costs one unit. Initializing a temporary costs one extra unit per element. An insufficient budget stops the call before that array is written. Prior user writes elsewhere are not rolled back.
+- Ordinary test builds validate scratch scopes and initialize them per generated sample. Unpublished test bodies add no storage to a release module. Kernel and flow bodies cannot declare local arrays. Give parallel workers disjoint rows of a fixed column.
+- The same compiled Wasm module may be instantiated multiple times. Give each concurrent native caller its own library state. Serialize access to any one instance, including host callbacks. The standalone C module has a single state.
+
+A local name can shadow an ordinary module buffer. The original module value is still visible outside the function. Duplicate declarations in the same scope are rejected. Local slots do not appear in the public buffer list. A host with raw access to Wasm linear memory can still inspect or corrupt the bytes. A local buffer guarantees initialization for language-level use. It does not cryptographically erase memory on exit or provide a security boundary against a hostile host.
+
+### Diagnostics
+
+| Code | What to change |
+| --- | --- |
+| `V2610` | Move the declaration before the function’s first executable statement. |
+| `V2611` | Move the temporary owner outside the recursive cycle. |
+| `V2612` | Use fixed, disjoint rows for a kernel, or own the temporary in an ordinary serial function. |
+| `V2613` | Supply a positive compile-time count that fits the supported address range. |
+| `V2614` | Use a named call whose lifetime the compiler can establish. |
+| `V2616` | Replace the older `scratch` spelling with `buffer` to use an initializer. |
+| `V8013` | Reduce the simultaneous footprint or increase the declared storage budget. |
 
 ## Fields
 
@@ -1333,7 +1453,7 @@ Lists and rings store one scalar type. Index zero is the first live item. A ring
 
 | Operation | Behaviour |
 | --- | --- |
-| `.len`, `.capacity` | Live count and declared maximum |
+| `.len`, `.capacity` | Live items and reserved slots. On a growable list, `.limit` gives the ceiling. |
 | `.empty`, `.full` | Boolean tests |
 | `.push(value)` | Append a value, following the full behaviour above |
 | `.tryPush(value)` | Append only when there is space. Return a boolean. |
@@ -1925,6 +2045,12 @@ The prefix begins with an ASCII letter and has a maximum length of 128 character
 
 Choose a dedicated output pair. The driver stages the header and the archive before replacing either file. If the second replacement fails, it attempts to restore the previous header. A crash or a second filesystem error can interrupt this recovery. The two file names cannot be updated in one atomic operation.
 
+## Link two portable C files
+
+A server that needs separate state or recoverable errors can follow the [Rust example](https://github.com/veyra-lang/veyra/blob/main/examples/host/link/pair.rs). Both Veyra files export `step`. The host calls `gain_call_step` and `spend_call_step` independently through the generated libraries.
+
+When an existing host takes direct C snapshots, each `--module-c` output defines four storage helpers even for a program with no arrays. The [C wrappers](https://github.com/veyra-lang/veyra/tree/main/examples/host/link) rename `vy_column`, `vy_columns`, `vy_global` and `vy_globals` separately in each translation unit. Rename any overlapping `vx_` functions and named buffer accessors as well. Veyra 0.2.1 reserves `--prefix` for `--lib`. Direct modules still share static state within a module and can terminate the process on a trap.
+
 ## Floating-point policy
 
 Native builds use `-O3 -ffp-contract=off -fno-math-errno` by default. With [`--size`](https://veyra-lang.github.io/veyra/guide/cli.html) the toolchain uses `-Os` while keeping the same floating-point flags. The standalone command also has `--balanced` for `-O2` and `--debug` for `-O0 -g`. Integer wrapping uses unsigned operations where necessary. Clang or GCC may vectorise eligible loops. Check numerical tolerances for platform transcendental functions. Identical low bits across every math library are not guaranteed.
@@ -2010,6 +2136,107 @@ Metered modules use the Wasm path. Operations in a GPU dispatch cannot be stoppe
 ## Reproduce the checks
 
 Run `node tools/gpu-check.mjs` with Chromium and a WebGPU adapter. On a WebKit installation without an adapter, use `node tools/gpu-check.mjs --webkit --check-fallback`. The [Chromium result](https://github.com/veyra-lang/labs/blob/main/results/compute-chromium.json) and [WebKit fallback](https://github.com/veyra-lang/labs/blob/main/results/compute-webkit.json) each cover 601,232 output values across seven kernels. A separate two-frame calculation grows a list by reserving space for 100,000 integers. The previously borrowed array detaches. Reusing the prepared runner on the new view produced `[3, 5, 7, 9]` on both paths.
+
+
+# Coordinate a frame
+
+A line of 65,539 lamps moves, then changes brightness. The lamps can move independently. Each lamp must use its updated position when it lights up. This is the difference between distributing rows and ordering passes.
+
+The following [complete file](https://github.com/veyra-lang/labs/blob/main/examples/flow.vey) includes a test of the last lamp. Save it as `flow.vey`.
+
+```veyra
+field lamp[65_539] { position: real, speed: real, brightness: real }
+
+kernel fn slide(dt: real, drag: real = 0.98) {
+    each p in lamp {
+        p.speed *= drag
+        p.position += p.speed * dt
+    }
+}
+
+kernel fn light(gain: real) {
+    each p in lamp {
+        p.brightness = sat(p.position * gain)
+    }
+}
+
+flow frame(dt: real = 16ms, gain: real = 2.0) {
+    slide(dt)
+    light(gain)
+}
+
+pub fn main() -> real {
+    lamp[65_538].speed = 4.0
+    frame()
+    return lamp[65_538].brightness
+}
+
+test "pass two reads the new position of the final lamp" {
+    assert abs(main() - 0.12544) < 0.00001
+    frame(dt: 0.0, gain: 4.0)
+    assert abs(lamp[65_538].brightness - 0.25088) < 0.00001
+}
+```
+
+The declaration stores three columns of 32-bit numbers. The final index is 65,538. A four-wide loop has three lamps left over at the end. Checking one of them catches a missing tail.
+
+## Run on a desktop
+
+```sh
+veyra test flow.vey
+veyra build flow.vey --native --threads 4 -o lamps
+./lamps
+```
+
+Use a native compiler with thread support. The flag selects CPU execution for eligible independent loops. A tiny loop may take longer once launch and synchronisation costs are included. Keep a single-threaded build for comparison.
+
+## Run in a browser worker team
+
+Use the script above as `source` in a project that resolves the Veyra package. Prepare the runner when the scene loads. One dispatch performs both passes.
+
+```js
+import { load, prepareFlow } from '@veyra-lang/veyra'
+
+const vm = load(source)
+vm.arrays['lamp.speed'][65538] = 4
+const frame = await prepareFlow(vm, 'frame', {
+  backend: 'workers',
+  workers: 3,
+})
+try {
+  const report = await frame.run()
+  const last = vm.arrays['lamp.brightness'][65538]
+  if (Math.abs(last - 0.12544) >= 0.00001) throw Error('Wrong final lamp')
+  console.log(report.backend, report.workers, report.passes, last)
+} finally {
+  frame.dispose()
+}
+```
+
+The worker team divides the lamps into disjoint ranges. Each worker has private module memory. The host packs the columns it needs and transfers the slices. The second pass reads the local result of the first pass. The host commits outputs after the workers finish. This mode works without shared browser memory. Copying, waiting and the extra instances all cost time or space.
+
+## Choose a backend
+
+| Option | Execution | Useful check |
+| --- | --- | --- |
+| `wasm` | Current WebAssembly instance | Start here for small updates and as a comparison |
+| `workers` | Persistent workers on equal row ranges | Compare one worker with several and inspect the last row |
+| `webgpu` | Compute passes on an available WebGPU device | Compare output tolerances and include transfers in timing |
+| `auto` | Pick an eligible backend and allow a fallback | Inspect `frame.backend` and `frame.reason` on the target device |
+
+Passing an explicit backend makes setup errors visible. In automatic mode small row updates, tracing and metering favour the local instance. For a large eligible loop, explicitly requesting more than one worker puts the worker team ahead of the GPU. Without that request, the automatic path tries the GPU before local WebAssembly. A failure during an automatic worker or GPU pass can be rerun on the CPU because no partial output has been committed.
+
+## Inspect transfers and memory
+
+Call `await frame.repeat(12)` to run the two stages twelve times with the same arguments before returning the final result. This runs 24 passes. Use it for catch-up work when the host only needs the final state. A simulation that needs new input each tick should supply it before the next dispatch.
+
+The report includes `milliseconds`, `inputBytes`, `outputBytes` and `extraBytes`. The last field accounts for the runner’s tracked storage. It excludes the parent, browser internals and graphics driver overhead. Set `maxWorkerBytes` to a budget when a duplicate instance would be expensive. Await the previous dispatch on the same instance and keep the input columns unchanged until it finishes.
+
+The worker backend needs a compiler manifest, compatible row layouts and the same row count across stages. For a pipeline that changes shape, split it at that boundary. See [WebGPU kernels](https://veyra-lang.github.io/veyra/guide/gpu.html) for GPU eligibility and [the transfer checks](https://github.com/veyra-lang/labs/blob/main/tools/flow-check.mjs) for the browser comparisons.
+
+## Check the result with an agent
+
+> Move the lamps with three workers and again on one CPU. Check all three columns after twelve steps, including the last three rows. Show the selected backend, elapsed time, memory and bytes transferred. Run WebGPU separately when available.
 
 
 # Voxel worlds
@@ -2383,6 +2610,10 @@ test "on the way back" {
 
 A key records a time and a value. The word after the value describes how to reach that key from the previous one. Omit it for constant speed. The first key has no incoming segment.
 
+## Animate a lift with an agent
+
+> Move the platform up two metres in half a second, hold it for half a second and reverse the path. Check that the heights agree at 0.25 and 1.75 seconds, with opposite velocities. Keep the player attached while standing on it.
+
 ## Pick a clock
 
 | Mode | Before zero | After the last key |
@@ -2444,18 +2675,20 @@ The compiler emits one function for the value and one for the velocity. A balanc
 
 The first time must be zero. Supply 2 to 256 keys per curve and up to 4,096 per module. Key times and values must be finite constants representable as `real`. Times must still increase after conversion to that type. Excessive slopes are rejected. For long-running simulations, keep the time argument close to the active cycle. A 32-bit floating-point clock loses fine timing as its value grows.
 
-Use the full `veyra` command for this language feature. The [standalone compiler](https://veyra-lang.github.io/veyra/guide/compilation.html) covers a subset of the language.
+The same Veyra source can drive both a native executable and a WebAssembly host.
 
 
 # Build a game in Studio
 
-On macOS you can also [build Studio as an application](https://veyra-lang.github.io/veyra/guide/studio-app.html) and use Command-B to make a local game.
-
-The [project chooser](https://veyra-lang.github.io/veyra/studio/start.html) has six recordings you can control. **Take control** keeps every input up to the point where you join. Use **Inspect my run** to open that exact attempt in the editor. Choose **Open in editor** for the initial project. An ordinary link to a template does not carry your recording.
+The [project chooser](https://veyra-lang.github.io/engine/studio/start.html) has six recordings you can control. **Take control** keeps every input up to the point where you join. Use **Inspect my run** to open that exact attempt in the editor. Choose **Open in editor** for the initial project. An ordinary link to a template does not carry your recording.
 
 This chapter covers the stage editor. Use [the 2D game editor](https://veyra-lang.github.io/veyra/guide/game-editor.html) for a board game, an arcade game or another Veyra program with its own controls and graphics. The [runtime API](https://veyra-lang.github.io/veyra/guide/game-runtime.html) also works without the editor.
 
-Open [Orchard run](https://veyra-lang.github.io/veyra/studio/#orchard/en). Choose **Show a run** below the scene. The robot collects three lights and reaches the gate in 366 simulation ticks. The score is 500. You can take control at any point by moving.
+Open [Orchard run](https://veyra-lang.github.io/engine/studio/index.html#orchard). Choose **Show a run** below the scene. The robot collects three lights and reaches the gate in 366 simulation ticks. The score is 500. You can take control at any point by moving.
+
+## Give the first light a bonus with an agent
+
+> In Orchard run, give only OBJ_first a 37-point bonus. Keep the three original pickups and the respawn penalty. Replay the original inputs and verify a score of 137 at tick 45 and 537 at the gate. Save the edited scene and its regression test.
 
 ## Change the first jump
 
@@ -2469,7 +2702,7 @@ The recorded solution still works after a lighting, background or camera change.
 
 ## Draw a route without writing code
 
-Choose **Draw a level** in the project menu to [paint a voxel map](https://veyra-lang.github.io/veyra/guide/tiles.html). The editor can test a route using the same movement and jump inputs as the player. Save the map before changing individual platforms in 3D. A test recording also works in the [timing study](https://veyra-lang.github.io/veyra/guide/playtesting.html).
+Choose **Draw a level** in the project menu to paint a voxel map. The editor can test a route using the same movement and jump inputs as the player. Save the map before changing individual platforms in 3D. A test recording also works in the [timing study](https://veyra-lang.github.io/veyra/guide/playtesting.html).
 
 ## Start a level
 
@@ -2583,7 +2816,7 @@ fn onEvent(event: int, object: int) {
 }
 ```
 
-Choose **Run main()** here to see the score over the first 45 ticks. The download includes the complete stage and a short function that holds Right. In Studio you only need the event handler.
+In **Code**, keep `onStart` and `onStep`. Replace just `onEvent`. **Test edit** checks the rule before you apply it.
 
 Apply the rule and move right. The first light grants 137 points. Stop, remove the decorative Apricot tree and try again. The bonus still works. The engine resolves the light by its saved ID each time it generates `level.vey`. Its current row can change when a parent moves in the tree. Renaming the visible label preserves the ID. A duplicate receives a new one.
 
@@ -2621,7 +2854,7 @@ These are axis-aligned collision shapes. A rotated prop still needs a suitable w
 
 ## Take a test home
 
-Complete Orchard run. Use **Export** and choose **Make a regression test**. The file contains the controller, object placement, the exact rule functions, the compact sequence of inputs and assertions. You can reproduce the run without Three.js or a browser.
+Complete Orchard run. Use **Export** and choose **Make a regression test**. The file contains the controller, object placement, the exact rule functions, the compact sequence of inputs and assertions. You can reproduce the run in a terminal.
 
 ```sh
 npx veyra test playthrough.vey --both
@@ -2660,18 +2893,36 @@ Edit `rules.vey` or `scene.json` in the project folder. Add a Veyra test in `rul
 
 Run `npm run preview` to produce `dist/index.html` with the original player and your new game. Open `dist/stage.json` in Studio to continue from the merged scene, artwork and rules. Use `npm run build:desktop` to update the C11 game and Metal geometry. These commands use the bundled compiler and work offline with Node.js 22.18 or newer.
 
-For changes to the player code, run `npm install --ignore-scripts` followed by `npm run build`. The project resolves Veyra from `file:vendor/veyra`. The full web build needs Three.js, fflate and esbuild from npm or a populated cache.
+For changes to the player code, run `npm install --ignore-scripts` followed by `npm run build`. The project resolves Veyra from `file:vendor/veyra`. The project includes Veyra and its rendering modules. A full web rebuild needs esbuild and compression helpers. The preview and simulation checks use the bundled files.
 
 ## Run Studio locally
 
-Install [the matching packages](https://veyra-lang.github.io/veyra/install/#studio) and open the loopback address printed by the command.
+In an engine checkout with Node.js 22.18 or newer, run the following commands. Open the local address printed by the last command.
+
+```sh
+npm ci
+node web/studio/build.mjs
+node --import ./tools/lib/studio-source.mjs packages/studio/cli.mjs --port 0
+```
+
+If the matching Studio, Veyra and engine packages are installed in your project, stop the server with Ctrl-C before building a saved scene.
 
 ```sh
 npx veyra-studio
 npx veyra-studio build scene.json -o game.html
 ```
 
-The server serves the editor at the root and accepts no uploads. The build command writes a new file. Pick a different name if that output already exists.
+The local server opens the project chooser and accepts no uploads. The build command writes a new file. Pick a different name if that output already exists.
+
+On macOS, build a local application from the same checkout with `node --import ./tools/lib/studio-source.mjs packages/studio/cli.mjs app -o "Veyra Studio.app"`. Open it in Finder. Command-O opens a project, Command-S saves a copy and Command-B builds the active game. Use a new destination name.
+
+## Try a network game
+
+Choose **Network game** from the project chooser. In Lantern Circuit, use Space to switch rings and Shift to dash. **See a late move** compares a prediction with the state after a delayed input arrives. Try the counter-dash, then save the short recording. You can practise against the computer without a network.
+
+## Export for another device
+
+Open **Export → Choose platforms**. Select Web and your desktop target. Download the project, unzip it and run `npm run build:ports` followed by `npm run check:ports`. The [platform guide](https://veyra-lang.github.io/veyra/guide/ports.html) covers desktop tools, mobile projects, Steam staging and Unreal integration. Build outputs use the editable rules in the archive.
 
 ## Use the runtime alone
 
@@ -2710,6 +2961,8 @@ test "three pickups" {
 }
 ```
 
+In the following host code, `source` is the Veyra text above.
+
 ```js
 import { TickLoop } from '@veyra-lang/engine/runtime'
 
@@ -2723,14 +2976,18 @@ loop.dispose()
 
 ## Choosing a tool
 
-The shortest path here is from a recorded input to a source-level test. A single simulation drives the preview, exported game and headless test. The browser draws through Canvas 2D or Three.js and WebGL 2. A software view covers a missing WebGL context. It has simpler lighting and no free orbit.
+The shortest path here is from a recorded input to a source-level test. A single simulation drives the preview, exported game and headless test. In the browser, Veyra draws boards with Canvas 2D and stages through its WebGL 2 renderer. A software view covers a missing WebGL context. It has simpler lighting and no free orbit.
 
-The editor focuses on small scenes, a kinematic character and axis-aligned contacts. Use the [terrain adapter](https://veyra-lang.github.io/veyra/guide/volume.html) for a sculpted landscape and the engine's particle solver for deformable 2D structures. Studio's paths animate object positions. For a Mac with Metal, use [native stage export](https://veyra-lang.github.io/veyra/guide/desktop.html). The 3D editor does not yet support skeletal rigs.
+The editor focuses on small scenes, a kinematic character and axis-aligned contacts. Use the terrain adapter for a sculpted landscape and the engine's particle solver for deformable 2D structures. Studio's paths animate object positions. For a Mac with Metal, use [native stage export](https://veyra-lang.github.io/veyra/guide/desktop.html). The browser supports imported skeletal clips. Choose a [held pose](https://veyra-lang.github.io/veyra/guide/assets.html#choose-a-model-animation) before baking fixed native geometry.
 
 
 # Make a 2D game in Studio
 
-Open [Studio](https://veyra-lang.github.io/veyra/studio/start.html#sparks/en). Pick **Five sparks**. The preview plays a recorded solution. Pause, drag the timeline to the left and choose **Take control**. Light two studs. Choose **Inspect my run**. Studio opens a copy of the game at the tick you selected, with your input history intact. Choose **Stop and edit** to start changing the board.
+Open [Studio](https://veyra-lang.github.io/engine/studio/start.html#sparks). Pick **Five sparks**. The preview plays a recorded solution. Pause, drag the timeline to the left and choose **Take control**. Light two studs. Choose **Inspect my run**. Studio opens a copy of the game at the tick you selected, with your input history intact. Choose **Stop and edit** to start changing the board.
+
+## Add a sixth light with an agent
+
+> In Five sparks, add one stud at X 235, Y 305. Keep the original five studs and the existing hit radius. Record a win with six separate presses. Return the editable board and a test that replays those inputs.
 
 ## Place a sixth light
 
@@ -2755,7 +3012,7 @@ Use **Game** to edit the parameters, world dimensions, colour and tick rate. Par
 
 ## Compare two voyages
 
-1. Open [Tidepost](https://veyra-lang.github.io/veyra/studio/play.html#tidepost/en). Choose **Show a run**. The boat follows an existing input sequence. You can take over with the arrow keys, WASD, a held pointer or the on-screen controls.
+1. Open [Tidepost](https://veyra-lang.github.io/engine/studio/play.html#tidepost). Choose **Show a run**. The boat follows an existing input sequence. You can take over with the arrow keys, WASD, a held pointer or the on-screen controls.
 2. After the boat rounds the first reef, pause. Choose **Pin run**. Stop the game and change **Cruise speed** under **Game**.
 3. Choose **Compare**. On a phone, open **Code** and choose **Compare runs**. Pick the boat route in the field menu. Move the slider to compare the two boat positions at the same tick.
 4. Select **Hull** or **Mail** in the list of observations. If the trajectories differ but these values still match, try a longer recording or move a reef into the original path.
@@ -2764,7 +3021,7 @@ A comparison input is independent of the display resolution. **Tall screens** ca
 
 ## Design a light puzzle
 
-Open [Prism Foundry](https://veyra-lang.github.io/veyra/studio/play.html#prism/en). Rooms 1 through 9 are available under the project name. Move one mirror on the grid, then try the earlier inputs. Play the edited board yourself if the recording misses a receiver. The editor cannot guarantee that your new layout has a solution.
+Open [Prism Foundry](https://veyra-lang.github.io/engine/studio/play.html#prism). Rooms 1 through 9 are available under the project name. Move one mirror on the grid, then try the earlier inputs. Play the edited board yourself if the recording misses a receiver. The editor cannot guarantee that your new layout has a solution.
 
 The project includes three source files. `glass.vey` computes paths and colour matches. `optics.vey` translates board positions into drawing data. `rules.vey` handles the controls and score. Rooms 8 and 9 add timed impulses. Change one delay at a time and send a pulse to see when it arrives.
 
@@ -2802,7 +3059,11 @@ Paste the result in `rules.vey`. **Test edit** assembles the current bindings an
 
 **Apply** accepts an edit while paused when the storage layouts are compatible. The new rules start a timeline at the current tick. Restart to record a complete replay with the updated script. If the browser can save local data it also remembers unapplied code, separately from the active game. Use **Discard changes** to remove a draft. If you have unfinished code, the download button offers **Working copy with draft**. Open the saved file on another device to recover the active project and the uncompiled text separately.
 
-## Publish a copy
+## Prepare a copy for another device
+
+Choose **Export → Choose platforms**. Select Web or a desktop target. The downloaded project includes a compiler, the current game files and a build command. Follow [the export guide](https://veyra-lang.github.io/veyra/guide/ports.html) for Android, iOS, Steam staging or Unreal.
+
+## Save a copy
 
 | Choose | Result |
 | --- | --- |
@@ -2895,6 +3156,10 @@ A component saves an object, all its children and their event rules. You can pla
 
 Components are available in the **2D and 3D scene editor**. Stop play, open **Scene** and choose **Components** below the object list. On a keyboard, press **G** outside a text field. A green stripe in the list marks a linked branch. The thicker stripe marks its root, the object that moves the whole copy.
 
+## Update a row of linked hills with an agent
+
+> Turn Beacon hill into a linked component and place three copies to its right. Make the second maple 5.4 metres tall. Share the third maple’s teal colour across all copies and confirm the taller tree keeps its height.
+
 ## Extend Orchard run
 
 1. Open **Orchard run** in the scene editor. In **Scene**, select **Beacon hill**. On a phone the inspector opens when you select an object. Switch back to **Scene** for the **Components** button.
@@ -2986,7 +3251,7 @@ One placement can add up to 64 copies. The scene still allows 512 objects in tot
 
 ## Verify the workflow
 
-Run the engine tests from the repository root. Serve the built Studio locally on port 42173 for the browser checks. Each browser writes images, the project and the replay under `.tmp/studio-prefabs/`. Run the Chromium check first so the WebKit check can import the files it downloaded.
+Run the engine tests from the repository root. Build Studio with `node web/studio/build.mjs`. In a separate terminal run `node tools/serve.mjs 42173` for the browser checks. Each browser writes images, the project and the replay under `.tmp/studio-prefabs/`. Run the Chromium check first so the WebKit check can import the files it downloaded.
 
 ```sh
 node --test tests/prefabs*.test.mjs
@@ -3134,7 +3399,7 @@ The repository tests exercise two to four players, reordered packets, prolonged 
 
 # Use Studio offline
 
-Before a trip, save the [project chooser](https://veyra-lang.github.io/veyra/studio/start.html) and both editors in the browser you plan to use. You can edit, play and export projects there without a connection.
+Before a trip, save the [project chooser](https://veyra-lang.github.io/engine/studio/start.html) and both editors in the browser you plan to use. You can edit, play and export projects there without a connection.
 
 1. Open **Offline** while online. The panel shows how much space the files need. Choose **Save offline** and wait for **Ready offline**.
 2. Bookmark the project chooser, or add an app icon using the steps below.
@@ -3142,6 +3407,10 @@ Before a trip, save the [project chooser](https://veyra-lang.github.io/veyra/stu
 4. Choose **My projects** to resume a saved game or an unfinished script.
 
 The download contains the chooser, the [2D editor](https://veyra-lang.github.io/veyra/guide/game-editor.html), the [stage editor](https://veyra-lang.github.io/veyra/guide/studio.html), six examples, Lantern Circuit, the app manifest and icons. Open **Network game** to race against the computer offline or play across tabs on one device. For a live WebRTC race with another device you need a working network. Links to the guide and the rest of the website still need a connection.
+
+## Rehearse a trip without a connection with an agent
+
+> In a disposable browser profile, save Studio for offline use, disconnect, open both editors and export a game. Restart the browser and verify the draft still opens. Confirm that removing the offline files leaves the project intact.
 
 ## Add an icon
 
@@ -3168,13 +3437,15 @@ Saving requires a secure connection or a local development address. Studio regis
 
 The web build records each file's size and SHA-256 digest in `offline-files.json`. Studio checks all nine downloads before replacing the previous version in one IndexedDB transaction. This detects partial deployments and damaged transfers. Trust in the published file list still comes from the website's HTTPS connection. Browsers can check the worker script for updates separately.
 
-Studio uses a separate database for the editor files. Saving or checking for updates sends no game, script or draft data. This web feature leaves the [macOS application](https://veyra-lang.github.io/veyra/guide/studio-app.html) and npm's bundled editors unchanged.
+Studio uses a separate database for the editor files. Saving or checking for updates sends no game, script or draft data. This web feature leaves the [macOS application](https://veyra-lang.github.io/veyra/guide/studio.html#run-studio-locally) and npm's bundled editors unchanged.
 
 ## Check a local build
 
 From a repository checkout with dependencies installed, build the website. Run the tests after `docs/studio/` contains the four pages and `offline-files.json`.
 
 ```sh
+node web/studio/build.mjs
+node web/studio/offline/build.mjs
 node --test tests/studio-offline.test.mjs
 node tools/studio-offline-test.mjs
 ```
@@ -3237,7 +3508,7 @@ For a browser build choose **Export**, then **Play offline**. For a renderer of 
 
 ## Reproduce the editor check
 
-In a checkout with the development dependencies installed, run `npm run test:studio-app` on macOS 14 or later. This check creates a separate bundle and a private WebKit data store. It saves a scene and a board, leaves a code edit unapplied, quits and reopens the editor, then retrieves the draft and reimports both files. It builds two games, checks that a second build at either path is rejected, verifies each local signature and replays one recorded tick. The test substitutes temporary destinations for the save panels. It also opens a race from the Russian chooser and checks two outcomes of a late interception. The test window is hidden, so it replays commands through the step controls. Browser tests exercise the real-time clock.
+In a checkout with the development dependencies installed, run `npm run test:studio-app` on macOS 14 or later. This check creates a separate bundle and a private WebKit data store. It saves a scene and a board, leaves a code edit unapplied, quits and reopens the editor, then retrieves the draft and reimports both files. It builds two games, checks that a second build at either path is rejected, verifies each local signature and replays one recorded tick. The test substitutes temporary destinations for the save panels. It also opens a race from the project chooser and checks two outcomes of a late interception. The test window is hidden, so it replays commands through the step controls. Browser tests exercise the real-time clock.
 
 
 # Studio and Godot 4.8
@@ -3259,7 +3530,7 @@ The coverage below follows the main areas of the Godot 4.8 feature list. The mid
 
 | Area | What you can do with Veyra | When to use another tool |
 | --- | --- | --- |
-| Platforms | Ship a self-contained HTML game, compile a C11 simulation or [build a Mac application](https://veyra-lang.github.io/veyra/guide/desktop.html). | A Linux or Windows simulation test covers no window, storefront, mobile packaging or console certification. See Godot console support before promising a port. |
+| Platforms | [Export a game](https://veyra-lang.github.io/veyra/guide/ports.html) to standalone HTML, C11 source or macOS, Linux and Windows players. Prepare a Steam depot. | Verify the actual GPU and input devices on each OS. Store submission, signing and console certification remain separate. |
 | Editor | Start in a [browser](https://veyra-lang.github.io/veyra/guide/studio.html), keep an [offline copy](https://veyra-lang.github.io/veyra/guide/studio-offline.html) or use the [Mac editor](https://veyra-lang.github.io/veyra/guide/studio-app.html). Undo edits and inspect a saved run. | Godot has a broader editor plugin model and asset pipeline. |
 | Scenes | Group objects and reuse [linked components](https://veyra-lang.github.io/veyra/guide/prefabs.html). Keep a local edit when the shared component changes. | Stage parent transforms use translation. Use a full scene graph for arbitrary inherited transforms and custom node types. |
 | Rendering | Choose a 2D board, WebGL view, software fallback or Metal stage. [Capture frame timings](https://veyra-lang.github.io/veyra/guide/desktop.html#profile-a-recorded-game). | Choose the final renderer before judging shadows, antialiasing and colour. Pixel identity is not promised across these paths. |
@@ -3273,12 +3544,12 @@ The coverage below follows the main areas of the Godot 4.8 feature list. The mid
 | Scripting | Compile the same logic to [WebAssembly](https://veyra-lang.github.io/veyra/guide/wasm.html) or [native code](https://veyra-lang.github.io/veyra/guide/native.html). Pass a recording to an automated test. | Use a host for files, system APIs, resource lifetimes and general application orchestration. |
 | Audio | A host can map a simulation event to a sound supplied by the developer. | Studio has no multibus mixer, spatial audio editor or music sequencer. The example games are silent. |
 | Import | Bring in supported PNG, GLB and self-contained glTF assets. [Review the limits](https://veyra-lang.github.io/veyra/guide/assets.html) before choosing a model. | External image references and full interoperability with DCC applications require a separate pipeline. |
-| Input | Record actions, pointer coordinates and touch controls. Replay the same values later. | Add a platform adapter for device-specific controllers, sensors, hot-plugging or remapping. |
+| Input | Record actions, pointer coordinates and touch controls. [Standard browser gamepads](https://veyra-lang.github.io/engine/guide/gamepad.html) can control the rider or courier, with dead zones and pause on disconnect. | Test physical controllers on each browser. Unusual mappings, sensors and haptics need their own adapter. |
 | Navigation | The [level pilot](https://veyra-lang.github.io/veyra/guide/tiles.html) searches for a route and plays it with ordinary movement controls. | Use dedicated navigation and avoidance tools for arbitrary surfaces and moving crowds. |
 | Networking | Use [rollback and input prediction](https://veyra-lang.github.io/veyra/guide/rollback.html), [packet declarations](https://veyra-lang.github.io/veyra/guide/network.html), a browser host, peer channels or [RPC](https://veyra-lang.github.io/veyra/guide/relay.html). | The transport alone cannot provide matchmaking, a trusted authority, congestion control for a specific game or worldwide relays. |
 | Localisation | Project labels are editable and support Unicode. | Translation catalogues, plural rules, bidirectional text and accessibility checks remain product responsibilities. |
 | Windows and OS services | The Mac editor has native file panels, menus and a game builder. Browser projects use web APIs. | A general desktop window manager and platform services are outside the simulation runtime. |
-| Mobile | Test responsive browser games with real game controls and a local recording. | Desktop browser emulation gives no evidence about thermal load or input latency on a physical phone. Native mobile exports need another host. |
+| Mobile | Build [Android and iOS projects](https://veyra-lang.github.io/veyra/guide/ports.html) with a native C11 player or an offline web view. The Studio fixtures run in the iOS Simulator and an Android framework test. | Check thermal load, input latency, signing and store submission on the target hardware. |
 | XR | A host can supply coordinates as input. | Studio has no built-in headset tracking, hand interaction or headset deployment workflow. |
 | Interfaces | Keep menus in semantic HTML or [React](https://veyra-lang.github.io/veyra/guide/react.html) beside the canvas. | The engine has no general in-game widget designer. Provide focus order, accessible names and nonvisual information in the host. |
 | Animation | Use [motion curves](https://veyra-lang.github.io/veyra/guide/motion.html) and supported skeletal clips. A replay can seek directly to a pose. | The native stage uses a fixed pose for an imported clip. Advanced animation trees, inverse kinematics and retargeting need a host. |
@@ -3433,19 +3704,270 @@ New projects contain a small `.godot/extension_list.cfg` so the editor can see t
 Read [the native interface implementation](https://github.com/veyra-lang/labs/tree/main/packages/studio/godot).
 
 
+# Build one Studio game for multiple platforms
+
+Play a saved game, edit its Veyra rules, then build the same simulation for other devices. The game logic stays in the Veyra project. Each target supplies a different display, input and packaging host.
+
+## First game in five minutes
+
+From a clean Engine checkout, install the pinned dependencies and build the local player templates. Use a new directory for each export. This example creates six editable recordings, then builds Five Sparks for a browser and as a native simulation.
+
+```sh
+npm ci
+npm run build:studio
+node tools/ports-fixtures.mjs my-games
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs build my-games/sparks.json --target web,source --out my-first-game
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs check my-first-game
+```
+
+Open `my-first-game/web/index.html`, press **Play** and tap the five brass studs. Turn your phone sideways for larger targets. To verify the saved winning inputs on Linux or macOS with Make and a C11 compiler, run the following.
+
+```sh
+make -C my-first-game/source
+./my-first-game/source/replay
+```
+
+The test ends at tick 145. A result of 1 means the player won. The two observed values are 5 lights and a goal of 5. The same fixture command produces Orchard, Midnight, Crossing, Tidepost and Prism. The [native export report](https://veyra-lang.github.io/veyra/guide/verified-native-ports.json) lists the frame, memory budget and platform checks for every game. The [earlier WebView report](https://veyra-lang.github.io/veyra/guide/verified-ports.json) covers the original player.
+
+## Start in Studio
+
+1. Open a game and choose **Export → Choose platforms**. Select the devices you need. The Steam option becomes available after you select at least one desktop build.
+2. To embed the game in C or C++, select **Game ABI**. For Android or iOS, leave the default offline player selected if your project needs live animation from an imported model. Select **Native mobile player** to run the portable C renderer on the phone.
+3. Download the project ZIP and unpack it. The original `index.html` is ready to play. The compiler and export command are included.
+4. In the unpacked folder run the following with Node.js 22.18 or newer.
+
+```sh
+npm test
+npm run ports:doctor
+npm run build:ports
+npm run check:ports
+```
+
+The downloaded ZIP does not require npm install for these steps. Compiling a desktop application still requires the appropriate system toolchain. The build writes to a new `release` folder. Choose a new destination for each subsequent build.
+
+```sh
+node ports/cli.mjs build . -t web,win32-x64,linux-x64 -o second-build --zig /path/to/zig
+node ports/cli.mjs check second-build
+```
+
+The folder reader uses the current editable files. For a stage it loads `scene.json`, `rules.vey` and the referenced files under `assets`. For a board it loads `game.json`, `rules.vey`, its declared `modules` and sprites. It never uses an old HTML page, compiled Wasm or generated C as the source for a new build. If a compact `recording.json` exists, the builder applies its commands to the edited game and checks the final state. A mismatch stops the export before it publishes a new folder. Hand the full ZIP to an agent, including any regression recording.
+
+## Start from a checkout
+
+Run from the root of the Engine checkout. Run `npm ci` once and `npm run build:studio` before exporting a web player or mobile web view. Rebuild the templates after changing the player. Either supply a Studio JSON file or point the command at an unpacked Studio source folder.
+
+```sh
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs doctor --json
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs plan game.json -t web,desktop --json
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs build game.json -t web,desktop -o build-01
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs check build-01 --json
+```
+
+The `desktop` shorthand targets this computer. `all` includes the Mac app and expects macOS, Apple development tools and Zig. Steam is included only with a depot configuration. Use `--recording take.json` for a separate take, `--size` to favour smaller native binaries and `--app-id com.example.mygame` for a stable mobile identity. Without an explicit identifier, the default is derived from the project title. Rename a project with an explicit identifier if you want to keep its identity.
+
+The `plan` command validates input and recordings before any build. The `doctor` command lists detected tools and output types. Neither command installs dependencies or contacts a store. `check` compares the finished file tree with its manifest, including sizes and SHA-256 digests, and reruns the Steam inventory check when present. Run it before opening generated projects in IDEs or creating additional files under the release folder. Keep the initial manifest separately for an independent comparison. A checksum inventory is not a publisher signature.
+
+## Choose a target
+
+| Target | Result | Additional tools and runtime |
+| --- | --- | --- |
+| `web` | `web/index.html`, icons, manifest and offline service worker | Open the file directly for local play. Serve the whole directory over HTTPS for installation and offline reopening. |
+| `macos` | `macos/Game.app` for the build Mac’s architecture | Apple developer tools. AppKit draws boards and Metal draws stages. Ad hoc signing is for local use. |
+| `win32-x64`, `win32-arm64` | A Windows `Game.exe` for each selected CPU | Zig for cross-builds, or a GNU-compatible C compiler on the matching host. Uses Windows windowing and GDI. |
+| `linux-x64`, `linux-arm64` | A Linux `Game` executable for each selected CPU | Zig for cross-builds, or cc locally. The interactive window loads the SDL2 runtime. Headless checks do not need SDL2. |
+| `source` | `game.c`, `board.c`, public headers, portable player, artwork and Makefile | C11, system math library and an assembler supporting `.incbin` for the window or capture target. |
+| `abi` | C11 game library, header, local art, host sample, tests and input map | Use a C11 compiler with Make, or CMake 3.20+ to build a shared or static library. |
+| `android` | Android Studio project. Choose an offline WebView or C11 with JNI. | Android SDK 36, Build Tools 36.0.0, Android Gradle plugin 9.2.1, Gradle 9.4.1 and JDK 17. Minimum Android 8. The native project pins NDK 28.2.13676358 and CMake 3.22.1. |
+| `ios` | Xcode project with an offline WebKit player or a UIKit host for C11, plus a separate simulator build script | Xcode and an installed simulator runtime. Deployment target iOS 15. Use an Apple development team for device distribution. |
+| `unreal` | A plugin with an Actor Component, on-demand texture, Blueprint accessors, ID map and C++ host test | Unreal Engine 5.4+ and the project’s C++ toolchain to build the plugin. The independent host test only needs C and C++. |
+| `steam` | Per-platform depots, preview script, upload template and local integrity manifest | Supply your own numeric app and depot IDs. SteamCMD, Steamworks access and branch configuration are separate. |
+
+The browser and default mobile players run the same embedded WebAssembly. Native mobile hosts load a C11 game and its local artwork. The Studio build tools use Node to package artifacts. Finished Windows, Linux and Mac games execute Veyra-generated C11 code and do not load a JavaScript engine. The Windows and Linux players use a portable software renderer with articulated 3D meshes, a depth buffer, directional shadows, sprites, 2D effects and an ASCII status display. Pixel colours, type and shading vary between display backends. Compare simulation observations to test gameplay. Native and Unreal exports require fixed storage and held poses for imported GLB animation. The web target and both WebView hosts retain live animation support.
+
+### Play and verify a recording
+
+Use the project’s controls. The portable desktop player accepts mouse clicks, project action keys, Escape to pause and R to restart unless the game binds that key. The generated player maps pointer coordinates through the fitted board rectangle. `--verify` requires a recording and compares its full recorded observations. `--frame` renders to a new PNG. None of the following commands needs a display server.
+
+On Linux x64, verify the recording and save a frame.
+
+```sh
+./build-01/linux-x64/Game --verify
+./build-01/linux-x64/Game --frame 30 shot.png
+```
+
+On macOS, check the player inside the application bundle.
+
+```sh
+./build-01/macos/Game.app/Contents/MacOS/Game --verify
+```
+
+For C sources, run `make` and then `./replay`. Run `make portable` followed by `./portable --smoke` for the first frame. Use `make linux` or `make windows` on a matching host. The generated `board.h` defines the frame, action encoding, replay and lifecycle contracts.
+
+The Windows host presents a top-down pixel buffer with [StretchDIBits](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-stretchdibits). Linux uses the [SDL2 event queue](https://wiki.libsdl.org/SDL2/SDL_PollEvent) and [texture upload](https://wiki.libsdl.org/SDL2/SDL_UpdateTexture). The local HTML page can run from disk. For an installed site, [service workers require a secure context](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/register). The worker scopes its cache to this game’s directory, so updating one game leaves other games intact.
+
+### Embed a game without a browser
+
+From the engine checkout, create the six recordings in the first example. Then build one recording for a native host and both phones.
+
+```sh
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs build my-games/sparks.json --target abi,ios,android,unreal --mobile-runtime native --app-id game.example.fivesparks --out native-demo
+node --import ./tools/ports-source.mjs packages/studio/ports/cli.mjs check native-demo
+make -C native-demo/abi test
+sh native-demo/unreal/Tests/run.sh
+```
+
+The two tests must agree on tick 145 and the final frame. The first builds a C game and verifies memory limits and independent instances. The second runs the C++ host used by the Unreal component and checks its blue-green-red-alpha texture bytes. To choose another game, replace `sparks.json` with `orchard.json` and use a new output directory.
+
+The Game ABI is the interface between the game and your host. Start with `abi/demo.c`, `abi/veyra_port.h`, `abi/profile.json` and `abi/README.md`. The library exposes the following lifecycle.
+
+1. Call `vgp_defaults`, set a maximum resolution, history length and memory limit, then call `vgp_measure`. The defaults fit a 960 × 640 box, 36,000 input ticks and 64 MiB per game. The budget includes the simulation, art, command log, frame and renderer buffers. Restore needs one extra temporary simulation. Host image copies, allocator overhead, the stack and device surfaces are separate.
+2. Open a handle with `vgp_open` and `art.bin`. Give each world its own handle. Separate handles may run concurrently. Serialize calls using the same handle.
+3. Pass action bits with `vgp_buttons` and touch events with `vgp_contact`. Use stable IDs. One pointer can act on the game surface alongside multiple held controls. A short tap survives until the next simulation tick. Pass elapsed nanoseconds to `vgp_advance`. A single call consumes at most 100 milliseconds of elapsed time.
+4. Read the observations, world nodes, events and shapes from `vgp_read`. Use `vgp_pixels` to borrow a frame or `vgp_copy` for a checked RGBA or BGRA copy. Borrowed pointers expire on the next change to the handle.
+5. Call `vgp_pause` when play is interrupted. `vgp_save` records a bounded command stream. For a 120 Hz game, 36,000 ticks cover five minutes. Once the history fills, play continues and saving reports a capacity error. A damaged, incompatible or over-budget checkpoint leaves the current session unchanged. A successful `vgp_load` restores the game paused.
+6. Close the handle with `vgp_close`. Use another handle for a replay preview if the player needs to return to a live session.
+
+### Phone controls and builds
+
+A stage combines independent touches for walking and jumping. A side view omits forward and back controls. Boards expose only the actions marked for touch in Studio, preserve quick taps until the next tick and transform portrait directions back to world coordinates. Direct taps work even on boards with no buttons. Losing focus clears held controls. Visibility changes suspend simulation. For the WebView, see the root `input.json`. The native hosts use `profile.json` alongside `art.bin`, including when the same build also contains a web target.
+
+For Android, open the generated project or run `gradle :app:assembleDebug` inside it. In the default build the Activity loads a single local document using [loadDataWithBaseURL](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content#loaddatawithbaseurl) with no Internet permission and no native JavaScript bridge. See [build commands](https://developer.android.com/build/building-cmdline), [toolchain compatibility](https://developer.android.com/build/releases/agp-9-2-0-release-notes) and [signature verification](https://developer.android.com/tools/apksigner).
+
+For iOS, open `Game.xcodeproj` and select the Game target, or run `sh simulator.sh` in a fresh copy. In the default build the app grants [WebKit file access](https://developer.apple.com/documentation/webkit/wkwebview/loadfileurl(_:allowingreadaccessto:)) only to its bundled HTML. A [simulator or device](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices) is needed for a launch test. The simulator build is not an App Store signature or a device archive.
+
+For a native Android build, use Android Studio’s [CMake integration](https://developer.android.com/studio/projects/gradle-external-native-builds). The APK contains arm64-v8a and x86_64 libraries. The [JNI bridge](https://developer.android.com/ndk/guides/jni-tips) copies the frame into a reusable bitmap. The linker requests [16 KiB page alignment](https://developer.android.com/guide/practices/page-sizes). On iOS, UIKit receives [multiple touches](https://developer.apple.com/documentation/uikit/uiview/ismultipletouchenabled) and [CADisplayLink](https://developer.apple.com/documentation/quartzcore/cadisplaylink) schedules the same fixed-step game.
+
+Both native players use a separate game for **Replay**. **Back** returns to the saved run. Moving to the background pauses and attempts to save a local checkpoint within the history limit. **Reset** starts over. A new project fingerprint invalidates earlier saves. Use a distinct application ID for each game that players should be able to install side by side.
+
+### Android Studio and navigation checks
+
+For a device build, use the official Android SDK. The developer tools used to compile a local proof and the supported public build path are described separately here.
+
+1. Open the exported `android` directory in Android Studio and wait for project sync. Use SDK Manager to confirm that the Android 16 platform (API 36), Build Tools 36.0.0 and Platform Tools are installed. This project uses Gradle 9.4.1 and JDK 17. It does not ship a Gradle wrapper.
+2. Select the app configuration, then select your own test device or an [Android Virtual Device](https://developer.android.com/studio/run/managing-avds) with a compatible system image. Use **Run** and wait for the game title and playfield. See [running an emulator](https://developer.android.com/studio/run/emulator).
+3. Test in portrait and landscape with both three-button navigation and gesture navigation. Rotate while holding an action, return from the background and confirm that no movement remains latched. Try two simultaneous touches in Orchard, then a short tap in Five Sparks.
+4. The Android host reserves space around the WebView for the status bar, navigation bar, display cutout and gesture edges. This protects controls placed near the bottom corners. The game has no external navigation history. In WebView mode, Android Back leaves the Activity. In native mode it first closes a replay or pauses a running game. Press it again while paused to exit. See [window insets and system gestures](https://developer.android.com/develop/ui/views/layout/edge-to-edge) and [touch target guidance](https://support.google.com/accessibility/android/answer/7101858?hl=en).
+
+Once the Gradle dependencies are cached, the following optional test uses only an already running, dedicated emulator. Replace the sample serial with the one from `adb devices`. It refuses physical devices and existing installs with the same app ID. It installs each debug build, checks a private WebView startup report, saves a screenshot and removes the app it just installed. Omit the emulator argument for a build-only check.
+
+```sh
+node tools/ports-android-test.mjs --root .tmp/full --out .tmp/android-device --emulator emulator-5554
+```
+
+**What was checked locally.** Android Studio’s complete SDK platform and emulator image were unavailable on the test Mac. A separate local build compiled Java against Android 16 framework classes from Robolectric, converted the classes with D8 and packed resources with Google AAPT2. The six APKs passed v2 and v3 signature verification using an ephemeral test key. The embedded HTML and WebAssembly matched the corresponding browser and iOS builds. Chromium and WebKit tested the controls, including narrow and landscape layouts. These results do not confirm a Gradle build, device startup, Android system gesture handling or store acceptance. Production signing needs the publisher’s own key.
+
+The native check also built six debug APKs with Eclipse Compiler for Java, D8, AAPT2, Clang and LLD. It used the public [Android Open Source Project headers and platform stubs](https://android.googlesource.com/toolchain/prebuilts/ndk/r17/+/refs/heads/main/) for API 26. All twelve native libraries passed architecture and 16 KiB load alignment checks. Both signature schemes verified. The same JNI methods reproduced the reference frames on a desktop Java virtual machine.
+
+A separate [Robolectric](https://robolectric.org/getting-started/) 4.18 test ran the generated Activity on an Android 15 (API 35) framework inside a desktop JVM. It loaded each debug APK’s manifest and artwork, used the Java classes from before D8 conversion and linked the same C sources for the host CPU. It checked the game surface, quick taps, simultaneous controls, keyboard input, simulated insets, orientation changes, pause, recreation, checkpoint recovery and rejection of a damaged save. Every replay reached the expected tick and frame. The portrait layout now fits Tidepost’s full objective on the tested 392 dp screen.
+
+This framework check does not execute the APK’s DEX or Android native libraries. Verify Gradle output, installation, startup, real system gestures and performance on a device or SDK emulator before distribution.
+
+### Stage a Steam build
+
+The following example IDs are test data. Replace them with IDs assigned to your game by Steamworks. Give each desktop target its own depot. Confirm the operating systems and architectures you intend to distribute with Valve.
+
+```json
+{
+  "appId": 1000,
+  "description": "Internal playtest",
+  "depots": { "win32-x64": 1001, "linux-x64": 1002 }
+}
+```
+
+```sh
+node ports/cli.mjs build . -t steam --steam steam.json -o playtest
+node ports/cli.mjs steam-check playtest/steam --json
+```
+
+The local dry run validates launch paths, executable formats, file inventories, SHA-256 values and generated VDF scripts. Open `launch-options.json` for the install-relative paths to enter in Steamworks. The file also names each local binary to test. Each depot installs under its own target directory so two CPU builds cannot overwrite each other. On macOS choose the app bundle. The [Steam depot architecture setting](https://partner.steamgames.com/doc/store/application/depots) distinguishes 32 and 64 bits. Verify which installations can receive each CPU version before assigning ARM64 and x86-64 packages. It does not contact Steam. After reviewing the output, an authorized partner can run the preview script in SteamCMD to have Valve’s own tools check the mappings. **Stop at preview for a build request.** Only a separate, explicit release instruction authorizes uploading. Keep the `upload_APPID.vdf.example` template out of automated runs. Its name avoids standard `*.vdf` selection, but passing its contents directly to SteamCMD can upload data. For an authorized upload, copy the complete verified Steam folder and rename the template to `upload_APPID.vdf` inside the copy. Review the app and depot IDs again before using that script. It stages a build without selecting a live branch. Never put credentials in the project or VDF files. Confirm packages, depot assignment, launch options and installation on a private branch before manually selecting a public build. See [Valve’s SteamPipe guide](https://partner.steamgames.com/doc/sdk/uploading).
+
+### Use the simulation in Unreal
+
+Copy the generated `Plugins/VeyraGame` folder to a C++ Unreal project, enable the plugin and rebuild the Editor target. Add the component to an Actor. Its fixed clock advances the generated C simulation, and Blueprint calls supply inputs and read node positions, shapes and observations. The `Bindings.json` file maps project names to indices. The generated README contains a concrete C++ example. Use your own Unreal actors for presentation or put the exported game on a surface.
+
+For a playable panel, add an Image inside a Scale Box in a Widget Blueprint. On Event Tick call **Update Game Texture** on the component. Bind a returned texture to the Image with **Set Brush From Texture** when it first becomes available. The component refreshes the same texture and permits two in-flight transfers. While both buffers are busy, it skips the visual update and keeps the simulation running. Convert the pointer to the visible image’s normalized coordinates, ignoring letterbox margins. Use **Read Event** for effects and sounds. Use **Save Checkpoint**, **Start Replay** and **Is Replay Match** for playback, then **Load Checkpoint** and resume.
+
+Keep the generated Content files next to the plugin so [UnrealBuildTool stages them](https://dev.epicgames.com/documentation/en-us/unreal-engine/integrating-third-party-libraries-into-unreal-engine). The [texture update API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UTexture2D) supplies pixels on demand. The application still owns its levels, audio, input and platform packaging.
+
+Run `sh Tests/run.sh` inside the Unreal export to check two independent game instances, recorded state and reset through a C++ consumer. That check does not exercise UnrealHeaderTool or the Editor. See [plugin layout](https://dev.epicgames.com/documentation/en-us/unreal-engine/plugins-in-unreal-engine) and [module rules](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-modules).
+
+## Agent interface
+
+The source module exposes the same checks as the command line.
+
+```js
+import {
+  readProject,
+  plan,
+  exportGame,
+  checkExport,
+} from './packages/studio/ports/index.mjs'
+
+const { project, recording } = readProject('my-game')
+const options = {
+  recording,
+  target: ['web', 'android', 'ios'],
+  out: 'release-03',
+}
+console.log(plan(project, options))
+const built = exportGame(project, options)
+console.log(checkExport(options.out), built.artifacts)
+```
+
+An example request for a coding agent follows.
+
+> Open this Studio project. Run its existing tests, check the last recording against the editable rules, and build web, Linux x64 and Android into a new directory. Report the first changed observation if replay fails. Verify the file inventory, render tick 30 and list what ran on each platform. Leave deployment and signing credentials untouched.
+
+## Release checks
+
+The fixtures cover Orchard, Midnight, Crossing, Tidepost, Prism and Sparks. The core suite exercises recorded and unrecorded projects, rejection of stale expectations, native frame captures, C++ interoperability and failed-output cleanup. Running the full suite on a Mac with Zig and Xcode also produces Windows, Linux and Mac applications, mobile projects, local Steam fixtures and six simulator bundles.
+
+```sh
+node tools/ports-test.mjs --out .tmp/portable
+node tools/ports-test.mjs --out .tmp/full --zig /path/to/zig --macos --simulator --sanitizer
+node tools/ports-cross-test.mjs --root .tmp/full --out .tmp/host-report
+node tools/ports-browser.mjs .tmp/full
+node tools/ports-browser.mjs .tmp/full --webkit
+node tools/ports-ios-test.mjs --root .tmp/full --out .tmp/ios-report
+node tools/ports-archive-test.mjs --out .tmp/studio-exports --all --screens
+node tools/ports-archive-test.mjs --out .tmp/studio-native --all --native
+node tools/ports-archive-test.mjs --out .tmp/studio-steam --all --native --steam
+node tools/ports-cross-test.mjs --root .tmp/full --out .tmp/depot-report --steam
+node tools/ports-abi-test.mjs --out .tmp/abi --simulator
+node tools/ports-ios-test.mjs --root .tmp/abi --out .tmp/native-ios
+node tools/ports-android-test.mjs --root .tmp/abi --out .tmp/native-android
+```
+
+For a portable C and C++ check, omit `--simulator` from the ABI test. Add `--jdk /path/to/jdk` to check the native bridge on a desktop JVM. Run the ABI test again with `--sanitizer` in a fresh directory, without the JVM. The Android test requires an installed SDK and cached Gradle toolchain. Supply `--packages DIRECTORY` to verify existing trusted debug builds named `DIRECTORY/PROJECT/debug.apk` instead. A separately named, dedicated emulator is required for `--emulator`.
+
+To test a foreign executable, copy the cross-test script, evidence.json and the six corresponding target directories to a compatible machine. Run the cross-test command there. With an emulator, supply explicit arguments such as `--target win32-x64 --runner wine`. The test matches executable checksums before it runs a recording and renders frame 30.
+
+The archive test uses freshly built Studio pages. It downloads the project from both editors, executes the packed command offline, changes only `rules.vey`, calls a new visible function in the resulting WebAssembly and checks that old generated files are unchanged. Its Sparks case changes a game rule and requires the old replay to fail. The optional `--steam` check builds the current desktop target. It uses test IDs and checks that only the preview is an app-build VDF. It never launches SteamCMD. The browser test requests a fresh URL after the server starts refusing all game files and checks portrait and landscape controls.
+
+On a machine with a configured Android SDK and populated Gradle cache, run `node tools/ports-android-test.mjs --root .tmp/full --out .tmp/android-report`. This intentionally uses offline Gradle and checks debug signatures and embedded content. It does not install an application on a connected device.
+
+The `--sanitizer` option checks undefined behaviour, bounds and float-to-integer conversions in the portable player. Use `--asan` to add AddressSanitizer on a supported host. Neither option instruments Apple’s graphics frameworks or the cross-built release binaries. Test foreign executables with their own operating system or compatibility environment before distributing them.
+
+
 # Ship a desktop game
 
 A Studio project contains its rules, controls, artwork and level data. Keep that file. You can build a browser page, a macOS application and a portable C11 simulation from it. The macOS application draws 2D boards with Quartz and stages with Metal. It runs offline without Node.js, a web view or a WebAssembly runtime.
 
-In the [Mac editor](https://veyra-lang.github.io/veyra/guide/studio-app.html), press Command-B to build the open game without a terminal. The commands below also work with projects saved from the browser.
+In the [Mac editor](https://veyra-lang.github.io/veyra/guide/studio.html#run-studio-locally), press Command-B to build the open game without a terminal. The commands below also work with projects saved from the browser.
+
+For Windows or Linux, select **Export → Choose platforms** in Studio. Pick the operating system and CPU, then **Download project**. Unzip it and run `npm run ports:doctor`, `npm run build:ports` and `npm run check:ports`. See the [platform guide](https://veyra-lang.github.io/veyra/guide/ports.html) for cross-compilation, mobile builds and Steam preparation.
+
+## Build a playable desktop copy with an agent
+
+> From the supplied Studio export, build a new Mac app and a portable C11 project. Reproduce the recording, compare its tick and final observations, and save a PNG from the jump. Keep the original project unchanged.
 
 ## Get a board and a recording
 
-1. Open [Five sparks](https://veyra-lang.github.io/veyra/studio/play.html#sparks/en). Use **Play**, light the five studs and open **Export**.
+1. Open [Five sparks](https://veyra-lang.github.io/engine/studio/play.html#sparks). Use **Play**, light the five studs and open **Export**.
 2. Choose **Editable project**. This saves `game.json`. A saved project always starts from its initial state.
 3. Choose **Recording**. This saves `play.json`, which contains the same game, your inputs and the final values. If the option is missing, start a new run and play at least one tick. Editing a script during a run can break its recording history.
 
-Work from the directory containing the files. Install [Studio](https://veyra-lang.github.io/veyra/install/) and make sure you have Node.js 22.18 or newer. The Mac build uses Apple's command line developer tools. Check that `cc --version` works before you start.
+Work from the directory containing the files. Install the [Studio command](https://veyra-lang.github.io/veyra/guide/studio.html#run-studio-locally) and make sure you have Node.js 22.18 or newer. The Mac build uses Apple's command line developer tools. Check that `cc --version` works before you start.
 
 ## Build straight from the browser
 
@@ -3463,7 +3985,7 @@ The build plays your recorded inputs and prints the final values. On macOS, use 
 | --- | --- | --- |
 | Browser | `npx veyra-studio build game.json -o sparks.html` | A current browser |
 | Mac application | `npx veyra-studio build game.json --native -o Sparks.app` | macOS on the architecture you built for |
-| [Godot 4.8 project](https://veyra-lang.github.io/veyra/guide/godot.html) | `npx veyra-studio build play.json --godot godot -o game` | A matching editor and C compiler for the build |
+| Godot 4.8 project | `npx veyra-studio build play.json --godot godot -o game` | A matching editor and C compiler for the build |
 | C11 project | `npx veyra-studio build play.json --source -o sources` | A C11 compiler to build the included command-line player |
 
 Use a new name for each build. Studio refuses to overwrite an existing output. Add `--size` to either desktop command to favour smaller code. This switch does not rescale the artwork.
@@ -3472,7 +3994,7 @@ Open `Sparks.app` from Finder. The keys come from the game's input map. In Five 
 
 ## Build a 3D level
 
-Open [Orchard run](https://veyra-lang.github.io/veyra/studio/#orchard/en), choose **Show a run** and wait for the character to reach the gate. Save the editable scene and a replay. The project archive uses `scene.json` and `replay.json`.
+Open [Orchard run](https://veyra-lang.github.io/engine/studio/index.html#orchard), choose **Show a run** and wait for the character to reach the gate. Save the editable scene and a replay. The project archive uses `scene.json` and `replay.json`.
 
 ```sh
 npx veyra-studio build scene.json --native -o Orchard.app
@@ -3595,7 +4117,11 @@ To embed the game, create one `vg_game` with `vg_create`. Read its initial frame
 
 # Build a game from a Veyra program
 
-The `Game` runtime runs a Veyra program one recorded input at a time. The program can describe a boat, a board, a machine or any other fixed-size simulation. A project describes its controls, score readouts, objects, drawing layers and effects. The renderer gets a frame of numbers and shapes. It needs no knowledge of the rules.
+The `Game` runtime advances a Veyra program one recorded input at a time. The program can describe a boat, a board, a machine or any other fixed-size simulation. A project describes its controls, score readouts, objects, drawing layers and effects. The renderer gets a frame of numbers and shapes. It needs no knowledge of the rules.
+
+## Replay a course without a browser with an agent
+
+> Run Tidepost with its built-in inputs. Save the replay and its Veyra test. Move reef1 to (280, 90), replay the same commands and report the first tick where position, hull or mail changes. Keep both versions.
 
 ## Try a complete game
 
@@ -3732,13 +4258,13 @@ fn driveMachine(command: int) {
 }
 ```
 
-Without `entry`, use `fn start()` and `fn advance(command: int)`. The engine generates `bindings.vey`, then includes the modules and `rules.vey`. The two entries can call any kernel function in those files. The engine reserves the names `bindings.vey`, `rules.vey` and `recording.vey` for generated or editable content. The [Glass puzzle](https://veyra-lang.github.io/veyra/d/glass/) is an example of a board whose ray simulation can be reused through an adapter.
+Without `entry`, use `fn start()` and `fn advance(command: int)`. The engine generates `bindings.vey`, then includes the modules and `rules.vey`. The two entries can call any kernel function in those files. The engine reserves the names `bindings.vey`, `rules.vey` and `recording.vey` for generated or editable content. The [Glass puzzle](https://veyra-lang.github.io/engine/studio/play.html#prism) is an example of a board whose ray simulation can be reused through an adapter.
 
 ## Choose the data
 
 | Project property | Meaning |
 | --- | --- |
-| `name`, `goal`, `instructions` | Plain labels. Use an English label, a vertical bar and a Russian label for bilingual text. |
+| `name`, `goal`, `instructions` | Plain labels. Use a single caption for each field. Existing saved labels retain their stored data. |
 | `width`, `height`, `hz` | World dimensions and simulation steps per second. The upper left is (0, 0). X increases to the right and Y downwards. |
 | `parameters` | Each `id` becomes a Veyra constant. Supply `type` as `int` or `real`, `min`, `max`, `value` and an optional `step`. Restart after a parameter edit. |
 | `objects` | Placements with an ID, X and Y. Each generates one row of `playObject`. Use a numeric tag to give objects a role in your program. |
@@ -3791,7 +4317,7 @@ For an offline host, compile `gameSources(project)` with metadata, a 1 MiB memor
 ## Rewind, replace and verify
 
 - `game.seek(tick)` moves inside the range from `game.loop.earliest` to `game.loop.latest`. Seeking preserves later input. The first new step after a seek discards that future and starts a branch.
-- `game.replace(source)` changes the editable rules and keeps compatible state. This begins a new history at the current tick. `game.undoScript()` switches back to the preceding version if it remains available. A failed call restores the last valid tick if the state still fits the old layout. After an existing buffer grows, undo or a failed step returns the entire game to the tick where the edit was applied. `game.loop.undoInfo` describes this in advance. `game.loop.lastRollback` records what happened. Check `game.tick` before drawing the next frame. The Studio editors keep the failing text in Code as an editable draft. Use `game.reset()` to make a recording that starts with the new rules. See [live changes](https://veyra-lang.github.io/veyra/guide/games.html) for a runnable example.
+- `game.replace(source)` changes the editable rules and keeps compatible state. This begins a new history at the current tick. `game.undoScript()` switches back to the preceding version if it remains available. A failed call restores the last valid tick if the state still fits the old layout. After an existing buffer grows, undo or a failed step returns the entire game to the tick where the edit was applied. `game.loop.undoInfo` describes this in advance. `game.loop.lastRollback` records what happened. Check `game.tick` before drawing the next frame. The Studio editors keep the failing text in Code as an editable draft. Use `game.reset()` to make a recording that starts with the new rules. See [live changes](https://veyra-lang.github.io/veyra/guide/studio.html#change-a-running-script) for a runnable example.
 - `game.replay()` includes the project, compressed inputs and final observed state. `Game.fromReplay(record)` checks the result on a fresh instance. `expandCommands(record.commands)` returns a new signed integer array. `gameTestSource(project, inputs, state)` generates a standalone test against your saved expectations.
 - `game.project`, `game.state` and `game.frame()` return copies for editing, comparison and rendering. Treat `game.vm` and `game.loop` as live internals. External writes can invalidate a recording.
 
@@ -3817,9 +4343,13 @@ A recording that has overwritten its first input cannot be recovered by seeking 
 
 A project contains the rules, artwork and control mapping. Veyra advances it by a fixed time step. A frame describes what is visible at one step. The painter converts that frame to a regular HTML canvas. It never advances the game or listens for input. This separation lets the player, editor, replay viewer and PNG exporter all use the same picture.
 
+## Build a one-turn puzzle with an agent
+
+> Use the Prism Foundry board and place a red source at (92, 92), a mirror at (284, 92) and a red receiver at (284, 284). Verify that one turn wins with 95 points. Export the final frame and a playable HTML file.
+
 ## Try a complete game
 
-Open [the game editor](https://veyra-lang.github.io/veyra/studio/play.html#prism/en) and choose **Prism Foundry**. Tap the mirrors to route the red, green and blue beams. A triangular prism lets a beam continue straight and sends a second beam around the corner. The dots under the rim tell you which colours a receiver requires. The central lens shows what it has. A check appears on an exact match.
+Open [the game editor](https://veyra-lang.github.io/engine/studio/play.html#prism) and choose **Prism Foundry**. Tap the mirrors to route the red, green and blue beams. A triangular prism lets a beam continue straight and sends a second beam around the corner. The dots under the rim tell you which colours a receiver requires. The central lens shows what it has. A check appears on an exact match.
 
 Arrow keys select a piece, Space turns it, Z undoes one change and H highlights a move. One press makes one change even if the key stays down. A turn costs five points and a successful hint costs twenty. By default each lit receiver earns one hundred. The seventh chamber needs six turns for three receivers. To try the solution by hand, count rows and columns from one at the top left.
 
@@ -3834,7 +4364,7 @@ Arrow keys select a piece, Space turns it, Z undoes one change and H highlights 
 
 In chambers eight and nine, matching the light unlocks a timing puzzle. Tap each source to cycle its delay from zero through five beats. Light needs one beat per cell and an extra beat for each reflection. Press Enter or **Send**. If the pulses arrive apart, the top line reports the gap in beats. Try delaying the shorter route and send again.
 
-The project includes the full [Glass solver](https://github.com/veyra-lang/labs/blob/main/gallery/glass/sim.vey), a [board adapter](https://github.com/veyra-lang/labs/blob/main/packages/engine/paint/optics.vey) and [editable rules](https://github.com/veyra-lang/labs/blob/main/packages/engine/paint/rules.vey). The supplied recordings contain ordinary presses and releases. Replaying a recording still runs the solver on every step.
+The project includes the full [Glass solver](https://github.com/veyra-lang/engine/blob/main/gallery/glass/sim.vey), a [board adapter](https://github.com/veyra-lang/engine/blob/main/packages/engine/paint/optics.vey) and [editable rules](https://github.com/veyra-lang/engine/blob/main/packages/engine/paint/rules.vey). The supplied recordings contain ordinary presses and releases. Replaying a recording still runs the solver on every step.
 
 ## Reproduce the result from a checkout
 
@@ -3868,7 +4398,7 @@ JS
 
 ## Put the game on a page
 
-Use the matching 0.2.0 packages of `@veyra-lang/engine` and `@veyra-lang/veyra` in a browser project with a JavaScript bundler. Give the canvas its own size through CSS. A border or padding belongs on its wrapper so pointer coordinates correspond to the drawing area.
+Use the matching 0.2.1 packages of `@veyra-lang/engine` and `@veyra-lang/veyra` in a browser project with a JavaScript bundler. Give the canvas its own size through CSS. A border or padding belongs on its wrapper so pointer coordinates correspond to the drawing area.
 
 ```html
 <canvas id="board" aria-label="Prism Foundry. Rotate mirrors to light every receiver."></canvas>
@@ -3890,7 +4420,6 @@ const game = new Game(project)
 const canvas = document.querySelector('#board')
 const score = document.querySelector('#score')
 const painter = createPainter(canvas, project, {
-  language: 'en',
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
 })
 const queue = []
@@ -4019,7 +4548,7 @@ Every numeric binding accepts a literal, a state or parameter name, a field lane
 ```js
 custom.graphics.push({
   id: 'targetGuide',
-  label: 'Goal marker|Метка цели',
+  label: 'Goal marker',
   kind: 'ring',
   field: 'playObject',
   when: { read: 'playObject.tag', equals: 4 },
@@ -4042,7 +4571,7 @@ All positions are in world units. The origin is at the top left. Positive X poin
 | `path` | A closed silhouette of 3 to 64 pairs in `points: [x0, y0, x1, y1, ...]`. Each coordinate runs from −1 to 1 relative to half the width or height. Filling and picking use the even–odd rule. |
 | `line` | From `x, y` to `x2, y2` with round caps. `width` gives thickness. |
 | `sprite` | Embedded PNG asset id in `asset`. Picking samples source alpha before display filtering. |
-| `text` | Height is the font size and width limits the text. Picking uses the box. Write `Score {value}|Очки {value}` for bilingual labels. |
+| `text` | Height is the font size and width limits the text. Picking uses the box. Write `Score {value}` to insert the current score. |
 
 Choose a project `surface` of `plain`, `paper`, `slate` or `water`. The latter three build a seeded texture over the background colour. Filled shapes support `flat`, `enamel`, `metal`, `glass`, `stone` and `glow` finishes. A stone on water has foam along its rim. The numeric `glow` binding controls the halo. `shadow` offsets a solid shape or adds a shadow to text and sprites. A reflected beam uses two end points, so rotate that line by computing its ends in Veyra.
 
@@ -4059,7 +4588,7 @@ custom.events.push({
 })
 ```
 
-The following small game uses the same event on a 568 by 568 board. It emits one spark burst at the centre on the first tick. The game runtime supplies `playReset`, `playStep`, `playEmit` and the event constants. The downloadable source includes those definitions.
+The following small game uses the same event on a 568 by 568 board. It emits one spark burst at the centre on the first tick. The game runtime supplies `playReset`, `playStep`, `playEmit` and the event constants. Create a board with a `collect` event before running these rules.
 
 ```veyra game=spark
 fn start() {}
@@ -4116,7 +4645,6 @@ Apply your edited project with a fresh `Game` and `painter.setProject(game.proje
 - `view.camera` has optional centre coordinates `x`, `y` and a `zoom` between 0.05 and 64. One fits the entire project.
 - `view.grid: true` follows the project grid, falling back to 32-unit intervals. A positive number gives an interval starting at the world origin. Very small intervals are doubled until the visible lines are far enough apart.
 - `view.selected` accepts a layer id, a scene object id or a specific `{ id, index }` from a frame. A selected multi-part object gets one enclosing box.
-- `view.language` overrides the option set when creating the painter. The default is English. Languages beginning with `ru` select the second half of a bilingual label.
 - `painter.box` gives the world rectangle in CSS pixels relative to the canvas, its scale, pixel ratio and rotation flag. A zoomed view can extend past the edges.
 - `screen(x, y)` maps world coordinates to the same viewport coordinates used by `PointerEvent.clientX` and `clientY`. `point(clientX, clientY)` maps back, returning world `x, y` and normalised `u, v`. It returns `null` outside the project. During an active drag, pass a third argument of `true` to clamp and inspect `inside`.
 - `pick(clientX, clientY)` returns the topmost visible shape under a point. Use `{ objectsOnly: true }` as a third argument to pick through labels or rays belonging to separate graphics. Effects, shadows and halos do not intercept a click.
@@ -4156,7 +4684,7 @@ The browser suite uses mouse and touch events on isolated synthetic scenes. It s
 
 # Use your own artwork
 
-Start with a PNG of a character on a transparent background. Pick a small one with the feet close to its bottom edge. Open [Orchard run](https://veyra-lang.github.io/veyra/studio/#orchard/en) and stop play.
+Start with a PNG of a character on a transparent background. Pick a small one with the feet close to its bottom edge. Open [Orchard run](https://veyra-lang.github.io/engine/studio/index.html#orchard) and stop play.
 
 1. Select **Pip** in the scene tree. On a phone, open **Scene** first.
 2. In **Inspect** choose **Use PNG, GLB or glTF**, then choose the file button with the same label. Pick a local PNG. Pip keeps the same controls, jump height and collision box.
@@ -4164,9 +4692,13 @@ Start with a PNG of a character on a transparent background. Pick a small one wi
 4. Choose **Export** and **Snapshot** for a PNG of this view, or **Play offline** for the game. Open the saved HTML file with the network disconnected. The character travels with the level.
 5. Choose **Editable scene** to keep building. **Restore original** in the inspector returns just the selected object to its built-in appearance.
 
+## Replace the player artwork with an agent
+
+> Give Pip the supplied PNG in Orchard run. Keep the collision box, controls and jump height. Replay all 366 ticks and verify three lights and 500 points. Save a frame of the jump and the editable scene.
+
 ## Try an animated hero
 
-Open [Orchard run](https://veyra-lang.github.io/veyra/studio/#orchard/en) in the scene editor. You can try the built-in character without preparing any art.
+Open [Orchard run](https://veyra-lang.github.io/engine/studio/index.html#orchard) in the scene editor. You can try the built-in character without preparing any art.
 
 1. Select **Pip** and choose **Use PNG, GLB or glTF**, then **Try an animated hero**. A harbour tern appears with a canvas satchel, scarf and four movements.
 2. Select **Idle**, **Run** and **Air** in the preview. Use **Play** to start a paused preview. Drag the time slider to inspect a pose. **Turn** changes only the preview angle.
@@ -4337,6 +4869,10 @@ Try **Timing** in the Studio scene editor or game editor. The first example need
 
 Orchard runs at 120 steps per second. A shift of 15 steps is one eighth of a second. Choose a cell that moves both ends of the jump 45 steps earlier. The character falls. Moving the same jump 30 steps earlier still reaches the gate. Use the first difference button and advance the two previews together to see the landing change.
 
+## Measure jump timing with an agent
+
+> Replay Orchard run, shift the first jump and release 30 ticks earlier, then 45 ticks earlier. Compare each attempt with the original. Report the first changed observation and save one failing jump as a regression case.
+
 ## Test your own run
 
 1. Play from the start. Pause at the end of the sequence you want to test, or finish the level.
@@ -4374,6 +4910,15 @@ A goal test that fails can serve as the starting point for changing a jump, coll
 
 ```js
 import { Playtest } from '@veyra-lang/engine/playtest'
+import { sampleScene } from '@veyra-lang/engine/templates'
+import { expandInputs } from '@veyra-lang/engine/scene'
+
+const project = sampleScene('orchard')
+const commands = expandInputs([
+  [2, 89],
+  [18, 100],
+  [2, 177],
+])
 
 const study = new Playtest(project, commands)
 try {
@@ -4414,9 +4959,13 @@ This is sampled evidence for one recording. It cannot prove that every possible 
 
 If a playtester scores 500 points on Monday and 950 on Tuesday, it is tempting to blame the final bonus. In this example the gate pays exactly the same amount in both versions. The first difference happens in less than half a second.
 
+## Locate a score change with an agent
+
+> In a copy of Orchard run, change each pickup reward from 100 to 250. Compare both games on the same inputs. Prove the first score difference occurs at tick 45 and the final scores are 500 and 950.
+
 ## Try it in Studio
 
-1. Open a fresh [Orchard run](https://veyra-lang.github.io/veyra/studio/#orchard/en) and select **Code**.
+1. Open a fresh [Orchard run](https://veyra-lang.github.io/engine/studio/index.html#orchard) and select **Code**.
 2. Choose **Try 250 points**. Studio runs the same 366 input ticks with two rewards per light, 100 and 250. Your open script stays intact.
 3. At tick 45 the first light pays out. Choose **Previous tick**. Both scores read 0. Choose **First change** to return to the pickup.
 4. Move the slider to the end. Three pickups add an extra 450 points to the second run. Switch the selected field to **Height**. Both curves still match.
@@ -4440,7 +4989,7 @@ The pinned input stays in this tab. The comparison runs in a disposable worker, 
 
 ## Use the same operation in a test
 
-Install [Veyra Engine](https://veyra-lang.github.io/veyra/install/#engine) and save this example as `check.mjs`.
+In a checkout with the workspace packages installed, save this example as `check.mjs`. Run `node check.mjs` from the same directory.
 
 ```js
 import { compareRuns, comparisonState } from '@veyra-lang/engine/compare'
@@ -4821,6 +5370,8 @@ The [program](https://github.com/veyra-lang/labs/blob/main/examples/pilot.vey) m
 
 Choose **How it learns**. Set the learning rate to zero and repeat the same test. The weights now stay at their initial values. Try the original rate and **Race the pilot** to compete in the same wind. Race input never enters the training set.
 
+**Copy flight link** gives you a link to this flight in the Playground. The link carries the wind, settings and button sequence. Anyone who receives it can replay those inputs.
+
 **Edit code** opens the program with your flight encoded as numeric arguments. **Trace** opens the same run in the debugger. You can also reproduce the demonstration with the installed command.
 
 ```sh
@@ -4830,6 +5381,14 @@ npx veyra run examples/pilot.vey main 1 2 35 0
 ```
 
 The arguments select the course, test wind, learning rate in thousandths and number of personal recordings. With zero recordings this example uses the sample flight. The gate counts for these calls are 6, 0 and 5.
+
+## Change the pilot with an agent
+
+Use [the complete flight program](https://github.com/veyra-lang/labs/blob/main/examples/pilot.vey) and the numbers after `#pilot/` in a copied flight link.
+
+> Let the pilot look one gate ahead using the speed it learned. Replay my flight, then compare both pilots on winds 1 through 8. Keep the controls and the existing tests.
+
+Count missed gates in each wind. One extra gate on a single course can hide a regression on another.
 
 ## Inspect one weight
 
@@ -4953,6 +5512,57 @@ node tools/interop.mjs
 The final command also needs Python, NumPy and the Python `safetensors` package. It crosses the language boundary using real weight files. For an interactive task with corrections, open [Shape School](https://veyra-lang.github.io/veyra/d/draw/).
 
 
+# Ask a question about orders
+
+Open [Ledger](https://veyra-lang.github.io/veyra/ledger/). It starts with 384 sample orders. Type **How many paid orders in Bristol?** and choose **Ask**. Check the three choices that matter. The measure should be Order count, City should be Bristol and Status should be paid.
+
+Change City to Kyoto. The count updates without running the model again. Change Group by to Channel to see the breakdown. Choose **Restore model** to get back to the interpretation of the original question.
+
+## See where a number comes from
+
+The model reads the words you enter. It selects a calculation, a grouping, three optional filters and a sort order. A separate [Veyra program](https://github.com/veyra-lang/labs/blob/main/examples/ledger/query.vey) reads the matching rows and calculates the answer. The model never reads the table. The calculation cannot execute model-generated code.
+
+Try editing an amount under **Orders** with Total revenue selected. Increasing one included order by 10 raises its city's total by 10. Filter that order out and the same edit has no effect on the answer. Choose **Save answer** to export the current result. **Save CSV** keeps all the rows in the source table, including the ones filtered out.
+
+## Bring a table
+
+Use **CSV format** to download a sample. Save a UTF-8 table with one order per line. The header names must appear exactly once, in any order. The three numbers are non-negative whole numbers up to 100,000,000. The file may contain up to 65,536 orders and 4 MiB.
+
+```csv
+city,channel,status,amount,minutes,items
+Kyoto,app,paid,125,18,3
+Porto,web,refunded,61,24,1
+Kyoto,store,paid,90,35,2
+```
+
+| Field | Accepted values |
+| --- | --- |
+| City | Austin, Bristol, Kyoto, Porto |
+| Channel | web, app, store |
+| Status | paid, cancelled, refunded |
+| Amount | Whole credits |
+| Minutes | Delivery time in whole minutes |
+| Items | Number of items |
+
+The three rows above give **215 credits** in Kyoto, **61** in Porto and **276** overall. The default total includes cancelled and refunded orders. Choose paid for settled orders. An empty selection has a count of zero. Other measures have no value until a row matches. Equal scores are ordered alphabetically.
+
+## See what the model can miss
+
+Ask for the top customer last month. This table has neither customer names nor dates. A good answer declines that request. The model can also misunderstand a word or silently select the wrong calculation. Check the interpretation before using an answer. One request can select a single measure and at most one grouping. Split a request for both revenue and average delivery time into two questions.
+
+**Inside the transformer** shows the final token's hidden-state magnitude across layers and the model's original scores for the six menus. High scores are possible even when a selection is wrong. The bars measure activity. They do not identify a cause for a decision.
+
+## Choose a model
+
+Ledger includes a ten-layer transformer with 7,225,216 parameters. Its 7.3 MB checkpoint runs locally in WebAssembly. A worker handles inference while the table stays responsive. Closing the page discards table edits. Save a CSV if you want to keep them.
+
+For the larger model, [download the local edition](https://github.com/veyra-lang/labs/releases/download/v0.2.1/veyra-ledger-local-0.2.1.zip) and extract it, or use the [adapter instructions](https://github.com/veyra-lang/labs/tree/main/bench/ledger) to build the 442.7 MB checkpoint. Open the model menu and select its `ledger.bin`. The 28-layer decoder uses weights adapted from Qwen3-0.6B, a reduced vocabulary and a specialised readout. It has 441,147,392 parameters. The two versions share [one Veyra decoder](https://github.com/veyra-lang/labs/blob/main/examples/ledger/transformer.vey). The training and packing tools use Python and MLX.
+
+## Verify the answers
+
+The [second evaluation](https://github.com/veyra-lang/labs/tree/main/bench/ledger/evaluation-2) contains 144 new questions. The included model was correct on 108, including 18 correct abstentions. The larger one was correct on 116, including 25 correct abstentions. Each had to recognise 32 unsupported requests. You can also inspect the [first edition](https://github.com/veyra-lang/labs/tree/main/bench/ledger/evaluation) and its separate 120 questions. Each supported question must produce the right result on three tables, including ties and missing groups. The comparison separates two ways of asking the reference models to respond, plain SQL and a choice from each menu. This test measures one English order schema. It gives no evidence about open-ended conversations or another business domain.
+
+
 # Network records and transports
 
 Separate the bytes from the connection. A Veyra `packet` defines the bytes and creates the encoder and decoder. A browser or Node.js host supplies transport, authentication and permissions.
@@ -4989,6 +5599,25 @@ This message occupies twenty bytes. Its first six bytes are `56 59 01 07 14 00` 
 | `byte` | 1 | Between 0 and 255 |
 
 Use distinct packet IDs in the range 1 through 255. A packet has 1 to 128 fields. Give a changed layout a new ID. The format does not include field names, a schema registry, authentication or retransmission.
+
+## Send a batch of player positions to a worker
+
+[Move the player](https://veyra-lang.github.io/veyra/network/positions/) on a small map. Set X to −20 cm and Z to 513 cm. Use 165 for the eight input flags. The result is `EC FF 01 02 A5`. The two coordinates use two bytes each with the low byte first. The flags fit in one byte.
+
+The [Veyra encoder](https://github.com/veyra-lang/labs/blob/main/examples/positions/snapshot.vey) accepts up to 4,096 rows. Its host stores each coordinate as a 32-bit integer and checks the signed 16-bit range before sending. The worker refuses to publish a packet if a row is invalid. The host keeps the full 64-bit revision alongside the packet.
+
+| Who produces the positions? | How to pass a frame |
+| --- | --- |
+| The worker that runs the encoder | Fill the module's current `x`, `z` and `flags` views. Read only the returned prefix of `payload`. Reacquire views after storage can move. |
+| A different worker owns shared data | Reserve a slot, write a complete frame and commit it. The encoder reads one generation. Release the slot when the reader has finished. |
+| A browser without shared memory | Transfer a dedicated `ArrayBuffer` and use the new view returned with the reply. The sender's previous view is detached. |
+| A native game server | Use one checked state per worker and fill its columns through `vy_buffer`. See the [complete C host](https://github.com/veyra-lang/labs/blob/main/examples/positions/host.c). |
+
+A JavaScript `SharedArrayBuffer` cannot replace this module’s private linear memory. The shared and transferred variants copy nine bytes into Veyra and five back per player. For 4,096 positions that is 57,344 bytes crossing the module boundary. If the producer can write directly into the Veyra instance, both copies can be avoided.
+
+[Run the example](https://github.com/veyra-lang/labs/tree/main/examples/positions) to compare the two worker paths. When all slots are occupied, `reserve` returns `null`. For movement, keep the newest position for the next available frame. A purchase or saved game needs a separate delivery policy.
+
+> Pack positions for 256 players in one worker. Drop a frame when the queue is full. Verify the last byte, then deliver an older reply and show that the displayed revision does not go backwards.
 
 ## Browser echo
 
@@ -5702,7 +6331,7 @@ Two differences appeared with React 19.3.1 in the tested scenarios. An edit made
 
 ## A score list backed by Veyra
 
-Use `createRows` from `@veyra-lang/react@0.2.0` when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.
+Use `createRows` from `@veyra-lang/react@0.2.1` when every record renders as one text element. Imagine a scoreboard that receives a complete ranking once per second and individual scores in between. The language can own the two columns.
 
 ```veyra
 // scores.vey
@@ -5815,6 +6444,10 @@ off()
 ```
 
 A formula is an operator and two input indices. Operators are `+`, `-`, `*`, `/`, `min` and `max`. Forward references work. Cycles fail during construction. A repeated edit in one batch uses the last supplied value. Only input cells can be edited. The listener receives a borrowed list of affected indices. Copy it to keep it. The upper limit is 1,048,576 cells.
+
+The engine inspects dependencies during setup. If each cell has at most one consumer, it can follow a direct path from one edited input to its ancestors. When a single binary tree fits in the current capacity, it also places siblings together. That saves a lookup at each step. The quote exercise above uses shared inputs and stays on the general graph path.
+
+The [tree study](https://github.com/veyra-lang/labs/tree/main/bench/workshop/history/sheet) times construction, edits and copies separately. It includes a long chain, a shared graph, mixed formulas and edits to every leaf. Packing takes extra work up front. A plain array can be a better fit for a one-time calculation.
 
 ## Time series
 
@@ -6402,7 +7035,7 @@ For one local file run `veyra focus game.vey --goal "change gate clearance"`, re
 
 ## Configure VS Code
 
-Download [Veyra 0.2.0 for VS Code](https://veyra-lang.github.io/veyra/downloads/veyra-0.2.0.vsix) or the [current extension](https://veyra-lang.github.io/veyra/downloads/veyra.vsix). In the Extensions view, select **Install from VSIX** and choose the downloaded file. Use desktop VS Code 1.90 or later. The package includes its own compiler, worker and trace viewer.
+Download [Veyra 0.2.1 for VS Code](https://veyra-lang.github.io/veyra/downloads/veyra-0.2.1.vsix) or the [current extension](https://veyra-lang.github.io/veyra/downloads/veyra.vsix). In the Extensions view, select **Install from VSIX** and choose the downloaded file. Use desktop VS Code 1.90 or later. The package includes its own compiler, worker and trace viewer.
 
 Open a `.vey` document. Syntax colouring, hover, completions, Go to Definition, Find All References and the document outline use the current text. The Problems panel receives the first compiler diagnostic. Type `example` in the completion menu to insert a checked starter. **Format Document** uses the same formatter as `veyra fmt`.
 
@@ -6548,6 +7181,192 @@ test "one axis" {
 These interfaces are portable text and structured data. Ease of use has not been measured across all language models. A type-correct response can still encode a wrong algorithm. Check the [licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE) before providing the project to any model or service.
 
 
+# How much memory does a particle burst need?
+
+For 1,024 active fragments, the fixed pool reserved **4,194,400 bytes** and the growing pool reserved **32,768 bytes**. That is 4,161,632 fewer reserved bytes, or 99.22%, for the same live state. Both reached **4,194,400 bytes** when the pool filled. Clearing retained that capacity. Reset released the growing pool.
+
+**Actual native memory was different.** With those first 1,024 particles, the median resident process sizes for Veyra were 1,540,096 bytes with fixed capacity and 1,490,944 bytes with growing capacity. The gap was 49,152 bytes. Reserving space and placing physical pages in memory are separate events. The median whole-process peaks were 5.44 MiB fixed and 6.55 MiB growing. A percentage reduction in reserved bytes must never be treated as the same reduction in resident memory.
+
+All implementations use eight signed 32-bit words per fragment and follow the same capacity rule. They therefore need the same live bytes and the same logical capacity at each step. This exercise measures the consequences of the storage policy and runtime around that data. It cannot establish a universal language ranking.
+
+**Decision for a game.** For a strict maximum and no pool growth during play, reserve fixed storage before the first frame. If most runs use a small fraction of a large limit, use a growing pool and keep it through repeated bursts. Clear between nearby encounters. Reset at a level boundary if keeping the largest buffer is no longer useful. A reset can free the logical buffer while the process still retains pages.
+
+[Reproduction instructions](https://github.com/veyra-lang/labs/blob/main/bench/memory-lab/README.md) · [Machine-readable report](https://github.com/veyra-lang/labs/blob/main/results/memory-study.json) · [All measured rows, CSV compressed with gzip](https://github.com/veyra-lang/labs/blob/main/results/memory-frames.csv.gz)
+
+## The workload
+
+The particle emitter is independent of drawing and audio. Each fragment has an ID, horizontal and vertical positions, two velocity components, remaining lifetime, energy and colour. A fixed update applies wind and gravity, wraps the horizontal position, bounces off vertical bounds, expires fragments and compacts survivors in order. New bursts reuse the active array.
+
+The tape contains 44 checkpoints, including 26 movement updates. A first wave creates 1,024 particles. Short-lived bursts force growth, including an expiry in the middle of the array. A peak brings the population to 131,075. Then particles expire, capacity gets reused and a reset is followed by 2,049 fresh particles. The extra three slots beyond a power of two deliberately expose page rounding.
+
+Each child acknowledges a command with its active count, capacity, an order-sensitive checksum of **every active word** and storage counters. A separate tuple-based Python simulation derives the expected values. The checksum is a 31-bit regression signal. It can collide and does not attest to every unused byte.
+
+## Live data, reserved storage and linear memory
+
+Values below are bytes. Fixed and growing columns describe the particle storage alone. WebAssembly columns measure the entire live instance’s linear memory using the growing policy. The latter can include a stack, allocator structures and unused space in the final 65,536-byte page. It excludes the host, executable code and compiler.
+
+| Checkpoint | Active | Live | Fixed | Growing | Veyra Wasm | Rust Wasm |
+| --- | ---: | ---: | ---: | ---: |  ---: | ---: |
+| Create | 0 | 0 | 4,194,400 | 0 | 0 | 1,114,112 |
+| Initial burst | 1,024 | 32,768 | 4,194,400 | 32,768 | 65,536 | 1,179,648 |
+| Add 64 | 1,088 | 34,816 | 4,194,400 | 65,536 | 65,536 | 1,310,720 |
+| Add 961 | 2,049 | 65,568 | 4,194,400 | 131,072 | 131,072 | 1,310,720 |
+| Compact survivors | 1,985 | 63,520 | 4,194,400 | 131,072 | 131,072 | 1,310,720 |
+| Large burst | 33,792 | 1,081,344 | 4,194,400 | 1,081,344 | 1,114,112 | 2,424,832 |
+| Fill to limit | 131,075 | 4,194,400 | 4,194,400 | 4,194,400 | 4,259,840 | 6,684,672 |
+| Reject one more | 131,075 | 4,194,400 | 4,194,400 | 4,194,400 | 4,259,840 | 6,684,672 |
+| Peak expired | 1,024 | 32,768 | 4,194,400 | 4,194,400 | 4,259,840 | 6,684,672 |
+| Clear | 0 | 0 | 4,194,400 | 4,194,400 | 4,259,840 | 6,684,672 |
+| Reuse | 2,049 | 65,568 | 4,194,400 | 4,194,400 | 4,259,840 | 6,684,672 |
+| Reset | 0 | 0 | 4,194,400 | 0 | 0 | 1,114,112 |
+| Regrow | 2,049 | 65,568 | 4,194,400 | 65,568 | 131,072 | 1,245,184 |
+| Destroy | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Fixed storage holds the entire limit. The growable policy starts at zero. When an incoming batch does not fit, reserve the larger of the required size and twice the old capacity, capped at the limit. The minimum positive reservation is one record. A single batch checks its final size before touching its data.
+
+The native Veyra library stores a fixed list inside its state and a growing list in its own block. The Veyra driver emits a native library and a Wasm module for each storage policy. A second native compiler host retrieves the library C source through the same compiler ABI so allocator calls can be counted. Header matching and control runs against untouched archives check this instrumentation.
+
+In the growing Wasm case, reset constructs a fresh instance after the old state is discarded. The fixed Wasm case clears and zeroes the existing storage. The former operation does not shrink the original WebAssembly memory. The host may reclaim the old instance later. The collection checkpoint asks Go, V8 and CPython for a collection. It does not force the operating system to reclaim pages.
+
+## What was allocated inside the loop?
+
+The table separates fresh blocks from resize calls. The request column sums the full requested sizes, including any old capacity within a resize. It is neither the peak nor the number of bytes copied. A resize may stay in place. Retirement means an explicit deallocation in the native manual-storage lanes or giving up the previous buffer reference in managed lanes. An unavailable counter is marked with a dash.
+
+| Target | Policy | Fresh blocks | Resize calls | Retired | Requested bytes | Pool requests in movement updates |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Veyra | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| Veyra | grow | 2 | 4 | 2 | 5,570,688 | 0 |
+| C++ | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| C++ | grow | 6 | 0 | 6 | 5,570,688 | 0 |
+| Rust | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| Rust | grow | 2 | 4 | 2 | 5,570,688 | 0 |
+| Go | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| Go | grow | 6 | 0 | 6 | 5,570,688 | 0 |
+| Zig | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| Zig | grow | 2 | 4 | 2 | 5,570,688 | 0 |
+| Swift | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| Swift | grow | 6 | 0 | 6 | 5,570,688 | 0 |
+| Veyra Wasm | fixed | — | — | — | — | 0 page changes |
+| Veyra Wasm | grow | — | — | — | — | 0 page changes |
+| Rust Wasm | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| Rust Wasm | grow | 2 | 4 | 2 | 5,570,688 | 0 |
+| TypeScript | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| TypeScript | grow | 6 | 0 | 6 | 5,570,688 | 0 |
+| CPython | fixed | 1 | 0 | 1 | 4,194,400 | 0 |
+| CPython | grow | 6 | 0 | 6 | 5,570,688 | 0 |
+
+Veyra native counts successful allocator calls in the generated library. For its fixed list the payload shares the initial state allocation, so the table attributes only the list bytes to that storage request. C++ uses a counting vector allocator. Rust counts its global allocator calls while the kernel runs. Zig counts libc resizing requests. Swift counts explicit typed-buffer allocation. Go, TypeScript and Python count new backing buffers at construction sites. Veyra Wasm has no observable native allocator in this test, so changes in linear memory are reported instead.
+
+A zero in the last column applies to the measured particle storage. It says nothing about temporary numbers, views, runtime work, stack use, garbage collector bookkeeping or data transfer to the observer. The raw rows include Go allocator deltas sampled around the operation and checksum, V8 heap and ArrayBuffer snapshots, CPython array size and allocated block counts where available. These runtime-specific fields use different definitions. V8 external bytes can already include array buffers. Do not sum those fields.
+
+## Whole-process memory
+
+The memory columns use MiB, each equal to 1,048,576 bytes. Each lane runs in a fresh process. The parent samples resident memory while the child waits for the next command. Runtime is measured after loading the harness and before creating the first particle pool. At full is a checkpoint. Peak is the operating system’s high-water mark over the child’s lifetime. It can include initialization and shutdown. Delta is the median of each trial’s difference between full and runtime, calculated before aggregation.
+
+Snapshots include the process, libraries, language runtime, allocator, kernel, command parsing and measurement overhead. Node also includes V8 and the loaded module. No compiler runs inside a measured native game process. These are local observations at one workload and host configuration.
+
+### Native processes
+
+| Target | Policy | Runtime | At full | Delta | After clear | After reset | After collection | Peak median | Peak range |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Veyra | fixed | 1.39 | 5.44 | 4.05 | 5.44 | 5.44 | 5.44 | 5.44 | 5.44–5.45 |
+| Veyra | grow | 1.39 | 6.52 | 5.12 | 6.52 | 6.52 | 6.52 | 6.55 | 6.53–6.62 |
+| C++ | fixed | 1.41 | 5.45 | 4.05 | 5.45 | 5.45 | 5.45 | 5.45 | 5.45–5.45 |
+| C++ | grow | 1.39 | 6.75 | 5.36 | 6.75 | 6.75 | 6.75 | 6.75 | 6.69–6.75 |
+| Rust | fixed | 1.42 | 5.50 | 4.08 | 5.50 | 5.50 | 5.50 | 5.50 | 5.50–5.50 |
+| Rust | grow | 1.42 | 6.58 | 5.16 | 6.58 | 6.58 | 6.58 | 6.59 | 6.59–6.69 |
+| Go | fixed | 4.17 | 8.91 | 4.70 | 8.94 | 8.94 | 9.05 | 9.06 | 8.98–9.23 |
+| Go | grow | 4.28 | 10.14 | 5.86 | 10.14 | 10.14 | 10.25 | 10.34 | 10.23–10.50 |
+| Zig | fixed | 1.44 | 5.48 | 4.05 | 5.48 | 5.48 | 5.48 | 5.48 | 5.48–5.48 |
+| Zig | grow | 1.44 | 6.58 | 5.14 | 6.58 | 6.58 | 6.58 | 6.59 | 6.58–6.69 |
+| Swift | fixed | 1.55 | 5.59 | 4.05 | 5.59 | 5.59 | 5.59 | 5.59 | 5.59–5.61 |
+| Swift | grow | 1.55 | 6.88 | 5.33 | 6.88 | 6.88 | 6.88 | 6.88 | 6.88–6.91 |
+
+### WebAssembly hosted by Node
+
+| Target | Policy | Runtime | At full | Delta | After clear | After reset | After collection | Peak median | Peak range |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Veyra Wasm | fixed | 75.88 | 82.80 | 6.98 | 82.81 | 82.88 | 83.33 | 83.48 | 83.27–86.48 |
+| Veyra Wasm | grow | 77.47 | 84.59 | 7.08 | 84.61 | 84.64 | 81.05 | 85.19 | 83.17–86.41 |
+| Rust Wasm | fixed | 75.67 | 82.84 | 7.08 | 82.86 | 82.89 | 83.33 | 83.50 | 83.19–85.31 |
+| Rust Wasm | grow | 75.95 | 84.23 | 8.28 | 84.25 | 84.28 | 79.48 | 84.73 | 84.38–87.66 |
+
+### TypeScript and Python processes
+
+| Target | Policy | Runtime | At full | Delta | After clear | After reset | After collection | Peak median | Peak range |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| TypeScript | fixed | 75.61 | 84.47 | 8.83 | 84.48 | 84.52 | 84.95 | 85.09 | 84.81–86.97 |
+| TypeScript | grow | 75.69 | 84.80 | 9.17 | 84.81 | 84.83 | 85.28 | 85.42 | 85.03–88.11 |
+| CPython | fixed | 14.39 | 18.42 | 4.03 | 18.42 | 18.44 | 18.44 | 18.45 | 18.42–18.48 |
+| CPython | grow | 14.34 | 19.56 | 5.22 | 19.56 | 19.56 | 19.56 | 19.59 | 19.56–19.66 |
+
+On macOS the observer also captures physical footprint separately using `proc_pid_rusage`. This is a different operating-system accounting measure from resident bytes and must not be added to them. Both are included in the raw rows. The reported resident peak comes from `wait4`.
+
+## Native Veyra storage and process accounting
+
+The native game and its compiler run without JavaScript. The inspected block is the entire Veyra state for a fixed list and just the separately allocated array for a growing list. Control bytes are already inside the former block and must not be added twice. The usable size is what the system allocator reports, including any rounding. A zero capacity after reset leaves the growing state object itself alive.
+
+| Policy | Event | Live | Capacity | State control | Inspected block | Resident | Physical footprint |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fixed | Create | 0 | 4,194,400 | 224 | 4,210,688 | 1,507,328 | 1,098,064 |
+| fixed | Initial burst | 32,768 | 4,194,400 | 224 | 4,210,688 | 1,540,096 | 1,130,832 |
+| fixed | Fill to limit | 4,194,400 | 4,194,400 | 224 | 4,210,688 | 5,701,632 | 5,292,368 |
+| fixed | Clear | 0 | 4,194,400 | 224 | 4,210,688 | 5,701,632 | 5,292,368 |
+| fixed | Reset | 0 | 4,194,400 | 224 | 4,210,688 | 5,701,632 | 5,292,368 |
+| fixed | Destroy | 0 | 0 | 0 | 0 | 5,701,632 | 5,292,368 |
+| grow | Create | 0 | 0 | 240 | 0 | 1,458,176 | 1,032,504 |
+| grow | Initial burst | 32,768 | 32,768 | 240 | 32,768 | 1,490,944 | 1,065,272 |
+| grow | Fill to limit | 4,194,400 | 4,194,400 | 240 | 4,210,688 | 6,832,128 | 6,422,864 |
+| grow | Clear | 0 | 4,194,400 | 240 | 4,210,688 | 6,832,128 | 6,422,864 |
+| grow | Reset | 0 | 0 | 240 | 0 | 6,832,128 | 6,422,864 |
+| grow | Destroy | 0 | 0 | 0 | 0 | 6,864,896 | 6,472,040 |
+
+## Independent repeat runs
+
+The main tables use the final complete series. The other series below used identical executable hashes, game inputs, seed and policy order, each time starting fresh child processes. In total 18,480 rows from 420 processes passed verification. All series agreed on active counts, checksums, requested particle capacity and linear memory.
+
+| Control | UTC start | Trials per pair | Largest median peak gap | Largest relative peak gap |
+| --- | --- | ---: | ---: | ---: |
+| [Series 1](https://github.com/veyra-lang/labs/blob/main/results/memory-control-1.csv.gz) | 22:14:27 | 7 | 2048 KiB | 2.35% |
+| [Series 2](https://github.com/veyra-lang/labs/blob/main/results/memory-control-2.csv.gz) | 22:14:49 | 7 | 2112 KiB | 2.42% |
+
+Gaps compare the same target and policy with the main series. The absolute and relative maxima can come from different targets. These observations cannot isolate a causal effect of unrelated background activity.
+
+## Failure and recovery
+
+- With 1,024 live entries, a batch exceeding the remaining space by one is rejected before the first write. A negative count is rejected too.
+- At 131,075 live entries the next append fails. The count, capacity and checksum stay at 131,075, 4,194,400 bytes and 567,411,796. The next two movement updates still succeed.
+- Both Veyra declarations compile at 4,194,400 payload bytes. A budget one byte smaller fails with `V8013`.
+- A separate instrumented native Veyra run refuses one actual resize request. The 257 original particles retain checksum 699,243,024 and capacity 8,224 bytes. Retrying the identical batch succeeds and leaves 3,257 particles. This models one allocator refusal in that native lane. The test does not exhaust physical memory or imply general out-of-memory recovery in other runtimes.
+
+## Reproduction record
+
+Measured on 2026-12-28 UTC. Darwin 25.4.0, arm64. Each of 10 implementations ran with both policies and 7 independent processes per combination. The order was shuffled deterministically in each round. The main run contains 140 processes and 6,160 individually verified checkpoint rows. The separate differential test adds 143 generated commands per policy, including checks against the uninstrumented Veyra archives.
+
+The compiler bootstrapped from source and reproduced its C and Wasm outputs. Compiler Wasm SHA-256 is `4d7d1a381d488b0ed7ad2fdd9e02bd1439357fb0665816ccf9169124b8840f21`. The report records hashes of the measured programs, the source files and the reference tape. Rebuild and rerun after changes. Generated executables and observed process memory may differ between runs.
+
+| Tool | Version |
+| --- | --- |
+| veyra | Veyra 0.2.1 |
+| cc | Apple clang version 17.0.0 (clang-1700.6.3.2) |
+| cxx | Apple clang version 17.0.0 (clang-1700.6.3.2) |
+| rust | rustc 1.99.1 (58cf8f9c3 2026-10-13) |
+| go | go version go1.27.5 darwin/arm64 |
+| zig | 0.17.1 |
+| swift | Apple Swift version 6.2.3 (swiftlang-6.2.3.3.21 clang-1700.6.3.2) |
+| node | v25.9.0 |
+| python | CPython 3.12.10 |
+
+## Counter references
+
+- [Node process memory](https://nodejs.org/api/process.html#processmemoryusage) distinguishes heap, external and ArrayBuffer values.
+- [Go MemStats](https://pkg.go.dev/runtime#MemStats) defines the runtime allocator counters.
+- [CPython arrays](https://docs.python.org/3/library/array.html) and [object size](https://docs.python.org/3/library/sys.html#sys.getsizeof) describe the packed representation and its size.
+- [WebAssembly memory growth](https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/grow) explains page units and buffer changes.
+- [Apple resource counters](https://developer.apple.com/documentation/kernel/rusage_info_v2) define the fields read from each child.
+
+
+
 # Performance and memory
 
 Open the [interactive results](https://veyra-lang.github.io/veyra/benchmarks/), select a target and choose an opponent. The right edge of each row names the faster implementation. Open a row to see the fastest language overall, the time for one call and what each implementation calculates. The raw report divides the other implementation's median by Veyra's median. A ratio below one favours the other implementation.
@@ -6562,14 +7381,14 @@ In the table, a win requires the entire paired 95% bootstrap interval for that t
 
 | Input | Target | Veyra faster | Unclear | Rust faster | Median ratio |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Random A | WebAssembly | 93 | 12 | 15 | 1.227× |
-| Random A | Native | 45 | 45 | 30 | 1.002× |
-| Random B | WebAssembly | 94 | 11 | 15 | 1.221× |
-| Random B | Native | 44 | 45 | 31 | 1.003× |
-| Ramps | WebAssembly | 93 | 13 | 14 | 1.244× |
-| Ramps | Native | 41 | 44 | 35 | 1.002× |
-| Constant | WebAssembly | 92 | 16 | 12 | 1.284× |
-| Constant | Native | 40 | 53 | 27 | 1.004× |
+| Random A | WebAssembly | 103 | 15 | 2 | 1.351× |
+| Random A | Native | 64 | 55 | 1 | 1.129× |
+| Random B | WebAssembly | 88 | 31 | 1 | 1.321× |
+| Random B | Native | 56 | 64 | 0 | 1.145× |
+| Ramps | WebAssembly | 106 | 13 | 1 | 1.326× |
+| Ramps | Native | 73 | 43 | 4 | 1.137× |
+| Constant | WebAssembly | 106 | 13 | 1 | 1.449× |
+| Constant | Native | 70 | 47 | 3 | 1.132× |
 
 ## Why a task wins or loses
 
@@ -6577,6 +7396,8 @@ In the table, a win requires the entire paired 95% bootstrap interval for that t
 - [All-pairs shortest paths](https://veyra-lang.github.io/veyra/benchmarks/#web-floyd) updates a matrix. Several destinations can share a pivot. Inspect the instruction counts to see which loads and branches the compiler removed.
 - [Collision impulses](https://veyra-lang.github.io/veyra/benchmarks/#web-impulses) update neighbouring velocities. The next comparison can depend on the result of the previous collision. Processing four pairs at once can change the answer. The scalar path preserves this order.
 - [Sand redistribution](https://veyra-lang.github.io/veyra/benchmarks/#web-sand) has conditional writes to neighbouring cells. Unlike the independent bit counts, two updates can target the same address. Counting loads alone cannot identify the cause of the timing difference.
+
+The native comparison with the previous compiler includes the [call adapter](https://github.com/veyra-lang/labs/blob/main/bench/atlas/native-glue.mjs). Both versions use the same C compiler and flags. The previous build checks a status and reads an output argument. The current build returns a scalar directly. This affects small calls in particular.
 
 [Compare with the earlier build](https://veyra-lang.github.io/veyra/benchmarks/#retest) selects the twelve tasks where the previous compiler trailed Rust by the largest factor on WebAssembly. Both versions perform the same work in the new run. The instruction counter uses separate binaries. It checks the answers and scratch arrays. A count describes the generated program on one input. It cannot establish the exact cost of a CPU instruction.
 
@@ -7374,7 +8195,7 @@ Use `--metadata` with the standalone command or `{ metadata: true }` in its brow
 
 The package reports `compiler: "veyrac"` in a successful `build --json` result. The direct browser adapter reports `engine: "veyrac"`. The compatibility option `--fast` uses the ordinary build path. A compiler error stops the build. The browser adapter throws `CompilerDiagnostic` with a file name, line, column and code. Correct that input before trying another build.
 
-Try naming the sample buffer `высота` throughout the program, including the view declaration. Unicode letters work in both hosts. Names are compared exactly as written. The compiler checks test bodies even on a release build, then omits them from the result. Run `./build/veyra test FILE` to execute them. The browser adapter accepts `tests: true` for test entries, `record: true` for debugger snapshots and `budget: 10000` for a work limit.
+Try naming the sample buffer `heightΔ` throughout the program, including the view declaration. Unicode letters work in both hosts. Names are compared exactly as written. The compiler checks test bodies even on a release build, then omits them from the result. Run `./build/veyra test FILE` to execute them. The browser adapter accepts `tests: true` for test entries, `record: true` for debugger snapshots and `budget: 10000` for a work limit.
 
 A `kernel fn` is checked for safe row access on every target. The CPU function remains available when the host has no GPU. Keep metadata to request the shader, read and write columns and row-range helpers. See [running kernels](https://veyra-lang.github.io/veyra/guide/gpu.html) and [native libraries](https://veyra-lang.github.io/veyra/guide/native.html). For precise source callbacks, a standalone `build --trace` emits Wasm with embedded locations and source excerpts. Keep those excerpts private if the source is confidential.
 
@@ -7467,7 +8288,7 @@ The [complete example](https://github.com/veyra-lang/labs/blob/main/examples/arc
 | A continuous surface for lighting | `Reef.smooth` | Use interpolated edge crossings and the density gradient for vertex normals. |
 | A block view of a sculpture | `Reef.block` | Place vertices at cell centres. This path keeps adjacent faces separate. |
 
-The editor uses Three.js to upload geometry, add textures, cast shadows and render water. Veyra generates the terrain, applies brushes, marks changed chunks and extracts the positions, normals, material IDs and indices. The GPU and browser allocate their own memory.
+Veyra Engine uploads the geometry, applies the materials, casts shadows and renders the water. Veyra generates the terrain, applies brushes, marks changed chunks and extracts the positions, normals, material IDs and indices. The GPU and browser allocate their own memory.
 
 ## Values and bounds
 
@@ -7495,12 +8316,14 @@ A ray advances by 0.25 units and refines the first sign change with ten bisectio
 
 ## Read the mesh in a web app
 
-The following JavaScript is written by the host application. It needs the Veyra module text above as `source`, a Three.js scene and the engine adapter.
+Pass the Veyra module above as `source`. Attach the editable terrain to a Veyra Engine scene and limit each update to four chunks.
 
 ```js
 import { load, densityVolume } from '@veyra-lang/veyra'
 import { TerrainView } from '@veyra-lang/engine/terrain'
+import { Scene } from '@veyra-lang/engine/render'
 
+const scene = new Scene()
 const vm = load(source)
 vm.call('main')
 const reef = densityVolume(vm, 'Reef')
@@ -7690,7 +8513,7 @@ For the measured wait between a file change and the browser update, see [the bui
 
 # Verse Lab
 
-[Open Verse Lab](https://veyra-lang.github.io/veyra/d/verse/) to train a tiny character transformer in the browser. The page starts with random weights. It includes a controlled collection of 64 short lines in English or Russian. Each line uses a new combination of a subject, verb and setting. You can also use your own UTF-8 text.
+[Open Verse Lab](https://veyra-lang.github.io/veyra/d/verse/) to train a tiny character transformer in the browser. The page starts with random weights. It includes a controlled collection of 64 short lines. Each line uses a new combination of a subject, verb and setting. You can also use your own UTF-8 text.
 
 ## Run an experiment
 
@@ -8049,7 +8872,7 @@ The numerical tests compare paths with an independent all-pairs calculation, inc
 
 # Remote calls and meetings
 
-[Signal Lab](https://veyra-lang.github.io/veyra/rpc/) and [Veyra Rooms](https://veyra-lang.github.io/veyra/meet/) are self-contained pages. Open them from the website or serve them from your own machine. Each page has an English and a Russian interface. Both ship with precompiled WebAssembly and embedded fonts.
+[Signal Lab](https://veyra-lang.github.io/veyra/rpc/) and [Veyra Rooms](https://veyra-lang.github.io/veyra/meet/) are self-contained pages. Open them from the website or serve them from your own machine. Both ship with precompiled WebAssembly and embedded fonts.
 
 ## Make a call without a camera
 
@@ -8131,7 +8954,7 @@ Place this Dockerfile in an empty directory. Building the image resolves the `ws
 FROM node:24-alpine
 WORKDIR /app
 
-RUN npm install --ignore-scripts --omit=dev --no-fund --no-audit @veyra-lang/relay@0.2.0
+RUN npm install --ignore-scripts --omit=dev --no-fund --no-audit @veyra-lang/relay@0.2.1
 USER node
 ENTRYPOINT ["./node_modules/.bin/veyra-relay", "serve", "--container", "--port", "4178"]
 ```
@@ -8213,6 +9036,7 @@ On the client, call `client.call(7, bytes, {count, signal})`. Aborting the signa
 | `replayLimit` | 128 | Completed calls kept by one server binding |
 | `replayBytes` | 2,097,152 | Combined cached request and response frame bytes |
 | `timeout` | 5,000 | Local milliseconds per call, 1–120,000 |
+| `includeQueueTime` | false | Enable on both ends of a local MessagePort to include waiting in the port queue |
 | `retries` | 0 | At most three retries on the same connection |
 | `retryAfter` | 100 | Milliseconds to the first retry, then twice the interval |
 
@@ -8220,7 +9044,58 @@ The client refuses excess work with `RelayError('busy')` instead of growing an a
 
 Retries resend the identical request with the same sequence. While the handler runs, duplicates do not dispatch it again. A cached reply can be replayed. A changed request using the same sequence or a replay after eviction receives a duplicate error. Sequences only increase within a session. Open a new connection before exhausting 2,147,483,647 sequence numbers. No replay state survives reconnects or process restarts. A business operation that must survive those events needs its own durable idempotency key.
 
-The client checks an absolute local deadline. The server starts its own timeout when it receives the first request. The two clocks never have to agree. Different arrival times and a stalled event loop can still allow server work to finish after the caller has timed out. Use `client.stats`, `server.stats`, `client.pending`, `server.active` and `server.cachedBytes` to inspect the binding.
+### Timeouts and side effects
+
+By default, the caller stops waiting after its local timeout. The server starts its own timer on arrival. If a port holds five requests while a worker is starting, all five handlers may run even after the caller has given up. A cancellation queued behind a call cannot retract a completed write. The in-flight limit counts pending client promises. It cannot count messages waiting inside the port.
+
+For a pair of local workers, include the time spent waiting for the worker. Use the same option on both bindings.
+
+```js
+import { createClient, serve } from '@veyra-lang/relay'
+
+const { port1, port2 } = new MessageChannel()
+const options = { includeQueueTime: true, maxInFlight: 1 }
+const client = createClient(port1, options)
+const server = serve(
+  port2,
+  ({ data, signal, deadline }) => {
+    if (signal.aborted || performance.now() >= deadline) {
+      throw new Error('No time left')
+    }
+    return data
+  },
+  options,
+)
+try {
+  const reply = await client.call(1, Uint8Array.of(7), { timeout: 500 })
+  console.log(reply.data[0]) // 7
+} finally {
+  client.close()
+  server.close()
+  port1.close()
+  port2.close()
+}
+```
+
+With this option the port sends a structured clone `{startedAt, frame}` for calls. The inner VY1 bytes stay the same. The sender records `performance.timeOrigin + performance.now()` once before encoding. The receiver translates it to its own monotonic clock and caps the remaining budget at the original timeout. A queued call whose time has run out never enters the handler. Retries reuse the original timestamp. Both ends must opt in. A mismatched receiver counts the call as invalid. Replies and cancellation still use bare frames.
+
+This requires a shared clock on one device. Use the default mode for WebSockets and RTCDataChannels. A network deadline belongs in the application contract when the endpoints have separate clocks. Check `signal.aborted` and the local `deadline` again after each wait and immediately before committing a change. Use a storage deadline and a durable idempotency key for writes. A blocked event loop, a suspended device or an external database can outlive a timeout.
+
+### Handler completion and delivery
+
+A handler can finish successfully even if the answer never reaches the caller. An oversized result that cannot fit the permanent `maxBuffered` ceiling becomes a compact `unavailable` failure when that fits. The reply cache preserves this outcome for the same sequence. A server-side `busy` rejection at admission happens before the handler runs. An `unavailable` failure or a timeout leaves the outcome of a write uncertain. Check the original operation key before attempting another write.
+
+| Counter | What it counts |
+| --- | --- |
+| `server.stats.completed` | Successful handler results that passed encoding |
+| `server.stats.expiredBeforeDispatch` | Local calls refused because the queue exhausted their budget |
+| `server.stats.repliesLimited` | Successful results larger than the fixed output ceiling |
+| `server.stats.repliesDropped` | Reply sends refused by the transport or its current write limit |
+| `server.stats.sent` | Frames accepted by the local send API, including cached replies and failures |
+| `client.stats.completed` | Calls whose valid results reached the client in time |
+| `client.stats.late` | Frames received after the call left the pending map |
+
+For example, 100 bytes of binary result plus the 24-byte header exceed a 90-byte limit. The handler completes, the server records one limited result, and the 24-byte failure still fits. If even a failure is too large, the dropped counter increases and the client eventually times out. Temporary socket pressure keeps the original response available for a same-sequence retry within the replay window.
 
 ## Wire layout
 
@@ -8304,16 +9179,16 @@ Start with the constraints of one product. A browser game, a data pipeline and a
 | Safety | Logical bounds checks, static checks for literal indices, memory ceilings and optional metering | Host imports, C pointers, compilation resources and recursion need separate controls |
 | Error handling | Diagnostics with locations, assertions, traps and native status codes | No typed exception system or general result type |
 | Control flow | Ranges, masks, match, guards, pipelines, named parameters and parallel assignment | No closures or first-class functions |
-| Game engine | [Studio and Godot](https://veyra-lang.github.io/veyra/guide/engine-comparison.html), [scenes and replay](https://veyra-lang.github.io/veyra/guide/studio.html), [portable frame interface and native game](https://veyra-lang.github.io/veyra/guide/desktop.html), [animation curves](https://veyra-lang.github.io/veyra/guide/motion.html), [particle constraints](https://veyra-lang.github.io/veyra/guide/bridge.html) and [rollback](https://veyra-lang.github.io/veyra/guide/rollback.html) | Native windows require macOS and stages use Metal. Check the collision shape, step rate and rendering requirements. |
+| Game engine | [Studio feature comparison](https://veyra-lang.github.io/veyra/guide/engine-comparison.html), [scenes and replay](https://veyra-lang.github.io/veyra/guide/studio.html), [portable frame interface and native game](https://veyra-lang.github.io/veyra/guide/desktop.html), [animation curves](https://veyra-lang.github.io/veyra/guide/motion.html), [particle constraints](https://veyra-lang.github.io/veyra/guide/bridge.html) and [rollback](https://veyra-lang.github.io/veyra/guide/rollback.html) | Use [the target guide](https://veyra-lang.github.io/veyra/guide/ports.html) to choose between native players, browser exports and mobile projects. Test the collision shape, timing and renderer on the target device. |
 | AI-assisted changes | [Project tasks and independent checks](https://veyra-lang.github.io/veyra/guide/first-project.html), editor diagnostics and a [visual timeline](https://veyra-lang.github.io/veyra/guide/trace.html) | A change can pass an incomplete original test suite |
 | Web builds | [A local server and static builds](https://veyra-lang.github.io/veyra/guide/builder.html), hot updates and compilation of selected numeric functions | Check the import graph, framework hooks, browser support and build plugins |
 | Algorithms and libraries | Tensor operations, dense training, voxel and density operations, packets, ten packaged kernels | No general filesystem or string library |
-| Parallel work | Independent rows, explicit GPU compute, Web Workers in hosts | No language-level scheduler, threads, async functions or shared-memory protocol |
+| Parallel work | [Kernel passes and flows](https://veyra-lang.github.io/veyra/guide/parallel.html), a native worker pool, persistent browser workers and explicit WebGPU compute | The browser team transfers private slices. The host still coordinates I/O and mutable shared data. Small passes can run faster locally. |
 | Interoperability | JavaScript views, C headers, Node loader, TypeScript declarations, Vite and esbuild integration | Native ABI and binary formats may change during preview |
 | Testability | Embedded checks, seeded integer samples, statement coverage and replay | Sampled integer failures have bounded shrinking. Statement coverage does not count branches. |
 | Editing | Formatting, syntax colours, outline and [language service support for linked files](https://veyra-lang.github.io/veyra/guide/assistants.html). Definitions, references, completions and diagnostics follow explicit project groups. | No automated rename. The editor needs every linked file open. |
 | Debugging | [Declared views and paired runs](https://veyra-lang.github.io/veyra/guide/views.html), CLI and browser timelines, locals, network weights and replayable game tests | No native source-level debugger adapter |
-| Release engineering | CLI, coordinated updates, a standalone native compiler subset, reproducible benchmarks and a separate website | No package manager intrinsic to Veyra or long-term compatibility policy |
+| Release engineering | A self-hosted compiler, native commands on six targets, a browser compiler, tested npm upgrades and [release records](https://github.com/veyra-lang/veyra/tree/main/releases) | The native command and Labs offer different tools. Preview releases can require migrations. |
 | Performance | Raw measurements, checked results, independent baselines, SIMD and shader output | No universal speed claim or guaranteed deadline on a specific device |
 | Documentation | Executable examples, memory accounting, case studies and source links | A preview guide is not a formal standard |
 | Licence | MITNC-1.0, with its exclusion and redistribution conditions | Read the [actual licence](https://github.com/veyra-lang/veyra/blob/main/LICENSE) before using or distributing the work |
@@ -8365,8 +9240,8 @@ Change the learning rule and the test in one commit. A reader can then check out
 | --- | --- | --- |
 | The meaning of an expression | [Expression analysis](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/expressions.vey) | `make test` in the language repository |
 | The standalone compiler | [Veyra compiler sources](https://github.com/veyra-lang/veyra/tree/main/compiler/engine) | `make verify` in the language repository |
-| The visual game editor | [Studio](https://github.com/veyra-lang/labs/tree/main/web/studio) and [the engine](https://github.com/veyra-lang/labs/tree/main/packages/engine) | `npm run build:studio` and `npm run test:studio` |
-| A build target | [WebAssembly](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/wasm.vey), [native](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/c.vey) or [WebGPU](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/wgsl.vey) | `npm test` and an example on that target |
+| The visual game editor | [Studio](https://github.com/veyra-lang/engine/tree/main/web/studio) and [the engine](https://github.com/veyra-lang/engine/tree/main/packages/engine) | `npm run build:studio` and `npm test` in Engine |
+| A build target | [WebAssembly](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/wasm.vey), [native](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/c.vey) or [WebGPU](https://github.com/veyra-lang/veyra/blob/main/compiler/engine/wgsl.vey) | `make verify`, `make test` and an example on that target in the language repository |
 | Integration with another tool | [Installable packages](https://github.com/veyra-lang/labs/tree/main/packages) and [manifests](https://github.com/veyra-lang/labs/blob/main/tools/npm/manifests.mjs) | `npm run check:layout` and `npm run test:packages -- --online` |
 | Editing support | [Extension](https://github.com/veyra-lang/labs/tree/main/editor) and [language service](https://github.com/veyra-lang/labs/blob/main/src/language-service.mjs) | `npm test` |
 | A small standalone program | [Examples](https://github.com/veyra-lang/labs/tree/main/examples) | `node src/cli.mjs test examples/mill.vey --both` |
@@ -8378,7 +9253,9 @@ Change the learning rule and the test in one commit. A reader can then check out
 
 Start a compiler change in [veyra-lang/veyra](https://github.com/veyra-lang/veyra). The repository builds from a C11 starting compiler without Node.js, npm or an internet connection. Tests use the language's own command. Keep new syntax, diagnostics, a runnable example and a failing regression test together. Follow the [compiler contribution guide](https://github.com/veyra-lang/veyra/blob/main/CONTRIBUTING.md).
 
-Use [veyra-lang/labs](https://github.com/veyra-lang/labs) for the website, editor, benchmark drivers and npm integrations. These projects have browser dependencies. A pinned copy of the compiler lets a Labs checkout and the packaged developer tools work offline. The archive of earlier optimisations lives in the test fixtures.
+Use [veyra-lang/engine](https://github.com/veyra-lang/engine) for the renderer, character systems, game export and Studio. Follow the [Engine contribution guide](https://github.com/veyra-lang/engine/blob/main/CONTRIBUTING.md). The [Engine snapshot](https://github.com/veyra-lang/labs/blob/main/engine.lock.json) lets Labs package that exact version. Check a local release with `python3 -B tools/engine.py --from ../engine` from the Labs directory.
+
+Use [veyra-lang/labs](https://github.com/veyra-lang/labs) for the language website, VS Code extension, benchmark drivers and npm integrations. These projects have browser dependencies. A pinned copy of the compiler lets a Labs checkout and the packaged developer tools work offline. The archive of earlier optimisations lives in the test fixtures.
 
 `npm run check:language` verifies the source snapshot and the packaged compiler against [language.lock.json](https://github.com/veyra-lang/labs/blob/main/language.lock.json). To check a specific checkout compare from the Labs directory with `python3 tools/language.py --from ../veyra`. The script compares the files stored by Git, including the C starting compiler, host drivers, Veyra modules, library and notices. Only a library path and a verification comment use different directory names. After a deliberate source upgrade, adding `--pin` repeats the native bootstrap, checks the WebAssembly bytes against Labs and records the reviewed revision.
 
@@ -8446,7 +9323,7 @@ Three native Mac games, Five sparks, Prism Foundry room 9 and Tidepost, reached 
 
 The [game profiles](https://veyra-lang.github.io/veyra/benchmarks/frames.html) measure six recordings separately from the interactive editor. The native apps checked 30 final states across five passes, totalling 4,400 timing samples. A separate render produced 880 frame images. The videos contain only this picture sequence.
 
-The [separate draw comparison](https://veyra-lang.github.io/veyra/benchmarks/game-drawing.json) alternated builds with and without retained art on the same recorded inputs. The median of per-tick median draw times fell from 12.04 to 7.25 ms for Tidepost, 9.42 to 1.73 ms for Prism Foundry and 1.28 to 0.16 ms for Five sparks. The peak retained image and shape data for these builds was 2,319,392, 2,356,480 and 1,018,880 bytes respectively. This is a tradeoff between memory and drawing time. A [comparison of 622 renders](https://github.com/veyra-lang/labs/blob/main/tools/studio-paint-test.mjs) included fractional scaling, high resolution, reduced motion and rewind. The largest channel difference was 4 on a scale of 0 to 255.
+The [separate draw comparison](https://veyra-lang.github.io/veyra/benchmarks/game-drawing.json) alternated builds with and without retained art on the same recorded inputs. On the 0.2.1 builds the median of per-tick median draw times fell from 13.22 to 8.04 ms for Tidepost, 10.68 to 1.92 ms for Prism Foundry and 1.36 to 0.17 ms for Five sparks. The peak retained image and shape data for these builds was 2,319,392, 2,356,480 and 1,018,880 bytes respectively. This is a tradeoff between memory and drawing time. A [comparison of 622 renders](https://github.com/veyra-lang/labs/blob/main/tools/studio-paint-test.mjs) included fractional scaling, high resolution, reduced motion and rewind. The largest channel difference was 4 on a scale of 0 to 255.
 
 The [Mac editor test](https://veyra-lang.github.io/veyra/guide/studio-app.html#reproduce-the-editor-check) opened a code draft after a process restart and built two games in an isolated WebKit profile. Each game replayed one recorded tick. The automated test supplied the output filenames and did not interact with Finder's save panel.
 

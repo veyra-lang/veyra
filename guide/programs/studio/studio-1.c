@@ -166,13 +166,29 @@ static I low(I a,I b){return a<b?a:b;}static I high(I a,I b){return a>b?a:b;}
 #endif
 #if __has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum)
 static D fLow(D a,D b){return __builtin_elementwise_minimum(a,b);}
+static F rLow(F a,F b){return __builtin_elementwise_minimum(a,b);}
 static D fHigh(D a,D b){return __builtin_elementwise_maximum(a,b);}
+static F rHigh(F a,F b){return __builtin_elementwise_maximum(a,b);}
 #elif defined(__aarch64__) && defined(__ARM_NEON) && (defined(__clang__) || defined(__GNUC__))
 static D fLow(D a,D b){D c;__asm__("fmin %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rLow(F a,F b){F c;__asm__("fmin %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 static D fHigh(D a,D b){D c;__asm__("fmax %d0,%d1,%d2":"=w"(c):"w"(a),"w"(b));return c;}
+static F rHigh(F a,F b){F c;__asm__("fmax %s0,%s1,%s2":"=w"(c):"w"(a),"w"(b));return c;}
 #else
 static D fLow(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
+static F rLow(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?a:b):a<b?a:b;}
 static D fHigh(D a,D b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+static F rHigh(F a,F b){return isnan(a)||isnan(b)?NAN:a==b?(signbit(a)?b:a):a>b?a:b;}
+#endif
+#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+static D vyEven(D a){D b;__asm__("frintn %d0,%d1":"=w"(b):"w"(a));return b;}
+static F vyEvenF(F a){F b;__asm__("frintn %s0,%s1":"=w"(b):"w"(a));return b;}
+#elif defined(__SSE4_1__) && __has_builtin(__builtin_roundeven) && __has_builtin(__builtin_roundevenf)
+static D vyEven(D a){return __builtin_roundeven(a);}
+static F vyEvenF(F a){return __builtin_roundevenf(a);}
+#else
+static D vyEven(D a){if(!(fabs(a)<0x1p52))return a;D i=trunc(a),r=fabs(a-i);return r>.5||(r==.5&&((int64_t)i&1))?i+copysign(1.,a):i;}
+static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
@@ -509,10 +525,10 @@ F v19;I v20;v20=indexOf(v10,32);F v21;v21=a6[v20];v19=v21;
 F v22;I v23;v23=indexOf(v10,32);F v24;v24=a9[v23];F v25;v25=v19-v24;v22=v25;
 F v26;F v27;v27=f13(ctx,v10);v26=v27;
 F v28;v28=g15;F v29;v29=v22-v26;F v30;v30=0x1.a36e2e0000000p-13f;F v31;v31=v29+v30;I v32;v32=v28<=v31;if(v32){
-F v33;v33=v19-v26;F v34;v34=fLow(v3,v33);v3=v34;
+F v33;v33=v19-v26;F v34;v34=rLow(v3,v33);v3=v34;
 }else{
 F v35;v35=g15;F v36;v36=v22+v26;F v37;v37=0x1.a36e2e0000000p-13f;F v38;v38=v36-v37;I v39;v39=v35>=v38;if(v39){
-F v40;v40=v19+v26;F v41;v41=fHigh(v1,v40);v1=v41;
+F v40;v40=v19+v26;F v41;v41=rHigh(v1,v40);v1=v41;
 }
 }
 
@@ -524,7 +540,7 @@ I v48;v48=0;return v48;
 }
 
 F v49;F v50;v50=g15;F v51;v51=v50+v0;v49=v51;
-F v52;v52=fHigh(v1,v49);F v53;v53=fLow(v3,v52);g15=v53;
+F v52;v52=rHigh(v1,v49);F v53;v53=rLow(v3,v52);g15=v53;
 F v54;v54=g15;I v55;v55=v54!=v49;if(v55){
 F v56;v56=0x0.0000000000000p-1022f;g18=v56;
 }
@@ -548,10 +564,10 @@ F v19;I v20;v20=indexOf(v10,32);F v21;v21=a8[v20];v19=v21;
 F v22;I v23;v23=indexOf(v10,32);F v24;v24=a11[v23];F v25;v25=v19-v24;v22=v25;
 F v26;F v27;v27=f14(ctx,v10);v26=v27;
 F v28;v28=g17;F v29;v29=v22-v26;F v30;v30=0x1.a36e2e0000000p-13f;F v31;v31=v29+v30;I v32;v32=v28<=v31;if(v32){
-F v33;v33=v19-v26;F v34;v34=fLow(v3,v33);v3=v34;
+F v33;v33=v19-v26;F v34;v34=rLow(v3,v33);v3=v34;
 }else{
 F v35;v35=g17;F v36;v36=v22+v26;F v37;v37=0x1.a36e2e0000000p-13f;F v38;v38=v36-v37;I v39;v39=v35>=v38;if(v39){
-F v40;v40=v19+v26;F v41;v41=fHigh(v1,v40);v1=v41;
+F v40;v40=v19+v26;F v41;v41=rHigh(v1,v40);v1=v41;
 }
 }
 
@@ -563,7 +579,7 @@ I v48;v48=0;return v48;
 }
 
 F v49;F v50;v50=g17;F v51;v51=v50+v0;v49=v51;
-F v52;v52=fHigh(v1,v49);F v53;v53=fLow(v3,v52);g17=v53;
+F v52;v52=rHigh(v1,v49);F v53;v53=rLow(v3,v52);g17=v53;
 F v54;v54=g17;I v55;v55=v54!=v49;if(v55){
 F v56;v56=0x0.0000000000000p-1022f;g20=v56;
 }
@@ -600,7 +616,7 @@ v9=v16;
 
 }else{
 F v44;v44=g16;F v45;v45=0x1.11eb860000000p0f;F v46;v46=v44+v45;I v47;v47=indexOf(v16,32);F v48;v48=a10[v47];F v49;v49=v32-v48;F v50;v50=0x1.a36e2e0000000p-13f;F v51;v51=v49+v50;I v52;v52=v46<=v51;if(v52){
-F v53;v53=0x1.11eb860000000p0f;F v54;v54=v32-v53;F v55;v55=fLow(v7,v54);v7=v55;
+F v53;v53=0x1.11eb860000000p0f;F v54;v54=v32-v53;F v55;v55=rLow(v7,v54);v7=v55;
 }
 }
 
@@ -612,7 +628,7 @@ I v62;v62=0;return v62;
 }
 
 F v63;F v64;v64=g16;F v65;v65=v64+v0;v63=v65;
-F v66;v66=fHigh(v5,v63);F v67;v67=fLow(v7,v66);g16=v67;
+F v66;v66=rHigh(v5,v63);F v67;v67=rLow(v7,v66);g16=v67;
 I v68;v68=0;I v69;v69=v9>=v68;I v70;if(v69){
 F v71;v71=0x1.a36e2e0000000p-13f;F v72;v72=v5+v71;I v73;v73=v63<=v72;v70=v73;}else{
 I v74;v74=0;v70=v74;}
@@ -681,7 +697,7 @@ I v46;if(v41){
 F v47;v47=g16;I v48;v48=indexOf(v9,32);F v49;v49=a7[v48];F v50;v50=0x1.47ae140000000p-4f;F v51;v51=v49-v50;I v52;v52=v47>=v51;v46=v52;}else{
 I v53;v53=0;v46=v53;}
 if(v46){
-F v54;v54=g9;I v55;v55=indexOf(v9,32);F v56;v56=a19[v55];F v57;v57=fHigh(v54,v56);g19=v57;
+F v54;v54=g9;I v55;v55=indexOf(v9,32);F v56;v56=a19[v55];F v57;v57=rHigh(v54,v56);g19=v57;
 I v58;v58=0;g23=v58;
 I v59;v59=0;g25=v59;
 I v60;v60=-1;g24=v60;
@@ -842,7 +858,7 @@ f9(ctx);
 return;
 }
 
-F v192;v192=-0x1.4000000000000p5f;F v193;v193=g19;F v194;v194=g7;F v195;v195=0x1.1111120000000p-7f;F v196;v196=v194*v195;F v197;v197=v193-v196;F v198;v198=fHigh(v192,v197);g19=v198;
+F v192;v192=-0x1.4000000000000p5f;F v193;v193=g19;F v194;v194=g7;F v195;v195=0x1.1111120000000p-7f;F v196;v196=v194*v195;F v197;v197=v193-v196;F v198;v198=rHigh(v192,v197);g19=v198;
 F v199;v199=g19;F v200;v200=0x1.1111120000000p-7f;F v201;v201=v199*v200;F v202;v202=v201+v70;I v203;v203=f21(ctx,v202);I v204;v204=!(v203);I v205;if(v204){
 I v206;v206=1;v205=v206;}else{
 F v207;v207=g16;F v208;v208=g10;I v209;v209=v207<v208;v205=v209;}
@@ -1076,4 +1092,4 @@ if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
 if(setjmp(ctx->jump))return ctx->error;
 *out=f32(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.0\042,\042worlds\042:[],\042views\042:[{\042kind\042:\042plot\042,\042title\042:\042Score by tick\042,\042count\042:46,\042channels\042:[{\042key\042:\042pointsByTick\042,\042label\042:\042pointsByTick\042}]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042send\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042start\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042main\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042item.kind\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:0,\042bytes\042:128},{\042name\042:\042item.parent\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:128,\042bytes\042:128},{\042name\042:\042item.channel\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:256,\042bytes\042:128},{\042name\042:\042item.localX\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:384,\042bytes\042:128},{\042name\042:\042item.localY\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:512,\042bytes\042:128},{\042name\042:\042item.localZ\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:640,\042bytes\042:128},{\042name\042:\042item.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:768,\042bytes\042:128},{\042name\042:\042item.y\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:896,\042bytes\042:128},{\042name\042:\042item.z\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1024,\042bytes\042:128},{\042name\042:\042item.shiftX\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1152,\042bytes\042:128},{\042name\042:\042item.rise\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1280,\042bytes\042:128},{\042name\042:\042item.shiftZ\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1408,\042bytes\042:128},{\042name\042:\042item.width\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1536,\042bytes\042:128},{\042name\042:\042item.height\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1664,\042bytes\042:128},{\042name\042:\042item.depth\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1792,\042bytes\042:128},{\042name\042:\042item.axis\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1920,\042bytes\042:128},{\042name\042:\042item.travel\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2048,\042bytes\042:128},{\042name\042:\042item.duration\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2176,\042bytes\042:128},{\042name\042:\042item.phase\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2304,\042bytes\042:128},{\042name\042:\042item.force\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2432,\042bytes\042:128},{\042name\042:\042item.enabled\042,\042ty\042:\042bool\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2560,\042bytes\042:128},{\042name\042:\042item.active\042,\042ty\042:\042bool\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2688,\042bytes\042:128},{\042name\042:\042solids\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2816,\042bytes\042:128},{\042name\042:\042sensors\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2944,\042bytes\042:128},{\042name\042:\042animated\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3072,\042bytes\042:128},{\042name\042:\042gates\042,\042ty\042:\042bool\042,\042kind\042:\042buffer\042,\042size\042:16,\042offset\042:3200,\042bytes\042:64},{\042name\042:\042messages.kind\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3264,\042bytes\042:128},{\042name\042:\042messages.node\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3392,\042bytes\042:128},{\042name\042:\042messages.at\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3520,\042bytes\042:128},{\042name\042:\042pointsByTick\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:46,\042offset\042:3648,\042bytes\042:184}],\042globals\042:[{\042name\042:\042nodeCount\042,\042ty\042:\042int\042},{\042name\042:\042solidCount\042,\042ty\042:\042int\042},{\042name\042:\042sensorCount\042,\042ty\042:\042int\042},{\042name\042:\042movingCount\042,\042ty\042:\042int\042},{\042name\042:\042messageCount\042,\042ty\042:\042int\042},{\042name\042:\042tick\042,\042ty\042:\042int\042},{\042name\042:\042sideView\042,\042ty\042:\042bool\042},{\042name\042:\042gravity\042,\042ty\042:\042real\042},{\042name\042:\042speed\042,\042ty\042:\042real\042},{\042name\042:\042jumpSpeed\042,\042ty\042:\042real\042},{\042name\042:\042fallLimit\042,\042ty\042:\042real\042},{\042name\042:\042playerId\042,\042ty\042:\042int\042},{\042name\042:\042home\042,\042ty\042:\042int\042},{\042name\042:\042homeDeck\042,\042ty\042:\042int\042},{\042name\042:\042waitingForRoom\042,\042ty\042:\042bool\042},{\042name\042:\042playerX\042,\042ty\042:\042real\042},{\042name\042:\042playerY\042,\042ty\042:\042real\042},{\042name\042:\042playerZ\042,\042ty\042:\042real\042},{\042name\042:\042vx\042,\042ty\042:\042real\042},{\042name\042:\042vy\042,\042ty\042:\042real\042},{\042name\042:\042vz\042,\042ty\042:\042real\042},{\042name\042:\042axisX\042,\042ty\042:\042real\042},{\042name\042:\042axisZ\042,\042ty\042:\042real\042},{\042name\042:\042grounded\042,\042ty\042:\042bool\042},{\042name\042:\042ride\042,\042ty\042:\042int\042},{\042name\042:\042coyote\042,\042ty\042:\042int\042},{\042name\042:\042pendingJump\042,\042ty\042:\042int\042},{\042name\042:\042held\042,\042ty\042:\042bool\042},{\042name\042:\042shield\042,\042ty\042:\042int\042},{\042name\042:\042jumps\042,\042ty\042:\042int\042},{\042name\042:\042falls\042,\042ty\042:\042int\042},{\042name\042:\042lights\042,\042ty\042:\042int\042},{\042name\042:\042required\042,\042ty\042:\042int\042},{\042name\042:\042score\042,\042ty\042:\042int\042},{\042name\042:\042won\042,\042ty\042:\042bool\042},{\042name\042:\042closed\042,\042ty\042:\042bool\042}],\042footprint\042:{\042payload\042:3832,\042alignment\042:0,\042pages\042:1,\042unused\042:61704,\042globals\042:144},\042functions\042:[{\042name\042:\042open\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042channel\042,\042type\042:\042int\042}]},{\042name\042:\042start\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042advance\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042buttons\042,\042type\042:\042int\042}]},{\042name\042:\042hold\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042buttons\042,\042type\042:\042int\042},{\042name\042:\042frames\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042open\042,\042cName\042:\042vy_call_open\042},{\042name\042:\042start\042,\042cName\042:\042vy_call_start\042},{\042name\042:\042advance\042,\042cName\042:\042vy_call_advance\042},{\042name\042:\042hold\042,\042cName\042:\042vy_call_hold\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042views\042:[{\042kind\042:\042plot\042,\042title\042:\042Score by tick\042,\042count\042:46,\042channels\042:[{\042key\042:\042pointsByTick\042,\042label\042:\042pointsByTick\042}]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042send\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042start\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042main\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042item.kind\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:0,\042bytes\042:128},{\042name\042:\042item.parent\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:128,\042bytes\042:128},{\042name\042:\042item.channel\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:256,\042bytes\042:128},{\042name\042:\042item.localX\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:384,\042bytes\042:128},{\042name\042:\042item.localY\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:512,\042bytes\042:128},{\042name\042:\042item.localZ\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:640,\042bytes\042:128},{\042name\042:\042item.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:768,\042bytes\042:128},{\042name\042:\042item.y\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:896,\042bytes\042:128},{\042name\042:\042item.z\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1024,\042bytes\042:128},{\042name\042:\042item.shiftX\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1152,\042bytes\042:128},{\042name\042:\042item.rise\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1280,\042bytes\042:128},{\042name\042:\042item.shiftZ\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1408,\042bytes\042:128},{\042name\042:\042item.width\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1536,\042bytes\042:128},{\042name\042:\042item.height\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1664,\042bytes\042:128},{\042name\042:\042item.depth\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1792,\042bytes\042:128},{\042name\042:\042item.axis\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:1920,\042bytes\042:128},{\042name\042:\042item.travel\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2048,\042bytes\042:128},{\042name\042:\042item.duration\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2176,\042bytes\042:128},{\042name\042:\042item.phase\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2304,\042bytes\042:128},{\042name\042:\042item.force\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2432,\042bytes\042:128},{\042name\042:\042item.enabled\042,\042ty\042:\042bool\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2560,\042bytes\042:128},{\042name\042:\042item.active\042,\042ty\042:\042bool\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2688,\042bytes\042:128},{\042name\042:\042solids\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2816,\042bytes\042:128},{\042name\042:\042sensors\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:2944,\042bytes\042:128},{\042name\042:\042animated\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3072,\042bytes\042:128},{\042name\042:\042gates\042,\042ty\042:\042bool\042,\042kind\042:\042buffer\042,\042size\042:16,\042offset\042:3200,\042bytes\042:64},{\042name\042:\042messages.kind\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3264,\042bytes\042:128},{\042name\042:\042messages.node\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3392,\042bytes\042:128},{\042name\042:\042messages.at\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:3520,\042bytes\042:128},{\042name\042:\042pointsByTick\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:46,\042offset\042:3648,\042bytes\042:184}],\042globals\042:[{\042name\042:\042nodeCount\042,\042ty\042:\042int\042},{\042name\042:\042solidCount\042,\042ty\042:\042int\042},{\042name\042:\042sensorCount\042,\042ty\042:\042int\042},{\042name\042:\042movingCount\042,\042ty\042:\042int\042},{\042name\042:\042messageCount\042,\042ty\042:\042int\042},{\042name\042:\042tick\042,\042ty\042:\042int\042},{\042name\042:\042sideView\042,\042ty\042:\042bool\042},{\042name\042:\042gravity\042,\042ty\042:\042real\042},{\042name\042:\042speed\042,\042ty\042:\042real\042},{\042name\042:\042jumpSpeed\042,\042ty\042:\042real\042},{\042name\042:\042fallLimit\042,\042ty\042:\042real\042},{\042name\042:\042playerId\042,\042ty\042:\042int\042},{\042name\042:\042home\042,\042ty\042:\042int\042},{\042name\042:\042homeDeck\042,\042ty\042:\042int\042},{\042name\042:\042waitingForRoom\042,\042ty\042:\042bool\042},{\042name\042:\042playerX\042,\042ty\042:\042real\042},{\042name\042:\042playerY\042,\042ty\042:\042real\042},{\042name\042:\042playerZ\042,\042ty\042:\042real\042},{\042name\042:\042vx\042,\042ty\042:\042real\042},{\042name\042:\042vy\042,\042ty\042:\042real\042},{\042name\042:\042vz\042,\042ty\042:\042real\042},{\042name\042:\042axisX\042,\042ty\042:\042real\042},{\042name\042:\042axisZ\042,\042ty\042:\042real\042},{\042name\042:\042grounded\042,\042ty\042:\042bool\042},{\042name\042:\042ride\042,\042ty\042:\042int\042},{\042name\042:\042coyote\042,\042ty\042:\042int\042},{\042name\042:\042pendingJump\042,\042ty\042:\042int\042},{\042name\042:\042held\042,\042ty\042:\042bool\042},{\042name\042:\042shield\042,\042ty\042:\042int\042},{\042name\042:\042jumps\042,\042ty\042:\042int\042},{\042name\042:\042falls\042,\042ty\042:\042int\042},{\042name\042:\042lights\042,\042ty\042:\042int\042},{\042name\042:\042required\042,\042ty\042:\042int\042},{\042name\042:\042score\042,\042ty\042:\042int\042},{\042name\042:\042won\042,\042ty\042:\042bool\042},{\042name\042:\042closed\042,\042ty\042:\042bool\042}],\042footprint\042:{\042payload\042:3832,\042alignment\042:0,\042pages\042:1,\042unused\042:61704,\042globals\042:144},\042functions\042:[{\042name\042:\042open\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042channel\042,\042type\042:\042int\042}]},{\042name\042:\042start\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042advance\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042buttons\042,\042type\042:\042int\042}]},{\042name\042:\042hold\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042buttons\042,\042type\042:\042int\042},{\042name\042:\042frames\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042open\042,\042cName\042:\042vy_call_open\042},{\042name\042:\042start\042,\042cName\042:\042vy_call_start\042},{\042name\042:\042advance\042,\042cName\042:\042vy_call_advance\042},{\042name\042:\042hold\042,\042cName\042:\042vy_call_hold\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

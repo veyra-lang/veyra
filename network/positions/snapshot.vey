@@ -1,0 +1,47 @@
+// One record is x, z and the input flags. Coordinates are signed
+// centimetres relative to a chunk origin. The host owns the revision.
+const CAP = 4096
+
+buffer x: int[CAP]
+buffer z: int[CAP]
+buffer flags: byte[CAP]
+buffer payload: byte[CAP * 5]
+
+pub fn encode(n: int) -> int {
+    if n < 0 || n > CAP {
+        return -1
+    }
+    for i in 0..n {
+        let a = x[i]
+        let b = z[i]
+        if a < -32768 || a > 32767 || b < -32768 || b > 32767 {
+            return -1
+        }
+        let j = i * 5
+        payload[j] = a
+        payload[j + 1] = a >>> 8
+        payload[j + 2] = b
+        payload[j + 3] = b >>> 8
+        payload[j + 4] = flags[i]
+    }
+    return n * 5
+}
+
+test "signed positions use two bytes each, least significant first" {
+    x[0] = -20
+    z[0] = 513
+    flags[0] = 165
+    assert encode(1) == 5
+    assert payload[0] == 236 && payload[1] == 255
+    assert payload[2] == 1 && payload[3] == 2 && payload[4] == 165
+}
+
+test "reject the whole snapshot when a coordinate is outside the chunk" {
+    assert encode(0) == 0
+    assert encode(-1) == -1 && encode(CAP + 1) == -1
+    x[0] = -32768
+    z[0] = 32767
+    assert encode(1) == 5
+    z[1] = 32768
+    assert encode(2) == -1
+}

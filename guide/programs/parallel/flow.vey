@@ -1,0 +1,31 @@
+field lamp[65_539] { position: real, speed: real, brightness: real }
+
+kernel fn slide(dt: real, drag: real = 0.98) {
+    each p in lamp {
+        p.speed *= drag
+        p.position += p.speed * dt
+    }
+}
+
+kernel fn light(gain: real) {
+    each p in lamp {
+        p.brightness = sat(p.position * gain)
+    }
+}
+
+flow frame(dt: real = 16ms, gain: real = 2.0) {
+    slide(dt)
+    light(gain)
+}
+
+pub fn main() -> real {
+    lamp[65_538].speed = 4.0
+    frame()
+    return lamp[65_538].brightness
+}
+
+test "pass two reads the new position of the final lamp" {
+    assert abs(main() - 0.12544) < 0.00001
+    frame(dt: 0.0, gain: 4.0)
+    assert abs(lamp[65_538].brightness - 0.25088) < 0.00001
+}

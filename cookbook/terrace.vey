@@ -1,0 +1,2131 @@
+// Cala Luma. An editable island in metres. +Y is up, the harbour faces +Z.
+// Tiles hold the user's brush strokes. A twice-denser ground mesh belongs
+// to the same module and is sampled by both the walker and the camera.
+const IX = 48
+const IZ = 40
+const SITE = IX * IZ
+const STEP = .68
+const PX = IX * 2 + 1
+const PZ = IZ * 2 + 1
+const SAMPLES = PX * PZ
+const HOMES = 36
+const BRIDGES = 16
+const HISTORY = 48
+const HALF_X = IX / 2
+const HALF_Z = IZ / 2
+const SUN = 6.283185307
+const SEA = -1
+const LAWN = 0
+const PATH = 1
+const CANAL = 2
+const FLOWERS = 3
+const LIMON = 4
+const PINE = 5
+const OLIVE = 6
+const QUAY = 7
+const POT = 8
+const ERASE = 9
+const HOME_WORDS = 9
+const BRIDGE_WORDS = 5
+const WORDS = HOMES * HOME_WORDS + BRIDGES * BRIDGE_WORDS + 2
+const ISLAND_MAGIC = 0x43414c31
+const TOWER_X = 10.1
+const TOWER_Z = 4.65
+const LIGHT_X = 9.18
+const LIGHT_Z = 4.1
+const MILL_X = -9.12
+const MILL_Z = -5.52
+
+field soil[SAMPLES] { height: real, tint: int, shore: real, warmth: real, lightY: real }
+
+buffer ink: byte[SITE]
+
+field house[HOMES] {
+    used: bool, u: int, v: int, w: int, d: int,
+    wall: int, roof: int, style: int, angle: int, floorY: real,
+}
+field bridge[BRIDGES] { used: bool, u: int, v: int, a: int, b: int, sy: real, ey: real }
+
+buffer busy: int[SITE]
+buffer pathAt: int[SITE]
+buffer snapshotWords: int[WORDS]
+buffer snapshotPaint: byte[SITE]
+buffer undoWords: int[WORDS * HISTORY]
+buffer undoPaint: byte[SITE * HISTORY]
+
+state revision = 0
+state changes = 0
+state depth = 0
+state cursor = 0
+state tip = 0
+state drawing = false
+state selected = -1
+state problem = 0
+state sunHour = 16.3
+state roundSeed = 1229
+state homes = 0
+state spans = 0
+state selectionX = .0
+state selectionZ = .0
+
+rng gardenSeed = 7117
+
+fn norm(x: real, z: real) -> real = sqrt(x * x + z * z)
+
+fn delta(x: real, z: real, u: real, v: real) -> real = sqr(x - u) + sqr(z - v)
+
+fn index(u: int, v: int) -> int = u < 0 || u >= IX || v < 0 || v >= IZ ? -1 : u + v * IX
+
+pub fn column(x: real) -> int = int(floor(x / STEP)) + HALF_X
+
+pub fn row(z: real) -> int = int(floor(z / STEP)) + HALF_Z
+
+pub fn center(u: int) -> real = (real(u - HALF_X) + .5) * STEP
+
+pub fn middle(v: int) -> real = (real(v - HALF_Z) + .5) * STEP
+
+pub fn address(x: real, z: real) -> int = index(column(x), row(z))
+
+pub fn tile(u: int, v: int) -> int {
+    let k = index(u, v)
+    return k < 0 ? SEA : ink[k]
+}
+
+pub fn houseX(i: int) -> real =
+    (real(house[i].u - HALF_X) + .5 * real(house[i].w)) * STEP
+
+pub fn houseZ(i: int) -> real =
+    (real(house[i].v - HALF_Z) + .5 * real(house[i].d)) * STEP
+
+pub fn walls(i: int) -> real = real(house[i].wall) * .2
+
+pub fn ridge(i: int) -> real = real(house[i].roof) * .12
+
+pub fn setSun(hours: real) {
+    if hours >= .0 && hours <= 24.0 {
+        sunHour = hours
+    }
+}
+
+pub fn light() -> real = smooth((sin((sunHour - 6.0) * SUN / 24.0) + .19) / .54)
+
+pub fn glow() -> real = 1.0 - smooth((sin((sunHour - 6.0) * SUN / 24.0) + .03) / .49)
+
+pub fn gold() -> real = 1.0 - smooth(abs(sin((sunHour - 6.0) * SUN / 24.0) - .12) / .51)
+
+pub fn coast(x: real, z: real) -> real {
+    let shore = (1.0 - norm((x - .15) / 14.05, (z + .6) / 11.64)) * 11.9
+    let bay = (norm((x - 1.42) / 5.95, (z - 10.7) / 5.55) - 1.0) * 5.5
+    let ripple = .46 * sin(.77 * x + .28 * z) +
+        .27 * cos(1.13 * z - .61 * x) + .13 * sin(2.2 * x - 1.7 * z)
+    return min(shore, bay) + ripple
+}
+
+fn plateau(x: real, z: real) -> real {
+    let ridge = 1.7 * smooth((-1.15 - z) / 6.7)
+    let hill = 1.15 * smooth((x - 3.1) / 5.5) * smooth((4.7 - z) / 6.8)
+    let headland = .87 * smooth((x - 7.5) / 2.8) * smooth(z / 3.3)
+    let green = .12 * cos(x * .61) * sin(z * .72) + .055 * cos(z + x)
+    return .94 + ridge + hill + headland + green
+}
+
+pub fn bed(x: real, z: real) -> real {
+    let c = coast(x, z)
+    let low = .27 * smooth((c + .7) / .91)
+    return low - .18 + plateau(x, z) * smooth((c - .05) / 1.34)
+}
+
+fn reserved(x: real, z: real) -> bool =
+    delta(x, z, TOWER_X, TOWER_Z) < 2.13 || delta(x, z, LIGHT_X, LIGHT_Z) < .49 ||
+    delta(x, z, MILL_X, MILL_Z) < 2.33 || (abs(x - 1.28) < .83 && z > 4.22 && z < 8.51)
+
+fn rgb(a: int, b: int, t: real) -> int {
+    let k = sat(t)
+    let r = int(mix(real(a >> 16), real(b >> 16), k))
+    let g = int(mix(real((a >> 8) & 255), real((b >> 8) & 255), k))
+    let q = int(mix(real(a & 255), real(b & 255), k))
+    return (r << 16) | (g << 8) | q
+}
+
+fn paintNear(x: real, z: real, kind: int) -> real {
+    let u = column(x)
+    let v = row(z)
+    var nearest = 9.0
+    for j in v - 1..v + 2 {
+        for i in u - 1..u + 2 {
+            if tile(i, j) == kind {
+                nearest = min(nearest, delta(center(i), middle(j), x, z))
+            }
+        }
+    }
+    return sqrt(nearest) / STEP
+}
+
+fn shapeGround() {
+    for j in 0..PZ {
+        let z = real(j - IZ) * STEP * .5
+        for i in 0..PX {
+            let x = real(i - IX) * STEP * .5
+            let k = i + j * PX
+            let shore = coast(x, z)
+            let wet = min(shore, (paintNear(x, z, CANAL) - .76) * STEP)
+            let h = mix(-.27, bed(x, z), smooth((wet + .11) / .66))
+            let turf = .51 + .26 * sin(.57 * x + .39 * z) +
+                .13 * cos(x * 1.25 - z) + .07 * sin(3.21 * x + 1.72 * z)
+            let grass = rgb(0x699653, 0xc0d568, turf)
+            let sand = rgb(0xe4b67f, 0xffe6a3, turf)
+            let stone = rgb(0xab7961, 0xd1a076, turf)
+            let edge = rgb(sand, stone, smooth((wet - .24) / .28))
+            var color = rgb(edge, grass, smooth((wet - .54) / .7))
+            let road = min(paintNear(x, z, PATH), paintNear(x, z, QUAY))
+            color = rgb(color, 0xe6bc83, 1.0 - smooth((road - .49) / .72))
+            let garden = paintNear(x, z, FLOWERS)
+            color = rgb(color, 0x538748, .76 * (1.0 - smooth((garden - .3) / .65)))
+            soil[k].height = h
+            soil[k].shore = min(shore, wet * 2.85 - .15)
+            soil[k].tint = color
+        }
+    }
+}
+
+pub fn ground(x: real, z: real) -> real {
+    let ix = x * 2.0 / STEP + real(IX)
+    let iz = z * 2.0 / STEP + real(IZ)
+    if ix < .0 || iz < .0 || ix >= real(PX - 1) || iz >= real(PZ - 1) {
+        return -.4
+    }
+    let i = int(ix) + PX * int(iz)
+    let u = fract(ix)
+    let v = fract(iz)
+    // Match the exact diagonal used by the indexed triangle strip.
+    if u + v < 1.0 {
+        return soil[i].height * (1.0 - u - v) +
+            soil[i + 1].height * u + soil[i + PX].height * v
+    }
+    return soil[i + PX + 1].height * (u + v - 1.0) +
+        soil[i + 1].height * (1.0 - v) + soil[i + PX].height * (1.0 - u)
+}
+
+fn factor(x: real, z: real, ax: real, az: real, bx: real, bz: real) -> real =
+    sat(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / max(.0001,
+        delta(ax, az, bx, bz)))
+
+fn along(i: int, x: real, z: real) -> real =
+    factor(x, z, center(bridge[i].u), middle(bridge[i].v),
+    center(bridge[i].a), middle(bridge[i].b))
+
+fn arch(i: int, t: real) -> real =
+    mix(bridge[i].sy, bridge[i].ey, t) + .16 + .28 * sin(3.14159265 * t)
+
+pub fn surface(x: real, z: real) -> real {
+    let k = address(x, z)
+    if k < 0 {
+        return -.4
+    }
+    let i = pathAt[k] - 1
+    if i >= 0 {
+        return max(ground(x, z), arch(i, along(i, x, z)))
+    }
+    if abs(x - 1.28) < .81 && z >= 4.19 && z <= 8.13 {
+        return max(ground(x, z), ground(1.28, 4.26) +
+                .19 - .47 * sat((z - 4.26) / 3.76))
+    }
+    return ground(x, z)
+}
+
+fn rebuild() {
+    shapeGround()
+    pathAt.fill(0)
+    busy.fill(0)
+    homes = 0
+    spans = 0
+    for k in 0..HOMES {
+        if !house[k].used {
+            continue
+        }
+        homes += 1
+        let u = house[k].u
+        let v = house[k].v
+        var high = .0
+        for b in v..v + house[k].d {
+            for a in u..u + house[k].w {
+                let t = index(a, b)
+                busy[t] = k + 1
+                high = max(high, ground(center(a), middle(b)))
+            }
+        }
+        house[k].floorY = high + .09
+    }
+    for k in 0..BRIDGES {
+        if !bridge[k].used {
+            continue
+        }
+        spans += 1
+        let ax = center(bridge[k].u)
+        let az = middle(bridge[k].v)
+        let bx = center(bridge[k].a)
+        let bz = middle(bridge[k].b)
+        bridge[k].sy = ground(ax, az)
+        bridge[k].ey = ground(bx, bz)
+        for t in 0..SITE {
+            let x = center(t % IX)
+            let z = middle(t / IX)
+            let f = factor(x, z, ax, az, bx, bz)
+            if delta(x, z, mix(ax, bx, f), mix(az, bz, f)) < .75 {
+                pathAt[t] = k + 1
+            }
+        }
+    }
+    if selected >= 0 && !house[selected].used {
+        selected = -1
+    }
+    revision += 1
+}
+
+pub fn isDry(u: int, v: int) -> bool =
+    index(u, v) >= 0 && tile(u, v) != CANAL && coast(center(u), middle(v)) > .68
+
+pub fn lot(u: int, v: int, w: int, d: int, self: int) -> bool {
+    if u < 0 || v < 0 || w < 2 || d < 2 || w > 10 ||
+        d > 10 || u > IX - w || v > IZ - d {
+        return false
+    }
+    var low = 100.0
+    var high = .0
+    for j in v..v + d {
+        for i in u..u + w {
+            let k = index(i, j)
+            if !isDry(i, j) || (busy[k] != 0 && busy[k] != self + 1) || pathAt[k] > 0 {
+                return false
+            }
+            let x = center(i)
+            let z = middle(j)
+            if reserved(x, z) {
+                return false
+            }
+            let h = bed(x, z)
+            low = min(low, h)
+            high = max(high, h)
+        }
+    }
+    return high - low < 2.1
+}
+
+fn storeHome(id: int, u: int, v: int, w: int, d: int,
+    wall: int, roof: int, style: int, angle: int) {
+    house[id].used = true
+    house[id].u = u
+    house[id].v = v
+    house[id].w = w
+    house[id].d = d
+    house[id].wall = clamp(wall, 6, 24)
+    house[id].roof = clamp(roof, 2, 18)
+    house[id].style = clamp(style, 0, 3)
+    house[id].angle = angle & 3
+    for j in v..v + d {
+        for i in u..u + w {
+            let k = index(i, j)
+            ink[k] = LAWN
+            busy[k] = id + 1
+        }
+    }
+}
+
+pub fn addHouse(u: int, v: int, w: int, d: int, style: int) -> int {
+    if !lot(u, v, w, d, -1) {
+        problem = 1;
+        return -1
+    }
+    for i in 0..HOMES {
+        if house[i].used {
+            continue
+        }
+        storeHome(i, u, v, w, d, 12, 8, style, 0)
+        selected = i
+        problem = 0
+        changes += 1
+        return i
+    }
+    problem = 2
+    return -1
+}
+
+pub fn resizeHouse(i: int, u: int, v: int, w: int, d: int, wall: int,
+    roof: int, style: int, angle: int) -> bool {
+    if i < 0 || i >= HOMES || !house[i].used || !lot(u, v, w, d, i) {
+        problem = 1;
+        return false
+    }
+    for k in 0..SITE {
+        if busy[k] == i + 1 {
+            busy[k] = 0
+        }
+    }
+    storeHome(i, u, v, w, d, wall, roof, style, angle)
+    selected = i
+    problem = 0
+    changes += 1
+    return true
+}
+
+pub fn removeHouse(i: int) -> bool {
+    if i < 0 || i >= HOMES || !house[i].used {
+        return false
+    }
+    house[i].used = false
+    for k in 0..SITE {
+        if busy[k] == i + 1 {
+            busy[k] = 0
+        }
+    }
+    selected = -1
+    changes += 1
+    return true
+}
+
+pub fn selectHouse(i: int) -> bool {
+    if i >= 0 && i < HOMES && house[i].used {
+        selected = i
+        selectionX = houseX(i)
+        selectionZ = houseZ(i)
+        return true
+    }
+    selected = -1
+    return false
+}
+
+pub fn stroke(u: int, v: int, tool: int, radius: int) -> int {
+    if tool < 0 || tool > ERASE || index(u, v) < 0 {
+        return 0
+    }
+    let r = clamp(radius, 0, 3)
+    var n = 0
+    for j in v - r..v + r + 1 {
+        for i in u - r..u + r + 1 {
+            let k = index(i, j)
+            if k < 0 || sqr(i - u) + sqr(j - v) > r * r + r {
+                continue
+            }
+            if busy[k] != 0 || reserved(center(i), middle(j)) {
+                continue
+            }
+            if tool == ERASE && pathAt[k] > 0 {
+                let b = pathAt[k] - 1
+                if bridge[b].used {
+                    bridge[b].used = false;
+                    n += 1
+                }
+            }
+            if tool != CANAL && tool != ERASE && coast(center(i), middle(j)) < .49 {
+                continue
+            }
+            if tool == CANAL && coast(center(i), middle(j)) < -.6 {
+                continue
+            }
+            if tool >= LIMON && tool <= OLIVE {
+                var room = true
+                for y in j - 1..j + 2 {
+                    for x in i - 1..i + 2 {
+                        if x == i && y == j {
+                            continue
+                        }
+                        let plant = tile(x, y)
+                        if plant >= LIMON && plant <= OLIVE {
+                            room = false
+                        }
+                    }
+                }
+                if !room {
+                    continue
+                }
+            }
+            let next = tool == ERASE ? LAWN : tool
+            if ink[k] == next {
+                continue
+            }
+            ink[k] = next
+            n += 1
+        }
+    }
+    changes += n
+    return n
+}
+
+pub fn paintLine(u: int, v: int, a: int, b: int, tool: int, radius: int) -> int {
+    if index(u, v) < 0 || index(a, b) < 0 {
+        return 0
+    }
+    let n = max(1, max(abs(a - u), abs(b - v)))
+    var count = 0
+    for k in 0..=n {
+        let t = real(k) / real(n)
+        count += stroke(int(round(mix(real(u), real(a), t))),
+            int(round(mix(real(v), real(b), t))), tool, radius)
+    }
+    return count
+}
+
+pub fn canBridge(u: int, v: int, a: int, b: int) -> bool {
+    if !isDry(u, v) || !isDry(a, b) {
+        return false
+    }
+    let n = max(abs(a - u), abs(b - v))
+    if n < 2 || n > 22 {
+        return false
+    }
+    for k in 0..=n {
+        let t = real(k) / real(n)
+        let x = int(round(mix(real(u), real(a), t)))
+        let z = int(round(mix(real(v), real(b), t)))
+        let i = index(x, z)
+        if busy[i] != 0 || reserved(center(x), middle(z)) {
+            return false
+        }
+    }
+    return true
+}
+
+pub fn addBridge(u: int, v: int, a: int, b: int) -> int {
+    if !canBridge(u, v, a, b) {
+        problem = 3;
+        return -1
+    }
+    for i in 0..BRIDGES {
+        if bridge[i].used {
+            continue
+        }
+        bridge[i].used = true
+        bridge[i].u = u;
+        bridge[i].v = v
+        bridge[i].a = a;
+        bridge[i].b = b
+        changes += 1
+        problem = 0
+        return i
+    }
+    problem = 2
+    return -1
+}
+
+// A snapshot stores tile strokes and construction dimensions only.
+// Meshes and collision fields are re-derived after a committed transaction.
+pub fn writePlan() {
+    snapshotWords[0] = ISLAND_MAGIC
+    snapshotWords[1] = roundSeed
+    for i in 0..HOMES {
+        let n = 2 + i * HOME_WORDS
+        snapshotWords[n] = int(house[i].used)
+        if !house[i].used {
+            for j in 1..HOME_WORDS {
+                snapshotWords[n + j] = 0
+            }
+            continue
+        }
+        snapshotWords[n + 1] = house[i].u
+        snapshotWords[n + 2] = house[i].v
+        snapshotWords[n + 3] = house[i].w
+        snapshotWords[n + 4] = house[i].d
+        snapshotWords[n + 5] = house[i].wall
+        snapshotWords[n + 6] = house[i].roof
+        snapshotWords[n + 7] = house[i].style
+        snapshotWords[n + 8] = house[i].angle
+    }
+    for i in 0..BRIDGES {
+        let n = 2 + HOMES * HOME_WORDS + i * BRIDGE_WORDS
+        snapshotWords[n] = int(bridge[i].used)
+        if !bridge[i].used {
+            for j in 1..BRIDGE_WORDS {
+                snapshotWords[n + j] = 0
+            }
+            continue
+        }
+        snapshotWords[n + 1] = bridge[i].u
+        snapshotWords[n + 2] = bridge[i].v
+        snapshotWords[n + 3] = bridge[i].a
+        snapshotWords[n + 4] = bridge[i].b
+    }
+    for i in 0..SITE {
+        snapshotPaint[i] = ink[i]
+    }
+}
+
+fn record() {
+    writePlan()
+    let n = cursor % HISTORY
+    for i in 0..WORDS {
+        undoWords[n * WORDS + i] = snapshotWords[i]
+    }
+    for i in 0..SITE {
+        undoPaint[n * SITE + i] = snapshotPaint[i]
+    }
+}
+
+fn decodePlan() -> bool {
+    if snapshotWords[0] != ISLAND_MAGIC {
+        return false
+    }
+    roundSeed = snapshotWords[1]
+    busy.fill(0)
+    pathAt.fill(0)
+    for i in 0..SITE {
+        if snapshotPaint[i] > POT {
+            return false
+        }
+        if snapshotPaint[i] >= LIMON && snapshotPaint[i] <= OLIVE {
+            let x = i % IX
+            let z = i / IX
+            for v in z - 1..z + 1 {
+                for u in x - 1..x + 2 {
+                    let k = index(u, v)
+                    if k >= 0 && k < i && snapshotPaint[k] >= LIMON &&
+                        snapshotPaint[k] <= OLIVE {
+                        return false
+                    }
+                }
+            }
+        }
+        ink[i] = snapshotPaint[i]
+    }
+    for i in 0..HOMES {
+        let n = 2 + i * HOME_WORDS
+        house[i].used = false
+        if snapshotWords[n] == 0 {
+            continue
+        }
+        if snapshotWords[n] != 1 {
+            return false
+        }
+        let u = snapshotWords[n + 1]
+        let v = snapshotWords[n + 2]
+        let w = snapshotWords[n + 3]
+        let d = snapshotWords[n + 4]
+        if !lot(u, v, w, d, -1) {
+            return false
+        }
+        if snapshotWords[n + 5] < 6 || snapshotWords[n + 5] > 24 {
+            return false
+        }
+        if snapshotWords[n + 6] < 2 || snapshotWords[n + 6] > 18 {
+            return false
+        }
+        if snapshotWords[n + 7] < 0 || snapshotWords[n + 7] > 3 {
+            return false
+        }
+        if snapshotWords[n + 8] < 0 || snapshotWords[n + 8] > 3 {
+            return false
+        }
+        storeHome(i, u, v, w, d, snapshotWords[n + 5], snapshotWords[n + 6],
+            snapshotWords[n + 7], snapshotWords[n + 8])
+    }
+    for i in 0..BRIDGES {
+        let n = 2 + HOMES * HOME_WORDS + i * BRIDGE_WORDS
+        bridge[i].used = false
+        if snapshotWords[n] == 0 {
+            continue
+        }
+        if snapshotWords[n] != 1 {
+            return false
+        }
+        let u = snapshotWords[n + 1]
+        let v = snapshotWords[n + 2]
+        let a = snapshotWords[n + 3]
+        let b = snapshotWords[n + 4]
+        if index(u, v) < 0 || index(a, b) < 0 {
+            return false
+        }
+        let length = max(abs(a - u), abs(b - v))
+        if length < 2 || length > 22 {
+            return false
+        }
+        bridge[i].used = true
+        bridge[i].u = u
+        bridge[i].v = v
+        bridge[i].a = a
+        bridge[i].b = b
+    }
+    rebuild()
+    drawing = false
+    changes = 0
+    return true
+}
+
+fn readHistory() {
+    let n = cursor % HISTORY
+    for i in 0..WORDS {
+        snapshotWords[i] = undoWords[n * WORDS + i]
+    }
+    for i in 0..SITE {
+        snapshotPaint[i] = undoPaint[n * SITE + i]
+    }
+    assert decodePlan()
+}
+
+pub fn emptyIsland(seed: int) {
+    roundSeed = seed
+    changes = 0;
+    depth = 0;
+    cursor = 0;
+    tip = 0;
+    drawing = false;
+    selected = -1;
+    problem = 0
+    ink.fill(0)
+    for i in 0..HOMES {
+        house[i].used = false
+    }
+    for i in 0..BRIDGES {
+        bridge[i].used = false
+    }
+    rebuild()
+    record()
+}
+
+pub fn beginEdit() {
+    if drawing {
+        return
+    }
+    drawing = true
+    changes = 0
+    problem = 0
+}
+
+pub fn preview() {
+    if drawing && changes > 0 {
+        rebuild()
+    }
+}
+
+pub fn commit() -> bool {
+    drawing = false
+    if changes == 0 {
+        return false
+    }
+    rebuild()
+    cursor += 1
+    tip = cursor
+    depth = max(depth, cursor - HISTORY + 1)
+    record()
+    changes = 0
+    return true
+}
+
+pub fn cancelEdit() {
+    if drawing && changes > 0 {
+        readHistory()
+    }
+    changes = 0
+    drawing = false
+}
+
+pub fn undo() -> bool {
+    if drawing {
+        cancelEdit()
+    }
+    if cursor <= depth {
+        return false
+    }
+    cursor -= 1
+    readHistory()
+    return true
+}
+
+pub fn redo() -> bool {
+    if drawing {
+        cancelEdit()
+    }
+    if cursor >= tip {
+        return false
+    }
+    cursor += 1
+    readHistory()
+    return true
+}
+
+pub fn loadPlan() -> bool {
+    if !decodePlan() {
+        readHistory()
+        problem = 5
+        return false
+    }
+    selected = -1
+    changes = 1
+    return commit()
+}
+
+pub fn seal() {
+    rebuild()
+    drawing = false
+    changes = 0
+    depth = 0
+    cursor = 0
+    tip = 0
+    problem = 0
+    selected = -1
+    record()
+}
+
+// The guide plots a path over the edited tiles. A cut through the island
+// disconnects the route until a bridge or a strip of ground reconnects it.
+state walking = false
+state visit = 0
+state elapsed = .0
+state playerX = -1.57
+state playerY = .0
+state playerZ = 2.42
+state playerYaw = 2.3
+state playerSpeed = .0
+state vertical = .0
+state grounded = true
+state pose = .0
+state catX = .54
+state catY = .0
+state catZ = 2.42
+state catYaw = 1.5
+state catSpeed = .0
+state catPose = .0
+state greet = 0
+state lit = false
+state Bell = 0
+state mission = 0
+state blocked = false
+state waypoints = 0
+state nextPoint = 0
+state bearingX = .0
+state bearingZ = .0
+
+buffer trail: int[SITE]
+buffer cameFrom: int[SITE]
+buffer pending: int[SITE]
+
+fn wrapped(a: real) -> real = a - floor((a + SUN * .5) / SUN) * SUN
+
+pub fn accessible(x: real, z: real) -> bool {
+    let k = address(x, z)
+    if k < 0 || busy[k] > 0 {
+        return false
+    }
+    if pathAt[k] > 0 {
+        return true
+    }
+    if abs(x - 1.28) < .81 && z >= 4.19 && z <= 8.13 {
+        return true
+    }
+    if ink[k] == CANAL || ground(x, z) < .135 || delta(x, z, TOWER_X, TOWER_Z) < .78 ||
+        delta(x, z, MILL_X, MILL_Z) < 1.07 {
+        return false
+    }
+    if ink[k] >= LIMON && ink[k] <= OLIVE &&
+        delta(x, z, center(k % IX), middle(k / IX)) < .055 {
+        return false
+    }
+    return true
+}
+
+fn clearStep(x: real, z: real) -> bool {
+    return accessible(x, z) && accessible(x + .144, z) && accessible(x - .144, z) &&
+        accessible(x, z + .144) && accessible(x, z - .144)
+}
+
+pub fn nearest(x: real, z: real) -> int {
+    var best = -1
+    var d = 99999.0
+    for i in 0..SITE {
+        let a = center(i % IX)
+        let b = middle(i / IX)
+        let q = delta(x, z, a, b)
+        if q < d && clearStep(a, b) {
+            d = q;
+            best = i
+        }
+    }
+    return best
+}
+
+pub fn planRoute(x: real, z: real, targetX: real, targetZ: real) -> int {
+    let from = nearest(x, z)
+    let to = nearest(targetX, targetZ)
+    waypoints = 0
+    nextPoint = 0
+    if from < 0 || to < 0 {
+        return -1
+    }
+    cameFrom.fill(-1)
+    pending[0] = from
+    cameFrom[from] = from
+    var take = 0
+    var size = 1
+    while take < size {
+        let k = pending[take]
+        take += 1
+        if k == to {
+            break
+        }
+        for n in 0..4 {
+            let a = k % IX + match n { 0 => 1, 1 => -1, _ => 0 }
+            let b = k / IX + match n { 2 => 1, 3 => -1, _ => 0 }
+            let addressId = index(a, b)
+            if addressId < 0 || cameFrom[addressId] >= 0 {
+                continue
+            }
+            let px = center(a)
+            let pz = middle(b)
+            if !clearStep(px, pz) {
+                continue
+            }
+            if abs(surface(px, pz) - surface(center(k % IX), middle(k / IX))) > .78 {
+                continue
+            }
+            cameFrom[addressId] = k
+            pending[size] = addressId
+            size += 1
+        }
+    }
+    if cameFrom[to] < 0 {
+        return -1
+    }
+    var point = to
+    while point != from {
+        trail[waypoints] = point
+        point = cameFrom[point]
+        waypoints += 1
+    }
+    nextPoint = waypoints
+    return waypoints
+}
+
+pub fn startWalk() -> bool {
+    if drawing {
+        cancelEdit()
+    }
+    if !clearStep(playerX, playerZ) {
+        let k = nearest(playerX, playerZ)
+        if k < 0 {
+            return false
+        }
+        playerX = center(k % IX)
+        playerZ = middle(k / IX)
+    }
+    if !clearStep(catX, catZ) {
+        let k = nearest(catX, catZ)
+        if k < 0 {
+            return false
+        }
+        catX = center(k % IX)
+        catZ = middle(k / IX)
+    }
+    walking = true
+    playerY = surface(playerX, playerZ)
+    catY = surface(catX, catZ)
+    playerSpeed = .0
+    vertical = .0
+    grounded = true
+    if mission == 1 {
+        blocked = planRoute(catX, catZ, LIGHT_X, LIGHT_Z) < 0
+    }
+    visit += 1
+    return true
+}
+
+pub fn stopWalk() {
+    walking = false
+}
+
+pub fn restartWalk() {
+    visit = 0;
+    elapsed = .0;
+    walking = false;
+    greet = 0;
+    lit = false;
+    mission = 0;
+    Bell = 0
+    playerX = -.56;
+    playerZ = 3.24;
+    playerYaw = 2.39;
+    playerSpeed = .0;
+    pose = .0
+    catX = .54;
+    catZ = 2.42;
+    catYaw = -1.2;
+    catSpeed = .0;
+    catPose = .0
+    blocked = false;
+    nextPoint = 0;
+    waypoints = 0
+}
+
+pub fn actionNear() -> int {
+    if !walking {
+        return 0
+    }
+    if mission == 1 && delta(playerX, playerZ, LIGHT_X, LIGHT_Z) < 3.15 {
+        return 2
+    }
+    if delta(playerX, playerZ, catX, catZ) < 2.65 && abs(playerY - catY) < 1.1 {
+        return 1
+    }
+    return 0
+}
+
+pub fn interact() -> int {
+    let kind = actionNear()
+    if kind == 1 {
+        catYaw = atan2(playerX - catX, playerZ - catZ)
+        playerYaw = atan2(catX - playerX, catZ - playerZ)
+        greet = 88
+        if !lit {
+            mission = 1
+            blocked = planRoute(catX, catZ, LIGHT_X, LIGHT_Z) < 0
+        }
+    } else if kind == 2 {
+        lit = true
+        Bell = 162
+        mission = 2
+    }
+    return kind
+}
+
+fn followCat() {
+    catSpeed = .0
+    let dist = norm(playerX - catX, playerZ - catZ)
+    if greet > 0 {
+        greet -= 1
+        let x = playerX + .82 * sin(playerYaw) - .15 * cos(playerYaw)
+        let z = playerZ + .82 * cos(playerYaw) + .15 * sin(playerYaw)
+        if clearStep(x, z) {
+            catX = mix(catX, x, .14)
+            catZ = mix(catZ, z, .14)
+            catY = surface(catX, catZ)
+        }
+        return
+    }
+    if mission == 1 && nextPoint > 0 && !blocked && dist < 4.4 {
+        let k = trail[nextPoint - 1]
+        let x = center(k % IX) - catX
+        let z = middle(k / IX) - catZ
+        let d = norm(x, z)
+        if d < .058 {
+            nextPoint -= 1;
+            return
+        }
+        let speed = min(2.38, d * 60.0)
+        catYaw = wrapped(catYaw + wrapped(atan2(x, z) - catYaw) * .21)
+        catX += x * speed / (60.0 * d)
+        catZ += z * speed / (60.0 * d)
+        catY = mix(catY, surface(catX, catZ), .52)
+        catSpeed = speed
+        catPose += .26
+    } else if dist < 5.4 {
+        catYaw = wrapped(catYaw +
+                wrapped(atan2(playerX - catX, playerZ - catZ) - catYaw) * .064)
+    }
+}
+
+pub fn stepWalk(dx: real, dz: real, jump: bool, sprint: bool) {
+    if !walking || !(abs(dx) < 2.1 && abs(dz) < 2.1) {
+        return
+    }
+    elapsed += 1.0 / 60.0
+    let size = norm(dx, dz)
+    let amount = min(1.0, size)
+    let pace = (sprint ? 5.18 : 3.26) * amount
+    let speed = greet > 0 ? .0 : pace
+    let movedX = dx * speed / (60.0 * max(.001, size))
+    let movedZ = dz * speed / (60.0 * max(.001, size))
+    let startX = playerX
+    let startZ = playerZ
+    if clearStep(playerX + movedX, playerZ) &&
+        surface(playerX + movedX, playerZ) <= playerY + .32 {
+        playerX += movedX
+    }
+    if clearStep(playerX, playerZ + movedZ) &&
+        surface(playerX, playerZ + movedZ) <= playerY + .32 {
+        playerZ += movedZ
+    }
+    let floorY = surface(playerX, playerZ)
+    playerSpeed = norm(playerX - startX, playerZ - startZ) * 60.0
+    pose += playerSpeed * .061
+    if jump && grounded && greet == 0 {
+        vertical = 4.78;
+        grounded = false
+    }
+    vertical -= 13.5 / 60.0
+    playerY += vertical / 60.0
+    if playerY < floorY {
+        playerY = floorY;
+        vertical = .0;
+        grounded = true
+    }
+    if playerSpeed > .1 {
+        playerYaw = wrapped(playerYaw + wrapped(atan2(dx, dz) - playerYaw) * .196)
+    }
+    if Bell > 0 {
+        Bell -= 1
+    }
+    followCat()
+    bearingX = mission == 1 && (nextPoint == 0 || blocked) ? LIGHT_X : catX
+    bearingZ = mission == 1 && (nextPoint == 0 || blocked) ? LIGHT_Z : catZ
+}
+
+// Shared construction vocabulary. One row describes a local primitive.
+// The adapter batches like shapes. A zero or negative extent is a no-op.
+const PARTS = 24576
+const BLOCK = 0
+const POST = 1
+const BALL = 2
+const ROCK = 3
+const TAPER = 4
+const BUSH = 5
+const CYPRESS = 6
+const DOME = 7
+const GABLE = 8
+const WINDOW = 9
+const LIGHT = 10
+const PETAL = 11
+const FOLIAGE = 12
+const CLOTH = 13
+const LANTERN = 14
+const BARREL = 15
+const HULL = 17
+const SAIL = 18
+const PLASTER = 0xffefcf
+const SUNSTONE = 0xecd2ab
+const WHITE = 0xfff9e9
+const OCEAN = 0x237599
+const NAVY = 0x193e59
+const SKY = 0x59bbca
+const LEAF = 0x46884c
+const MOSS = 0x719944
+const DARK = 0x245d4f
+const BRANCH = 0x99533a
+const WOOD = 0xbc7446
+const HONEY = 0xf6b64e
+const CLAY = 0xd8693f
+const RUST = 0xa9452b
+const LEMON = 0xffd132
+const ROSE = 0xf15379
+const PETUNIA = 0xbf3b76
+const VIOLET = 0x9a6ed4
+const QUARTER = 1.57079633
+
+field part[PARTS] {
+    kind: int, color: int, owner: int,
+    x: real, y: real, z: real, sx: real, sy: real, sz: real,
+    yaw: real, pitch: real, roll: real,
+}
+
+state partCount = 0
+state fixedCount = 0
+state overflow = false
+state anchorX = .0
+state anchorY = .0
+state anchorZ = .0
+state direction = .0
+state rightX = 1.0
+state rightZ = .0
+state modelOwner = -1
+state beaconY = .0
+state windX = .0
+state windY = .0
+state windZ = .0
+
+pub fn origin(x: real, y: real, z: real, yaw: real = .0) {
+    anchorX = x
+    anchorY = y
+    anchorZ = z
+    direction = yaw
+    rightX = cos(yaw)
+    rightZ = sin(yaw)
+}
+
+pub fn piece(kind: int, color: int, x: real, y: real,
+    z: real, w: real, h: real, d: real,
+    yaw: real = .0, pitch: real = .0, roll: real = .0) {
+    if w <= .0 || h <= .0 || d <= .0 {
+        return
+    }
+    if partCount >= PARTS || (modelOwner != -2 && partCount >= PARTS - 400) {
+        overflow = true;
+        return
+    }
+    let i = partCount
+    part[i].kind = kind
+    part[i].color = color
+    part[i].owner = modelOwner
+    part[i].x = anchorX + x * rightX + z * rightZ
+    part[i].y = anchorY + y
+    part[i].z = anchorZ - x * rightZ + z * rightX
+    part[i].sx = w
+    part[i].sy = h
+    part[i].sz = d
+    part[i].yaw = direction + yaw
+    part[i].pitch = pitch
+    part[i].roll = roll
+    partCount += 1
+}
+
+fn block(c: int, x: real, y: real, z: real, w: real, h: real, d: real) {
+    piece(BLOCK, c, x, y, z, w, h, d)
+}
+
+fn post(c: int, x: real, y: real, z: real, w: real, h: real) {
+    piece(POST, c, x, y, z, w, h, w)
+}
+
+fn ball(c: int, x: real, y: real, z: real, w: real, h: real, d: real) {
+    piece(BALL, c, x, y, z, w, h, d)
+}
+
+fn twig(c: int, x: real, y: real, z: real, a: real, b: real, d: real, width: real) {
+    let dx = a - x
+    let dy = b - y
+    let dz = d - z
+    let size = sqrt(dx * dx + dy * dy + dz * dz)
+    piece(BARREL, c, (x + a) * .5, (y + b) * .5, (z + d) * .5, width,
+        size, width, atan2(dx, dz), atan2(norm(dx, dz), dy))
+}
+
+fn lamp(x: real, y: real, z: real, size: real) {
+    post(NAVY, x, y + .095 * size, z, .22 * size, .039 * size)
+    post(NAVY, x, y - .095 * size, z, .2 * size, .043 * size)
+    piece(LANTERN, 0xffd98b, x, y, z, .17 * size, .2 * size, .17 * size)
+}
+
+fn jar(x: real, y: real, z: real, r: real, color: int) {
+    piece(TAPER, color, x, y + .45 * r, z, .96 * r, .9 * r, .96 * r, .0, SUN * .5)
+    post(color, x, y + .9 * r, z, 1.04 * r, .16 * r)
+    post(BRANCH, x, y + .99 * r, z, .91 * r, .045 * r)
+    ball(LEAF, x, y + 1.07 * r, z, 1.05 * r, .65 * r, 1.05 * r)
+    ball(ROSE, x + .16 * r, y + 1.32 * r, z + .14 * r, .48 * r, .36 * r, .49 * r)
+    ball(WHITE, x - .19 * r, y + 1.4 * r, z - .09 * r, .5 * r, .31 * r, .5 * r)
+}
+
+// A facade always faces local +Z. Turning the frame reuses the same
+// windows, shutters, awnings and balconies on all four sides.
+fn paintWall(style: int) -> int = match style {
+    0 => 0xffefd7, 1 => 0xfffbec, 2 => 0xf2b069, _ => 0xe69d91
+}
+
+fn paintTimber(style: int) -> int = match style {
+    0 => 0x258488, 1 => 0x2a6ca3, 2 => 0x247762, _ => 0x7e4763
+}
+
+fn paintRoof(style: int) -> int = match style {
+    0 => 0xd96943, 1 => 0x3784ae, 2 => 0xb34e37, _ => 0x86445c
+}
+
+fn shadeRoof(style: int) -> int = match style {
+    0 => 0x9f4330, 1 => 0x235380, 2 => 0x863526, _ => 0x533044
+}
+
+fn opening(x: real, y: real, z: real, size: real, wood: int, boxFlowers: bool) {
+    let w = size * .5
+    block(SUNSTONE, x, y, z + .016, size + .13, size * 1.38, .074)
+    block(NAVY, x, y, z + .066, size, size * 1.21, .055)
+    piece(WINDOW, 0x457289, x, y, z + .108, size * .82, size * 1.04, .046)
+    block(WHITE, x, y, z + .14, size * .071, size * 1.16, .038)
+    block(WHITE, x, y + .07, z + .141, size * .9, size * .067, .04)
+    block(PLASTER, x, y - size * .68, z + .121, size * 1.44, .093, .22)
+    for k in 0..2 {
+        let v = x + (k == 0 ? -1.0 : 1.0) * w * 1.5
+        block(wood, v, y, z + .093, w * .77, size * 1.17, .085)
+        for q in 0..3 {
+            block(rgb(wood, NAVY, .22), v, y +
+                    (real(q) - 1.0) * size * .3, z + .141, w * .63, .037, .021)
+        }
+    }
+    if boxFlowers {
+        block(CLAY, x, y - size * .58, z + .22, size * 1.26, .152, .19)
+        for f in 0..5 {
+            let px = x + real(f - 2) * size * .228
+            ball(DARK, px, y - size * .44, z + .24, .2, .16, .22)
+            ball(f % 2 == 0 ? ROSE : WHITE, px, y -
+                    size * .37, z + .29, .143, .126, .14)
+        }
+    }
+}
+
+fn door(x: real, z: real, wood: int, h: real, archway: bool) {
+    let w = min(1.02, h * .59)
+    if archway {
+        ball(SUNSTONE, x, h * .76, z + .039, w + .24, w + .24, .17)
+        ball(wood, x, h * .76, z + .124, w, w, .123)
+    }
+    block(SUNSTONE, x, h * .41, z + .04, w + .24, h * .82, .14)
+    block(wood, x, h * .41, z + .131, w, h * .82, .11)
+    for i in 0..4 {
+        block(rgb(wood, NAVY, .28), x + real(2 * i - 3) * w * .116,
+            h * .41, z + .19, .018, h * .77, .019)
+    }
+    ball(HONEY, x + w * .31, h * .4, z + .218, .104, .104, .08)
+    block(WHITE, x, h * .83 + .37, z + .11, w + .23, .12, .23)
+    for f in 0..3 {
+        block(f == 0 ? WHITE : SUNSTONE, x, -.042 - real(f) * .139, z +
+                .22 + .19 * real(f), w + .32 + .1 * real(f), .155, .35)
+    }
+}
+
+fn awning(x: real, y: real, z: real, w: real, c: int) {
+    let pieces = 9
+    let bw = w / real(pieces)
+    for j in 0..pieces {
+        let px = x - w * .5 + (real(j) + .5) * bw
+        let dye = j % 2 == 0 ? c : WHITE
+        piece(BLOCK, dye, px, y - .12, z + .47, bw + .008, .075, .94, .0, .24)
+        block(dye, px, y - .321, z + .921, bw, .17, .055)
+        ball(dye, px, y - .387, z + .92, bw, .105, .055)
+    }
+    twig(WOOD, x - w * .47, y - .6, z, x - w * .47, y - .27, z + .9, .047)
+    twig(WOOD, x + w * .47, y - .6, z, x + w * .47, y - .27, z + .9, .047)
+}
+
+fn ledge(x: real, y: real, z: real, w: real, c: int) {
+    block(PLASTER, x, y, z + .37, w + .2, .14, .81)
+    block(c, x, y + .57, z + .72, w, .067, .077)
+    for i in 0..=8 {
+        block(c, x + w * (real(i) / 8.0 - .5), y + .32, z + .72, .041, .5, .041)
+    }
+    for i in 0..2 {
+        let px = x + (i == 0 ? -.5 : .5) * w
+        block(c, px, y + .57, z + .39, .061, .071, .68)
+        twig(WOOD, px, y - .51, z + .05, px, y - .055, z + .56, .082)
+    }
+}
+
+fn roof(w: real, d: real, h: real, peak: real, style: int) {
+    let red = paintRoof(style)
+    let low = shadeRoof(style)
+    let r = d * .5 + .24
+    let pitch = atan2(peak, r)
+    let slope = norm(peak, r)
+    let bw = w + .45
+    piece(GABLE, paintWall(style), .0, h + peak * .5, .0, w - .02, peak, d)
+    for side in 0..2 {
+        let s = side == 0 ? -1.0 : 1.0
+        let xz = s * r * .5
+        piece(BLOCK, low, .0, h + peak * .5 - .024, xz, bw, .154, slope, .0, s * pitch)
+        piece(BLOCK, red, .0, h + peak * .5 + .043, xz,
+            bw - .02, .11, slope + .018, .0, s * pitch)
+        let n = max(6, int(bw / .19))
+        for i in 0..=n {
+            let x = (real(i) / real(n) - .5) * (bw - .08)
+            let shade = rgb(red, style == 1 ? SKY : 0xff9a62,
+                .12 + .24 * gardenSeed.real())
+            piece(BARREL, shade, x, h + peak * .5 + .104, xz,
+                .116, slope + .069, .116, .0, QUARTER + s * pitch)
+        }
+        for j in 1..int(slope / .42) + 1 {
+            let t = real(j) * .42 / slope
+            piece(BLOCK, rgb(red, low, .35), .0, h + peak * (1.0 - t) +
+                    .14, s * r * t, bw, .026, .031, .0, pitch * s)
+        }
+        block(low, .0, h - .065, s * r, bw + .03, .135, .087)
+    }
+    piece(BARREL, rgb(red, WHITE, .14), .0, h + peak +
+            .139, .0, .23, bw + .2, .227, .0, .0, QUARTER)
+}
+
+fn floweringVine(x: real, y: real, z: real, w: real) {
+    twig(BRANCH, x, .0, z + .19, x - .16, y, z + .15, .055)
+    for k in 0..25 {
+        let a = real(k) / 24.0
+        let xx = x + .16 * gardenSeed.signed() + (a > .47 ? (a - .47) * w : .0)
+        let yy = y * min(.99, .16 + a * 1.66) + .22 * gardenSeed.signed()
+        let zz = z + .195 + gardenSeed.real() * .11
+        let r = .21 + gardenSeed.real() * .21
+        ball(k % 3 == 0 ? LEAF : DARK, xx, yy, zz, r * 1.5, r, r)
+        if k % 4 != 0 {
+            ball(k % 2 == 0 ? PETUNIA : ROSE, xx, yy +
+                    .065, zz + .102, r, r * .75, r * .83)
+        }
+    }
+}
+
+pub fn drawHouse(i: int) {
+    if i < 0 || i >= HOMES || !house[i].used {
+        return
+    }
+    modelOwner = i
+    gardenSeed.seed(1789 + i * 321 + roundSeed)
+    let style = house[i].style
+    let wood = paintTimber(style)
+    let hue = paintWall(style)
+    let turn = house[i].angle
+    let a = real(turn) * QUARTER
+    let x = houseX(i)
+    let z = houseZ(i)
+    let y = house[i].floorY
+    let w = real(turn % 2 == 0 ? house[i].w : house[i].d) * STEP - .16
+    let d = real(turn % 2 == 0 ? house[i].d : house[i].w) * STEP - .16
+    let h = walls(i)
+    let peak = ridge(i)
+    let tall = h > 3.18
+    let levels = tall ? 2 : 1
+    let fh = h / real(levels)
+    origin(x, y, z, a)
+    block(0xb98d72, .0, -1.05, .0, w + .088, 2.1, d + .088)
+    block(SUNSTONE, .0, -.054, .0, w + .19, .19, d + .19)
+    block(hue, .0, h * .5, .0, w, h, d)
+    block(PLASTER, .0, h - .13, .0, w + .077, .11, d + .077)
+    if tall {
+        block(rgb(hue, WHITE, .57), .0, fh, .0, w + .059, .087, d + .059)
+    }
+    let ft = d * .5
+    let entry = w > 2.65 ? -w * .22 : .0
+    door(entry, ft, wood, min(1.68, fh * .84), style != 2)
+    if w > 2.5 {
+        opening(w * .227, fh * .52, ft, min(.67, w * .19), wood, true)
+    }
+    if i % 3 == 0 || style == 2 {
+        awning(entry, fh - .075, ft, min(2.4, w * .91), style == 2 ? CLAY : wood)
+    }
+    else {
+        floweringVine(-w * .46, h - .122, ft, w * 1.54)
+    }
+    if tall {
+        let countW = w > 3.52 ? 3 : 2
+        for n in 0..countW {
+            let xx = w * ((real(n) + .5) / real(countW) - .5)
+            opening(xx, fh * 1.55, ft,
+                min(.632, w / real(countW) * .48), wood, i % 2 == 1)
+        }
+        if i % 2 == 0 && w > 2.66 {
+            ledge(.0, fh + .1, ft, w * .81, wood)
+        }
+    }
+    if w > 2.43 {
+        jar(w * .42, .036, ft + .228, .34, CLAY)
+    }
+    lamp(entry + .69, fh * .79, ft + .24, .76)
+    for side in 1..4 {
+        origin(x, y, z, a + real(side) * QUARTER)
+        let u = side == 2 ? w : d
+        let f = (side == 2 ? d : w) * .5
+        let n = u > 2.85 ? 2 : 1
+        for level in 0..levels {
+            for j in 0..n {
+                let xx = u * ((real(j) + .5) / real(n) - .5)
+                opening(xx, fh * (real(level) + .53), f, min(.642, u / real(n) * .44),
+                    wood, level == 0 && side == 1 && i % 3 == 1)
+            }
+        }
+        if side == 1 && style == 1 && u > 2.8 {
+            awning(.0, fh - .06, f, u * .74, wood)
+        }
+    }
+    origin(x, y, z, a)
+    if style == 1 && peak < .78 {
+        block(WHITE, .0, h + .04, .0, w + .21, .22, d + .21)
+        piece(DOME, 0x2e8fc9, .0, h + .156, .0,
+            min(w, d) * .78, peak * 1.62, min(w, d) * .78)
+        post(HONEY, .0, h + .16 + peak * 1.62, .0, .16, .28)
+    } else {
+        roof(w, d, h, peak, style)
+        let cx = w * .292
+        let cz = -d * .18
+        block(PLASTER, cx, h + peak + .17, cz, .4, .94, .39)
+        block(rgb(CLAY, PLASTER, .35), cx, h + peak + .645, cz, .51, .106, .5)
+        post(RUST, cx, h + peak + .79, cz, .23, .21)
+    }
+    modelOwner = -1
+}
+
+fn leafBall(c: int, x: real, y: real, z: real, w: real, h: real, d: real) {
+    piece(BUSH, c, x, y, z, w, h, d, gardenSeed.signed() * 1.5,
+        .0, gardenSeed.signed() * .21)
+}
+
+fn orchard(x: real, y: real, z: real, kind: int, size: real) {
+    let rt = gardenSeed.signed() * .16
+    let r = size
+    origin(x, y - .07, z, gardenSeed.real() * SUN)
+    if kind == PINE {
+        post(BRANCH, .0, .63 * r, .0, .14 * r, r * 1.35)
+        piece(CYPRESS, DARK, .0, 1.56 * r, .0, .924 * r,
+            2.95 * r, .87 * r, .0, .0, rt * .45)
+        piece(CYPRESS, 0x327457, .07 * r, 1.96 * r, .06 * r,
+            .79 * r, 2.59 * r, .73 * r, .0, .0, rt * .45)
+        piece(CYPRESS, 0x569352, -.05 * r, 2.16 * r, .01 * r,
+            .62 * r, 2.69 * r, .63 * r, .0, .0, rt * .45)
+        for k in 0..5 {
+            let a = real(k) * 2.399
+            leafBall(k % 2 == 0 ? 0x417b49 : 0x256450, .22 * cos(a) * r,
+                (.99 + real(k) * .29) * r, .22 * sin(a) * r, .5 * r, .89 * r, .48 * r)
+        }
+        return
+    }
+    let olive = kind == OLIVE
+    let tx = gardenSeed.signed() * .27 * r
+    twig(BRANCH, .0, .0, .0, tx, r * 1.57, .0, .204 * r)
+    twig(0x714634, .0, .026, .0, tx * .67, .85 * r, .0, .27 * r)
+    for k in 0..4 {
+        let a = real(k) * 2.4
+        twig(BRANCH, tx * .5, r * .84, .0, .73 * r * sin(a),
+            1.56 * r, .65 * r * cos(a), .111 * r)
+    }
+    let low = olive ? 0x53785c : 0x3e8444
+    let mid = olive ? 0x83a563 : 0x6daa3e
+    let high = olive ? 0xb3bf71 : 0xacce4c
+    leafBall(low, tx, 1.53 * r, .0, 1.79 * r, 1.3 * r, 1.66 * r)
+    for k in 0..11 {
+        let a = real(k) * 2.4
+        let band = real(k) / 10.0
+        let rad = (.76 - .43 * band) * r
+        let px = sin(a) * rad + tx
+        let pz = cos(a) * rad
+        let py = r * (1.46 + band * .96 + .14 * gardenSeed.signed())
+        let w = (.95 + gardenSeed.real() * .48) * r
+        let dye = rgb(k < 3 ? low : mid, high,
+            sat(band * .92 + gardenSeed.signed() * .22))
+        leafBall(dye, px, py, pz, w, w * (olive ? .67 : .82), w * .94)
+        if !olive {
+            for j in 0..2 {
+                let t = a + real(j) * .81 - .35
+                let fruit = (.145 + .088 * gardenSeed.real()) * r
+                ball(j == 0 ? LEMON : 0xffae24, px + sin(t) * w * .45, py -
+                        .12 * r, pz + cos(t) * w * .45, fruit, fruit * 1.07, fruit)
+            }
+        }
+    }
+    for k in 0..6 {
+        let t = real(k) * 2.39
+        let a = smaller(k) * .27 * r + .18 * r
+        leafBall(k % 2 == 0 ? MOSS : LEAF, a * sin(t),
+            .13, a * cos(t), .44 * r, .37 * r, .38 * r)
+    }
+}
+
+fn smaller(i: int) -> real = real(i % 3) / 2.0
+
+fn blossoms(x: real, y: real, z: real, amount: int, palette: int) {
+    origin(x, y, z, .0)
+    for i in 0..amount {
+        let px = gardenSeed.signed() * .36
+        let pz = gardenSeed.signed() * .36
+        let py = ground(x + px, z + pz) - y
+        let r = .105 + .092 * gardenSeed.real()
+        let c = match (palette + i / 3) % 6 {
+            0 => ROSE,
+            1 => 0xffb534,
+            2 => 0xfff8d4,
+            3 => VIOLET,
+            4 => 0xf26950,
+            _ => 0xff95ae
+        }
+        piece(FOLIAGE, i % 2 == 0 ? LEAF : MOSS, px, py + r * .47, pz,
+            r * 2.35, r * 1.97, r * 2.27, gardenSeed.real() * SUN)
+        piece(PETAL, c, px, py + r * 1.41, pz, r * 1.34, r * .76, r * 1.34,
+            gardenSeed.real() * SUN, .15 * gardenSeed.signed())
+    }
+}
+
+fn plantAt(u: int, v: int, k: int) {
+    let x = center(u)
+    let z = middle(v)
+    let y = ground(x, z)
+    let kind = ink[k]
+    gardenSeed.seed(roundSeed + 451 + 3539 * k)
+    if kind == FLOWERS {
+        blossoms(x, y, z, 6, k % 6)
+    }
+    else if kind == LIMON || kind == OLIVE || kind == PINE {
+        orchard(x, y, z, kind, .72 + .48 * gardenSeed.real())
+    } else if kind == POT {
+        origin(x, y, z, .0)
+        jar(.0, .0, .0, .53, CLAY)
+    }
+}
+
+fn paving(u: int, v: int, k: int) {
+    let x = center(u)
+    let z = middle(v)
+    let y = ground(x, z)
+    gardenSeed.seed(roundSeed + 413 * k)
+    origin(x, y, z, .0)
+    let pale = ink[k] == QUAY
+    let pieces = pale ? 2 : 3
+    for i in 0..pieces {
+        let px = i == 0 ? -.134 : .139
+        let pz = pale ? .0 : (real(i) - 1.0) * .206
+        let h = ground(x + px, z + pz) - y
+        let c = rgb(pale ? 0xd39b73 : 0xc49163,
+            pale ? WHITE : 0xffde9f, gardenSeed.real() * .87 + .08)
+        if pale {
+            piece(BLOCK, c, px, h - .017, pz, .33,
+                .13, .652, gardenSeed.signed() * .035)
+        } else {
+            piece(ROCK, c, px, h + .018, pz, .485,
+                .159, .371, gardenSeed.signed() * .74)
+        }
+    }
+}
+
+pub fn drawBridge(i: int) {
+    if i < 0 || i >= BRIDGES || !bridge[i].used {
+        return
+    }
+    let ax = center(bridge[i].u)
+    let az = middle(bridge[i].v)
+    let dx = center(bridge[i].a) - ax
+    let dz = middle(bridge[i].b) - az
+    let length = norm(dx, dz)
+    let rot = atan2(dx, dz)
+    origin(ax, .0, az, rot)
+    let n = max(3, int(length / .29))
+    for j in 0..=n {
+        let t = real(j) / real(n)
+        let h = arch(i, t)
+        let c = rgb(0x995839, 0xe29d5e, gardenSeed.real() * .87 + .06)
+        let tilt = atan2(arch(i, max(.0, t - .05)) -
+                arch(i, min(1.0, t + .05)), length * .1)
+        piece(BLOCK, c, .0, h - .065, length * t, 1.56,
+            .145, length / real(n) * .944, .0, tilt)
+        for s in 0..2 {
+            let x = s == 0 ? -.632 : .632
+            post(0x694632, x, h + .013, length * t, .047, .021)
+        }
+    }
+    let posts = max(2, int(length / 1.26))
+    for j in 0..=posts {
+        let t = real(j) / real(posts)
+        let h = arch(i, t)
+        for s in 0..2 {
+            let x = s == 0 ? -.716 : .716
+            post(0x805036, x, (h + .46) * .5, length * t, .13, h + 1.01)
+            post(0xf2d6ad, x, h + .536, length * t, .151, .117)
+            if j > 0 {
+                let prev = real(j - 1) / real(posts)
+                let half = (prev + t) * .5
+                twig(0xf3daaa, x, arch(i, prev) + .53, length * prev,
+                    x, arch(i, half) + .39, length * half, .045)
+                twig(0xf3daaa, x, arch(i, half) + .39,
+                    length * half, x, h + .53, length * t, .045)
+            }
+        }
+    }
+}
+
+fn tower() {
+    let x = TOWER_X
+    let z = TOWER_Z
+    let y = ground(x, z)
+    origin(x, y, z, -.75)
+    post(0xb49876, .0, -.59, .0, 2.88, 1.66)
+    post(SUNSTONE, .0, .18, .0, 2.68, .37)
+    piece(TAPER, WHITE, .0, 2.61, .0, 2.12, 4.81, 2.12)
+    piece(TAPER, CLAY, .0, 3.54, .0, 1.7, .71, 1.7)
+    post(RUST, .0, 4.77, .0, 1.79, .16)
+    post(WHITE, .0, 5.02, .0, 2.14, .42)
+    post(NAVY, .0, 5.25, .0, 2.44, .14)
+    post(NAVY, .0, 5.34, .0, 1.65, .18)
+    piece(LANTERN, 0xffcf6b, .0, 5.89, .0, 1.28, 1.12, 1.28)
+    post(NAVY, .0, 6.47, .0, 1.77, .158)
+    piece(DOME, 0xc94b38, .0, 6.51, .0, 1.76, .65, 1.76)
+    post(HONEY, .0, 7.263, .0, .128, .39)
+    ball(HONEY, .0, 7.49, .0, .184, .198, .184)
+    for j in 0..16 {
+        let a = real(j) / 16.0 * SUN
+        let b = real(j + 1) / 16.0 * SUN
+        let px = sin(a) * 1.12
+        let pz = cos(a) * 1.12
+        post(NAVY, px, 5.54, pz, .041, .46)
+        twig(NAVY, px, 5.77, pz, sin(b) * 1.12, 5.77, cos(b) * 1.12, .044)
+        if j % 2 == 0 {
+            post(NAVY, px * .62, 5.87, pz * .62, .066, 1.09)
+        }
+    }
+    block(OCEAN, .0, .86, 1.03, .69, 1.15, .135)
+    ball(OCEAN, .0, 1.42, 1.03, .68, .67, .127)
+    block(SUNSTONE, .0, .265, 1.19, 1.05, .23, .44)
+    lamp(.481, 1.51, .96, .96)
+    for i in 0..3 {
+        origin(x, y, z, real(i) * 2.03)
+        piece(WINDOW, NAVY, .0, 2.46 + .47 * real(i),
+            .923 - .017 * real(i), .28, .55, .084)
+    }
+    beaconY = y + 5.88
+}
+
+fn windmill(x: real, z: real) {
+    let y = ground(x, z)
+    origin(x, y, z, .0)
+    piece(TAPER, PLASTER, .0, 1.9, .0, 2.64, 4.96, 2.64)
+    piece(CYPRESS, CLAY, .0, 4.68, .0, 2.61, 1.69, 2.61)
+    post(BRANCH, .0, 4.17, .0, 2.36, .21)
+    door(.0, 1.23, OCEAN, 1.44, true)
+    for i in 0..4 {
+        origin(x, y, z, real(i) * QUARTER)
+        piece(WINDOW, NAVY, .0, 2.31, 1.13, .37, .57, .067)
+    }
+    windX = x
+    windY = y + 3.68
+    windZ = z + 1.31
+}
+
+fn coastLife() {
+    gardenSeed.seed(roundSeed + 4112)
+    for i in 0..1340 {
+        let x = gardenSeed.signed() * 15.76
+        let z = gardenSeed.signed() * 12.82
+        let d = coast(x, z)
+        let y = ground(x, z)
+        let k = address(x, z)
+        if k < 0 || busy[k] > 0 || pathAt[k] > 0 || ink[k] != LAWN || reserved(x, z) {
+            continue
+        }
+        origin(x, y, z, gardenSeed.real() * SUN)
+        if d < 1.38 && d > -1.20 {
+            let r = .57 + gardenSeed.real() * 1.32
+            let col = rgb(0x9b7663, 0xf5c797, gardenSeed.real())
+            let high = max(.45, y + .37)
+            piece(ROCK, col, .0, -high * .31, .0, r, high * 1.61,
+                r * .89, gardenSeed.real(), .1, .2 * gardenSeed.signed())
+            piece(ROCK, rgb(col, WHITE, .28), .3 * r, -.06, .12, .43 * r, .26, .45 * r)
+        } else if d > 1.17 && y > .32 {
+            if i % 7 == 0 {
+                blossoms(x, y, z, 4, i % 5)
+            }
+            else if i % 3 == 0 {
+                leafBall(i % 2 == 0 ? LEAF : MOSS, .0, .12, .0, .56, .47, .49)
+                leafBall(i % 2 == 0 ? 0x68a449 : 0xb6c54a, .18, .16, .13, .33, .36, .38)
+            } else {
+                piece(FOLIAGE, 0x7ca647, .0, .1, .0,
+                    .38, .32, .4, gardenSeed.real() * SUN)
+            }
+        }
+    }
+}
+
+fn plot(u: int, v: int, w: int, d: int, h: int, r: int, c: int, turn: int = 0) {
+    let n = addHouse(u, v, w, d, c)
+    if n >= 0 {
+        storeHome(n, u, v, w, d, h, r, c, turn)
+    }
+}
+
+fn grove(u: int, v: int, kind: int) {
+    stroke(u, v, kind, 0)
+}
+
+pub fn village() {
+    emptyIsland(3721)
+    // The azur stream enters the western end of a little crescent bay.
+    paintLine(15, 1, 13, 9, CANAL, 1)
+    paintLine(13, 9, 15, 16, CANAL, 1)
+    paintLine(15, 16, 14, 21, CANAL, 1)
+    paintLine(14, 21, 17, 26, CANAL, 1)
+    paintLine(17, 26, 18, 33, CANAL, 1)
+    paintLine(18, 33, 19, 37, CANAL, 1)
+    // Streets. A canal always wins under a bridge, so streets stop at banks.
+    paintLine(19, 23, 37, 23, PATH, 0)
+    paintLine(25, 11, 25, 24, PATH, 0)
+    paintLine(31, 13, 31, 20, PATH, 0)
+    paintLine(24, 22, 32, 14, PATH, 0)
+    paintLine(18, 14, 34, 14, PATH, 0)
+    paintLine(34, 14, 37, 24, PATH, 0)
+    paintLine(23, 25, 29, 25, QUAY, 1)
+    paintLine(8, 15, 8, 26, PATH, 0)
+    paintLine(8, 21, 11, 21, PATH, 0)
+    paintLine(18, 21, 24, 21, PATH, 0)
+    paintLine(20, 25, 22, 25, PATH, 0)
+    paintLine(32, 23, 36, 26, PATH, 0)
+    paintLine(36, 26, 39, 26, PATH, 0)
+    // Houses may be rearranged, pulled taller or removed at any time.
+    plot(19, 15, 5, 5, 18, 9, 0)
+    plot(26, 16, 5, 4, 12, 8, 2)
+    plot(31, 16, 4, 4, 17, 5, 1, 1)
+    plot(18, 9, 6, 4, 13, 10, 1)
+    plot(26, 9, 4, 4, 20, 9, 3)
+    plot(30, 8, 5, 5, 13, 9, 0)
+    plot(24, 5, 4, 3, 11, 7, 0)
+    plot(36, 14, 4, 5, 10, 8, 3)
+    plot(6, 16, 5, 4, 12, 8, 2)
+    plot(8, 23, 3, 3, 14, 6, 1)
+    plot(33, 24, 3, 3, 9, 7, 0)
+    // A damask garden and cypresses leave an open building plot to the west.
+    paintLine(18, 20, 22, 20, FLOWERS, 0)
+    paintLine(26, 21, 32, 21, FLOWERS, 0)
+    paintLine(10, 12, 11, 14, FLOWERS, 0)
+    paintLine(6, 28, 12, 28, FLOWERS, 0)
+    paintLine(35, 21, 40, 22, FLOWERS, 0)
+    paintLine(19, 7, 22, 7, FLOWERS, 0)
+    paintLine(28, 15, 30, 15, FLOWERS, 0)
+    paintLine(22, 12, 24, 12, FLOWERS, 0)
+    paintLine(16, 18, 18, 17, FLOWERS, 0)
+    grove(8, 12, LIMON);
+    grove(10, 11, OLIVE);
+    grove(9, 14, PINE)
+    grove(8, 28, OLIVE);
+    grove(11, 26, LIMON);
+    grove(13, 29, OLIVE)
+    grove(6, 22, PINE);
+    grove(5, 20, PINE);
+    grove(4, 17, OLIVE)
+    grove(19, 22, LIMON);
+    grove(17, 18, PINE);
+    grove(17, 16, PINE)
+    grove(19, 13, OLIVE);
+    grove(17, 9, LIMON);
+    grove(21, 6, PINE)
+    grove(24, 15, PINE);
+    grove(29, 6, OLIVE);
+    grove(27, 14, POT)
+    grove(27, 21, LIMON);
+    grove(25, 20, POT);
+    grove(31, 20, PINE)
+    grove(35, 12, PINE);
+    grove(36, 12, PINE);
+    grove(34, 14, LIMON)
+    grove(41, 17, OLIVE);
+    grove(39, 20, PINE);
+    grove(38, 23, LIMON)
+    grove(37, 28, OLIVE);
+    grove(38, 29, PINE);
+    grove(35, 27, POT)
+    grove(33, 20, OLIVE);
+    grove(22, 26, POT);
+    grove(23, 27, POT)
+    addBridge(11, 21, 18, 21)
+    addBridge(10, 14, 18, 14)
+    restartWalk()
+    setSun(16.3)
+    seal()
+}
+
+fn quay() {
+    let x = 1.28
+    let z = 4.26
+    let h = ground(x, z) + .12
+    origin(x, h, z, .0)
+    for k in 0..15 {
+        let f = real(k) / 14.0
+        block(rgb(WOOD, 0xeeb670, gardenSeed.real()), .0,
+            -f * .47, .269 * real(k), 1.62, .14, .255)
+    }
+    for k in 0..4 {
+        for j in 0..2 {
+            let px = j == 0 ? -.76 : .76
+            let y = 1.04 - .18 * real(k)
+            post(BRANCH, px, -.69, real(k) * 1.22, .15, y + 1.43)
+            post(0xffde9c, px, -.19 - .11 * real(k), real(k) * 1.22, .177, .09)
+        }
+    }
+    block(WOOD, .42, -.071, 2.6, .68, .43, .65)
+    block(0xf6c479, .42, .13, 2.6, .69, .068, .66)
+    jar(-.48, -.04, .186, .39, CLAY)
+}
+
+fn parasol(x: real, z: real, c: int) {
+    let y = ground(x, z)
+    origin(x, y, z, .0)
+    post(BRANCH, .0, .76, .0, .076, 1.52)
+    post(0xf9dfaa, .0, .49, .0, .87, .098)
+    for i in 0..3 {
+        let a = real(i) * SUN / 3.0
+        let px = .64 * sin(a)
+        let pz = .64 * cos(a)
+        post(BRANCH, px, .141, pz, .085, .282)
+        post(c, px, .29, pz, .41, .094)
+    }
+    for i in 0..12 {
+        let a = real(i) * SUN / 12.0
+        let color = i % 2 == 0 ? PLASTER : c
+        piece(CLOTH, color, .0, 1.53, .0, 2.17, .48, 2.17, a)
+        ball(color, .92 * sin(a), 1.51, .92 * cos(a), .51, .185, .51)
+    }
+    post(HONEY, .0, 2.055, .0, .128, .21)
+}
+
+fn drawStreets() {
+    for k in 0..SITE {
+        if busy[k] > 0 || pathAt[k] > 0 {
+            continue
+        }
+        if ink[k] == PATH || ink[k] == QUAY {
+            paving(k % IX, k / IX, k)
+        }
+    }
+    for k in 0..SITE {
+        if busy[k] > 0 || pathAt[k] > 0 {
+            continue
+        }
+        if ink[k] >= LIMON && ink[k] <= POT && ink[k] != QUAY {
+            plantAt(k % IX, k / IX, k)
+        }
+    }
+    // A dense bed shares one plant cluster for each marked tile.
+    var blossomsLeft = PARTS - 2400 - countParts()
+    for k in 0..SITE {
+        if busy[k] > 0 || pathAt[k] > 0 || ink[k] != FLOWERS || blossomsLeft < 2 {
+            continue
+        }
+        let n = blossomsLeft > 1600 ? 6 : 1
+        let x = center(k % IX)
+        let z = middle(k / IX)
+        gardenSeed.seed(roundSeed + 451 + 3539 * k)
+        blossoms(x, ground(x, z), z, n, k % 6)
+        blossomsLeft -= n * 2
+    }
+}
+
+fn countParts() -> int = partCount
+// Bake a small light field once per plan, including moved doors and windows.
+// The renderer scales the result across dusk, night and dawn.
+fn eveningLight() {
+    for i in 0..SAMPLES {
+        soil[i].warmth = .0
+        soil[i].lightY = .0
+    }
+    for i in 0..partCount {
+        let lamp = part[i].kind == LANTERN
+        if !lamp && part[i].kind != WINDOW {
+            continue
+        }
+        let px = part[i].x
+        let pz = part[i].z
+        let u = IX + int(px * 2.0 / STEP)
+        let v = IZ + int(pz * 2.0 / STEP)
+        let range = lamp ? 3.18 : 2.18
+        let power = lamp ? 1.0 : .57
+        for b in max(0, v - 10)..min(PZ, v + 11) {
+            for a in max(0, u - 10)..min(PX, u + 11) {
+                let q = delta(px, pz,
+                    real(a - IX) * STEP * .5, real(b - IZ) * STEP * .5)
+                let k = a + PX * b
+                let intensity = power * sqr(max(.0, 1.0 - q / sqr(range)))
+                if intensity > soil[k].warmth {
+                    soil[k].warmth = intensity
+                    soil[k].lightY = part[i].y
+                }
+            }
+        }
+    }
+}
+
+pub fn buildVillage() -> int {
+    partCount = 0
+    overflow = false
+    modelOwner = -1
+    gardenSeed.seed(roundSeed)
+    tower()
+    windmill(MILL_X, MILL_Z)
+    quay()
+    for i in 0..HOMES {
+        drawHouse(i)
+    }
+    for i in 0..BRIDGES {
+        drawBridge(i)
+    }
+    if busy[index(29, 25)] == 0 {
+        parasol(3.43, 3.54, CLAY)
+    }
+    if busy[index(20, 25)] == 0 {
+        parasol(-2.61, 3.54, OCEAN)
+    }
+    drawStreets()
+    coastLife()
+    eveningLight()
+    fixedCount = partCount
+    return partCount
+}
+
+fn sails(time: real) {
+    origin(windX, windY, windZ, .0)
+    for k in 0..5 {
+        let a = time * .276 + real(k) * SUN / 5.0
+        let cx = cos(a)
+        let cy = sin(a)
+        twig(WOOD, cx * .12, cy * .12, .0, cx * 2.35, cy * 2.35, .0, .088)
+        for i in 0..5 {
+            let r = .42 + real(i) * .397
+            let w = .11 + real(i) * .086
+            piece(BLOCK, i % 2 == 0 ? WHITE : 0xf9eac5, cx * r - cy * w * .48,
+                cy * r + cx * w * .48, .01, .405, w, .047, .0, .0, a)
+        }
+    }
+    ball(CLAY, .0, .0, .1, .47, .47, .39)
+    ball(HONEY, .0, .0, .275, .21, .21, .17)
+}
+
+fn skiff(x: real, z: real, yaw: real, w: real, c: int, sail: bool, time: real) {
+    let a = sin(time * 1.72 + x)
+    origin(x, .052 + .054 * a, z, yaw + .035 * cos(time * .94 + z))
+    let roll = .08 * a
+    let len = 2.76 * w
+    piece(HULL, c, .0, .013 * w, .0, w, .56 * w, len, .0, .0, roll)
+    piece(HULL, PLASTER, .0, .228 * w, .0, 1.015 * w,
+        .193 * w, len * 1.013, .0, .0, roll)
+    piece(HULL, WOOD, .0, .276 * w, .0, .83 * w, .126 * w, len * .895, .0, .0, roll)
+    if sail {
+        post(BRANCH, .0, 1.56 * w, .0, .065 * w, 2.77 * w)
+        piece(SAIL, PLASTER, .0, .56 * w, .066 * w, .21 * w, 2.13 * w, 1.18 * w)
+        piece(SAIL, WHITE, .0, .63 * w, -.05 * w, .12 * w, 1.76 * w, .96 * w, SUN * .5)
+        twig(WOOD, .0, .53 * w, .0, .0, .53 * w, 1.33 * w, .048 * w)
+        twig(BRANCH, .0, 2.67 * w, .0, .0, .31 * w, -1.34 * w, .023 * w)
+        block(c, .0, 2.87 * w, -.24 * w, .087 * w, .21 * w, .43 * w)
+    } else {
+        block(BRANCH, .0, .395 * w, .06 * w, .93 * w, .083 * w, .235 * w)
+        twig(0xffd587, -w * .395, .56 * w, -w * .68, w * .5, .43 * w, .81 * w, .047)
+    }
+}
+
+fn mariner(time: real) {
+    let x = playerX
+    let y = playerY
+    let z = playerZ
+    origin(x, y, z, playerYaw)
+    let stride = sin(pose) * min(.34, playerSpeed * .1)
+    let lift = abs(stride) * .08
+    let petting = sin((1.0 - real(greet) / 88.0) * 3.14159)
+    for k in 0..2 {
+        let s = k == 0 ? -1.0 : 1.0
+        let leg = (grounded ? s * stride : s * .36)
+        let footX = s * .09
+        let footY = .055 + max(.0, leg) * .19
+        let footZ = leg * .47
+        twig(0x356981, footX, .48, 0.0, footX, footY, footZ, .135)
+        ball(0x6f3b2e, footX, footY, footZ + .022, .155, .118, .218)
+    }
+    let h = .54 + lift - .13 * petting
+    ball(0x267d99, .0, h, .0, .407, .46, .325)
+    ball(WHITE, .0, h + .016, .0, .423, .127, .34)
+    ball(0x318eaa, .0, h + .09, .0, .427, .155, .332)
+    for k in 0..2 {
+        let s = k == 0 ? -1.0 : 1.0
+        let az = -s * stride * .48 + petting * (k == 0 ? .532 : .17)
+        let wrist = h - .16 + (k == 0 ? .362 : .04) * petting +
+            .03 * petting * sin(real(greet) * .26)
+        twig(0x32819b, s * .148, h + .107, .0, s * .24, h - .01, az * .47, .147)
+        twig(0xffb581, s * .24, h - .01, az * .47, s * .238, wrist, az, .103)
+        ball(0xffb988, s * .238, wrist - .01, az, .116, .13, .125)
+    }
+    let topY = h + .329
+    let front = petting * .18
+    ball(0xffbd8f, .0, topY, front, .433, .398, .43)
+    ball(0x69412f, .0, topY + .054, front - .048, .456, .446, .411)
+    for k in 0..2 {
+        let s = k == 0 ? -1.0 : 1.0
+        ball(0x3f3430, s * .092, topY, front + .191, .041, .067, .042)
+        ball(0xf99276, s * .125, topY - .048, front + .162, .066, .037, .045)
+        ball(0x693e32, s * .194, topY + .058, front + .068, .09, .221, .112)
+    }
+    post(0xe4a44d, .0, topY + .161, front, .706, .069)
+    post(0xffcc72, .0, topY + .197, front, .676, .029)
+    post(0xefb95d, .0, topY + .259, front, .464, .14)
+    post(CLAY, .0, topY + .237, front, .47, .055)
+    ball(0xfbc96f, .0, topY + .339, front, .456, .126, .45)
+    block(CLAY, .0, h + .176, .0, .34, .109, .342)
+    ball(0xa85932, .0, h, -.188, .286, .355, .189)
+    block(0xf0ac4c, .0, h + .018, -.267, .192, .129, .072)
+    block(HONEY, .0, h, -.311, .038, .045, .02)
+}
+
+fn ginger(time: real) {
+    origin(catX, catY, catZ, catYaw)
+    let fur = 0xed8a37
+    let stripe = 0xa84b24
+    let b = .27 + .017 * sin(time * 3.4)
+    for k in 0..4 {
+        let s = k % 2 == 0 ? -1.0 : 1.0
+        let stepZ = sin(catPose +
+                real(k % 2 + k / 2) * 3.14) * min(.077, catSpeed * .04)
+        let pz = (k < 2 ? .128 : -.146) + stepZ
+        ball(fur, s * .097, .14, pz, .114, .254, .116)
+        ball(PLASTER, s * .097, .059, pz + .014, .119, .091, .156)
+    }
+    ball(fur, .0, b, .0, .324, .336, .583)
+    ball(PLASTER, .0, b - .041, .161, .267, .275, .265)
+    let face = b + .159 + .032 * sin(time * 1.6) + .026 * sin(real(greet) * .24)
+    ball(fur, .0, face, .239, .454, .384, .404)
+    for i in 0..2 {
+        let s = i == 0 ? -1.0 : 1.0
+        piece(CYPRESS, fur, s * .144, face + .167,
+            .244, .154, .242, .141, .0, .0, -s * .245)
+        piece(CYPRESS, 0xe68c82, s * .144, face + .172,
+            .276, .091, .174, .123, .0, .0, -s * .245)
+        ball(PLASTER, s * .057, face - .044, .423, .151, .117, .075)
+        ball(0x293f3c, s * .093, face + .014, .417, .047, greet > 0 ? .015 : .078, .033)
+        if greet == 0 {
+            ball(WHITE, s * .091, face + .033, .433, .017, .024, .016)
+        }
+        for w in 0..2 {
+            twig(0xffebcc, s * .085, face - .04, .446,
+                s * .275, face - .03 - real(w) * .046, .463, .009)
+        }
+        ball(stripe, s * .067, face + .125, .376, .036, .091, .037)
+    }
+    ball(0xce6257, .0, face - .024, .465, .053, .04, .031)
+    post(0x1d8d85, .0, b + .062, .205, .317, .055)
+    ball(HONEY, .0, b, .35, .059, .069, .056)
+    var x = .0
+    var y = b
+    var z = -.19
+    for k in 0..7 {
+        let a = real(k + 1) / 7.0
+        let px = .142 * a * sin(time * 2.12 + a * 2.1)
+        let py = b + .36 * a * a
+        let pz = -.19 - .347 * sin(a * 1.67)
+        let c = k == 6 ? PLASTER : k % 3 == 0 ? stripe : fur
+        twig(c, x, y, z, px, py, pz, .099)
+        ball(c, px, py, pz, .101, .101, .101)
+        x = px;
+        y = py;
+        z = pz
+    }
+    if greet > 0 {
+        origin(catX, catY, catZ, playerYaw - QUARTER)
+        let amount = 1.0 - real(greet) / 88.0
+        let size = .133 * sin(amount * 3.14159)
+        let h = .92 + amount * .48
+        for i in 0..2 {
+            let s = i == 0 ? 1.0 : -1.0
+            ball(ROSE, s * size * .48, h, .0, size * 1.14, size * 1.19, size)
+        }
+        piece(CYPRESS, ROSE, .0, h - .51 * size, .0,
+            size * 1.95, size * 1.59, size, SUN * .0, SUN * .5)
+    }
+}
+
+pub fn animate(time: real) -> int {
+    partCount = fixedCount
+    modelOwner = -2
+    sails(time)
+    skiff(3.13, 7.17, .23, .91, 0x337894, false, time)
+    skiff(-.72, 7.9, -.51, 1.13, 0xc45d3f, true, time)
+    let dir = time * .068
+    skiff(15.85 * sin(dir + .73), 13.58 * cos(dir + .73),
+        dir + .73 + QUARTER, 1.39, 0x497e8c, true, time)
+    for k in 0..6 {
+        let a = real(k) * .27 + time * (.118 + .006 * real(k))
+        let x = cos(a) * 12.0
+        let z = sin(a) * 6.66
+        let y = 6.9 + real(k % 3) * .51 + .65 * sin(a * 3.16)
+        origin(x, y, z, 1.57 - a)
+        let rise = .16 * sin(time * 3.39 + real(k) * 2.1)
+        ball(WHITE, .0, .0, .0, .108, .103, .288)
+        for j in 0..2 {
+            let s = j == 0 ? -1.0 : 1.0
+            twig(WHITE, .0, .0, .0, s * .23, rise, .0, .079)
+            twig(PLASTER, s * .23, rise, .0, s * .45, rise * .46, -.085, .052)
+        }
+    }
+    ginger(time)
+    if walking {
+        mariner(time)
+    }
+    return partCount
+}
+
+pub fn terrace() {
+    village()
+    beginEdit()
+    resizeHouse(0, 19, 15, 5, 5, 22, 6, 1, 0)
+    resizeHouse(1, 26, 16, 5, 4, 17, 12, 3, 0)
+    addHouse(20, 21, 4, 3, 2)
+    commit()
+    setSun(17.3)
+}
+
+pub fn main() -> int {
+    terrace()
+    return homes
+}

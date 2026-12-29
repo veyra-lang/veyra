@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-msdfN1WOmHvj/kJ84SKo+d5EkKUeb8FThW0zCW8D+8A=' 'sha256-ye7r8K6I+768ixh/nyRTjfkZqGEmklvQD2DspLOKe+M='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer">
+<title>A fresh round · Veyra</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f3e9">
+<style>* {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #17231e;
+  --bg: #f6f4eb;
+  --hot: #ff5428;
+  --green: #006045;
+  --line: #c8ccbf;
+  --fine: #556256;
+  --milk: #fffdf6;
+}
+body {
+  margin: 0 auto;
+  width: min(1224px, 91vw);
+  color: var(--ink);
+  background: var(--bg);
+  font:
+    500 17px/1.5 system-ui,
+    sans-serif;
+}
+body > header,
+section.code > div,
+.round,
+.track,
+.meter,
+.controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+body > header {
+  border-bottom: 1px solid var(--ink);
+  padding: 24px 0;
+  font-size: 15px;
+}
+a {
+  color: var(--green);
+  font-weight: 680;
+}
+body > header a {
+  font-size: 20px;
+  text-decoration: none;
+  letter-spacing: 0.1em;
+  color: inherit;
+  font-weight: 850;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(39px, 6.1vw, 82px);
+  margin: 38px 0 15px;
+  line-height: 1;
+  letter-spacing: -0.061em;
+}
+.intro {
+  max-width: 680px;
+  color: var(--fine);
+  font-size: clamp(17px, 1.8vw, 22px);
+  margin-bottom: 32px;
+}
+h2 {
+  font-size: clamp(21px, 2.1vw, 28px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+.field,
+.why {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(25px, 4vw, 70px);
+}
+.game,
+.code {
+  min-width: 0;
+}
+button {
+  color: inherit;
+  cursor: pointer;
+  background: var(--milk);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 650;
+  min-height: 44px;
+  padding: 7px 15px;
+}
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+pre:focus-visible {
+  outline: 3px solid #1485be;
+  outline-offset: 3px;
+}
+button:hover {
+  border-color: currentColor;
+}
+#counter {
+  font:
+    15px ui-monospace,
+    monospace;
+}
+.shots {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin: 17px 0 5px;
+}
+.shots button {
+  padding: 7px 3px;
+}
+.shots .used {
+  background: #e5e8dc;
+}
+.shots button[aria-current] {
+  background: var(--ink);
+  color: var(--milk);
+}
+.hint {
+  font-size: 14px;
+  color: var(--fine);
+}
+.targets {
+  background: linear-gradient(to bottom, #e7ece0 65%, #c9d6c6 65%, #dce4d6 100%);
+  display: flex;
+  justify-content: space-around;
+  overflow: hidden;
+  padding: 7% 3% 0;
+  margin: 20px 0 9px;
+  border-radius: 12px;
+}
+.target {
+  width: 21%;
+  position: relative;
+  padding-bottom: 7%;
+  display: flex;
+  justify-content: center;
+  isolation: isolate;
+}
+.target i {
+  position: absolute;
+  background: var(--ink);
+  width: 7%;
+  height: 100%;
+  top: 20%;
+  z-index: -1;
+}
+.disc {
+  width: 94%;
+  aspect-ratio: 1;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--milk);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px var(--ink);
+}
+.disc div {
+  width: 83%;
+  border: 5px solid var(--ink);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.disc b {
+  background: var(--ink);
+  color: var(--milk);
+  display: grid;
+  place-items: center;
+  width: 77%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-weight: 820;
+  font-size: clamp(15px, 2vw, 27px);
+  line-height: 1;
+}
+.hit .disc {
+  background: #b3edc5;
+}
+.last .disc {
+  background: #ff986e;
+  transform: translateY(-9%);
+}
+.track {
+  font-size: 16px;
+  flex-direction: column;
+  gap: 0;
+  margin: 0 0 7px;
+  border-radius: 7px;
+  background: #d8eed7;
+  color: #104631;
+}
+.track.secondary {
+  background: #e9e9df;
+  color: #414c43;
+}
+.marks {
+  width: 100%;
+  padding: 0 3% 3px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  font-size: 22px;
+  text-align: center;
+}
+.marks span {
+  padding: 1px 0;
+  line-height: 1.15;
+}
+.marks .on {
+  font-weight: 800;
+}
+.meter {
+  width: 100%;
+  padding: 2px 12px;
+  order: -1;
+}
+.meter b:before {
+  content: 'Score  ';
+  font-size: 13px;
+  font-weight: 650;
+}
+.meter b {
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+}
+.controls {
+  margin: 14px 0 10px;
+  flex-wrap: wrap;
+  justify-content: start;
+  gap: 8px;
+}
+.controls button {
+  font-size: 15px;
+}
+#next {
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+#reset {
+  border-color: transparent;
+  background: none;
+  text-decoration: underline;
+}
+#note {
+  min-height: 54px;
+}
+.code {
+  border-radius: 12px;
+  overflow: hidden;
+  background: #18211c;
+  color: var(--milk);
+}
+.code > div {
+  padding: 13px 22px;
+  border-bottom: 1px solid #46524a;
+}
+.code h2 {
+  font-size: 17px;
+}
+.code button {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 15px;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    600 clamp(13px, 1.16vw, 16px)/1.7 ui-monospace,
+    Menlo,
+    monospace;
+  margin: 0;
+  overflow: auto;
+  padding: 26px 22px;
+}
+pre code {
+  font: inherit;
+}
+.lit-keyword {
+  color: #ffa382;
+}
+.lit-value {
+  color: #ffdc89;
+}
+.lit-call {
+  color: #9de8d1;
+}
+.lit-type {
+  color: #bdd1ff;
+}
+.lit-comment {
+  color: #bacabf;
+}
+.why,
+details {
+  margin-top: 42px;
+  border-top: 1px solid var(--line);
+  padding: 30px 0 0;
+}
+.why p,
+details p {
+  margin: 12px 0;
+  color: var(--fine);
+}
+summary {
+  cursor: pointer;
+  font-weight: 730;
+}
+details {
+  margin-bottom: 60px;
+}
+@media (max-width: 880px) {
+  .field,
+  .why {
+    grid-template-columns: 1fr;
+  }
+  pre {
+    font-size: 15px;
+  }
+  .game {
+    max-width: 600px;
+  }
+  .disc b {
+    font-size: 24px;
+  }
+}
+@media (max-width: 510px) {
+  body {
+    font-size: 16px;
+    width: 92vw;
+  }
+  .disc div {
+    border-width: 3px;
+  }
+  .disc {
+    border-width: 2px;
+  }
+  .disc b {
+    font-size: 17px;
+  }
+  .controls button {
+    font-size: 14px;
+    padding: 6px 9px;
+  }
+  #reset {
+    margin-left: auto;
+  }
+  .meter {
+    font-size: 14px;
+    gap: 4px;
+    padding: 0 9px;
+  }
+  .marks {
+    font-size: 19px;
+  }
+  .intro {
+    margin-bottom: 24px;
+  }
+  .code > div {
+    padding: 8px 14px;
+  }
+  pre {
+    padding: 14px;
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .last .disc {
+    animation: mark 0.23s ease-out;
+  }
+  @keyframes mark {
+    from {
+      transform: translateY(-15%) rotate(9deg);
+    }
+  }
+}
+.track.chosen {
+  box-shadow: inset 4px 0 var(--green);
+}
+.code #scope {
+  color: #ade4d0;
+}
+@media (max-width: 390px) {
+  .code > div {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .code button {
+    font-size: 13px;
+  }
+}
+
+[data-v] {
+  cursor: help;
+  text-underline-offset: 0.2em;
+}
+[data-v]:hover,
+[data-v].v-lit {
+  background: #ffcb672a;
+  text-decoration: underline;
+  text-decoration-color: #ffd17c;
+  border-radius: 2px;
+}
+#term-help {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 2147483645;
+  width: 374px;
+  margin: 0;
+  padding: 16px 18px 17px;
+  border-radius: 5px;
+  border: 1px solid #2b302b;
+  box-shadow:
+    0 6px 0 #15201838,
+    0 16px 45px #0e191941;
+  color: #1c211e;
+  background: #fffdf6;
+  font:
+    600 14px/1.53 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: normal;
+  text-align: left;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+  pointer-events: auto;
+}
+#term-help[hidden] {
+  display: none;
+}
+#term-help header {
+  display: flex;
+  position: static;
+  background: none;
+  color: #17221a;
+  line-height: 1.2;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 10px;
+  height: auto;
+  width: 100%;
+  margin-bottom: 10px;
+  border: 0;
+  border-bottom: 1px solid #dbdbcd;
+}
+#term-help header b {
+  font:
+    500 19px/1.3 Plex,
+    ui-monospace,
+    monospace;
+  color: #ac3514;
+}
+#term-help header small {
+  font:
+    600 11px/1.2 Manrope,
+    Arial,
+    sans-serif;
+  color: #59625d;
+  flex-shrink: 0;
+}
+#term-help p {
+  font:
+    600 14px/1.5 Manrope,
+    Arial,
+    sans-serif;
+  color: #212722;
+  margin: 0;
+}
+#term-help strong {
+  display: block;
+  font:
+    800 12px/1.25 Manrope,
+    Arial,
+    sans-serif;
+  margin: 13px 0 4px;
+  color: #40514a;
+}
+#term-help .term-context {
+  color: #535b54;
+  margin: 0 0 7px;
+  font:
+    500 12px/1.5 Plex,
+    ui-monospace,
+    monospace;
+}
+#term-help samp {
+  display: block;
+  color: #175240;
+  font:
+    500 13px/1.6 Plex,
+    ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 500px) {
+  #term-help {
+    padding: 12px 14px;
+  }
+  #term-help p {
+    font-size: 13px;
+  }
+  #term-help header small {
+    max-width: 48%;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://veyra-lang.github.io/veyra/">VEYRA</a><span>Memory · Local arrays</span></header>
+<main>
+<h1>One point per target.</h1>
+<p class="intro">You get six shots. Hit the same target twice and you still earn one point. Which marks should carry over to the next round?</p>
+<div class="field">
+<section class="game">
+<div class="round"><h2 id="heading">Round 1</h2><span id="counter"></span></div>
+<div class="shots" id="shots" role="group" aria-label="Change the target for each shot"></div>
+<p class="hint">Select any shot to change its target.</p>
+<div class="targets" id="targets" role="img" aria-label="Four targets"></div>
+<div class="track">
+<div id="marks" class="marks" role="img" aria-label="Temporary marks"></div>
+<div class="meter"><code>Inside main</code><b id="score"></b></div></div>
+<div id="shared" class="track secondary">
+<div id="persist" class="marks" role="img" aria-label="Persistent marks"></div>
+<div class="meter"><code>Outside main</code><b id="lasting"></b></div></div>
+<div class="controls"><button id="next">Next shot</button><button id="go">Play both rounds</button><button id="reset">Reset</button></div>
+<p role="status" id="note">Two versions run locally in WebAssembly.</p>
+</section>
+<section class="code">
+<div><h2>Veyra</h2><button id="scope" aria-pressed="false">Move hit outside</button><button id="copy">Copy code</button></div>
+<pre tabindex="0"><code id="source"><span class="lit-comment">// Score each target once.</span>
+<span class="lit-keyword" data-v="buffer" data-context="shots · 6 slots">buffer</span> <span data-v="buffer" data-context="shots · 6 slots">shots</span> = [<span class="lit-value">2</span>, <span class="lit-value">0</span>, <span class="lit-value">2</span>, <span class="lit-value">1</span>, <span class="lit-value">2</span>, <span class="lit-value">0</span>]
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span class="lit-keyword" data-v="buffer.local" data-context="hit · 4 slots per call">buffer</span> hit: <span class="lit-type" data-v="bool">bool</span>[<span class="lit-value">4</span>]
+    <span class="lit-keyword" data-v="var">var</span> score = <span class="lit-value">0</span>
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span><span data-v="buffer" data-context="shots · 6 slots">shots</span>.<span data-v="len" data-context="shots · 6 slots">len</span> {
+        <span class="lit-keyword" data-v="let">let</span> target = <span data-v="buffer" data-context="shots · 6 slots">shots</span>[i]
+        <span class="lit-keyword" data-v="if">if</span> !hit[target] {
+            hit[target] = <span class="lit-value" data-v="true">true</span>
+            score += <span class="lit-value">1</span>
+        }
+    }
+    <span class="lit-keyword" data-v="return">return</span> score
+}</code></pre>
+</section></div>
+<section class="why"><div><h2>Why score twice?</h2><p>The only difference between the two runs is where <code>hit</code> lives. Both versions replay the same six shots. A local array starts the next call empty. The module buffer still remembers every hit, so round two earns zero points.</p></div>
+<div><h2>What does it cost?</h2><p>The compiler plans room for the four marks in advance. Other functions can reuse those slots after this one returns. Clearing the four marks takes work each round.</p></div></section>
+<details><summary>How the replay works</summary><p>The example runs twice in two independent instances. In the second program, <code>buffer hit: bool[4]</code> moves outside the function. Both record the score and marks after every hit so you can step through the results. Editing a target restarts the comparison from empty memory.</p><a href="https://github.com/veyra-lang/veyra/blob/main/examples/targets.vey">Open the example and tests</a></details>
+</main>
+<script type="application/json" id="modules">["AGFzbQEAAAABmYCAAARgAAF/YAZ/f39/f38AYAJ/fwBgAn9/AX8DhYCAAAQAAQIDBYSAgAABAQEBB6aAgAAEBm1lbW9yeQIABG1haW4AAAdzZXRTaG90AAIIcmVhZFN0ZXAAAwrAg4AABN+BgAABBn9BsAFBAEEQ/AsAQQAhAEEAIABBAEECdCgCsAFFRUEBQQJ0KAKwAUVFQQJBAnQoArABRUVBA0ECdCgCsAFFRRABQQAhAUEGIQICQANAIAEgAk4NAQJAIAFBAnQoAgAhAyADIgRBBE8EQAALIARBAnQoArABRUVFBEAgAyIFQQRPBEAACyAFQQJ0QQE2ArABIABBAWohAAsgAUEBaiAAQQBBAnQoArABRUVBAUECdCgCsAFFRUECQQJ0KAKwAUVFQQNBAnQoArABRUUQAQsgAUEBaiEBDAALCyAADwALmIGAAAEGfyACRUUhAiADRUUhAyAERUUhBCAFRUUhBSAAQQVsIQYgBiIHQSNPBEAACyAHQQJ0IAE2AiAgBkEBaiIIQSNPBEAACyAIQQJ0IAI2AiAgBkECaiIJQSNPBEAACyAJQQJ0IAM2AiAgBkEDaiIKQSNPBEAACyAKQQJ0IAQ2AiAgBkEEaiILQSNPBEAACyALQQJ0IAU2AiALmYCAAAEBfyAAIgJBBk8EQAALIAJBAnQgATYCAAufgIAAAQF/IABBBWwgAWoiAkEjTwRAAAsgAkECdCgCIA8ACwuegIAAAQBBAAsYAgAAAAAAAAACAAAAAQAAAAIAAAAAAAAA","AGFzbQEAAAABmYCAAARgAAF/YAZ/f39/f38AYAJ/fwBgAn9/AX8DhYCAAAQAAQIDBYSAgAABAQEBB6aAgAAEBm1lbW9yeQIABG1haW4AAAdzZXRTaG90AAIIcmVhZFN0ZXAAAwqsg4AABMuBgAABBn9BACEAQQAgAEEAQQJ0KAIARUVBAUECdCgCAEVFQQJBAnQoAgBFRUEDQQJ0KAIARUUQAUEAIQFBBiECAkADQCABIAJODQECQCABQQJ0KAIQIQMgAyIEQQRPBEAACyAEQQJ0KAIARUVFBEAgAyIFQQRPBEAACyAFQQJ0QQE2AgAgAEEBaiEACyABQQFqIABBAEECdCgCAEVFQQFBAnQoAgBFRUECQQJ0KAIARUVBA0ECdCgCAEVFEAELIAFBAWohAQwACwsgAA8AC5iBgAABBn8gAkVFIQIgA0VFIQMgBEVFIQQgBUVFIQUgAEEFbCEGIAYiB0EjTwRAAAsgB0ECdCABNgIwIAZBAWoiCEEjTwRAAAsgCEECdCACNgIwIAZBAmoiCUEjTwRAAAsgCUECdCADNgIwIAZBA2oiCkEjTwRAAAsgCkECdCAENgIwIAZBBGoiC0EjTwRAAAsgC0ECdCAFNgIwC5mAgAABAX8gACICQQZPBEAACyACQQJ0IAE2AhALn4CAAAEBfyAAQQVsIAFqIgJBI08EQAALIAJBAnQoAjAPAAsLnoCAAAEAQRALGAIAAAAAAAAAAgAAAAEAAAACAAAAAAAAAA=="]</script>
+<script type="module">(()=>{var ie=new Set("= += -= *= /= %= |= &= ^= <<= >>= >>>=".split(" ")),ae=new Set("if else unless match true false fn pub const state rng big buffer mask field let var repeat each for in while break continue return guard net tensor kernel world volume test assert packet".split(" "));var v=Object.create(null);function n(e,t,s,a,l="language"){v[e]={key:e,meaning:t,lowering:s,example:a,chapter:l}}n("view","Name a view of one or two numeric buffers. Run the program to see their values.","Only the names and shape are added to module metadata. A viewer reads a bounded snapshot after execution. No drawing commands are inserted in the loop.","Python \xB7 plt.plot(loss)","views");for(let[e,t,s]of[["plot","Connect samples in index order.","plt.plot(loss)"],["bars","Draw one bar per value from a shared zero line.","plt.bar(range(len(counts)), counts)"],["scatter","Plot pairs of coordinates as separate points.","plt.scatter(x, y)"],["path","Join pairs of coordinates in their recorded order.","plt.plot(x, y)"],["heatmap","Display a rectangular field with one colour per sample.","plt.imshow(grid)"]])n("view."+e,t,"The compiler resolves buffer names and checks their lengths and dimensions. The host draws the samples from a copy.","Python \xB7 "+s,"views");n("fn","Define a function with typed parameters and an optional result.","The compiler checks every return path and emits a Wasm function or a C11 function. A short expression after = supplies the result.","Rust \xB7 fn add(x: i32) -> i32 { x + 1 }");n("pub","Expose a function to the host application.","A Wasm export points to the compiled function. A native library exposes a vy_call_* wrapper with a status code.","Rust \xB7 pub fn score() -> i32 { 42 }","wasm");n("flow","Give an ordered sequence of computation steps a name and typed inputs.","The compiler validates every kernel argument, emits one CPU function and records the launch order. Workers and WebGPU can reuse intermediate data between steps.","WebGPU \xB7 dispatchWorkgroups for each compute pass in order","gpu");n("kernel","Make a data-parallel function callable on the CPU or GPU.","The checker rejects cross-row dependencies. It emits Wasm and stores a WGSL compute shader in the module metadata. The host chooses the backend.","WGSL \xB7 @compute @workgroup_size(64)","gpu");n("let","Bind a value once in the current block.","The type is inferred from the expression unless you provide one. Reassignment is a compile-time error. A local may disappear during optimisation.","Rust \xB7 let x = 7");n("var","Create a local value that can be reassigned.","The compiler reserves a typed function local. Each call starts with a new set of locals.","Rust \xB7 let mut x = 7");n("const","Name a value known at compile time.","Constant expressions are folded before the program runs. A constant can supply a buffer length, chunk size or packet ID.","C++ \xB7 constexpr int width = 32");n("state","Keep a mutable scalar between calls to one program instance.","The Wasm module exports a mutable global. The native backend stores it in the instance structure. A second instance has its own value.","Rust \xB7 a field in a State struct","storage");n("buffer","Reserve a fixed array. Write buffer scores = [2, 5, 1] to infer the length and type, or [0; 128] to repeat a value.","At module level values persist between calls. At function entry a local buffer starts fresh. Access is checked unless the index is proved safe.","Rust \xB7 [f32; 256]","storage");n("buffer.local","Create a local array for one call. Without an initializer every element starts at zero.","The compiler reuses temporary space across separate calls and keeps active callers apart. The length is fixed. Initialization runs on every call.","Rust \xB7 let mut hit = [false; 4];","storage");n("scratch","Create a local array at the start of a function. All its entries start at zero on every call.","The compiler reuses slots across separate calls and keeps active callers disjoint. A recursive owner or a kernel is rejected. Clearing costs one budget unit per element.","Rust \xB7 let mut hit = [false; 4];","storage");n("buffer.fill","Write one value into the whole buffer or a range. scores.fill(5, 1, 4) updates positions 1, 2 and 3.","Arguments run once from left to right. Bounds and any execution budget are checked before writing. WebAssembly fills bytes directly and copies an expanding prefix for wider cells.","TypeScript \xB7 scores.fill(5, 1, 4) with strict bounds","storage");n("field","Group data by record while storing each property in its own array.","A field of 1,000 positions has separate x and y columns. A loop over x reads adjacent values without stepping over y.","C++ \xB7 struct Points { float x[1000], y[1000]; }","storage");n("mask","Store a fixed set of yes-or-no flags.","Each 32-bit word holds 32 flags. Whole-mask operations act on words or SIMD vectors. Iteration skips unset bits.","C++ \xB7 std::bitset<256>","storage");n("list","Append items in order. A size reserves a fixed buffer. Empty brackets grow on demand.","A typed buffer holds the items and a counter records the live length. A full push stops at the caller. tryPush returns false instead.","Rust \xB7 ArrayVec<i32, 32> from arrayvec","collections");n("ring","Keep the most recent values in insertion order.","A head and length map logical indices to a fixed buffer. At capacity, push overwrites the oldest slot and advances the head.","Python \xB7 deque(maxlen=120)","collections");n("text","Reserve a variable-length UTF-8 string with a byte limit.","A byte buffer stores the encoded contents. The length counts bytes. A checked update must fit in full before a write begins.","Rust \xB7 ArrayString<64> from arrayvec","collections");n("tensor","Declare a fixed vector or matrix of single-precision numbers.","The compiler validates dimensions and lays out rows consecutively. A two-index access checks each axis separately.","NumPy \xB7 np.zeros((m, n), dtype=np.float32)","tensors");n("net","Declare a fully connected neural network. The number in brackets is the input width.","The compiler generates the input, target, weights, biases and gradient buffers. It emits ordinary functions for prediction, loss, backpropagation and updates.","PyTorch \xB7 nn.Sequential(nn.Linear(1, 1))","learning");n("packet","Define a binary message with an explicit one-byte ID.","The compiler assigns little-endian offsets, writes a six-byte header and emits pack and unpack functions. Invalid frames leave the previous fields intact.",'Python \xB7 struct.Struct("<if") for the payload',"network");n("world","Declare a three-dimensional grid of named block materials.","Each cell stores one material byte. A write marks affected chunks. The generated mesher merges matching visible faces into rectangles.","C++ \xB7 a dense byte grid plus a dirty chunk set","voxels");n("chunk","Choose the edge length of a voxel chunk.","The compiler accepts 4, 8, 16 or 32. Editing a boundary can mark an adjacent chunk for remeshing.","Game engines \xB7 region-based mesh invalidation","voxels");n("each","Run a block once for every record in a field.","The record name resolves to the current column index. Independent single-precision updates can run four lanes at once in a release build.","C++ \xB7 for (auto& point : points)","storage");n("for","Visit a range, selected bits, collection elements or world coordinates.","Range bounds are evaluated at loop entry. Collection iteration reads values in logical order. Mask iteration visits the set positions.","Rust \xB7 for i in 0..n { \u2026 }");n("in","Separate the loop binding from the sequence being visited.","The compiler chooses a numeric loop, indexed traversal or bit scan from the expression on the right.","Python \xB7 for i in range(n)");n("repeat","Run a block a fixed number of times without naming a counter.","A private integer counter starts at zero. The end expression is evaluated once. A nonpositive count skips the body.","Kotlin \xB7 repeat(200) { \u2026 }");n("while","Keep running while a condition is true.","A branch checks the condition before every iteration. Metered builds charge an execution unit on each pass.","Rust \xB7 while ready { \u2026 }");n("if","Choose a branch using a boolean condition.","Only the chosen branch runs. An if expression requires an else value of the same type. A constant condition can eliminate a branch.","Rust \xB7 let n = if ready { 1 } else { 0 }");n("else","Run the alternative branch or handle a failed guard.","Control branches here when the first condition fails. In a value expression both branches must agree on a type.","Swift \xB7 if ready { \u2026 } else { \u2026 }");n("unless","Run the block when its condition is false.","The checker inverts the branch condition. The expression is evaluated once.","Ruby \xB7 unless ready");n("guard","Handle a failed precondition before continuing.","The else block must leave the current path with return, break or continue. After it, execution can proceed under the condition.","Swift \xB7 guard ready else { return }");n("match","Choose a value by comparing one input with constant cases.","The input is evaluated once. Duplicate patterns are rejected. The last arm must be the default _ and every arm returns the same type.","Rust \xB7 match n { 0 => 10, _ => 20 }");n("_","Supply the final catch-all case of a match expression.","This arm runs only if no earlier pattern matched. It makes the expression total.","Rust \xB7 _ => fallback");n("break","Leave the innermost loop immediately.","A branch jumps to the end of the enclosing loop. There is no implicit exit value.","JavaScript \xB7 break");n("continue","Skip the rest of the current iteration.","A range loop advances its counter. A while loop returns to its condition.","JavaScript \xB7 continue");n("return","Finish this function and optionally send back one value.","A value must start on the same line as return. The compiler checks it against the declared result type.","Go \xB7 return total");n("test","Name an executable test beside the code it exercises.","Test builds export a private test entry. The CLI runs each test in a fresh instance. Release builds omit test bodies.","Rust \xB7 #[test] fn checks_total() { \u2026 }","debugging");n("assert","Stop when a condition is false.","A failed comparison in a debug build reports both evaluated operands and the source location. Ordinary assertions also run in release code.","Rust \xB7 assert!(count > 0)","debugging");n("samples","Generate reproducible integer inputs for a test.","The generator covers boundary values first, then derives each input from the seed, trial and argument position.","Python \xB7 a seeded property test","debugging");n("int","A signed 32-bit integer, or an explicit conversion to that type.","Addition and multiplication wrap. Integer division truncates toward zero. Float conversion saturates at the limits and maps NaN to zero.","Rust \xB7 i32","numbers");n("real","A 32-bit floating-point number, or a conversion to one.","Wasm uses f32. Native code uses float. Values round to single precision, including intermediate arithmetic.","Rust \xB7 f32","numbers");n("double","A 64-bit floating-point number, or a conversion to one.","Wasm uses f64. The native type is double. A buffer uses eight bytes per element.","JavaScript \xB7 Number","numbers");n("bool","A true or false value.","Booleans are represented as integers. Veyra requires explicit numeric conversions in conditions. Use mask for packed flags.","Rust \xB7 bool");n("byte","An unsigned eight-bit buffer element.","A load produces an int in 0\u2026255. A store keeps the low eight bits. Use bytes for encoded text or small IDs.","TypeScript \xB7 Uint8Array","storage");n("void","A function with no result.","The generated Wasm signature has no result slot. A native library call still returns its status code.","C \xB7 void");for(let[e,t]of[["i32","int"],["f32","real"],["f64","double"]])n(e,"A type alias for "+t+". To convert a value, write "+t+"(x).",v[t].lowering+(e==="i32"?"":" A suffix such as 1.0"+e+" fixes the precision of a literal."),v[t].example,"numbers");for(let[e,t]of[["true",1],["false",0]])n(e,"A boolean literal.","The compiler represents this value as "+t+". It can fold constant branches.","JavaScript \xB7 "+e);n("..","A range that excludes its upper bound.","0..3 visits 0, 1 and 2. The loop compares the current index with the saved end.","Rust \xB7 0..3");n("..=","A range that includes its upper bound.","0..=3 visits 0, 1, 2 and 3. The final iteration exits before another increment.","Rust \xB7 0..=3");n("|>","Pass the value on the left as the first argument of the call on the right.","The parser rewrites x |> clamp(0, 1) to clamp(x, 0, 1). No pipeline object is allocated.","Elixir \xB7 x |> clamp(0, 1)");n("->","Declare the result type of a function.","The result becomes part of the compiled signature. Omitting the arrow means void.","Rust \xB7 fn id(x: i32) -> i32");n("=>","Separate a match pattern from the value selected by that pattern.","Only the chosen expression is evaluated. A default arm handles every remaining input.","Rust \xB7 _ => fallback");for(let[e,t,s,a]of[["ms","milliseconds","seconds","divide by 1,000"],["s","seconds","seconds","keep the value"],["deg","degrees","radians","multiply by \u03C0 / 180"]])n(e,"Read a number in "+t+".","The parser converts it to "+s+" at compile time. To convert manually, "+a+".",e==="deg"?"Rust \xB7 angle.to_radians()":"Rust \xB7 Duration::from_"+(e==="ms"?"millis":"secs")+"(n)","numbers");for(let[e,t,s,a]of[["seed","Initialise the model reproducibly from an integer.","An integer generator produces scaled initial weights. Biases and optimiser velocity are reset.","manual_seed plus layer.reset_parameters()"],["predict","Evaluate the current input without changing the weights.","Generated loops compute each layer in order. The last activations remain in output.","model(x)"],["predict8","Predict with packed weights.","Each weight occupies a signed byte. A stored scale converts the row sum back to a real value. Activations remain Float32.","weight-only quantisation"],["train","Take one learning step and return the loss measured before the update.","The compiler calls predict, loss, backward and step in order. The last call updates weights and biases in place.","loss.backward() then optimizer.step()"],["backward","Calculate gradients after prediction.","The generated functions walk layers in reverse. They fill gradient buffers from the target and saved activations.","loss.backward()"],["loss","Measure the prediction error for one example.","Softmax output uses cross-entropy from saved logits. Other output layers use mean squared error.","CrossEntropyLoss or MSELoss"],["step","Apply the saved gradients.","Each velocity becomes momentum \xD7 velocity \u2212 rate \xD7 gradient. The parameter moves by that velocity.","SGD.step()"],["pack","Freeze a compact copy of the current weights.","Each output row has its own scale. Four signed weight bytes share a 32-bit word. Packed prediction reads the new copy.","per-channel weight quantisation"],["input","Write one training or inference example here.","A contiguous Float32 buffer has one slot for each input feature. The forward pass reads it directly.","the x in model(x)"],["target","Write the expected answer for this example.","The loss compares output with target. A softmax target must be a probability distribution.","the y in loss_fn(logits, y)"],["output","Read the result of the last prediction.","The last layer writes into this reusable Float32 buffer. Reading a slot does not run the network again.","model(x)[0]"],["weights","Learned coefficients connecting adjacent layers.","The compiler packs dense rows into one Float32 array. Each neuron reads a contiguous row.","layer.weight"],["bias","Learned offsets for each neuron.","One scalar is added after each weighted sum and before the activation.","layer.bias"],["grad","The gradient of the loss with respect to the weights.","The backward pass fills one value per trainable weight. step reads this buffer.","layer.weight.grad"],["gradBias","Gradients of the additive offsets.","Backpropagation writes one derivative per bias.","layer.bias.grad"],["velocity","The running parameter update for momentum.","The optimiser stores one velocity per weight and bias between steps.","SGD momentum buffer"],["packed","A snapshot of the quantised weights.","Four signed 8-bit weights share each int. Use predict8 to read the snapshot.","a quantised tensor"],["scales","The multiplier for each quantised output row.","The largest magnitude in each row determines the factor used to decode stored weights.","per-channel scales"],["frozenBias","The biases at the moment pack ran.","Packed prediction reads a separate bias copy so later training does not silently change it.","a detached bias copy"],["rate","Set the size of the gradient update.","A named argument is matched to its declared position at compile time. The update subtracts rate \xD7 gradient.","SGD(params, lr=0.05)"],["momentum","Keep a fraction of the preceding parameter update.","The step reuses the saved velocity. With zero momentum only the current gradient contributes.","SGD(params, momentum=0.3)"]])n("net."+e,t,s,"PyTorch \xB7 "+a,"learning");n("linear","Leave the weighted sum unchanged after adding the bias.","Each output is a dot product plus a bias. The activation derivative is one.","PyTorch \xB7 nn.Linear(inputs, outputs)","learning");n("relu","Keep positive activations and replace negative ones with zero.","Forward evaluation computes max(value, 0). The derivative is one above zero and zero elsewhere.","PyTorch \xB7 nn.ReLU()","learning");n("sigmoid","Map each neuron to a value between zero and one.","The generated formula uses 0.5 + 0.5 \xD7 tanh(value / 2).","PyTorch \xB7 nn.Sigmoid()","learning");for(let[e,t,s,a]of[["dot","Sum products at matching positions of two Float32 vectors.","Four independent sums are combined in pairs. A short tail handles leftover values. Slices are checked before the reduction.","NumPy \xB7 np.dot(a, b)"],["dotI8","Multiply matching signed bytes and add the products. Supply two equal byte buffers, a row offset and a vector, or two slices of the same length.","Each byte is interpreted as a signed eight-bit integer. The sum wraps to 32 bits. Both slices are checked before reading. WebAssembly can widen eight pairs at a time.","NumPy \xB7 a.view(np.int8).astype(np.int32) @ b.view(np.int8).astype(np.int32)"],["matmul","Multiply two matrices and write into a third.","The compiler checks inner dimensions and rejects overlapping output. It generates loops for rows, columns and shared indices.","NumPy \xB7 np.matmul(a, b, out=c)"],["affine","Apply a dense layer to a batch of feature vectors.","Each output combines a dot product with a bias. The checker validates all four shapes.","PyTorch \xB7 F.linear(x, w, b)"],["softmax","Turn scores into probabilities across a row.","Subtract the maximum, exponentiate and divide by the sum. The shift limits overflow.","PyTorch \xB7 torch.softmax(x, dim=-1)"],["normalize","Rescale a vector to unit length.","A double-precision sum of squares determines the scale. An all-zero vector stays zero.","NumPy \xB7 x /= np.linalg.norm(x) for nonzero x"],["cosine","Compare the directions of two vectors.","Divide the dot product by both lengths. The result is zero if either vector has zero length.","PyTorch \xB7 F.cosine_similarity(a, b)"],["attention","Blend values using similarities between queries and keys.","An online softmax tracks a running maximum and sum. It never needs a complete matrix of attention scores.","PyTorch \xB7 F.scaled_dot_product_attention(q, k, v)"],["causal","Compute attention without looking at future positions.","Query i can only read keys through position i. The upper triangle is never visited.","PyTorch \xB7 scaled_dot_product_attention with is_causal=True"],["argmax","Find the index of the largest element.","A forward scan updates only for a strictly greater value, so the first maximum wins.","NumPy \xB7 np.argmax(x)"]])n(e,t,s,a,"tensors");for(let[e,t,s,a]of[["abs","Return the magnitude of a number.","Floating-point code clears the sign. The minimum signed int wraps to itself because its positive counterpart does not fit.","Rust \xB7 x.abs()"],["min","Return the smaller of two values.","The operands have one numeric type. The compiler selects an integer comparison or floating-point minimum.","JavaScript \xB7 Math.min(x, y)"],["max","Return the larger of two values.","The operands have one numeric type. The compiler selects an integer comparison or floating-point maximum.","JavaScript \xB7 Math.max(x, y)"],["sqr","Multiply a number by itself.","The input expression is evaluated once. Its value is reused as both operands.","Rust \xB7 x * x"],["sqrt","Compute a square root.","A typed Wasm square-root instruction or a native math operation computes the result. Negative finite inputs yield NaN.","JavaScript \xB7 Math.sqrt(x)"],["mix","Interpolate from the first value to the second.","Compute a + (b \u2212 a) \xD7 t. Values outside zero to one extrapolate.","GLSL \xB7 mix(a, b, t)"],["fract","Keep the fractional part relative to the floor.","The result is x \u2212 floor(x). For \u22121.25 the result is 0.75.","GLSL \xB7 fract(x)"],["sat","Limit a floating-point number to the unit interval.","Clamp the value between zero and one.","HLSL \xB7 saturate(x)"],["smooth","Ease a value between zero and one.","Clamp the input, then evaluate the cubic t \xD7 t \xD7 (3 \u2212 2 \xD7 t).","GLSL \xB7 smoothstep(0.0, 1.0, x)"],["clamp","Keep a number within two limits.","Typed minimum and maximum operations choose the nearest endpoint for out-of-range values.","Rust \xB7 x.clamp(lo, hi)"],["popcnt","Count the one bits in a 32-bit word.","The compiler emits the Wasm i32.popcnt instruction.","Rust \xB7 x.count_ones()"],["clz","Count zeros before the highest set bit.","The Wasm i32.clz instruction returns 32 for zero.","Rust \xB7 x.leading_zeros()"],["ctz","Count zeros after the lowest set bit.","The Wasm i32.ctz instruction returns 32 for zero.","Rust \xB7 x.trailing_zeros()"],["floatBits","Read the bit pattern of a real as an int.","Reinterpret all 32 bits without converting the numerical value.","Rust \xB7 f32::to_bits"],["fromBits","Read an integer bit pattern as a real.","Reinterpret all 32 bits as a single-precision floating-point value.","Rust \xB7 f32::from_bits"],["pi","Use the ratio of a circle\u2019s circumference to its diameter.","A predefined single-precision constant is folded into its use.","Rust \xB7 f32::consts::PI"],["tau","Use the angle of a full turn in radians.","A predefined single-precision constant holds 2 \xD7 \u03C0.","Rust \xB7 f32::consts::TAU"]])n(e,t,s,a,"numbers");for(let[e,t]of Object.entries({sin:"Sine of an angle in radians.",cos:"Cosine of an angle in radians.",tan:"Tangent of an angle in radians.",asin:"Inverse sine, in radians.",acos:"Inverse cosine, in radians.",atan:"Inverse tangent, in radians.",atan2:"Angle of the point (x, y). The arguments are y then x.",tanh:"Hyperbolic tangent, also used as a neural activation.",exp:"Raise Euler\u2019s number to the supplied power.",log:"Natural logarithm.",log2:"Base-two logarithm.",log10:"Base-ten logarithm.",pow:"Raise the first argument to the power given by the second. For example, pow(2.0, 3.0) is 8.0."}))n(e,t,"WebAssembly calls a typed host math import. Native code uses the corresponding math library function.","JavaScript \xB7 Math."+e+(e==="atan2"?"(y, x)":e==="pow"?"(base, exponent)":"(x)"),"numbers");for(let[e,t,s]of[["floor","Round down toward negative infinity.","Math.floor(x)"],["ceil","Round up toward positive infinity.","Math.ceil(x)"],["trunc","Discard the fractional part toward zero.","Math.trunc(x)"],["round","Round to the nearest integer, breaking ties toward the even integer.","Python \xB7 round(x)"]])n(e,t,"The result keeps its floating-point type. Use int(\u2026) for a signed integer.",s,"numbers");for(let[e,t,s,a]of[["count","Count set flags in a mask.","The generated loop counts the set bits in whole words.","C++ \xB7 flags.count()"],["utf8len","Measure a literal in UTF-8 bytes.","The compiler encodes the literal once and replaces this call with an integer constant.","JavaScript \xB7 new TextEncoder().encode(s).length"],["byteAt","Get the number for a single-byte literal.","The compiler rejects any literal whose UTF-8 encoding is not exactly one byte.","Rust \xB7 b'A'"],["textAt","Compare a literal with bytes at an offset.","An initial bounds check precedes the byte comparisons. An out-of-range span returns false.","JavaScript \xB7 bytes.every((v, i) => data[start+i] === v)"],["writeText","Write a UTF-8 literal into a byte buffer.","The generated function checks the span before writing. It returns the next byte offset or \u22121 on failure.","JavaScript \xB7 TextEncoder.encodeInto"]])n(e,t,s,a,"storage");for(let[e,t]of Object.entries({capacity:"Current space in elements or encoded bytes. This can grow for empty brackets.",limit:"Largest allowed number of elements or bytes.",reserve:"Ensure room for at least n elements, returning false if unavailable.",empty:"True when there are no live values.",full:"True at the declared limit, including on a growing collection.",push:"Append one value. A ring overwrites the oldest item at capacity. A full list reports V3005.",tryPush:"Add one item only if there is space. Return false on a full list or ring.",pop:"Remove and return the last live value.",shift:"Remove and return the oldest ring value.",first:"Read the first value without removing it.",last:"Read the newest value without removing it.",clear:"Reset the logical length. Previously used bytes are not erased.",get:"Read a position or return the supplied fallback.",set:"Replace the text contents.",trySet:"Replace the contents only if the new UTF-8 text fits.",append:"Append text after the existing bytes.",tryAppend:"Append the full string or return false without changing the text.",appendInt:"Write a signed integer in decimal.",tryAppendInt:"Append all integer digits if they fit.",equals:"Compare all encoded bytes.",startsWith:"Compare a prefix of the encoded text.",endsWith:"Compare a suffix of the encoded text.",codepoints:"Count Unicode code points, which can differ from displayed characters."}))n("seq."+e,t,"A fixed collection has a single buffer. A growing list or text may request extra memory up to its limit. A ring tracks the oldest value.","Similar storage \xB7 Rust ArrayVec, Python deque or a bounded UTF-8 byte array","collections");n("len","Read the number of items, or the byte length of text.","A buffer length is fixed. A collection reads its current length counter. A field uses its number of rows.","Rust \xB7 values.len()","storage");n("index","Read the zero-based row position inside each.","The compiler substitutes the loop counter. It does not store a separate index column.","Python \xB7 enumerate(rows)","storage");n("field.column","Read or write one property of a row in a field.","Each property occupies a separate typed array. The row number selects one element in that array.","JavaScript \xB7 positions.x[row]","storage");n("rows","Read the first dimension of a matrix.","The compiler replaces the property with the declared height.","NumPy \xB7 matrix.shape[0]","tensors");n("cols","Read the second dimension of a matrix.","The compiler replaces the property with the declared width.","NumPy \xB7 matrix.shape[1]","tensors");for(let e of["world","volume"]){let t=e==="world",s=t?"voxels":"volume",a=(l,o,p,g)=>n(e+"."+l,o,p,g,s);for(let[l,o]of[["X","width"],["Y","height"],["Z","depth"]])a(o,"Read the grid size along "+l+".","This constant comes from the declaration. Valid coordinates start at zero and end one below it.","JavaScript \xB7 grid."+o),a("chunk"+l,"Read the number of chunks along "+l+".","An incomplete chunk at the far edge still counts as one.","JavaScript \xB7 Math.ceil("+o+" / side)"),a("hit"+l,t?"Read the "+l+" coordinate of the cell hit by pick.":"Read the "+l+" coordinate of the last surface crossing.",t?"The hit position is an integer cell address. A miss sets each coordinate to \u22121.":"The ray method records a continuous position only on success. A miss leaves the previous coordinates in place.","Graphics \xB7 "+(t?"cell":"intersection")+"."+l.toLowerCase()),t&&a("n"+l.toLowerCase(),"Read the "+l+" component of the face normal after pick.","The crossed axis has sign +1 or \u22121. All components are zero on a miss or when the ray starts inside a solid cell.","Graphics \xB7 normal."+l.toLowerCase());a("side","Read the edge length of a chunk.","The same power of two applies to every axis. The final chunk can be shorter.","JavaScript \xB7 chunkSize"),a("chunks","Read the total number of chunks.","A chunk ID ranges from zero to one below this count.","JavaScript \xB7 chunkX * chunkY * chunkZ"),a("inside","Check integer coordinates before accessing the grid.","All three coordinates must be nonnegative and below the size of their axis.","Python \xB7 0 <= x < width and 0 <= y < height and 0 <= z < depth"),a("index","Find the flat array offset of valid coordinates.","Check bounds with inside first. The formula assumes valid inputs.","JavaScript \xB7 x + width * (z + depth * y)"),a("chunkId","Find the chunk that contains a grid point.","Outside the grid the result is \u22121. Within it, the three chunk coordinates are flattened in X, Z, Y order.","JavaScript \xB7 cx + chunkX * (cz + chunkZ * cy)"),a("markAll","Schedule every chunk for remeshing.","Sets all chunk flags while preserving the grid data.","C++ \xB7 dirty.set() on a bitset"),a("cells","Read one material byte per grid point.",t?"Material 0 is air. After direct host writes use rebuild to restore the occupancy counts and dirty flags.":"Treat this array as read-only. Samples below density 0.5 carry material 0.","JavaScript \xB7 new Uint8Array(width * depth * height)"),a("palette","Name a material for this grid.","The compiler assigns consecutive byte IDs in declaration order. The first entry, air, has ID 0.","C++ \xB7 enum class Material : uint8_t { Air, Stone }"),a("filled","Read the number of occupied points in each chunk.",t?"A nonzero material contributes one to its chunk counter.":"Samples with density at least 0.5 count as occupied.","JavaScript \xB7 filled[chunkId]"),a("solid","Read the total number of occupied points.","Edits maintain this count alongside the per-chunk counters. Reading it avoids scanning the grid.","Python \xB7 sum(filled)"),a("distance","Read how far the ray travelled before a hit.",t?"A miss resets the distance to zero. Test the returned material ID to distinguish a miss from starting inside a block.":"The ray direction is normalised. The distance is measured in lattice spacings and a miss sets it to \u22121.","Graphics \xB7 distance(origin, hit)")}for(let[e,t,s,a]of[["fill","Fill a box with one material.","The lower corner is included. Each maximum coordinate is excluded. The return value counts changed cells.","NumPy \xB7 cells[y0:y1, z0:z1, x0:x1] = material"],["line","Draw a segment of blocks.","The longest axis determines the step count. The other coordinates are rounded at each step.","Graphics \xB7 digital differential analyser"],["ball","Paint a solid sphere of blocks.","The integer brush compares squared distances within a clipped box.","JavaScript \xB7 dx*dx + dy*dy + dz*dz <= r*r"],["count","Count cells with a specific material ID.","The generated function visits material bytes in the grid.","Python \xB7 cells.count(material) on a list"],["get","Read a material at integer coordinates.","A request outside the grid returns air, material 0.","JavaScript \xB7 inside(x,y,z) ? cells[index(x,y,z)] : 0"],["set","Change one cell and mark affected chunks.","A successful edit updates the material and occupancy counts. A boundary change can invalidate a neighbouring surface.","Graphics \xB7 a voxel edit with mesh invalidation"],["replace","Replace one material within a box.","A negative old ID matches every material. Upper coordinates are exclusive.","NumPy \xB7 box[box == old] = replacement"],["rebuild","Recount occupied cells after direct writes.","Scans the block grid, repairs the counters and marks all chunks for remeshing.","NumPy \xB7 np.count_nonzero(cells) plus mesh invalidation"],["neighbors","Count occupied cells sharing a face.","Checks the two neighbours on each axis. Corners and diagonals do not count.","Graphics \xB7 a six-neighbour stencil"],["top","Find the highest solid cell in a column.","Searches down the Y axis. An empty column returns \u22121.","Python \xB7 max(occupied_heights, default=-1)"],["overlaps","Test a box for occupied cells.","The box is clipped to the grid. Touching a face without entering the block does not count.","Graphics \xB7 axis-aligned box overlap"],["pick","Find the first solid cell along a ray.","Walks cell boundaries for at most 8,192 iterations. Returns the hit material ID or zero on a miss.","Graphics \xB7 voxel traversal"],["mesh","Extract visible quads from one chunk.","Coplanar faces with matching material and direction can share a rectangle. Returns a quad count.","Graphics \xB7 greedy meshing"],["noise","Sample deterministic terrain noise.","The seed and integer X and Z coordinates pick corner values. Smooth interpolation blends them.","Graphics \xB7 2D value noise"],["dirty","Visit chunk IDs awaiting a surface update.","An edit sets affected bits. Meshing a chunk clears its flag.","C++ \xB7 a bitset of pending chunks"],["faces","Read packed quads from the last successful mesh call.","Each face uses two 32-bit words. Copy the used portion before extracting another chunk.","JavaScript \xB7 faces.subarray(0, 2 * quads)"]])n("world."+e,t,s,a,"voxels");for(let[e,t]of Object.entries({field:"Read the value accepted by the most recent successful unpack. Packing a record does not update this value.",size:"Read the exact frame length including the header.",pack:"Encode a complete record into the packet buffer.",unpack:"Check the header and frame length, then commit all fields.",bytes:"Access the reusable byte buffer for the next frame."}))n("packet."+e,t,"The generated codec assigns fixed offsets for each field. Multi-byte quantities use little-endian order.","Python \xB7 struct.pack and struct.unpack","network");n("rng","Declare an independent, reproducible random stream with an integer seed.","A stream occupies one 32-bit global. WebAssembly and native code execute the same wrapping steps without a system call. Use a separate stream per game system.","C++ \xB7 a seeded random engine, such as std::minstd_rand","random");n("xorshift32","Replay older simulations that use the xorshift32 sequence.","The three shifts are 13 left, 17 right and 5 left. Zero is remapped to one to avoid a fixed point.","JavaScript \xB7 x ^= x << 13, x ^= x >>> 17, x ^= x << 5","random");for(let[e,t,s,a]of[["state","Read the current stream state without advancing it.","The host can snapshot this global alongside the rest of the simulation.","Python \xB7 Random.getstate()"],["seed","Start or resume the sequence at this integer.","The call writes a single global. A seed of zero is valid for the default stream.","Python \xB7 Random.seed(n)"],["next","Advance the stream by one word.","The default engine updates a 32-bit state and permutes its bits. The returned int can be negative.","Java \xB7 Random.nextInt()"],["real","Draw a real number from zero up to, but excluding, one.","Converts the upper 24 bits to a multiple of 2\u207B\xB2\u2074.","Java \xB7 Random.nextFloat()"],["signed","Draw a real from -1 up to, but excluding, 1.","One real draw is doubled and shifted down by one.","Rust \xB7 rng.random_range(-1.0..1.0)"],["int","Draw an integer in the half-open interval [lo, hi).","The compiler emits a rejection loop to avoid the bias of a simple remainder. An empty interval stops before the stream advances.","Python \xB7 rng.randrange(lo, hi)"],["roll","Roll a die with a positive number of sides.","Draws in [0, sides) and adds one.","Python \xB7 rng.randint(1, sides)"],["chance","Test a probability with one random draw.","Compares a real in [0, 1) to p. Even 0 and 1 advance the stream once.","JavaScript \xB7 Math.random() < p"],["shuffle","Reorder a fixed buffer in place.","Uses a Fisher\u2013Yates shuffle. The swap uses a temporary scalar without allocating a second copy.","Python \xB7 rng.shuffle(items)"],["pick","Choose a single element without removing it.","Draws a valid index into a non-empty fixed buffer and returns that element.","Python \xB7 rng.choice(items)"]])n("rng."+e,t,s,a,"random");n("curve","Define a value at exact times. Sample it in any order, in seconds.","The compiler orders time comparisons into a balanced tree. Each segment evaluates a polynomial. There is no cursor, array or heap allocation.","Godot \xB7 Curve.sample or an Animation track","motion");for(let[e,t,s,a]of[["at","Compute the value at this time.","At a key, use its exact value. Between keys, use the easing on the destination.","Unity \xB7 AnimationCurve.Evaluate(time)"],["velocity","Return the change per second.","Evaluate the derivative of the segment and negate it on a return trip. A held segment has zero speed.","Calculus \xB7 first derivative"],["duration","Read the time of the last key.","The compiler inserts this real constant at the use site.","Web Animations \xB7 one-way duration in seconds"],["keys","Read the number of keys.","An int constant. The first key at zero counts.","JavaScript \xB7 keyframes.length"],["period","Read the length of one full path.","The period doubles for pingpong. It equals the duration for a single pass or loop.","CSS \xB7 duration of a complete cycle"],["mode.once","Play once and stay at the endpoint.","Times outside the curve return the nearest endpoint and zero speed.","CSS \xB7 animation-fill-mode: both"],["mode.loop","Repeat from the first key.","Take the fractional part of time divided by the duration. Negative times wrap too.","CSS \xB7 animation-iteration-count: infinite"],["mode.pingpong","Move forward, then retrace the same path.","Reflect time in the second half of a cycle. Velocity changes sign on the way back.","CSS \xB7 animation-direction: alternate"],["ease.hold","Jump at the destination key.","Keep the starting value throughout the open segment.","CSS \xB7 steps(1, end)"],["ease.linear","Move at a constant speed between two keys.","Interpolate by the fraction of the interval already travelled.","GLSL \xB7 mix(a, b, t)"],["ease.smooth","Start and finish a segment at rest.","Apply the cubic weight u\xB2(3 \u2212 2u) to the distance.","GLSL \xB7 smoothstep(0, 1, u)"],["ease.smoother","Start and finish with zero velocity and zero acceleration.","Apply a quintic polynomial to normalised time.","Interpolation \xB7 smootherstep"],["ease.easeIn","Start at rest and accelerate.","The position changes by the square of the time fraction.","JavaScript \xB7 u * u"],["ease.easeOut","Slow down to a stop.","Multiply the time fraction by two minus itself.","JavaScript \xB7 1 - (1 - u) ** 2"]])n("curve."+e,t,s,a,"motion");n("volume","Declare a 3D grid of sampled densities with a material palette.","Each sample uses one 32-bit float and one material byte. A shared vertex and index workspace handles one chunk at a time.","Rust \xB7 a scalar grid and a Surface Nets extractor","volume");for(let[e,t,s,a]of[["material","Read the palette ID at integer coordinates.","Solid samples have a nonzero ID. Empty and out-of-bounds samples return zero.","integer texture lookup"],["clear","Empty the volume and schedule a complete mesh update.","The operation visits every sample, zeros densities and materials and updates the occupancy counts.","clearing a 3D texture"],["density","Read the raw sample densities.","Use values in [0, 1] for the shape. A value of 0.5 or greater counts as solid. Edit through the volume methods.","a single-channel floating-point texture"],["spacing","Read the sample step currently used for extraction.","The default is one. The detail method accepts powers of two up to the chunk edge.","a mesh sampling stride"],["vertices","Read the vertex count from the last successful mesh call.","Only the first three times this count of position and normal values are in use.","a vertex count"],["triangles","Read the triangle count from the last successful mesh call.","Each triangle references three vertices in the current chunk.","an index count divided by three"],["positions","Read vertex positions from the current chunk mesh.","Each vertex occupies three floats in X, Y, Z order. Copy the used portion before the next mesh call.","a position attribute"],["normals","Read the direction used to light each vertex.","Three floats store each normal. A zero gradient falls back to the positive Y direction.","a normal attribute"],["materials","Read the material ID of each mesh vertex.","There is one palette byte per vertex in the extracted chunk.","a palette index attribute"],["indices","Read the triangles of the current chunk.","Each consecutive triple of integers names three vertices. The next mesh call reuses this buffer.","an index buffer"],["get","Read a density at integer coordinates.","Out of bounds the value is zero. Inside, X is contiguous, then Z and Y.","grid[x, y, z]"],["sample","Read density between lattice points.","Trilinear interpolation blends the eight surrounding densities.","textureSample on a 3D texture"],["set","Change a sample and optionally the material.","A changed point invalidates chunks whose surface can depend on that point. The affected region extends by the current sample spacing.","a grid write and a dirty-region update"],["ball","Add a sphere of material.","The brush clips its bounding box to the volume and writes a fractional shell.","a union with a sphere"],["carve","Remove a sphere of material.","One brush updates both the field and the affected chunks.","a sphere subtraction"],["stroke","Sweep material between two points.","Samples the distance to the nearest point of a line segment.","a capsule union"],["tunnel","Subtract a capsule between two points.","A swept sphere cuts through an overhang and invalidates only the affected area.","a capsule subtraction"],["paint","Recolour solid samples inside a sphere.","The brush preserves the density and edits material IDs.","a 3D paint tool"],["mesh","Extract indexed triangles for one chunk.","One vertex is shared by faces incident to a cell. The next mesh call overwrites the output buffers.","surface nets"],["ray","Look for a crossing of the density threshold.","Advances by 0.25 units, then uses ten bisections. A very thin grazing intersection can be missed.","fixed-step ray marching"],["detail","Set uniform sample spacing.","A new power-of-two step invalidates all chunks. Each doubling can hide small details.","a discrete level of detail"],["dirty","Iterate over the chunks that may have changed.","A compact bit set is cleared one chunk at a time by successful extraction.","a dirty bit set"],["smooth","Use interpolated edge crossings and smooth normals.","Average the intersection points in each cell and use the local density gradient for its normal.","smooth-shaded surface nets"],["faceted","Snap vertices to a coarser pattern inside each cell.","The renderer can compute a normal per triangle to keep the surface visibly faceted.","flat shading"],["block","Place each vertex at the centre of its cell.","Adjacent coplanar faces remain separate in this mode. For greedy face merging, use world.","a block mesh"]])n("volume."+e,t,s,"Graphics \xB7 "+a,"volume");n("limit","Set a hard ceiling on a growable list or string.","Space is requested on demand, starting with up to eight slots. The compiler checks the worst case against the storage budget.","Rust \xB7 Vec::try_reserve with an explicit size check","collections");n("big","Declare exact signed integer storage with a decimal digit budget.","Groups of four decimal digits occupy 32-bit words. Each variable has two banks. A successful operation changes the active bank only after the new value is complete.","Python \xB7 int or Rust \xB7 num_bigint::BigInt with an explicit digit ceiling","big");n("n","Keep a decimal integer exact from the first digit, including digits beyond the range of int.","The compiler packs groups of four digits directly into program data. No floating point conversion is involved.","JavaScript \xB7 9007199254740993n","big");for(let[e,t]of Object.entries({digits:"Read the number of decimal digits, without the sign. Zero has one digit.",negative:"Read the sign of this number.",capacity:"Read the maximum number of decimal digits.",digit:"Read a digit starting at zero on the right, or return -1 if out of bounds.",writeTo:"Format the signed decimal digits in a text collection. Returns false if they do not fit.",compare:"Return -1, 0 or 1 for less, equal or greater.",set:"Copy an exact integer.",add:"Add an integer.",sub:"Subtract an integer.",mul:"Multiply by an integer.",div:"Divide and truncate towards zero.",rem:"Take the signed remainder.",negate:"Change the sign."}))n("big."+e,t,"The implementation uses bounded decimal arrays in the generated program on both targets.","JavaScript \xB7 BigInt arithmetic","big"),["set","add","sub","mul","div","rem","negate"].includes(e)&&n("big.try"+e[0].toUpperCase()+e.slice(1),t+" Return false on failure.","Overflow or division by zero leaves the previous value readable.","Rust \xB7 checked arithmetic","big");var me=Object.freeze(v),U=new Set(["text","list","ring"]),K=new Set(["capacity","limit","reserve","empty","full","clear"]),Y=new Set(["push","tryPush","pop","first","last","get"]);function Z(e,t){if(!U.has(e))return e+"."+t;if(t==="len")return"len";if(!K.has(t)){if(t==="shift"){if(e!=="ring")return}else if(Y.has(t)){if(e==="text")return}else if(e!=="text")return}return"seq."+t}function F(e){if(typeof e!="string")return;if(v[e])return v[e];let[t,s,...a]=e.split(".");if(a.length||!s||!U.has(t))return;let l=v[Z(t,s)];if(l)return{...l,key:e}}var G=!1;function J(){if(G)return;G=!0;let e,t,s,a,l=!1,o=document.createElement("div");o.id="term-help",o.hidden=!0,o.setAttribute("role","tooltip"),o.setAttribute("lang","en"),o.innerHTML='<header><b></b><small></small></header><div class="term-context"></div><p></p><strong>Under the hood</strong><p></p><strong>Closest equivalent</strong><samp></samp>';let p=o.querySelectorAll("p"),g=o.querySelector(".term-context");function d(){clearTimeout(s),clearTimeout(a),e&&e.classList.remove("v-lit"),t?.getAttribute("aria-describedby")===o.id&&t.removeAttribute("aria-describedby"),o.hidden=!0,l=!1,e=t=null}function D(){if(!e?.isConnected)return d();let i=e.getBoundingClientRect();if(!i.width&&!i.height)return d();let r=window.visualViewport,u=r?.offsetLeft||0,f=r?.offsetTop||0,y=r?.width||innerWidth,A=r?.height||innerHeight,m=10;o.style.maxWidth=Math.max(150,y-20)+"px";let k=A+f-i.bottom,T=i.top-f;o.style.maxHeight=Math.max(96,Math.max(T,k)-m*2)+"px";let $=o.offsetWidth,M=o.offsetHeight,H=Math.min(u+y-m-$,Math.max(u+m,i.left-18)),X=k>=M+2*m||k>=T?i.bottom+m:i.top-m-M;o.style.left=H+"px",o.style.top=Math.min(Math.max(f+m,X),f+A-M-m)+"px"}function z(i,r=!1,u){let f=F(i?.dataset.v);if(!f)return d();d(),e=i,t=u||i.closest("pre")||i,l=r,e.classList.add("v-lit"),(e.closest("dialog[open]")||document.body).append(o),o.querySelector("b").textContent=e.textContent,o.querySelector("small").textContent=r?"Pinned \xB7 Esc or tap outside":"Click to pin",g.hidden=!e.dataset.context,g.textContent=e.dataset.context||"",p[0].textContent=f.meaning,p[1].textContent=f.lowering,o.querySelector("samp").textContent=f.example,o.hidden=!1,o.scrollTop=0,t.hasAttribute("aria-describedby")||t.setAttribute("aria-describedby",o.id),D()}let I=()=>{clearTimeout(s),l||(a=setTimeout(d,205))};function b(i){if(i?.tagName!=="TEXTAREA")return;let r=i.previousElementSibling;if(r?.id==="syntax"||r?.id==="highlight")return r}function W(i){let r=i.target,u=r.closest?.("[data-v]");if(u)return u;let f=b(r);if(!f)return;r.style.pointerEvents="none",f.style.pointerEvents="auto";let y=document.elementFromPoint(i.clientX,i.clientY)?.closest("[data-v]");return r.style.removeProperty("pointer-events"),f.style.removeProperty("pointer-events"),y}function N(i){if(i.pointerType==="touch"||i.buttons||l)return;if(o.contains(i.target)){clearTimeout(a);return}let r=W(i);if(r===e&&r){clearTimeout(a);return}if(!r){!o.hidden&&!a&&I();return}clearTimeout(s),clearTimeout(a),a=0;let u=b(i.target)?i.target:null;s=setTimeout(()=>z(r,!1,u),130)}document.addEventListener("pointerover",i=>{i.target.closest?.("[data-v]")&&N(i)}),document.addEventListener("pointermove",i=>{b(i.target)&&N(i)}),document.addEventListener("pointerout",i=>{(i.target===e||i.target.closest?.("[data-v]")||b(i.target))&&!l&&I()}),document.addEventListener("click",i=>{if(o.contains(i.target))return;let r=W(i);if(!r||r===e&&l||window.getSelection()?.toString())return d();b(i.target)&&i.pointerType!=="touch"&&i.detail!==0||z(r,!0,b(i.target)?i.target:null)}),o.onpointerenter=()=>{clearTimeout(a),a=0},o.onpointerleave=I,document.addEventListener("keydown",i=>{if(i.key==="Escape"&&!o.hidden){i.preventDefault(),i.stopImmediatePropagation(),d();return}i.key==="Tab"&&d();let r=b(i.target);if(r&&i.key==="F1"){let m=i.target.selectionStart,k=[...r.querySelectorAll("[data-v]")].find(T=>+T.dataset.offset<=m&&+T.dataset.offset+T.textContent.length>=m);k&&(i.preventDefault(),z(k,!0,i.target));return}if(!i.target.matches?.("pre[tabindex]")||!["ArrowRight","ArrowLeft","Enter","F1"].includes(i.key)||["ArrowRight","ArrowLeft"].includes(i.key)&&!i.altKey&&o.hidden)return;let u=[...i.target.querySelectorAll("[data-v]")];if(!u.length)return;i.preventDefault();let f=u.indexOf(e),y=i.key==="ArrowLeft"?-1:1,A=u[f<0?0:(f+y+u.length)%u.length];A.scrollIntoView({block:"nearest",inline:"nearest"}),z(A,!0,i.target)},!0),document.addEventListener("input",d,!0),document.addEventListener("scroll",i=>{if(!o.hidden&&i.target!==o)if(l&&e?.isConnected){let r=e.getBoundingClientRect(),u=e.closest("pre")?.getBoundingClientRect();u&&(r.top<u.top-2||r.bottom>u.bottom+2)||r.bottom<0||r.top>innerHeight?d():D()}else d()},!0),document.addEventListener("close",d,!0),addEventListener("resize",d),addEventListener("blur",d),addEventListener("pagehide",d)}J();var c=e=>document.getElementById(e),Q=JSON.parse(c("modules").textContent).map(e=>new WebAssembly.Module(Uint8Array.from(atob(e),t=>t.charCodeAt(0)))),w=[2,0,2,1,2,0],R=c("source"),j=R.innerHTML,P=j.split(`
+`),B=P.findIndex(e=>e.includes('data-v="buffer.local"'));if(B<0)throw Error("Missing local buffer binding");var ee=P.splice(B,1)[0].trimStart();P.splice(2,0,ee.replace('data-v="buffer.local"','data-v="buffer"').replace(/ data-context="[^"]*"/g,""));var te=P.join(`
+`),x=!1;function V(){R.innerHTML=x?te:j;let e=[...R.querySelectorAll(".lit-value")];w.forEach((t,s)=>{e[s].textContent=t}),c("scope").setAttribute("aria-pressed",String(x)),c("scope").textContent=x?"Move hit inside":"Move hit outside",c("shared").classList.toggle("chosen",x),c("marks").parentElement.classList.toggle("chosen",!x)}c("scope").addEventListener("click",()=>{x=!x,V()});var E,h=0,S=null;function ne(e){let t=new WebAssembly.Instance(e,{math:Math}).exports;return w.forEach((s,a)=>t.setShot(a,s)),[0,1].flatMap(()=>(t.main(),Array.from({length:7},(s,a)=>Array.from({length:5},(l,o)=>t.readStep(a,o)))))}function O(e,t,s){let a=s.slice(1),l=c(e);l.innerHTML=a.map((o,p)=>'<span class="'+(o?"on":"")+'">'+(o?"\u2713":"\xB7")+"</span>").join(""),l.setAttribute("aria-label",a.map((o,p)=>"Target "+p+(o?" hit":" clear")).join(", ")),c(t).textContent=s[0]}function L(){let e=h<7?1:2,t=h%7,s=t?w[t-1]:-1,a=E[0][h],l=E[1][h],o=t&&a[0]>E[0][h-1][0];c("heading").textContent="Round "+e,c("counter").textContent=t+" / 6 shots";for(let[g,d]of[...c("shots").children].entries())d.classList.toggle("used",g<t),g===t-1?d.setAttribute("aria-current","step"):d.removeAttribute("aria-current");c("targets").innerHTML=a.slice(1).map((g,d)=>'<div class="target '+(g?"hit":"")+(s===d?" last":"")+'"><div class="disc"><div><b>'+d+"</b></div></div><i></i></div>").join(""),c("targets").setAttribute("aria-label","Shot "+t+". "+(s===-1?"No hits yet.":"Target "+s+".")),O("marks","score",a),O("persist","lasting",l),c("next").textContent=h===6?"Start round 2":h===13?"Replay":"Next shot";let p;h?h===7?p="New round. Only the local array clears its marks.":h===13?p="Same shots. The fresh array scores "+a[0]+" again. The saved marks leave no new targets to score.":h===6?p="Six shots, "+a[0]+" distinct targets. Start round 2 with exactly the same shots.":o?p="Target "+s+" scores a point"+(e===2?" with the local array. The outer array still has this mark from round 1.":"."):p="Target "+s+" already scored this round. No extra point.":p="All four boxes are clear. A new hit is worth one point.",c("note").textContent=p,c("go").textContent=S?"Pause":h===13?"Play again":h?"Continue":"Play both rounds"}function C(){clearInterval(S),S=null}function _(){h=(h+1)%14,h===13&&C(),L()}function q(){C(),h=0,E=Q.map(ne),c("shots").replaceChildren(...w.map((e,t)=>{let s=document.createElement("button");return s.textContent=e,s.setAttribute("aria-label","Shot "+(t+1)+", target "+e+". Change target"),s.addEventListener("click",()=>{w[t]=(w[t]+1)%4,q(),c("shots").children[t].focus()}),s})),V(),L()}c("reset").addEventListener("click",()=>{w.splice(0,6,2,0,2,1,2,0),q()});c("next").addEventListener("click",()=>{C(),_()});c("go").addEventListener("click",()=>{if(S){C(),L();return}h===13&&(h=0),S=setInterval(_,990),_()});document.addEventListener("visibilitychange",()=>{document.hidden&&(C(),L())});c("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(R.textContent),c("copy").textContent="Copied"}catch{window.getSelection().selectAllChildren(R),c("copy").textContent="Press Copy"}setTimeout(()=>{c("copy").textContent="Copy code"},1700)});q();})();
+</script></body></html>

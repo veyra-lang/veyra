@@ -1,0 +1,53 @@
+list life: int[] limit 8
+
+pub fn burst(count: int, ticks: int) -> bool {
+    if count < 0 || count > life.limit - life.len || ticks < 1 { return false }
+    if !life.reserve(life.len + count) { return false }
+    for i in 0..count { life.push(ticks) }
+    return true
+}
+
+pub fn main() -> int {
+    life.clear()
+    if !burst(6, 2) { return -1 }
+    if burst(3, 5) { return -2 }
+    return life.len
+}
+
+test "one excess spark cancels the entire burst" {
+    assert main() == 6
+    for ticks in life { assert ticks == 2 }
+}
+
+pub fn advance() -> int {
+    var kept = 0
+    for i in 0..life.len {
+        let left = life[i] - 1
+        if left > 0 {
+            life[kept] = left
+            kept += 1
+        }
+    }
+    while life.len > kept { life.pop() }
+    return kept
+}
+
+test "reclaim expired slots without growing the pool" {
+    assert main() == 6
+    let room = life.capacity
+    assert burst(2, 4)
+    assert life.len == 8
+    assert !burst(1, 4)
+    assert advance() == 8
+    assert advance() == 2
+    assert life[0] == 2 && life[1] == 2
+    assert burst(6, 1)
+    assert life.capacity == room
+}
+
+test "invalid input leaves an empty pool" {
+    assert !burst(-1, 2)
+    assert !burst(1, 0)
+    assert !burst(2147483647, 1)
+    assert life.len == 0
+}

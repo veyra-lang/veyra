@@ -1,0 +1,854 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memory per burst · Veyra</title><meta name="description" content="Compare reserved and live data, resident memory and process peaks while a particle pool fills and empties."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/benchmarks/pools.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:title" content="Memory per burst · Veyra"><meta property="og:description" content="Compare reserved and live data, resident memory and process peaks while a particle pool fills and empties."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
+<link rel="stylesheet" href="../assets/site.css"><style>.pool-study {
+  --green: #066450;
+  --orange: #b84219;
+  --wash: #eaeee6;
+  max-width: 1220px;
+  margin-top: clamp(22px, 3vw, 56px);
+  margin-bottom: 112px;
+}
+.pool-study h1 {
+  margin-top: 42px;
+}
+.pool-study .crumb,
+.pool-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 28px;
+}
+.pool-study .crumb a,
+.pool-study .pool-foot a {
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pool-study p {
+  max-width: 78ch;
+  margin: 0.75em 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.pool-study .intro {
+  font-size: clamp(18px, 1.8vw, 23px);
+  line-height: 1.5;
+  color: var(--sub);
+  max-width: 63ch;
+}
+.pool-study h2 {
+  font-size: clamp(30px, 3vw, 44px);
+  margin-bottom: 14px;
+}
+.pool-study h3 {
+  font-size: clamp(22px, 2.4vw, 32px);
+  line-height: 1.23;
+}
+.pool-study .plot-title {
+  font-size: clamp(20px, 1.8vw, 26px);
+}
+.pool-chapter,
+#pool-run {
+  border-top: 1px solid var(--hair);
+  padding-top: clamp(28px, 3.8vw, 54px);
+  margin-top: clamp(38px, 4.5vw, 71px);
+}
+.pool-study label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  font: 500 13px/1.5 var(--mono);
+  letter-spacing: 0.012em;
+  color: #484c44;
+}
+.pool-study select {
+  font:
+    800 16px/1.4 Manrope,
+    sans-serif;
+  min-height: 46px;
+  color: var(--ink);
+  border: 1px solid #93998c;
+  background-color: var(--paper);
+  border-radius: 6px;
+  max-width: 100%;
+  padding: 0 12px;
+}
+.plot-tools,
+.pick-two {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr minmax(100px, 0.42fr);
+  gap: 22px;
+  margin: 26px 0;
+}
+.storage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(310px, 0.95fr);
+  gap: 36px;
+  margin-block: 35px 22px;
+  align-items: stretch;
+}
+.plot {
+  min-width: 0;
+  position: relative;
+  padding-inline: 12px;
+}
+.plot .legend {
+  display: flex;
+  gap: 16px;
+  justify-content: flex-end;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 800;
+}
+.plot .legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.plot .legend span:before {
+  content: '';
+  width: 21px;
+  height: 3px;
+  background: var(--green);
+}
+.plot .legend span + span:before {
+  background: repeating-linear-gradient(
+    to right,
+    var(--orange) 0%,
+    var(--orange) 37%,
+    transparent 37%,
+    transparent 59%
+  );
+}
+#peak-value {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font: 500 14px/1.5 var(--mono);
+  color: var(--sub);
+}
+#step-plot {
+  display: block;
+  width: 100%;
+  height: clamp(160px, 21vw, 290px);
+  overflow: visible;
+}
+#step-plot path,
+#step-plot circle {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke-width: 3;
+}
+#step-plot .grid-line {
+  stroke: var(--hair);
+  stroke-width: 1;
+}
+#step-plot .marker {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+#step-plot .fixed {
+  stroke: var(--green);
+}
+#step-plot path.growing {
+  stroke: var(--orange);
+  stroke-dasharray: 8 4;
+}
+#step-plot circle.growing {
+  stroke: var(--orange);
+}
+#step-plot circle {
+  fill: var(--paper);
+}
+#seek {
+  display: block;
+  margin: -9px -10px 0;
+  width: calc(100% + 20px);
+  min-height: 44px;
+  accent-color: var(--ink);
+}
+.pool-study .axis {
+  display: flex;
+  justify-content: space-between;
+  font: 500 12px/1.5 var(--mono);
+  color: var(--sub);
+}
+.pool-focus {
+  border-radius: 10px;
+  background: var(--wash);
+  padding: clamp(20px, 3vw, 37px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.pool-focus #live-count {
+  font-size: clamp(22px, 2.5vw, 33px);
+  font-weight: 800;
+  letter-spacing: -0.043em;
+  line-height: 1.2;
+  margin: 0.4em 0;
+}
+.pool-values {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #bdc5b9;
+  margin: 6px 0 12px;
+}
+.pool-values p {
+  margin: 8px 0;
+  display: flex;
+  align-items: baseline;
+  color: var(--green);
+  font-weight: 800;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.pool-values p + p {
+  color: var(--orange);
+}
+.pool-values strong {
+  font: 500 clamp(15px, 1.22vw, 19px)/1.45 var(--mono);
+  white-space: nowrap;
+  letter-spacing: -0.045em;
+}
+.pool-study #difference {
+  font-size: 16px;
+  margin: 0;
+  min-height: 3.2em;
+}
+.checkpoints,
+.model-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+}
+.checkpoints button,
+.model-switch button {
+  min-height: 44px;
+  border-radius: 6px;
+  padding: 8px 13px;
+  border: 1px solid var(--hair);
+  font-size: 14px;
+  font-weight: 800;
+}
+.pool-study button[aria-pressed='true']:not([data-lane]) {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.pool-study .reading {
+  margin-top: 20px;
+  max-width: 82ch;
+  color: var(--sub);
+}
+.pool-study .table-wrap {
+  overflow: auto;
+  max-width: 100%;
+  margin-top: 26px;
+}
+.pool-study table {
+  border-collapse: collapse;
+  min-width: 100%;
+  text-align: right;
+  font-size: 14px;
+}
+.pool-study td {
+  font: 500 14px/1.6 var(--mono);
+  white-space: nowrap;
+  letter-spacing: -0.03em;
+}
+.pool-study :is(th, td) {
+  border-bottom: 1px solid var(--hair);
+  padding: 10px 15px;
+}
+.pool-study th:first-child {
+  text-align: left;
+}
+.pool-study thead th {
+  padding-block: 11px;
+  line-height: 1.3;
+}
+.pool-study tbody th:has(button) {
+  padding-block: 0;
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+}
+.pool-study tbody th button {
+  min-height: 46px;
+  text-align: left;
+  white-space: nowrap;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.pool-study tr:has([aria-pressed='true']) :is(th, td) {
+  background: var(--wash);
+  color: var(--green);
+}
+.pool-study details {
+  border-top: 1px solid var(--hair);
+  margin-top: 8px;
+}
+.pool-study details > summary {
+  display: list-item;
+  padding-block: 16px;
+  font-weight: 800;
+  font-size: 17px;
+}
+.pool-study details > summary:hover {
+  color: var(--green);
+}
+.pool-study details details {
+  padding-left: 12px;
+  margin: 0;
+}
+.pool-study details dt {
+  font-weight: 800;
+}
+.pool-study details dd {
+  margin: 0 0 16px;
+  line-height: 1.6;
+}
+.spark-example {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 1.39fr);
+  gap: 36px;
+  margin-top: 25px;
+}
+.spark-example .snippet {
+  min-width: 0;
+  margin: 0;
+}
+.spark-example details {
+  margin-top: 26px;
+}
+.spark-example button {
+  min-height: 44px;
+}
+.spark-example .snippet pre {
+  font-size: clamp(13px, 1.13vw, 16px);
+}
+.spark-example .snippet pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.spark-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 7px;
+  max-width: 360px;
+  margin-top: 24px;
+}
+.spark-grid i {
+  display: block;
+  aspect-ratio: 1;
+  border: 1px solid #96421c;
+  border-radius: 6px;
+  background: #ff6925;
+}
+.spark-grid .idle {
+  background: transparent;
+  border-color: var(--sub);
+}
+.pool-study .small,
+.model-context,
+.rule-sources,
+.references {
+  font-size: 14px;
+  color: var(--sub);
+  line-height: 1.55;
+}
+.pick-two {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.model-context {
+  font:
+    600 14px/1.6 Manrope,
+    sans-serif;
+}
+.pairwise [data-sheet] {
+  margin-top: 32px;
+}
+.pairwise .decisions > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  row-gap: 12px;
+  column-gap: 34px;
+  border-top: 1px solid var(--hair);
+  padding: 20px 0;
+}
+.pairwise dt {
+  grid-column: span 2;
+  font-size: 18px;
+  font-weight: 800;
+}
+.pairwise dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.pairwise dd b {
+  display: block;
+  color: var(--green);
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.rule-sources {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+}
+.rule-sources strong {
+  color: var(--ink);
+  margin-right: 7px;
+}
+.pool-study a {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .storage-grid,
+  .spark-example {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .pool-focus {
+    display: grid;
+    grid-template-columns: 1fr 1.12fr;
+    gap: 3px 20px;
+  }
+  .pool-values {
+    grid-column: 2;
+    grid-row: 1/3;
+    padding-bottom: 0;
+    border-bottom: 0;
+    margin: 0;
+  }
+  .pool-study #difference {
+    grid-column: 1/-1;
+    min-height: 0;
+    margin-top: 8px;
+  }
+  .plot-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.52fr);
+    gap: 13px;
+  }
+  .plot-tools label:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 620px) {
+  .pool-study h1 {
+    margin-top: 25px;
+  }
+  .pool-study .crumb,
+  .pool-foot {
+    gap: 14px 20px;
+  }
+  .pool-study table :is(th, td) {
+    padding-inline: 9px;
+  }
+  .pool-study td {
+    font-size: 13px;
+  }
+  .pool-study .table-wrap {
+    margin-inline: 0;
+  }
+  .plot .legend {
+    font-size: 12px;
+    gap: 11px;
+  }
+  #peak-value {
+    font-size: 12px;
+  }
+  .plot .legend span:before {
+    width: 14px;
+  }
+  .pool-focus {
+    display: block;
+  }
+  .pool-focus #live-count {
+    margin-bottom: 0.55em;
+  }
+  .pick-two,
+  .pairwise .decisions > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pairwise .decisions dd {
+    grid-column: 1 !important;
+  }
+  .pairwise dt {
+    grid-column: 1;
+  }
+  .model-switch {
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .model-switch button,
+  .checkpoints button {
+    padding-inline: 9px;
+  }
+  .pool-study details > summary {
+    font-size: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .plot .legend {
+    justify-content: flex-start;
+    padding-top: 24px;
+  }
+  .checkpoints {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+</style><script src="pools.js" defer></script></head><body class="">
+<a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div class="frame"><a class="wordmark" href="../index.html" aria-label="Veyra home"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a>
+<button id="mobile-nav" aria-expanded="false" aria-controls="sections">Menu</button>
+<nav id="sections" aria-label="Main"><a href="../guide/index.html" >Guide</a><a href="../lab/index.html" >Playground</a><a href="https://veyra-lang.github.io/engine/" >Engine</a><a href="../index.html#gallery" >Demos</a><a href="../workshop/index.html" >Workshop</a><a href="../benchmarks/index.html" aria-current="page">Benchmarks</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav>
+</div></header>
+<main id="content"><article class="frame pool-study">
+      <nav class="crumb"><a href="index.html">Benchmarks</a><a href="memory.html">Memory tools</a><a href="#choices">Compare memory models</a></nav>
+      <h1>Memory per burst</h1>
+      <p class="intro">The same pool fills, empties and fills again. Reserve all 131,075 slots up front, or grow the pool when space runs out.</p>
+      <section id="pool-run" aria-labelledby="run-title">
+        <h2 class="plot-title" id="run-title">Follow one recording</h2>
+        <div class="plot-tools">
+          <label>Implementation<select id="lane"><option value="veyra">Veyra native</option><option value="cpp">C++</option><option value="rust">Rust</option><option value="go">Go</option><option value="zig">Zig</option><option value="swift">Swift</option><option value="veyra-wasm">Veyra Wasm</option><option value="rust-wasm">Rust Wasm</option><option value="typescript">TypeScript</option><option value="python">Python</option></select></label>
+          <label>Measure<select id="measure"><option value="capacityBytes">Reserved particle space</option><option value="rssBytes">Resident process memory</option><option value="liveBytes">Live particle data</option><option value="linearBytes">Wasm linear memory</option></select></label>
+          <label>Unit<select id="unit"><option value="bytes">Bytes</option><option value="mib">MiB</option></select></label>
+        </div>
+        <div class="storage-grid">
+          <div class="plot">
+            <div class="legend"><span>Fixed</span><span>Growing</span></div>
+            <b id="peak-value"></b><svg id="step-plot" viewBox="0 0 760 244" preserveAspectRatio="none" role="img" aria-label="Storage at 44 consecutive checkpoints"></svg>
+            <input id="seek" type="range" min="0" max="43" value="2" step="1" aria-label="Checkpoint">
+            <div class="axis"><span>Start</span><span>Checkpoint <span id="event-number">3</span> of 44</span><span>End</span></div>
+          </div>
+          <div class="pool-focus" aria-live="polite">
+            <div id="event-name" class="eyebrow">First wave</div>
+            <p id="live-count">1,024 particles</p>
+            <div class="pool-values"><p>Fixed<strong id="fixed">4,194,400 B</strong></p><p>Growing<strong id="grow">32,768 B</strong></p></div>
+            <p id="difference">The growing pool reserves 4,161,632 fewer bytes.</p>
+          </div>
+        </div>
+        <div class="checkpoints" role="group" aria-label="Go to a checkpoint">
+          <button type="button" data-index="2" aria-pressed="true">First wave</button><button type="button" data-index="10" aria-pressed="false">Move</button><button type="button" data-index="19" aria-pressed="false">Large burst</button><button type="button" data-index="22" aria-pressed="false">Expire</button><button type="button" data-index="25" aria-pressed="false">Full</button><button type="button" data-index="26" aria-pressed="false">Reject</button><button type="button" data-index="30" aria-pressed="false">Clear</button><button type="button" data-index="38" aria-pressed="false">Reset</button><button type="button" data-index="39" aria-pressed="false">Collect</button><button type="button" data-index="40" aria-pressed="false">Reuse</button>
+        </div>
+        <p id="reading" class="reading">Each live particle holds 32 bytes. Reserved slots include space for the next burst. The operating system can delay supplying actual pages until the program touches them.</p>
+      </section>
+      <section class="pool-chapter">
+        <h2>Same input, ten configurations</h2>
+        <p>Choose an implementation in the table to follow it in the chart. The final two columns show the median peak of the entire process over seven fresh launches, regardless of the selected checkpoint.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Fixed and growing pools by runtime">
+          <table><thead><tr><th>Implementation</th><th id="current-heading" colspan="2">Reserved bytes at first wave</th><th colspan="2">Process peak</th></tr>
+          <tr><th scope="col">Runtime</th><th scope="col">Fixed</th><th scope="col">Growing</th><th scope="col">Fixed</th><th scope="col">Growing</th></tr></thead>
+          <tbody id="pool-table"><tr data-row="veyra"><th scope="row"><button data-lane="veyra">Veyra native</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>5,701,632 B</td><td>6,864,896 B</td></tr><tr data-row="cpp"><th scope="row"><button data-lane="cpp">C++</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>5,718,016 B</td><td>7,077,888 B</td></tr><tr data-row="rust"><th scope="row"><button data-lane="rust">Rust</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>5,767,168 B</td><td>6,914,048 B</td></tr><tr data-row="go"><th scope="row"><button data-lane="go">Go</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>9,502,720 B</td><td>10,846,208 B</td></tr><tr data-row="zig"><th scope="row"><button data-lane="zig">Zig</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>5,750,784 B</td><td>6,914,048 B</td></tr><tr data-row="swift"><th scope="row"><button data-lane="swift">Swift</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>5,865,472 B</td><td>7,208,960 B</td></tr><tr data-row="veyra-wasm"><th scope="row"><button data-lane="veyra-wasm">Veyra Wasm</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>87,539,712 B</td><td>89,325,568 B</td></tr><tr data-row="rust-wasm"><th scope="row"><button data-lane="rust-wasm">Rust Wasm</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>87,556,096 B</td><td>88,850,432 B</td></tr><tr data-row="typescript"><th scope="row"><button data-lane="typescript">TypeScript</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>89,227,264 B</td><td>89,571,328 B</td></tr><tr data-row="python"><th scope="row"><button data-lane="python">Python</button></th>
+          <td>4,194,400 B</td><td>32,768 B</td><td>19,349,504 B</td><td>20,545,536 B</td></tr></tbody></table>
+        </div>
+        <p class="reading">In the main series the growing Veyra Wasm policy had the higher median Node process peak. Both controls reversed the order. The pool capacity and Wasm page counts agreed across series.</p>
+        <details id="trials"><summary>How much did the peaks vary?</summary>
+          <p>Compare the same implementation across three complete series. Each series starts a fresh process seven times for each policy. Ordering is fixed by a seed. The two controls ran first.</p>
+          <div class="table-wrap"><table><thead><tr><th id="series-title">Peak</th><th>Fixed</th><th>Growing</th></tr></thead><tbody id="peak-compare"></tbody></table></div>
+          <p id="storage-note"></p>
+        </details>
+      </section>
+      <section class="pool-chapter">
+    <h2>What happens to the ninth spark?</h2>
+    <div class="spark-example"><div>
+      <p>This small example stores one lifetime per spark. Six sparks leave two slots. A request for three fails and all six lifetimes stay unchanged. The full file also removes expired sparks and tests slot reuse.</p>
+      <div class="spark-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i class="idle"></i><i class="idle"></i></div>
+      <p class="small">Six sparks have two spare slots. A burst needs three.</p>
+      <a class="text-link" href="pool.vey" download>Program with tests</a>
+      <details><summary>Try with an agent</summary><p>Give the pool eight slots. Skip any burst that would overflow it. Keep the existing sparks alive and reuse expired slots.</p>
+      <button data-copy="Give the pool eight slots. Skip any burst that would overflow it. Keep the existing sparks alive and reuse expired slots." class="text-link">Copy prompt</button></details>
+    </div><div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="list" data-context="life · 8 slots">list</span> <span data-v="list" data-context="life · 8 slots">life</span>: <span class="lit-type" data-v="int">int</span>[] <span data-v="limit">limit</span> <span class="lit-value">8</span>
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="burst(count: int, ticks: int) → bool">fn</span> <span class="lit-call" data-v="fn" data-context="burst(count: int, ticks: int) → bool">burst</span>(count: <span class="lit-type" data-v="int">int</span>, ticks: <span class="lit-type" data-v="int">int</span>) <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="bool">bool</span> {
+    <span class="lit-keyword" data-v="if">if</span> count &lt; <span class="lit-value">0</span> || count &gt; <span data-v="list" data-context="life · 8 slots">life</span>.<span data-v="seq.limit" data-context="life · 8 slots">limit</span> - <span data-v="list" data-context="life · 8 slots">life</span>.<span data-v="len" data-context="life · 8 slots">len</span> || ticks &lt; <span class="lit-value">1</span> {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> !<span data-v="list" data-context="life · 8 slots">life</span>.<span class="lit-call" data-v="seq.reserve" data-context="life · 8 slots">reserve</span>(<span data-v="list" data-context="life · 8 slots">life</span>.<span data-v="len" data-context="life · 8 slots">len</span> + count) {
+        <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="false">false</span>
+    }
+    <span class="lit-keyword" data-v="for">for</span> i <span class="lit-keyword" data-v="in">in</span> <span class="lit-value">0</span><span data-v="..">..</span>count {
+        <span data-v="list" data-context="life · 8 slots">life</span>.<span class="lit-call" data-v="seq.push" data-context="life · 8 slots">push</span>(ticks)
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span class="lit-value" data-v="true">true</span>
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="main() → int">fn</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() <span data-v="-&gt;">-&gt;</span> <span class="lit-type" data-v="int">int</span> {
+    <span data-v="list" data-context="life · 8 slots">life</span>.<span class="lit-call" data-v="seq.clear" data-context="life · 8 slots">clear</span>()
+    <span class="lit-keyword" data-v="if">if</span> !<span class="lit-call" data-v="fn" data-context="burst(count: int, ticks: int) → bool">burst</span>(<span class="lit-value">6</span>, <span class="lit-value">2</span>) {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">1</span>
+    }
+    <span class="lit-keyword" data-v="if">if</span> <span class="lit-call" data-v="fn" data-context="burst(count: int, ticks: int) → bool">burst</span>(<span class="lit-value">3</span>, <span class="lit-value">5</span>) {
+        <span class="lit-keyword" data-v="return">return</span> -<span class="lit-value">2</span>
+    }
+    <span class="lit-keyword" data-v="return">return</span> <span data-v="list" data-context="life · 8 slots">life</span>.<span data-v="len" data-context="life · 8 slots">len</span>
+}
+
+<span class="lit-keyword" data-v="test">test</span> <span class="lit-value">&quot;one excess spark cancels the entire burst&quot;</span> {
+    <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="main() → int">main</span>() == <span class="lit-value">6</span>
+    <span class="lit-keyword" data-v="for">for</span> ticks <span class="lit-keyword" data-v="in">in</span> <span data-v="list" data-context="life · 8 slots">life</span> {
+        <span class="lit-keyword" data-v="assert">assert</span> ticks == <span class="lit-value">2</span>
+    }
+}</code></pre></div></div>
+  </section>
+      <section class="pool-chapter" id="choices">
+    <h2>Which memory model fits?</h2>
+    <p>Each column follows one implementation. The tables above cover the ten measured configurations. The other entries here describe documented behaviour.</p>
+    <div class="pick-two"><label>First implementation
+      <select id="side-0"><option value="veyra" selected>Veyra native</option><option value="veyra-wasm" >Veyra WebAssembly</option><option value="c" >C</option><option value="cpp" >C++</option><option value="rust" >Rust native</option><option value="rust-wasm" >Rust WebAssembly</option><option value="zig" >Zig</option><option value="swift" >Swift</option><option value="go" >Go</option><option value="java" >Java</option><option value="dotnet" >C# on .NET</option><option value="unity" >Unity Jobs in C#</option><option value="assemblyscript" >AssemblyScript</option><option value="typescript" >JavaScript and TypeScript</option><option value="python" >Python</option><option value="lua" >Lua</option></select>
+      <span class="model-context" id="context-0">Veyra 0.2.1 library built with --lib</span></label><label>Compare with
+      <select id="side-1"><option value="veyra" >Veyra native</option><option value="veyra-wasm" >Veyra WebAssembly</option><option value="c" >C</option><option value="cpp" >C++</option><option value="rust" selected>Rust native</option><option value="rust-wasm" >Rust WebAssembly</option><option value="zig" >Zig</option><option value="swift" >Swift</option><option value="go" >Go</option><option value="java" >Java</option><option value="dotnet" >C# on .NET</option><option value="unity" >Unity Jobs in C#</option><option value="assemblyscript" >AssemblyScript</option><option value="typescript" >JavaScript and TypeScript</option><option value="python" >Python</option><option value="lua" >Lua</option></select>
+      <span class="model-context" id="context-1">Safe Rust with a Vec of numeric records</span></label></div>
+    <div class="model-switch" role="group" aria-label="Comparison topic"><button data-section="ownership" aria-pressed="true">Lifetime</button><button data-section="frame" aria-pressed="false">During a frame</button><button data-section="runtime" aria-pressed="false">Concurrency</button><button data-section="choice" aria-pressed="false">Where it fits</button></div>
+    <div class="pairwise"><div data-sheet="ownership" >
+    <h3>Who owns the particle pool?</h3>
+    <dl class="decisions">
+      <div><dt>Which object or scope keeps these values alive?</dt><dd data-owner="veyra" ><b>Veyra native</b>The host owns the state. Module buffers live with it. Local buffers start fresh on each call.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>An instance owns its arrays in linear memory and its scalar state. Local buffers reset on each call.</dd><dd data-owner="c" hidden><b>C</b>A block owns an automatic array. The program chooses who frees a heap block.</dd><dd data-owner="cpp" hidden><b>C++</b>A vector owns its elements. Its memory resource must outlive the vector.</dd><dd data-owner="rust" ><b>Rust native</b>A Vec owns its allocation. A slice borrows the elements.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Rust owns each Vec. The WebAssembly host owns the instance and its memory object.</dd><dd data-owner="zig" hidden><b>Zig</b>The caller picks an allocator and defines how long its allocations live.</dd><dd data-owner="swift" hidden><b>Swift</b>Arrays have value semantics. Class references use automatic reference counting.</dd><dd data-owner="go" hidden><b>Go</b>A slice refers to a backing array. Another live slice can keep that array reachable.</dd><dd data-owner="java" hidden><b>Java</b>The Java heap owns primitive arrays. A foreign memory arena owns its memory segments.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>A managed array remains live while referenced. A pool rents a buffer to a single owner.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>A NativeArray refers to an unmanaged allocation. The job graph determines when its last user finishes.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>The runtime owns objects in linear memory. With --exportRuntime, use __pin for external roots.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Typed arrays view an ArrayBuffer. TypeScript annotations disappear when the code runs.</dd><dd data-owner="python" hidden><b>Python</b>References keep a numeric array alive. CPython uses reference counts and a cyclic collector.</dd><dd data-owner="lua" hidden><b>Lua</b>The Lua state owns tables. Keep a registry reference for values retained across host calls.</dd></div><div><dt>How do I arrange capacity before a burst?</dt><dd data-owner="veyra" ><b>Veyra native</b>Fix the size or reserve a list up to a declared limit. The compiler checks the maximum.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Use fixed arrays or lists with a ceiling. Extra memory arrives in 64 KiB pages.</dd><dd data-owner="c" hidden><b>C</b>Use a fixed array or keep an explicit count and capacity. Guard size arithmetic before allocating.</dd><dd data-owner="cpp" hidden><b>C++</b>Use a monotonic resource with a fixed buffer. Set std::pmr::null_memory_resource() as its upstream to reject overflow.</dd><dd data-owner="rust" ><b>Rust native</b>Use try_reserve to request extra room. Enforce a separate maximum before insertion.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Reserve vector capacity. Include allocator and stack space in the linear-memory budget.</dd><dd data-owner="zig" hidden><b>Zig</b>Use FixedBufferAllocator for a byte limit. Use an arena when temporary values can die together.</dd><dd data-owner="swift" hidden><b>Swift</b>Use reserveCapacity before a burst. Keep an explicit maximum for the active count.</dd><dd data-owner="go" hidden><b>Go</b>Make the slice with spare capacity. Check the limit before append if growth must be forbidden.</dd><dd data-owner="java" hidden><b>Java</b>Fix int[] length up front. Use a segment and explicit bounds for an off-heap region.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Rent at least the requested size. Save stackalloc for small buffers with a known upper bound.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Allocate the element count explicitly. Choose a temporary job or persistent lifetime.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Use a StaticArray for a fixed count. Keep the active length separately.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Use a fixed Int32Array and separate count. A larger fixed capacity needs replacement storage.</dd><dd data-owner="python" hidden><b>Python</b>Pre-size an array and check itemsize. The byte width of a C integer depends on the platform.</dd><dd data-owner="lua" hidden><b>Lua</b>lua_createtable accepts size hints. Enforce a separate maximum for a particle table.</dd></div><div><dt>Who can end the lifetime, and when?</dt><dd data-owner="veyra" ><b>Veyra native</b>vy_reset releases growing blocks. vy_free destroys the state and its remaining storage.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Clearing keeps the pages. A fresh instance starts over. The host chooses when to reclaim the old one.</dd><dd data-owner="c" hidden><b>C</b>An ordinary local array expires with its block. Call free for a heap allocation.</dd><dd data-owner="cpp" hidden><b>C++</b>Destroy objects before releasing their arena. A monotonic resource returns its blocks as a group.</dd><dd data-owner="rust" ><b>Rust native</b>Dropping the vector drops its elements and releases the allocation. A destructor can do extra work.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Drop returns a vector allocation to the module allocator. Linear memory may keep its pages.</dd><dd data-owner="zig" hidden><b>Zig</b>Use defer for cleanup. Arena deinitialisation returns its blocks to the backing allocator.</dd><dd data-owner="swift" hidden><b>Swift</b>Class cleanup follows the last strong reference. Break cycles. Free raw allocations explicitly.</dd><dd data-owner="go" hidden><b>Go</b>Drop every reference to let the collector reclaim the array. There is no exact release tick.</dd><dd data-owner="java" hidden><b>Java</b>The collector reclaims unreachable arrays. Closing a confined or shared arena ends its segments’ lifetimes.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Return a rental once. The pool may keep the array. Stack storage ends with its method.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Dispose TempJob storage within four frames. Dispose persistent buffers after the last dependent job.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>The default runtime collects unreachable objects. The minimal runtime requires explicit collection.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Dropping references permits collection. JavaScript has no exact free time for this buffer.</dd><dd data-owner="python" hidden><b>Python</b>Reference counts can reach zero immediately. Cycles can delay cleanup.</dd><dd data-owner="lua" hidden><b>Lua</b>Release registry references when done. A to-be-closed variable can close a resource on scope exit.</dd></div><div><dt>Which space is ready for the next frame?</dt><dd data-owner="veyra" ><b>Veyra native</b>clear keeps list capacity. On a full ring, push replaces the oldest entry.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Keep the same instance for repeated bursts. Track live length and reserved capacity separately.</dd><dd data-owner="c" hidden><b>C</b>Reuse the block by resetting the live count. A region allocator requires an explicit lifetime rule.</dd><dd data-owner="cpp" hidden><b>C++</b>Clear a vector to reuse capacity. Reset a frame arena only after every consumer finishes.</dd><dd data-owner="rust" ><b>Rust native</b>clear drops live elements and retains the backing capacity.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Use clear for repeated bursts. Avoid replacing a large buffer at every call.</dd><dd data-owner="zig" hidden><b>Zig</b>Give transient jobs a region. Finish all users before reclaiming it.</dd><dd data-owner="swift" hidden><b>Swift</b>Use removeAll(keepingCapacity: true) to retain room for the next burst.</dd><dd data-owner="go" hidden><b>Go</b>Reuse a numeric slice at length zero. sync.Pool can discard entries without notice.</dd><dd data-owner="java" hidden><b>Java</b>Recycle the primitive array with an active count. Retain the arena until all segment users finish.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Track the used length. A rental can be larger than requested and contain previous values.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Keep a persistent buffer and an active count for repeated simulation steps.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Reuse the array. The stub runtime never frees individual allocations, so only use it for bounded lifetimes.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Reuse a few fixed buffers. Create reusable views outside the frame loop.</dd><dd data-owner="python" hidden><b>Python</b>Track a live prefix in an existing array. Release views as soon as the consumer finishes.</dd><dd data-owner="lua" hidden><b>Lua</b>Reuse tables with an explicit live count. Clear old references when a slot is retired.</dd></div>
+    </dl>
+    <div class="rule-sources"><p data-owner="veyra" >
+      <strong>Veyra native</strong> <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/README.md#L91-L124" title="State ownership, return codes, borrowed buffers and native workers">Library ownership</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#keep-the-last-three-scores" title="Ring eviction and checked list writes">Rings</a></p><p data-owner="veyra-wasm" hidden>
+      <strong>Veyra WebAssembly</strong> <a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://veyra-lang.github.io/veyra/guide/memory-study.html" title="Veyra 0.2.1, rules, process measurements and limitations">Memory study</a></p><p data-owner="c" hidden>
+      <strong>C</strong> <a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf" title="Sections 5.1.2.4, 6.2.4, 7.22.3 and 7.22.3.5">C11 draft</a></p><p data-owner="cpp" hidden>
+      <strong>C++</strong> <a href="https://eel.is/c++draft/vector.capacity" title="Working draft, vector.capacity">Vector</a> · <a href="https://eel.is/c++draft/mem.res.monotonic.buffer" title="Working draft, mem.res.monotonic.buffer">Arena</a> · <a href="https://eel.is/c++draft/mem.res.global" title="Working draft, mem.res.global">Hard limit</a> · <a href="https://eel.is/c++draft/container.requirements.general" title="Working draft, container.requirements.general">Destruction</a> · <a href="https://eel.is/c++draft/sequence.reqmts" title="Working draft, sequence.reqmts on clear">Clear</a></p><p data-owner="rust" >
+      <strong>Rust native</strong> <a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a> · <a href="https://doc.rust-lang.org/book/ch15-03-drop.html" title="Dropping owned values at scope exit">Drop</a></p><p data-owner="rust-wasm" hidden>
+      <strong>Rust WebAssembly</strong> <a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a> · <a href="https://doc.rust-lang.org/book/ch15-03-drop.html" title="Dropping owned values at scope exit">Drop</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a></p><p data-owner="zig" hidden>
+      <strong>Zig</strong> <a href="https://ziglang.org/documentation/master/" title="Choosing an Allocator, Lifetime and Ownership, testing allocators">Zig reference</a></p><p data-owner="swift" hidden>
+      <strong>Swift</strong> <a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/AutomaticReferenceCounting.md" title="Class references and strong reference cycles">ARC</a> · <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Array.swift" title="Copy on write, reserveCapacity, removeAll and borrowed pointers">Array</a> · <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/UnsafePointer.swift" title="Pointer allocation and deallocation">Pointers</a></p><p data-owner="go" hidden>
+      <strong>Go</strong> <a href="https://go.dev/ref/spec" title="Slice backing arrays and appending">Slices</a> · <a href="https://go.dev/doc/gc-guide" title="Non-moving heap, concurrent work and pauses">Collector</a> · <a href="https://pkg.go.dev/sync" title="Temporary objects can leave a pool at any time">Pool</a></p><p data-owner="java" hidden>
+      <strong>Java</strong> <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html" title="Fixed array length in the Java SE 25 language specification">Arrays</a> · <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html" title="Java 25 confined, shared, automatic and global arena lifetimes">Arenas</a> · <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html" title="JDK 25 regions, evacuation and pause boundaries">G1</a></p><p data-owner="dotnet" hidden>
+      <strong>C# on .NET</strong> <a href="https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals" title="Collection stages, surviving references and compaction">.NET collector</a> · <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.rent?view=net-10.0" title="Minimum length and previous contents">Rent</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/stackalloc" title="Temporary buffers and stack limits">Stack storage</a></p><p data-owner="unity" hidden>
+      <strong>Unity Jobs in C#</strong> <a href="https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Collections.NativeArray_1.html" title="Unity 6 native buffers, shared data and disposal">NativeArray</a> · <a href="https://docs.unity3d.com/Packages/com.unity.collections@2.5/manual/allocator-overview.html" title="Collections 2.5, TempJob and Persistent allocations">Allocators</a></p><p data-owner="assemblyscript" hidden>
+      <strong>AssemblyScript</strong> <a href="https://www.assemblyscript.org/runtime.html" title="Incremental, minimal and stub policies, pinning and collection">Runtimes</a> · <a href="https://www.assemblyscript.org/stdlib/staticarray.html" title="Fixed-length managed storage">StaticArray</a></p><p data-owner="typescript" hidden>
+      <strong>JavaScript and TypeScript</strong> <a href="https://tc39.es/ecma262/multipage/structured-data.html" title="Fixed and resizable buffers, shared buffers, typed arrays and Atomics">Buffers</a> · <a href="https://www.typescriptlang.org/docs/handbook/2/basic-types.html" title="Emitted JavaScript and runtime behaviour">Type erasure</a> · <a href="https://v8.dev/blog/trash-talk" title="Main-thread pauses and compaction in V8">V8 collector</a> · <a href="https://tc39.es/ecma262/multipage/indexed-collections.html" title="Integer views in the working language specification">Typed arrays</a></p><p data-owner="python" hidden>
+      <strong>Python</strong> <a href="https://docs.python.org/3.12/library/array.html" title="Item widths and buffer address lifetime">Numeric arrays</a> · <a href="https://docs.python.org/3.12/library/gc.html" title="Reference counting and cyclic collection">Collector</a> · <a href="https://docs.python.org/3.12/reference/datamodel.html" title="How releasing references interacts with cyclic garbage">Lifetimes</a></p><p data-owner="lua" hidden>
+      <strong>Lua</strong> <a href="https://www.lua.org/manual/5.4/manual.html" title="Sections 2.5, 2.6 and 4, lua_createtable, luaL_ref, collectgarbage">Lua manual</a></p></div>
+    </div><div data-sheet="frame" hidden>
+    <h3>What can change during a frame?</h3>
+    <dl class="decisions">
+      <div><dt>When could a copy or relocation happen?</dt><dd data-owner="veyra" ><b>Veyra native</b>Each growing list has its own block. Resizing can move that block.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>An earlier list can shift a later one, even if the total page count stays the same.</dd><dd data-owner="c" hidden><b>C</b>A successful nonzero realloc can relocate the allocation.</dd><dd data-owner="cpp" hidden><b>C++</b>Capacity growth can relocate all elements. An arena can retain the previous allocation too.</dd><dd data-owner="rust" ><b>Rust native</b>Growing the vector can relocate its elements. Moving a Vec value transfers the allocation handle.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>A vector can relocate inside the module. Page growth can separately replace the host buffer.</dd><dd data-owner="zig" hidden><b>Zig</b>Growing an ArrayList can move data when the allocator needs more space.</dd><dd data-owner="swift" hidden><b>Swift</b>Arrays can share storage until mutation. A write to a shared array may copy the whole buffer.</dd><dd data-owner="go" hidden><b>Go</b>An append beyond capacity allocates a new backing array. The standard collector leaves heap objects in place.</dd><dd data-owner="java" hidden><b>Java</b>G1 can copy surviving objects. A larger array requires a new array object.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>The collector may compact managed arrays. Pin a native address only for the required interval.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>The managed collector does not relocate the native payload. A replacement array has separate storage.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>The StaticArray length stays fixed, but other allocations can grow the module memory.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>V8 may move managed objects. Replacing a fixed buffer leaves existing views on their original storage.</dd><dd data-owner="python" hidden><b>Python</b>A length change can move numeric storage. Growing by making a new array leaves old views on old storage.</dd><dd data-owner="lua" hidden><b>Lua</b>Inserting new keys can grow a table. Access table values through the runtime.</dd></div><div><dt>What could invalidate an address, index or view?</dt><dd data-owner="veyra" ><b>Veyra native</b>Get the pointer from vy_buffer again after growth. Drop all pointers before reset or free.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Fetch the array from vm.arrays after a call that might grow storage. Its offset or backing buffer can change.</dd><dd data-owner="c" hidden><b>C</b>After a successful realloc, derive every pointer again from the returned pointer even if the address looks unchanged.</dd><dd data-owner="cpp" hidden><b>C++</b>Reallocation invalidates element pointers, references and iterators. Clearing ends element lifetimes.</dd><dd data-owner="rust" ><b>Rust native</b>Safe Rust rejects a conflicting mutation while a borrowed slice is still in use.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Refetch both the exported address and the host view after any call that could resize storage.</dd><dd data-owner="zig" hidden><b>Zig</b>The caller must discard old slices and pointers after a moving growth or region teardown.</dd><dd data-owner="swift" hidden><b>Swift</b>Only use the element pointer within its withUnsafeBufferPointer closure.</dd><dd data-owner="go" hidden><b>Go</b>Keep the slice returned by append. An old slice can still point to the previous backing array.</dd><dd data-owner="java" hidden><b>Java</b>Old array references still identify the old array. Access to an arena segment fails after close.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>After Return, stop using every alias and span over the rental. Another caller can acquire it.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Complete dependent work before disposal. Discard all views and structure copies that refer to freed storage.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Keep the managed object alive. Refresh the host view after growth, even for an object with a fixed length.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>A transfer detaches an ordinary ArrayBuffer on the sender. Refresh views when the buffer returns.</dd><dd data-owner="python" hidden><b>Python</b>Release borrowed views before resizing. A raw array address is only valid while length stays unchanged.</dd><dd data-owner="lua" hidden><b>Lua</b>Avoid keeping temporary string pointers after their supporting stack values leave scope.</dd></div><div><dt>What runtime work can still interrupt an update?</dt><dd data-owner="veyra" ><b>Veyra native</b>This storage uses no tracing collector. A resize, initialisation or a large reset still takes time.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>The pool needs no tracing collector. Resizing may copy data, and the browser has its own collector.</dd><dd data-owner="c" hidden><b>C</b>These operations require no tracing collector. Allocation and page access can stall.</dd><dd data-owner="cpp" hidden><b>C++</b>There is no required tracing pass. Destructors, allocation and relocation can still delay a frame.</dd><dd data-owner="rust" ><b>Rust native</b>No tracing collector is required. Budget for reallocation and expensive Drop code.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Rust ownership avoids tracing the rows. Allocation, memory growth and host collection can still stall.</dd><dd data-owner="zig" hidden><b>Zig</b>No tracing pass is required here. Growth can copy data and region cleanup can release several blocks.</dd><dd data-owner="swift" hidden><b>Swift</b>Releases can trigger a chain of deinitialisers. First writes to shared buffers may allocate.</dd><dd data-owner="go" hidden><b>Go</b>The collector works concurrently. Pauses and extra work on allocating goroutines can affect latency.</dd><dd data-owner="java" hidden><b>Java</b>G1 performs concurrent work and pauses for evacuation. A pause target is a goal.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Managed threads can pause during collection. Reusing the buffer reduces one source of allocation.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Managed collection can interrupt play. Unity 6 supports incremental collection on selected platforms.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Incremental collection still does work. In minimal mode call __collect between module calls.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>V8 can pause its main thread even with concurrent collection. Many short-lived wrappers add pressure.</dd><dd data-owner="python" hidden><b>Python</b>Reference cleanup and cycle collection can take time during an update.</dd><dd data-owner="lua" hidden><b>Lua</b>Incremental and generational modes trade work differently. Garbage collection can still affect a frame.</dd></div>
+    </dl>
+    <div class="rule-sources"><p data-owner="veyra" >
+      <strong>Veyra native</strong> <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/README.md#L91-L124" title="State ownership, return codes, borrowed buffers and native workers">Library ownership</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a></p><p data-owner="veyra-wasm" hidden>
+      <strong>Veyra WebAssembly</strong> <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146" title="Lookup by current buffer, offset and length">Host views</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a></p><p data-owner="c" hidden>
+      <strong>C</strong> <a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf" title="Sections 5.1.2.4, 6.2.4, 7.22.3 and 7.22.3.5">C11 draft</a></p><p data-owner="cpp" hidden>
+      <strong>C++</strong> <a href="https://eel.is/c++draft/vector.capacity" title="Working draft, vector.capacity">Vector</a> · <a href="https://eel.is/c++draft/mem.res.monotonic.buffer" title="Working draft, mem.res.monotonic.buffer">Arena</a></p><p data-owner="rust" >
+      <strong>Rust native</strong> <a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a> · <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" title="Shared and exclusive references">Borrowing</a> · <a href="https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html" title="Storage duration and the absence of a general tracing collector in safe ownership">Ownership</a></p><p data-owner="rust-wasm" hidden>
+      <strong>Rust WebAssembly</strong> <a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a> · <a href="https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/grow" title="Fixed-buffer detachment and the shared-buffer exception">Growth</a></p><p data-owner="zig" hidden>
+      <strong>Zig</strong> <a href="https://ziglang.org/documentation/master/" title="Choosing an Allocator, Lifetime and Ownership, testing allocators">Zig reference</a> · <a href="https://github.com/ziglang/zig/blob/master/lib/std/array_list.zig" title="Element pointer invalidation during growth">ArrayList</a></p><p data-owner="swift" hidden>
+      <strong>Swift</strong> <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Array.swift" title="Copy on write, reserveCapacity, removeAll and borrowed pointers">Array</a> · <a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/AutomaticReferenceCounting.md" title="Class references and strong reference cycles">ARC</a></p><p data-owner="go" hidden>
+      <strong>Go</strong> <a href="https://go.dev/ref/spec" title="Slice backing arrays and appending">Slices</a> · <a href="https://go.dev/doc/gc-guide" title="Non-moving heap, concurrent work and pauses">Collector</a></p><p data-owner="java" hidden>
+      <strong>Java</strong> <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html" title="Fixed array length in the Java SE 25 language specification">Arrays</a> · <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html" title="JDK 25 regions, evacuation and pause boundaries">G1</a> · <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html" title="Java 25 confined, shared, automatic and global arena lifetimes">Arenas</a> · <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/MemorySegment.html" title="Bounds and lifetime of segment access">Segments</a></p><p data-owner="dotnet" hidden>
+      <strong>C# on .NET</strong> <a href="https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals" title="Collection stages, surviving references and compaction">.NET collector</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/fixed" title="Address stability within a pin">Pinning</a> · <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.return?view=net-10.0" title="Ownership ends on return">Return</a></p><p data-owner="unity" hidden>
+      <strong>Unity Jobs in C#</strong> <a href="https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Collections.NativeArray_1.html" title="Unity 6 native buffers, shared data and disposal">NativeArray</a> · <a href="https://docs.unity3d.com/Packages/com.unity.collections@2.5/manual/allocator-overview.html" title="Collections 2.5, TempJob and Persistent allocations">Allocators</a> · <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/performance-incremental-garbage-collection.html" title="Incremental and full collection modes">Collection</a></p><p data-owner="assemblyscript" hidden>
+      <strong>AssemblyScript</strong> <a href="https://www.assemblyscript.org/stdlib/staticarray.html" title="Fixed-length managed storage">StaticArray</a> · <a href="https://www.assemblyscript.org/runtime.html" title="Incremental, minimal and stub policies, pinning and collection">Runtimes</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a></p><p data-owner="typescript" hidden>
+      <strong>JavaScript and TypeScript</strong> <a href="https://tc39.es/ecma262/multipage/structured-data.html" title="Fixed and resizable buffers, shared buffers, typed arrays and Atomics">Buffers</a> · <a href="https://html.spec.whatwg.org/multipage/structured-data.html" title="Serialized transfers, source detachment and isolation requirements">Transfer</a> · <a href="https://v8.dev/blog/trash-talk" title="Main-thread pauses and compaction in V8">V8 collector</a></p><p data-owner="python" hidden>
+      <strong>Python</strong> <a href="https://docs.python.org/3.12/library/stdtypes.html" title="Borrowed buffer access and release">Views</a> · <a href="https://docs.python.org/3.12/library/gc.html" title="Reference counting and cyclic collection">Collector</a> · <a href="https://docs.python.org/3.12/library/array.html" title="Item widths and buffer address lifetime">Numeric arrays</a></p><p data-owner="lua" hidden>
+      <strong>Lua</strong> <a href="https://www.lua.org/manual/5.4/manual.html" title="Sections 2.5, 2.6 and 4, lua_createtable, luaL_ref, collectgarbage">Lua manual</a></p></div>
+    </div><div data-sheet="runtime" hidden>
+    <h3>Who may write, and how do I check it?</h3>
+    <dl class="decisions">
+      <div><dt>Who can read or write the data concurrently?</dt><dd data-owner="veyra" ><b>Veyra native</b>Use one state per concurrent caller or serialise access to a shared state.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>The supplied worker team transfers disjoint slices. Each worker uses private module memory.</dd><dd data-owner="c" hidden><b>C</b>Assign separate slots to workers. Synchronise shared writes and changes to the owner.</dd><dd data-owner="cpp" hidden><b>C++</b>Allow writes to different elements while size stays fixed. Treat vector&lt;bool&gt; separately.</dd><dd data-owner="rust" ><b>Rust native</b>Use Send and Sync bounds. Split non-overlapping mutable slices with split_at_mut.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>std::thread::spawn panics on this target. Launch workers from the host and define ownership.</dd><dd data-owner="zig" hidden><b>Zig</b>Use one allocator per worker or synchronise access. Protect shared objects separately.</dd><dd data-owner="swift" hidden><b>Swift</b>An actor can own the changing world. Pass immutable snapshots to other tasks.</dd><dd data-owner="go" hidden><b>Go</b>Use separate ranges or a channel to hand work to a goroutine. Other slices can still alias the array.</dd><dd data-owner="java" hidden><b>Java</b>Confined arenas restrict access to their owner thread. Synchronise writes to shared data.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Keep a single owner through asynchronous work. Finish all consumers before returning the rental.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Declare read-only access where possible. Order conflicting jobs with dependencies.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Prefer separate module instances. Shared memory needs an explicit maximum and a tested ownership scheme.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Transfer buffers to a worker or use shared memory with atomics and the required browser isolation.</dd><dd data-owner="python" hidden><b>Python</b>Ordinary CPython 3.12 threads share an interpreter lock. Use processes or a native bulk operation for CPU work.</dd><dd data-owner="lua" hidden><b>Lua</b>A coroutine shares its Lua state. Use separate states for independent host threads and pass explicit data.</dd></div><div><dt>What work belongs outside the frame loop?</dt><dd data-owner="veyra" ><b>Veyra native</b>Reserve on load. The library leaves scheduling to its host. Native programs can use --threads for eligible unmetered loops.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Reserve before play. Batch updates and count transfer bytes before adding workers.</dd><dd data-owner="c" hidden><b>C</b>Preallocate a block. Check bounds and the byte count before writing the first record.</dd><dd data-owner="cpp" hidden><b>C++</b>Keep persistent objects apart from short-lived draw commands. Reserve both before the update.</dd><dd data-owner="rust" ><b>Rust native</b>Reserve before spawning. Update disjoint slices, then merge results at the frame boundary.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Keep the state inside the module and batch results crossing into the host.</dd><dd data-owner="zig" hidden><b>Zig</b>Preallocate a frame region. Define what to skip when the fixed buffer fills.</dd><dd data-owner="swift" hidden><b>Swift</b>Reserve once and avoid retaining a snapshot while mutating a large array.</dd><dd data-owner="go" hidden><b>Go</b>Reuse the backing array. Clear references in unused slots if the elements hold pointers.</dd><dd data-owner="java" hidden><b>Java</b>Keep numeric updates in primitive arrays. Avoid creating a short-lived object per particle.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Reuse numeric arrays and pass bounded spans to synchronous helpers.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Schedule early. Delay completion until the result is actually needed.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Allocate the array before play. Avoid allocating small managed objects in the inner loop.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Send batches. Recycle the returned storage before allocating another frame buffer.</dd><dd data-owner="python" hidden><b>Python</b>Keep loops over large arrays in bulk operations where practical. Avoid one Python object per field.</dd><dd data-owner="lua" hidden><b>Lua</b>Let scripts decide when to emit sparks. Keep dense particle storage in the host if needed.</dd></div><div><dt>Which signal exposes a mistake?</dt><dd data-owner="veyra" ><b>Veyra native</b>Inspect the footprint. V8013 marks a build budget failure. Library status 6 covers collection errors.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Inspect growth.maximum. Compare list capacity in slots with memory.buffer.byteLength for the whole instance.</dd><dd data-owner="c" hidden><b>C</b>Use AddressSanitizer in a development build. Test overflow and failed allocations separately.</dd><dd data-owner="cpp" hidden><b>C++</b>Log capacity changes and allocation failures. Use AddressSanitizer on debug runs.</dd><dd data-owner="rust" ><b>Rust native</b>Use compiler borrow errors, try_reserve failures and capacity logs.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Log capacity and host memory size separately. Inspect the renewed view in Chrome Memory Inspector.</dd><dd data-owner="zig" hidden><b>Zig</b>Use the testing allocator for leaks and FailingAllocator to exercise refusal paths.</dd><dd data-owner="swift" hidden><b>Swift</b>Use the Allocations instrument and the memory graph to identify copies and retained classes.</dd><dd data-owner="go" hidden><b>Go</b>Track allocations with a heap profile and inspect collection activity in a trace.</dd><dd data-owner="java" hidden><b>Java</b>Inspect collection logs with -Xlog:gc*=debug. Record region use and peak live counts separately.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>Use dotnet-counters for allocation and collection activity. Track late returns separately.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Enable collection safety checks. Inspect job conflicts and temporary allocations that exceed their lifetime.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>Use --debug and track page growth. Match each external pin to its __unpin.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Use an allocation timeline. Track the bytes held by live buffers in addition to the heap trace.</dd><dd data-owner="python" hidden><b>Python</b>Compare tracemalloc snapshots for Python allocations and measure resident memory separately.</dd><dd data-owner="lua" hidden><b>Lua</b>Use collectgarbage(&quot;count&quot;) for Lua memory and log calls to the host allocator.</dd></div>
+    </dl>
+    <div class="rule-sources"><p data-owner="veyra" >
+      <strong>Veyra native</strong> <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/README.md#L91-L124" title="State ownership, return codes, borrowed buffers and native workers">Library ownership</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#choose-a-boundary" title="Concurrent callers, module storage and transferred packets">Host boundary</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/driver.c#L537-L558" title="Limits on --threads and metering">Driver</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#diagnostics" title="Capacity and lifetime errors">Budgets</a></p><p data-owner="veyra-wasm" hidden>
+      <strong>Veyra WebAssembly</strong> <a href="https://veyra-lang.github.io/veyra/guide/parallel.html#run-in-a-browser-worker-team" title="Worker memory, independent rows and dispatch limits">Workers</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146" title="Lookup by current buffer, offset and length">Host views</a> · <a href="https://developer.chrome.com/docs/devtools/memory-inspector" title="Inspect an instance and its host views">Inspector</a></p><p data-owner="c" hidden>
+      <strong>C</strong> <a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf" title="Sections 5.1.2.4, 6.2.4, 7.22.3 and 7.22.3.5">C11 draft</a> · <a href="https://clang.llvm.org/docs/AddressSanitizer.html" title="Development builds with -fsanitize=address">AddressSanitizer</a></p><p data-owner="cpp" hidden>
+      <strong>C++</strong> <a href="https://eel.is/c++draft/container.requirements.dataraces" title="Working draft, container.requirements.dataraces">Data races</a> · <a href="https://eel.is/c++draft/vector.capacity" title="Working draft, vector.capacity">Vector</a> · <a href="https://clang.llvm.org/docs/AddressSanitizer.html" title="Development builds with -fsanitize=address">AddressSanitizer</a></p><p data-owner="rust" >
+      <strong>Rust native</strong> <a href="https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html" title="Ownership transfer and thread-safe references">Send and Sync</a> · <a href="https://doc.rust-lang.org/nomicon/borrow-splitting.html" title="Disjoint mutable slices using split_at_mut">Slice splitting</a> · <a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a></p><p data-owner="rust-wasm" hidden>
+      <strong>Rust WebAssembly</strong> <a href="https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html" title="Standard-library limitations of wasm32-unknown-unknown">Wasm target</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a> · <a href="https://developer.chrome.com/docs/devtools/memory-inspector" title="Inspect an instance and its host views">Inspector</a></p><p data-owner="zig" hidden>
+      <strong>Zig</strong> <a href="https://ziglang.org/documentation/master/" title="Choosing an Allocator, Lifetime and Ownership, testing allocators">Zig reference</a> · <a href="https://github.com/ziglang/zig/blob/master/lib/std/heap/ThreadSafeAllocator.zig" title="Allocator synchronisation only">Thread safety</a></p><p data-owner="swift" hidden>
+      <strong>Swift</strong> <a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Concurrency.md" title="Actors and task isolation">Actors</a> · <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Array.swift" title="Copy on write, reserveCapacity, removeAll and borrowed pointers">Array</a> · <a href="https://developer.apple.com/videos/play/wwdc2024/10173/" title="Allocations instrument and the memory graph">Instruments</a></p><p data-owner="go" hidden>
+      <strong>Go</strong> <a href="https://go.dev/ref/mem" title="Coordinating simultaneous access">Memory model</a> · <a href="https://go.dev/doc/diagnostics" title="Heap profiles and traces">Profiles</a> · <a href="https://go.dev/blog/generic-slice-functions" title="Clearing obsolete pointer slots">Unused slots</a></p><p data-owner="java" hidden>
+      <strong>Java</strong> <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html" title="Java 25 confined, shared, automatic and global arena lifetimes">Arenas</a> · <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-17.html" title="JLS 17.4 and thread visibility">Threads</a> · <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-garbage-collector-tuning.html" title="JDK 25 collection diagnostics">GC logs</a></p><p data-owner="dotnet" hidden>
+      <strong>C# on .NET</strong> <a href="https://learn.microsoft.com/en-us/dotnet/standard/memory-and-spans/memory-t-usage-guidelines" title="Consumers and leases">Ownership</a> · <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.return?view=net-10.0" title="Ownership ends on return">Return</a> · <a href="https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters" title="Runtime allocation and heap counters">Counters</a></p><p data-owner="unity" hidden>
+      <strong>Unity Jobs in C#</strong> <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/JobSystemNativeContainer.html" title="Job dependencies and write access">Jobs</a> · <a href="https://docs.unity3d.com/Packages/com.unity.collections@2.5/manual/allocator-overview.html" title="Collections 2.5, TempJob and Persistent allocations">Allocators</a></p><p data-owner="assemblyscript" hidden>
+      <strong>AssemblyScript</strong> <a href="https://www.assemblyscript.org/compiler.html" title="Shared memory, maximum memory and debug builds">Compiler</a> · <a href="https://www.assemblyscript.org/status.html" title="Threading support status">Threads</a> · <a href="https://www.assemblyscript.org/runtime.html" title="Incremental, minimal and stub policies, pinning and collection">Runtimes</a></p><p data-owner="typescript" hidden>
+      <strong>JavaScript and TypeScript</strong> <a href="https://html.spec.whatwg.org/multipage/workers.html" title="A transferred ArrayBuffer sent back to its owner">Web workers</a> · <a href="https://html.spec.whatwg.org/multipage/structured-data.html" title="Serialized transfers, source detachment and isolation requirements">Transfer</a> · <a href="https://tc39.es/ecma262/multipage/structured-data.html" title="Fixed and resizable buffers, shared buffers, typed arrays and Atomics">Buffers</a> · <a href="https://developer.chrome.com/docs/devtools/memory-problems" title="Allocation timelines and heap snapshots">Allocation timeline</a></p><p data-owner="python" hidden>
+      <strong>Python</strong> <a href="https://docs.python.org/3.12/library/threading.html" title="Interpreter lock and concurrency">Threads</a> · <a href="https://docs.python.org/3.12/library/tracemalloc.html" title="Allocation tracebacks and snapshot differences">Tracemalloc</a> · <a href="https://docs.python.org/3.12/library/stdtypes.html" title="Borrowed buffer access and release">Views</a> · <a href="https://docs.python.org/3.12/library/multiprocessing.html" title="Process isolation and parallel work">Processes</a></p><p data-owner="lua" hidden>
+      <strong>Lua</strong> <a href="https://www.lua.org/manual/5.4/manual.html" title="Sections 2.5, 2.6 and 4, lua_createtable, luaL_ref, collectgarbage">Lua manual</a></p></div>
+    </div><div data-sheet="choice" hidden>
+    <h3>When would I choose this model?</h3>
+    <dl class="decisions">
+      <div><dt>What job would justify this model?</dt><dd data-owner="veyra" ><b>Veyra native</b>A server runs the same game rules for independent matches and needs a declared data limit per match.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>A browser game needs predictable limits for particles, entity state and short histories.</dd><dd data-owner="c" hidden><b>C</b>The host already owns the exact binary layout and needs direct control over each allocation.</dd><dd data-owner="cpp" hidden><b>C++</b>Several temporary containers share one frame arena and release their storage as a group.</dd><dd data-owner="rust" ><b>Rust native</b>A simulation library needs compile-time checks for safe borrows and cross-thread ownership.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Reuse an existing safe Rust simulation with typed borrows on both targets.</dd><dd data-owner="zig" hidden><b>Zig</b>Several systems need distinct allocators and a single end-of-frame release point.</dd><dd data-owner="swift" hidden><b>Swift</b>An Apple app needs isolated game state and read-only snapshots backed by a shared array.</dd><dd data-owner="go" hidden><b>Go</b>A server combines many concurrent sessions with bounded batches of game updates.</dd><dd data-owner="java" hidden><b>Java</b>A JVM server needs managed game state and an explicit lifetime for native interchange buffers.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>An existing .NET host needs temporary arrays of different sizes for packets and geometry.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>A Unity project needs job dependencies and engine-aware checks on native buffers.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>A Wasm module needs managed classes with a choice of collection policy.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>Browser controls and drawing already consume a typed array and a second representation would require copying.</dd><dd data-owner="python" hidden><b>Python</b>An artist or designer needs an inspectable level converter or independent reference simulation.</dd><dd data-owner="lua" hidden><b>Lua</b>Designers change level logic frequently while the host already owns the simulation and rendering buffers.</dd></div><div><dt>Which guarantee or cost still belongs to me?</dt><dd data-owner="veyra" ><b>Veyra native</b>The host must honour borrowed pointer lifetimes. The --module-c interface uses static storage.</dd><dd data-owner="veyra-wasm" hidden><b>Veyra WebAssembly</b>Shrinking the live set leaves the existing pages in place. Workloads with frequent transfers pay copy costs.</dd><dd data-owner="c" hidden><b>C</b>Lifetime, bounds and error recovery depend on the caller. A dangling pointer can escape review.</dd><dd data-owner="cpp" hidden><b>C++</b>Growth can invalidate pointers. The fixed arena with a null upstream throws on exhaustion.</dd><dd data-owner="rust" ><b>Rust native</b>Unsafe code and foreign pointers still need an explicit lifetime contract.</dd><dd data-owner="rust-wasm" hidden><b>Rust WebAssembly</b>Rust cannot check a view that an external script retains after a resize.</dd><dd data-owner="zig" hidden><b>Zig</b>A pointer can outlive an arena if the caller breaks the ownership contract.</dd><dd data-owner="swift" hidden><b>Swift</b>A first mutation can move the copy cost into a frame. Cyclic strong references can retain objects.</dd><dd data-owner="go" hidden><b>Go</b>A tiny subslice can keep a large backing array alive. Bound queues as well as storage.</dd><dd data-owner="java" hidden><b>Java</b>An off-heap arena needs its own budget. Closing it does not collect the Java heap.</dd><dd data-owner="dotnet" hidden><b>C# on .NET</b>A rental can hold more elements than requested. A stale alias can corrupt a later borrower’s data.</dd><dd data-owner="unity" hidden><b>Unity Jobs in C#</b>Use the engine’s container and allocator rules. Unity 6 web builds lack incremental collection.</dd><dd data-owner="assemblyscript" hidden><b>AssemblyScript</b>A runtime switch changes lifetime duties. Host pinning alone cannot preserve a stale JavaScript memory view.</dd><dd data-owner="typescript" hidden><b>JavaScript and TypeScript</b>The host chooses when collection runs. One overlooked view can keep a large buffer reachable.</dd><dd data-owner="python" hidden><b>Python</b>Compact array storage does not remove interpreter work from a Python loop.</dd><dd data-owner="lua" hidden><b>Lua</b>Table size hints impose no hard memory ceiling. Coroutine scheduling alone adds no CPU parallelism.</dd></div>
+    </dl>
+    <div class="rule-sources"><p data-owner="veyra" >
+      <strong>Veyra native</strong> <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/README.md#L91-L124" title="State ownership, return codes, borrowed buffers and native workers">Library ownership</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#choose-a-boundary" title="Concurrent callers, module storage and transferred packets">Host boundary</a></p><p data-owner="veyra-wasm" hidden>
+      <strong>Veyra WebAssembly</strong> <a href="https://veyra-lang.github.io/veyra/guide/memory-study.html" title="Veyra 0.2.1, rules, process measurements and limitations">Memory study</a> · <a href="https://veyra-lang.github.io/veyra/guide/parallel.html#run-in-a-browser-worker-team" title="Worker memory, independent rows and dispatch limits">Workers</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a></p><p data-owner="c" hidden>
+      <strong>C</strong> <a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf" title="Sections 5.1.2.4, 6.2.4, 7.22.3 and 7.22.3.5">C11 draft</a></p><p data-owner="cpp" hidden>
+      <strong>C++</strong> <a href="https://eel.is/c++draft/mem.res.monotonic.buffer" title="Working draft, mem.res.monotonic.buffer">Arena</a> · <a href="https://eel.is/c++draft/mem.res.global" title="Working draft, mem.res.global">Hard limit</a> · <a href="https://eel.is/c++draft/vector.capacity" title="Working draft, vector.capacity">Vector</a> · <a href="https://github.com/cplusplus/draft" title="Working sources for the C++ standard. The clause links use a navigable rendering of that working draft.">Draft source</a> · <a href="https://www.open-std.org/jtc1/sc22/wg21/" title="Working draft and published editions">WG21</a></p><p data-owner="rust" >
+      <strong>Rust native</strong> <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" title="Shared and exclusive references">Borrowing</a> · <a href="https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html" title="Ownership transfer and thread-safe references">Send and Sync</a> · <a href="https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html" title="Checking lifetimes at unsafe boundaries">Raw pointers</a></p><p data-owner="rust-wasm" hidden>
+      <strong>Rust WebAssembly</strong> <a href="https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html" title="Standard-library limitations of wasm32-unknown-unknown">Wasm target</a> · <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" title="Shared and exclusive references">Borrowing</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a></p><p data-owner="zig" hidden>
+      <strong>Zig</strong> <a href="https://ziglang.org/documentation/master/" title="Choosing an Allocator, Lifetime and Ownership, testing allocators">Zig reference</a> · <a href="https://github.com/ziglang/zig/blob/master/lib/std/array_list.zig" title="Element pointer invalidation during growth">ArrayList</a></p><p data-owner="swift" hidden>
+      <strong>Swift</strong> <a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Concurrency.md" title="Actors and task isolation">Actors</a> · <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Array.swift" title="Copy on write, reserveCapacity, removeAll and borrowed pointers">Array</a> · <a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/AutomaticReferenceCounting.md" title="Class references and strong reference cycles">ARC</a></p><p data-owner="go" hidden>
+      <strong>Go</strong> <a href="https://go.dev/ref/spec" title="Slice backing arrays and appending">Slices</a> · <a href="https://go.dev/doc/gc-guide" title="Non-moving heap, concurrent work and pauses">Collector</a> · <a href="https://go.dev/ref/mem" title="Coordinating simultaneous access">Memory model</a> · <a href="https://go.dev/blog/slices-intro" title="Retaining a source allocation through a small slice">Backing arrays</a></p><p data-owner="java" hidden>
+      <strong>Java</strong> <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html" title="Java 25 confined, shared, automatic and global arena lifetimes">Arenas</a> · <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html" title="JDK 25 regions, evacuation and pause boundaries">G1</a></p><p data-owner="dotnet" hidden>
+      <strong>C# on .NET</strong> <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.rent?view=net-10.0" title="Minimum length and previous contents">Rent</a> · <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.return?view=net-10.0" title="Ownership ends on return">Return</a> · <a href="https://learn.microsoft.com/en-us/dotnet/standard/memory-and-spans/memory-t-usage-guidelines" title="Consumers and leases">Ownership</a></p><p data-owner="unity" hidden>
+      <strong>Unity Jobs in C#</strong> <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/JobSystemNativeContainer.html" title="Job dependencies and write access">Jobs</a> · <a href="https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Collections.NativeArray_1.html" title="Unity 6 native buffers, shared data and disposal">NativeArray</a> · <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/performance-incremental-garbage-collection.html" title="Incremental and full collection modes">Collection</a></p><p data-owner="assemblyscript" hidden>
+      <strong>AssemblyScript</strong> <a href="https://www.assemblyscript.org/stdlib/staticarray.html" title="Fixed-length managed storage">StaticArray</a> · <a href="https://www.assemblyscript.org/runtime.html" title="Incremental, minimal and stub policies, pinning and collection">Runtimes</a></p><p data-owner="typescript" hidden>
+      <strong>JavaScript and TypeScript</strong> <a href="https://tc39.es/ecma262/multipage/structured-data.html" title="Fixed and resizable buffers, shared buffers, typed arrays and Atomics">Buffers</a> · <a href="https://html.spec.whatwg.org/multipage/workers.html" title="A transferred ArrayBuffer sent back to its owner">Web workers</a></p><p data-owner="python" hidden>
+      <strong>Python</strong> <a href="https://docs.python.org/3.12/library/array.html" title="Item widths and buffer address lifetime">Numeric arrays</a> · <a href="https://docs.python.org/3.12/library/tracemalloc.html" title="Allocation tracebacks and snapshot differences">Tracemalloc</a> · <a href="https://docs.python.org/3.12/library/threading.html" title="Interpreter lock and concurrency">Threads</a></p><p data-owner="lua" hidden>
+      <strong>Lua</strong> <a href="https://www.lua.org/manual/5.4/manual.html" title="Sections 2.5, 2.6 and 4, lua_createtable, luaL_ref, collectgarbage">Lua manual</a></p></div>
+    </div></div>
+    <details class="all-decisions"><summary>Read all 16 profiles</summary>
+      <details><summary>Veyra native</summary><p>Veyra 0.2.1 library built with --lib</p>
+       <dl><dt>Who owns it?</dt><dd>The host owns the state. Module buffers live with it. Local buffers start fresh on each call.</dd><dt>Space and limits</dt><dd>Fix the size or reserve a list up to a declared limit. The compiler checks the maximum.</dd><dt>Release point</dt><dd>vy_reset releases growing blocks. vy_free destroys the state and its remaining storage.</dd><dt>Reuse</dt><dd>clear keeps list capacity. On a full ring, push replaces the oldest entry.</dd><dt>What can move?</dt><dd>Each growing list has its own block. Resizing can move that block.</dd><dt>Borrowed access</dt><dd>Get the pointer from vy_buffer again after growth. Drop all pointers before reset or free.</dd><dt>Collection and stalls</dt><dd>This storage uses no tracing collector. A resize, initialisation or a large reset still takes time.</dd><dt>Sharing</dt><dd>Use one state per concurrent caller or serialise access to a shared state.</dd><dt>During play</dt><dd>Reserve on load. The library leaves scheduling to its host. Native programs can use --threads for eligible unmetered loops.</dd><dt>Check</dt><dd>Inspect the footprint. V8013 marks a build budget failure. Library status 6 covers collection errors.</dd><dt>Good fit</dt><dd>A server runs the same game rules for independent matches and needs a declared data limit per match.</dd><dt>Watch for</dt><dd>The host must honour borrowed pointer lifetimes. The --module-c interface uses static storage.</dd></dl>
+       <p><a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/README.md#L91-L124" title="State ownership, return codes, borrowed buffers and native workers">Library ownership</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#choose-a-boundary" title="Concurrent callers, module storage and transferred packets">Host boundary</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/driver.c#L537-L558" title="Limits on --threads and metering">Driver</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#diagnostics" title="Capacity and lifetime errors">Budgets</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#keep-the-last-three-scores" title="Ring eviction and checked list writes">Rings</a></p></details><details><summary>Veyra WebAssembly</summary><p>Veyra 0.2.1 with the Labs host adapter</p>
+       <dl><dt>Who owns it?</dt><dd>An instance owns its arrays in linear memory and its scalar state. Local buffers reset on each call.</dd><dt>Space and limits</dt><dd>Use fixed arrays or lists with a ceiling. Extra memory arrives in 64 KiB pages.</dd><dt>Release point</dt><dd>Clearing keeps the pages. A fresh instance starts over. The host chooses when to reclaim the old one.</dd><dt>Reuse</dt><dd>Keep the same instance for repeated bursts. Track live length and reserved capacity separately.</dd><dt>What can move?</dt><dd>An earlier list can shift a later one, even if the total page count stays the same.</dd><dt>Borrowed access</dt><dd>Fetch the array from vm.arrays after a call that might grow storage. Its offset or backing buffer can change.</dd><dt>Collection and stalls</dt><dd>The pool needs no tracing collector. Resizing may copy data, and the browser has its own collector.</dd><dt>Sharing</dt><dd>The supplied worker team transfers disjoint slices. Each worker uses private module memory.</dd><dt>During play</dt><dd>Reserve before play. Batch updates and count transfer bytes before adding workers.</dd><dt>Check</dt><dd>Inspect growth.maximum. Compare list capacity in slots with memory.buffer.byteLength for the whole instance.</dd><dt>Good fit</dt><dd>A browser game needs predictable limits for particles, entity state and short histories.</dd><dt>Watch for</dt><dd>Shrinking the live set leaves the existing pages in place. Workloads with frequent transfers pay copy costs.</dd></dl>
+       <p><a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://veyra-lang.github.io/veyra/guide/memory-study.html" title="Veyra 0.2.1, rules, process measurements and limitations">Memory study</a> · <a href="https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146" title="Lookup by current buffer, offset and length">Host views</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a> · <a href="https://veyra-lang.github.io/veyra/guide/parallel.html#run-in-a-browser-worker-team" title="Worker memory, independent rows and dispatch limits">Workers</a> · <a href="https://developer.chrome.com/docs/devtools/memory-inspector" title="Inspect an instance and its host views">Inspector</a></p></details><details><summary>C</summary><p>C11 array or a caller-owned allocation</p>
+       <dl><dt>Who owns it?</dt><dd>A block owns an automatic array. The program chooses who frees a heap block.</dd><dt>Space and limits</dt><dd>Use a fixed array or keep an explicit count and capacity. Guard size arithmetic before allocating.</dd><dt>Release point</dt><dd>An ordinary local array expires with its block. Call free for a heap allocation.</dd><dt>Reuse</dt><dd>Reuse the block by resetting the live count. A region allocator requires an explicit lifetime rule.</dd><dt>What can move?</dt><dd>A successful nonzero realloc can relocate the allocation.</dd><dt>Borrowed access</dt><dd>After a successful realloc, derive every pointer again from the returned pointer even if the address looks unchanged.</dd><dt>Collection and stalls</dt><dd>These operations require no tracing collector. Allocation and page access can stall.</dd><dt>Sharing</dt><dd>Assign separate slots to workers. Synchronise shared writes and changes to the owner.</dd><dt>During play</dt><dd>Preallocate a block. Check bounds and the byte count before writing the first record.</dd><dt>Check</dt><dd>Use AddressSanitizer in a development build. Test overflow and failed allocations separately.</dd><dt>Good fit</dt><dd>The host already owns the exact binary layout and needs direct control over each allocation.</dd><dt>Watch for</dt><dd>Lifetime, bounds and error recovery depend on the caller. A dangling pointer can escape review.</dd></dl>
+       <p><a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf" title="Sections 5.1.2.4, 6.2.4, 7.22.3 and 7.22.3.5">C11 draft</a> · <a href="https://clang.llvm.org/docs/AddressSanitizer.html" title="Development builds with -fsanitize=address">AddressSanitizer</a></p></details><details><summary>C++</summary><p>C++17 vector with an optional polymorphic allocator</p>
+       <dl><dt>Who owns it?</dt><dd>A vector owns its elements. Its memory resource must outlive the vector.</dd><dt>Space and limits</dt><dd>Use a monotonic resource with a fixed buffer. Set std::pmr::null_memory_resource() as its upstream to reject overflow.</dd><dt>Release point</dt><dd>Destroy objects before releasing their arena. A monotonic resource returns its blocks as a group.</dd><dt>Reuse</dt><dd>Clear a vector to reuse capacity. Reset a frame arena only after every consumer finishes.</dd><dt>What can move?</dt><dd>Capacity growth can relocate all elements. An arena can retain the previous allocation too.</dd><dt>Borrowed access</dt><dd>Reallocation invalidates element pointers, references and iterators. Clearing ends element lifetimes.</dd><dt>Collection and stalls</dt><dd>There is no required tracing pass. Destructors, allocation and relocation can still delay a frame.</dd><dt>Sharing</dt><dd>Allow writes to different elements while size stays fixed. Treat vector&lt;bool&gt; separately.</dd><dt>During play</dt><dd>Keep persistent objects apart from short-lived draw commands. Reserve both before the update.</dd><dt>Check</dt><dd>Log capacity changes and allocation failures. Use AddressSanitizer on debug runs.</dd><dt>Good fit</dt><dd>Several temporary containers share one frame arena and release their storage as a group.</dd><dt>Watch for</dt><dd>Growth can invalidate pointers. The fixed arena with a null upstream throws on exhaustion.</dd></dl>
+       <p><a href="https://eel.is/c++draft/vector.capacity" title="Working draft, vector.capacity">Vector</a> · <a href="https://eel.is/c++draft/mem.res.monotonic.buffer" title="Working draft, mem.res.monotonic.buffer">Arena</a> · <a href="https://eel.is/c++draft/mem.res.global" title="Working draft, mem.res.global">Hard limit</a> · <a href="https://eel.is/c++draft/container.requirements.general" title="Working draft, container.requirements.general">Destruction</a> · <a href="https://eel.is/c++draft/container.requirements.dataraces" title="Working draft, container.requirements.dataraces">Data races</a> · <a href="https://clang.llvm.org/docs/AddressSanitizer.html" title="Development builds with -fsanitize=address">AddressSanitizer</a> · <a href="https://eel.is/c++draft/sequence.reqmts" title="Working draft, sequence.reqmts on clear">Clear</a> · <a href="https://github.com/cplusplus/draft" title="Working sources for the C++ standard. The clause links use a navigable rendering of that working draft.">Draft source</a> · <a href="https://www.open-std.org/jtc1/sc22/wg21/" title="Working draft and published editions">WG21</a></p></details><details><summary>Rust native</summary><p>Safe Rust with a Vec of numeric records</p>
+       <dl><dt>Who owns it?</dt><dd>A Vec owns its allocation. A slice borrows the elements.</dd><dt>Space and limits</dt><dd>Use try_reserve to request extra room. Enforce a separate maximum before insertion.</dd><dt>Release point</dt><dd>Dropping the vector drops its elements and releases the allocation. A destructor can do extra work.</dd><dt>Reuse</dt><dd>clear drops live elements and retains the backing capacity.</dd><dt>What can move?</dt><dd>Growing the vector can relocate its elements. Moving a Vec value transfers the allocation handle.</dd><dt>Borrowed access</dt><dd>Safe Rust rejects a conflicting mutation while a borrowed slice is still in use.</dd><dt>Collection and stalls</dt><dd>No tracing collector is required. Budget for reallocation and expensive Drop code.</dd><dt>Sharing</dt><dd>Use Send and Sync bounds. Split non-overlapping mutable slices with split_at_mut.</dd><dt>During play</dt><dd>Reserve before spawning. Update disjoint slices, then merge results at the frame boundary.</dd><dt>Check</dt><dd>Use compiler borrow errors, try_reserve failures and capacity logs.</dd><dt>Good fit</dt><dd>A simulation library needs compile-time checks for safe borrows and cross-thread ownership.</dd><dt>Watch for</dt><dd>Unsafe code and foreign pointers still need an explicit lifetime contract.</dd></dl>
+       <p><a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a> · <a href="https://doc.rust-lang.org/book/ch15-03-drop.html" title="Dropping owned values at scope exit">Drop</a> · <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" title="Shared and exclusive references">Borrowing</a> · <a href="https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html" title="Storage duration and the absence of a general tracing collector in safe ownership">Ownership</a> · <a href="https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html" title="Ownership transfer and thread-safe references">Send and Sync</a> · <a href="https://doc.rust-lang.org/nomicon/borrow-splitting.html" title="Disjoint mutable slices using split_at_mut">Slice splitting</a> · <a href="https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html" title="Checking lifetimes at unsafe boundaries">Raw pointers</a></p></details><details><summary>Rust WebAssembly</summary><p>Rust targeting wasm32-unknown-unknown</p>
+       <dl><dt>Who owns it?</dt><dd>Rust owns each Vec. The WebAssembly host owns the instance and its memory object.</dd><dt>Space and limits</dt><dd>Reserve vector capacity. Include allocator and stack space in the linear-memory budget.</dd><dt>Release point</dt><dd>Drop returns a vector allocation to the module allocator. Linear memory may keep its pages.</dd><dt>Reuse</dt><dd>Use clear for repeated bursts. Avoid replacing a large buffer at every call.</dd><dt>What can move?</dt><dd>A vector can relocate inside the module. Page growth can separately replace the host buffer.</dd><dt>Borrowed access</dt><dd>Refetch both the exported address and the host view after any call that could resize storage.</dd><dt>Collection and stalls</dt><dd>Rust ownership avoids tracing the rows. Allocation, memory growth and host collection can still stall.</dd><dt>Sharing</dt><dd>std::thread::spawn panics on this target. Launch workers from the host and define ownership.</dd><dt>During play</dt><dd>Keep the state inside the module and batch results crossing into the host.</dd><dt>Check</dt><dd>Log capacity and host memory size separately. Inspect the renewed view in Chrome Memory Inspector.</dd><dt>Good fit</dt><dd>Reuse an existing safe Rust simulation with typed borrows on both targets.</dd><dt>Watch for</dt><dd>Rust cannot check a view that an external script retains after a resize.</dd></dl>
+       <p><a href="https://doc.rust-lang.org/std/vec/struct.Vec.html" title="Capacity, reallocation, clear and try_reserve">Vec</a> · <a href="https://doc.rust-lang.org/book/ch15-03-drop.html" title="Dropping owned values at scope exit">Drop</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a> · <a href="https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/grow" title="Fixed-buffer detachment and the shared-buffer exception">Growth</a> · <a href="https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html" title="Standard-library limitations of wasm32-unknown-unknown">Wasm target</a> · <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" title="Shared and exclusive references">Borrowing</a> · <a href="https://developer.chrome.com/docs/devtools/memory-inspector" title="Inspect an instance and its host views">Inspector</a></p></details><details><summary>Zig</summary><p>Allocator passed to a native game subsystem</p>
+       <dl><dt>Who owns it?</dt><dd>The caller picks an allocator and defines how long its allocations live.</dd><dt>Space and limits</dt><dd>Use FixedBufferAllocator for a byte limit. Use an arena when temporary values can die together.</dd><dt>Release point</dt><dd>Use defer for cleanup. Arena deinitialisation returns its blocks to the backing allocator.</dd><dt>Reuse</dt><dd>Give transient jobs a region. Finish all users before reclaiming it.</dd><dt>What can move?</dt><dd>Growing an ArrayList can move data when the allocator needs more space.</dd><dt>Borrowed access</dt><dd>The caller must discard old slices and pointers after a moving growth or region teardown.</dd><dt>Collection and stalls</dt><dd>No tracing pass is required here. Growth can copy data and region cleanup can release several blocks.</dd><dt>Sharing</dt><dd>Use one allocator per worker or synchronise access. Protect shared objects separately.</dd><dt>During play</dt><dd>Preallocate a frame region. Define what to skip when the fixed buffer fills.</dd><dt>Check</dt><dd>Use the testing allocator for leaks and FailingAllocator to exercise refusal paths.</dd><dt>Good fit</dt><dd>Several systems need distinct allocators and a single end-of-frame release point.</dd><dt>Watch for</dt><dd>A pointer can outlive an arena if the caller breaks the ownership contract.</dd></dl>
+       <p><a href="https://ziglang.org/documentation/master/" title="Choosing an Allocator, Lifetime and Ownership, testing allocators">Zig reference</a> · <a href="https://github.com/ziglang/zig/blob/master/lib/std/array_list.zig" title="Element pointer invalidation during growth">ArrayList</a> · <a href="https://github.com/ziglang/zig/blob/master/lib/std/heap/ThreadSafeAllocator.zig" title="Allocator synchronisation only">Thread safety</a></p></details><details><summary>Swift</summary><p>A Swift Array of values, with managed class references where needed</p>
+       <dl><dt>Who owns it?</dt><dd>Arrays have value semantics. Class references use automatic reference counting.</dd><dt>Space and limits</dt><dd>Use reserveCapacity before a burst. Keep an explicit maximum for the active count.</dd><dt>Release point</dt><dd>Class cleanup follows the last strong reference. Break cycles. Free raw allocations explicitly.</dd><dt>Reuse</dt><dd>Use removeAll(keepingCapacity: true) to retain room for the next burst.</dd><dt>What can move?</dt><dd>Arrays can share storage until mutation. A write to a shared array may copy the whole buffer.</dd><dt>Borrowed access</dt><dd>Only use the element pointer within its withUnsafeBufferPointer closure.</dd><dt>Collection and stalls</dt><dd>Releases can trigger a chain of deinitialisers. First writes to shared buffers may allocate.</dd><dt>Sharing</dt><dd>An actor can own the changing world. Pass immutable snapshots to other tasks.</dd><dt>During play</dt><dd>Reserve once and avoid retaining a snapshot while mutating a large array.</dd><dt>Check</dt><dd>Use the Allocations instrument and the memory graph to identify copies and retained classes.</dd><dt>Good fit</dt><dd>An Apple app needs isolated game state and read-only snapshots backed by a shared array.</dd><dt>Watch for</dt><dd>A first mutation can move the copy cost into a frame. Cyclic strong references can retain objects.</dd></dl>
+       <p><a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/AutomaticReferenceCounting.md" title="Class references and strong reference cycles">ARC</a> · <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Array.swift" title="Copy on write, reserveCapacity, removeAll and borrowed pointers">Array</a> · <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/core/UnsafePointer.swift" title="Pointer allocation and deallocation">Pointers</a> · <a href="https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Concurrency.md" title="Actors and task isolation">Actors</a> · <a href="https://developer.apple.com/videos/play/wwdc2024/10173/" title="Allocations instrument and the memory graph">Instruments</a></p></details><details><summary>Go</summary><p>A slice of numeric records on the standard Go runtime</p>
+       <dl><dt>Who owns it?</dt><dd>A slice refers to a backing array. Another live slice can keep that array reachable.</dd><dt>Space and limits</dt><dd>Make the slice with spare capacity. Check the limit before append if growth must be forbidden.</dd><dt>Release point</dt><dd>Drop every reference to let the collector reclaim the array. There is no exact release tick.</dd><dt>Reuse</dt><dd>Reuse a numeric slice at length zero. sync.Pool can discard entries without notice.</dd><dt>What can move?</dt><dd>An append beyond capacity allocates a new backing array. The standard collector leaves heap objects in place.</dd><dt>Borrowed access</dt><dd>Keep the slice returned by append. An old slice can still point to the previous backing array.</dd><dt>Collection and stalls</dt><dd>The collector works concurrently. Pauses and extra work on allocating goroutines can affect latency.</dd><dt>Sharing</dt><dd>Use separate ranges or a channel to hand work to a goroutine. Other slices can still alias the array.</dd><dt>During play</dt><dd>Reuse the backing array. Clear references in unused slots if the elements hold pointers.</dd><dt>Check</dt><dd>Track allocations with a heap profile and inspect collection activity in a trace.</dd><dt>Good fit</dt><dd>A server combines many concurrent sessions with bounded batches of game updates.</dd><dt>Watch for</dt><dd>A tiny subslice can keep a large backing array alive. Bound queues as well as storage.</dd></dl>
+       <p><a href="https://go.dev/ref/spec" title="Slice backing arrays and appending">Slices</a> · <a href="https://go.dev/doc/gc-guide" title="Non-moving heap, concurrent work and pauses">Collector</a> · <a href="https://pkg.go.dev/sync" title="Temporary objects can leave a pool at any time">Pool</a> · <a href="https://go.dev/ref/mem" title="Coordinating simultaneous access">Memory model</a> · <a href="https://go.dev/doc/diagnostics" title="Heap profiles and traces">Profiles</a> · <a href="https://go.dev/blog/slices-intro" title="Retaining a source allocation through a small slice">Backing arrays</a> · <a href="https://go.dev/blog/generic-slice-functions" title="Clearing obsolete pointer slots">Unused slots</a></p></details><details><summary>Java</summary><p>Java 25 int arrays on G1, plus the optional foreign memory API</p>
+       <dl><dt>Who owns it?</dt><dd>The Java heap owns primitive arrays. A foreign memory arena owns its memory segments.</dd><dt>Space and limits</dt><dd>Fix int[] length up front. Use a segment and explicit bounds for an off-heap region.</dd><dt>Release point</dt><dd>The collector reclaims unreachable arrays. Closing a confined or shared arena ends its segments’ lifetimes.</dd><dt>Reuse</dt><dd>Recycle the primitive array with an active count. Retain the arena until all segment users finish.</dd><dt>What can move?</dt><dd>G1 can copy surviving objects. A larger array requires a new array object.</dd><dt>Borrowed access</dt><dd>Old array references still identify the old array. Access to an arena segment fails after close.</dd><dt>Collection and stalls</dt><dd>G1 performs concurrent work and pauses for evacuation. A pause target is a goal.</dd><dt>Sharing</dt><dd>Confined arenas restrict access to their owner thread. Synchronise writes to shared data.</dd><dt>During play</dt><dd>Keep numeric updates in primitive arrays. Avoid creating a short-lived object per particle.</dd><dt>Check</dt><dd>Inspect collection logs with -Xlog:gc*=debug. Record region use and peak live counts separately.</dd><dt>Good fit</dt><dd>A JVM server needs managed game state and an explicit lifetime for native interchange buffers.</dd><dt>Watch for</dt><dd>An off-heap arena needs its own budget. Closing it does not collect the Java heap.</dd></dl>
+       <p><a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html" title="Fixed array length in the Java SE 25 language specification">Arrays</a> · <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html" title="Java 25 confined, shared, automatic and global arena lifetimes">Arenas</a> · <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html" title="JDK 25 regions, evacuation and pause boundaries">G1</a> · <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-17.html" title="JLS 17.4 and thread visibility">Threads</a> · <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-garbage-collector-tuning.html" title="JDK 25 collection diagnostics">GC logs</a> · <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/MemorySegment.html" title="Bounds and lifetime of segment access">Segments</a></p></details><details><summary>C# on .NET</summary><p>Managed numeric arrays and temporary ArrayPool rentals</p>
+       <dl><dt>Who owns it?</dt><dd>A managed array remains live while referenced. A pool rents a buffer to a single owner.</dd><dt>Space and limits</dt><dd>Rent at least the requested size. Save stackalloc for small buffers with a known upper bound.</dd><dt>Release point</dt><dd>Return a rental once. The pool may keep the array. Stack storage ends with its method.</dd><dt>Reuse</dt><dd>Track the used length. A rental can be larger than requested and contain previous values.</dd><dt>What can move?</dt><dd>The collector may compact managed arrays. Pin a native address only for the required interval.</dd><dt>Borrowed access</dt><dd>After Return, stop using every alias and span over the rental. Another caller can acquire it.</dd><dt>Collection and stalls</dt><dd>Managed threads can pause during collection. Reusing the buffer reduces one source of allocation.</dd><dt>Sharing</dt><dd>Keep a single owner through asynchronous work. Finish all consumers before returning the rental.</dd><dt>During play</dt><dd>Reuse numeric arrays and pass bounded spans to synchronous helpers.</dd><dt>Check</dt><dd>Use dotnet-counters for allocation and collection activity. Track late returns separately.</dd><dt>Good fit</dt><dd>An existing .NET host needs temporary arrays of different sizes for packets and geometry.</dd><dt>Watch for</dt><dd>A rental can hold more elements than requested. A stale alias can corrupt a later borrower’s data.</dd></dl>
+       <p><a href="https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals" title="Collection stages, surviving references and compaction">.NET collector</a> · <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.rent?view=net-10.0" title="Minimum length and previous contents">Rent</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/stackalloc" title="Temporary buffers and stack limits">Stack storage</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/fixed" title="Address stability within a pin">Pinning</a> · <a href="https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.return?view=net-10.0" title="Ownership ends on return">Return</a> · <a href="https://learn.microsoft.com/en-us/dotnet/standard/memory-and-spans/memory-t-usage-guidelines" title="Consumers and leases">Ownership</a> · <a href="https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters" title="Runtime allocation and heap counters">Counters</a></p></details><details><summary>Unity Jobs in C#</summary><p>Unity 6 native collections in scheduled jobs</p>
+       <dl><dt>Who owns it?</dt><dd>A NativeArray refers to an unmanaged allocation. The job graph determines when its last user finishes.</dd><dt>Space and limits</dt><dd>Allocate the element count explicitly. Choose a temporary job or persistent lifetime.</dd><dt>Release point</dt><dd>Dispose TempJob storage within four frames. Dispose persistent buffers after the last dependent job.</dd><dt>Reuse</dt><dd>Keep a persistent buffer and an active count for repeated simulation steps.</dd><dt>What can move?</dt><dd>The managed collector does not relocate the native payload. A replacement array has separate storage.</dd><dt>Borrowed access</dt><dd>Complete dependent work before disposal. Discard all views and structure copies that refer to freed storage.</dd><dt>Collection and stalls</dt><dd>Managed collection can interrupt play. Unity 6 supports incremental collection on selected platforms.</dd><dt>Sharing</dt><dd>Declare read-only access where possible. Order conflicting jobs with dependencies.</dd><dt>During play</dt><dd>Schedule early. Delay completion until the result is actually needed.</dd><dt>Check</dt><dd>Enable collection safety checks. Inspect job conflicts and temporary allocations that exceed their lifetime.</dd><dt>Good fit</dt><dd>A Unity project needs job dependencies and engine-aware checks on native buffers.</dd><dt>Watch for</dt><dd>Use the engine’s container and allocator rules. Unity 6 web builds lack incremental collection.</dd></dl>
+       <p><a href="https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Collections.NativeArray_1.html" title="Unity 6 native buffers, shared data and disposal">NativeArray</a> · <a href="https://docs.unity3d.com/Packages/com.unity.collections@2.5/manual/allocator-overview.html" title="Collections 2.5, TempJob and Persistent allocations">Allocators</a> · <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/performance-incremental-garbage-collection.html" title="Incremental and full collection modes">Collection</a> · <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/JobSystemNativeContainer.html" title="Job dependencies and write access">Jobs</a></p></details><details><summary>AssemblyScript</summary><p>A managed StaticArray in a WebAssembly module</p>
+       <dl><dt>Who owns it?</dt><dd>The runtime owns objects in linear memory. With --exportRuntime, use __pin for external roots.</dd><dt>Space and limits</dt><dd>Use a StaticArray for a fixed count. Keep the active length separately.</dd><dt>Release point</dt><dd>The default runtime collects unreachable objects. The minimal runtime requires explicit collection.</dd><dt>Reuse</dt><dd>Reuse the array. The stub runtime never frees individual allocations, so only use it for bounded lifetimes.</dd><dt>What can move?</dt><dd>The StaticArray length stays fixed, but other allocations can grow the module memory.</dd><dt>Borrowed access</dt><dd>Keep the managed object alive. Refresh the host view after growth, even for an object with a fixed length.</dd><dt>Collection and stalls</dt><dd>Incremental collection still does work. In minimal mode call __collect between module calls.</dd><dt>Sharing</dt><dd>Prefer separate module instances. Shared memory needs an explicit maximum and a tested ownership scheme.</dd><dt>During play</dt><dd>Allocate the array before play. Avoid allocating small managed objects in the inner loop.</dd><dt>Check</dt><dd>Use --debug and track page growth. Match each external pin to its __unpin.</dd><dt>Good fit</dt><dd>A Wasm module needs managed classes with a choice of collection policy.</dd><dt>Watch for</dt><dd>A runtime switch changes lifetime duties. Host pinning alone cannot preserve a stale JavaScript memory view.</dd></dl>
+       <p><a href="https://www.assemblyscript.org/runtime.html" title="Incremental, minimal and stub policies, pinning and collection">Runtimes</a> · <a href="https://www.assemblyscript.org/stdlib/staticarray.html" title="Fixed-length managed storage">StaticArray</a> · <a href="https://webassembly.github.io/spec/js-api/" title="Memory object buffers and growth">Wasm API</a> · <a href="https://www.assemblyscript.org/compiler.html" title="Shared memory, maximum memory and debug builds">Compiler</a> · <a href="https://www.assemblyscript.org/status.html" title="Threading support status">Threads</a></p></details><details><summary>JavaScript and TypeScript</summary><p>Ordinary fixed Int32Array storage on V8</p>
+       <dl><dt>Who owns it?</dt><dd>Typed arrays view an ArrayBuffer. TypeScript annotations disappear when the code runs.</dd><dt>Space and limits</dt><dd>Use a fixed Int32Array and separate count. A larger fixed capacity needs replacement storage.</dd><dt>Release point</dt><dd>Dropping references permits collection. JavaScript has no exact free time for this buffer.</dd><dt>Reuse</dt><dd>Reuse a few fixed buffers. Create reusable views outside the frame loop.</dd><dt>What can move?</dt><dd>V8 may move managed objects. Replacing a fixed buffer leaves existing views on their original storage.</dd><dt>Borrowed access</dt><dd>A transfer detaches an ordinary ArrayBuffer on the sender. Refresh views when the buffer returns.</dd><dt>Collection and stalls</dt><dd>V8 can pause its main thread even with concurrent collection. Many short-lived wrappers add pressure.</dd><dt>Sharing</dt><dd>Transfer buffers to a worker or use shared memory with atomics and the required browser isolation.</dd><dt>During play</dt><dd>Send batches. Recycle the returned storage before allocating another frame buffer.</dd><dt>Check</dt><dd>Use an allocation timeline. Track the bytes held by live buffers in addition to the heap trace.</dd><dt>Good fit</dt><dd>Browser controls and drawing already consume a typed array and a second representation would require copying.</dd><dt>Watch for</dt><dd>The host chooses when collection runs. One overlooked view can keep a large buffer reachable.</dd></dl>
+       <p><a href="https://tc39.es/ecma262/multipage/structured-data.html" title="Fixed and resizable buffers, shared buffers, typed arrays and Atomics">Buffers</a> · <a href="https://www.typescriptlang.org/docs/handbook/2/basic-types.html" title="Emitted JavaScript and runtime behaviour">Type erasure</a> · <a href="https://v8.dev/blog/trash-talk" title="Main-thread pauses and compaction in V8">V8 collector</a> · <a href="https://html.spec.whatwg.org/multipage/structured-data.html" title="Serialized transfers, source detachment and isolation requirements">Transfer</a> · <a href="https://html.spec.whatwg.org/multipage/workers.html" title="A transferred ArrayBuffer sent back to its owner">Web workers</a> · <a href="https://developer.chrome.com/docs/devtools/memory-problems" title="Allocation timelines and heap snapshots">Allocation timeline</a> · <a href="https://tc39.es/ecma262/multipage/indexed-collections.html" title="Integer views in the working language specification">Typed arrays</a></p></details><details><summary>Python</summary><p>CPython 3.12 with array and memoryview</p>
+       <dl><dt>Who owns it?</dt><dd>References keep a numeric array alive. CPython uses reference counts and a cyclic collector.</dd><dt>Space and limits</dt><dd>Pre-size an array and check itemsize. The byte width of a C integer depends on the platform.</dd><dt>Release point</dt><dd>Reference counts can reach zero immediately. Cycles can delay cleanup.</dd><dt>Reuse</dt><dd>Track a live prefix in an existing array. Release views as soon as the consumer finishes.</dd><dt>What can move?</dt><dd>A length change can move numeric storage. Growing by making a new array leaves old views on old storage.</dd><dt>Borrowed access</dt><dd>Release borrowed views before resizing. A raw array address is only valid while length stays unchanged.</dd><dt>Collection and stalls</dt><dd>Reference cleanup and cycle collection can take time during an update.</dd><dt>Sharing</dt><dd>Ordinary CPython 3.12 threads share an interpreter lock. Use processes or a native bulk operation for CPU work.</dd><dt>During play</dt><dd>Keep loops over large arrays in bulk operations where practical. Avoid one Python object per field.</dd><dt>Check</dt><dd>Compare tracemalloc snapshots for Python allocations and measure resident memory separately.</dd><dt>Good fit</dt><dd>An artist or designer needs an inspectable level converter or independent reference simulation.</dd><dt>Watch for</dt><dd>Compact array storage does not remove interpreter work from a Python loop.</dd></dl>
+       <p><a href="https://docs.python.org/3.12/library/array.html" title="Item widths and buffer address lifetime">Numeric arrays</a> · <a href="https://docs.python.org/3.12/library/gc.html" title="Reference counting and cyclic collection">Collector</a> · <a href="https://docs.python.org/3.12/library/stdtypes.html" title="Borrowed buffer access and release">Views</a> · <a href="https://docs.python.org/3.12/library/threading.html" title="Interpreter lock and concurrency">Threads</a> · <a href="https://docs.python.org/3.12/library/tracemalloc.html" title="Allocation tracebacks and snapshot differences">Tracemalloc</a> · <a href="https://docs.python.org/3.12/library/multiprocessing.html" title="Process isolation and parallel work">Processes</a> · <a href="https://docs.python.org/3.12/reference/datamodel.html" title="How releasing references interacts with cyclic garbage">Lifetimes</a></p></details><details><summary>Lua</summary><p>Lua 5.4 embedded in a game host</p>
+       <dl><dt>Who owns it?</dt><dd>The Lua state owns tables. Keep a registry reference for values retained across host calls.</dd><dt>Space and limits</dt><dd>lua_createtable accepts size hints. Enforce a separate maximum for a particle table.</dd><dt>Release point</dt><dd>Release registry references when done. A to-be-closed variable can close a resource on scope exit.</dd><dt>Reuse</dt><dd>Reuse tables with an explicit live count. Clear old references when a slot is retired.</dd><dt>What can move?</dt><dd>Inserting new keys can grow a table. Access table values through the runtime.</dd><dt>Borrowed access</dt><dd>Avoid keeping temporary string pointers after their supporting stack values leave scope.</dd><dt>Collection and stalls</dt><dd>Incremental and generational modes trade work differently. Garbage collection can still affect a frame.</dd><dt>Sharing</dt><dd>A coroutine shares its Lua state. Use separate states for independent host threads and pass explicit data.</dd><dt>During play</dt><dd>Let scripts decide when to emit sparks. Keep dense particle storage in the host if needed.</dd><dt>Check</dt><dd>Use collectgarbage(&quot;count&quot;) for Lua memory and log calls to the host allocator.</dd><dt>Good fit</dt><dd>Designers change level logic frequently while the host already owns the simulation and rendering buffers.</dd><dt>Watch for</dt><dd>Table size hints impose no hard memory ceiling. Coroutine scheduling alone adds no CPU parallelism.</dd></dl>
+       <p><a href="https://www.lua.org/manual/5.4/manual.html" title="Sections 2.5, 2.6 and 4, lua_createtable, luaL_ref, collectgarbage">Lua manual</a></p></details>
+    </details>
+  </section>
+      <section class="pool-chapter">
+        <h2>Choosing a layout</h2>
+        <details id="reuse">
+      <summary>Which arrays can share space?</summary>
+      <p>Two helpers count occupied cells and repeat hits in a 64 × 64 arena. The second helper starts after the first returns. With seed 17, the first counts 906 occupied cells and the second finds 11 repeat hits.</p>
+      <p>The helpers reuse the same 4,096 integer slots. The caller needs 16 more integers while either helper runs. Four display counters live outside the functions and survive the next call.</p>
+      <div class="table-wrap">
+        <table><thead><tr><th>Array</th><th>Bytes</th><th>While counting cells</th><th>While counting hits</th></tr></thead>
+        <tbody>
+         <tr><th scope="row">Display</th><td>16</td><td>Kept</td><td>Kept</td></tr>
+         <tr><th scope="row">Frame</th><td>64</td><td>In use</td><td>In use</td></tr>
+         <tr><th scope="row">Helper</th><td>16,384</td><td>Heat map</td><td>Hit counts</td></tr>
+        </tbody></table>
+      </div>
+      <p>The temporary arrays take 16,448 bytes. Giving both helpers separate space would take 32,832. This counts declared data. Separate element families, alignment, stack use and host allocations can affect the total. Each call still initialises its local arrays.</p>
+      <p class="references"><a href="arena.vey" download>Download the arena</a> · <a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://github.com/veyra-lang/labs/blob/main/examples/scratch.vey" title="paintWave and traceBolts use local storage in succession under main">Wave counters</a> · <a href="https://github.com/veyra-lang/labs/blob/main/examples/targets.vey" title="Local flags reset while the shots persist">Shot list</a></p>
+    </details>
+    <details id="relocate">
+      <summary>Can an array move without a change in page count?</summary>
+      <p>Create a 16-byte packet followed by two growing integer lists, particles and scores. Give each list one value. The renderer holds a view of scores. Reserve space in the first list, then write a new score to the second.</p>
+      <div class="table-wrap"><table>
+      <thead><tr><th>Particles</th><th>Score</th><th>First score byte</th><th>Wasm bytes</th></tr></thead>
+      <tbody><tr><th scope="row">Start</th><td>42</td><td>48</td><td>65,536</td></tr><tr><th scope="row">Reserve 128</th><td>43</td><td>528</td><td>65,536</td></tr><tr><th scope="row">Reserve 20,000</th><td>44</td><td>80,016</td><td>131,072</td></tr></tbody></table></div>
+      <p>The score moved from byte 48 to byte 528 even though the module still used 65,536 bytes. A view of the old location can now read particle data. Use the collection helper for individual reads. For a bulk upload, fetch the current array after a call that could grow a list. Copy the data if the next frame still needs the old values.</p>
+      <div class="snippet"><div class="snippet-top"><span>Veyra</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword" data-v="buffer" data-context="packetBytes · 16 slots">buffer</span> <span data-v="buffer" data-context="packetBytes · 16 slots">packetBytes</span>: <span class="lit-type" data-v="byte">byte</span>[<span class="lit-value">16</span>]
+
+<span class="lit-keyword" data-v="list" data-context="particles · 32,768 slots">list</span> <span data-v="list" data-context="particles · 32,768 slots">particles</span>: <span class="lit-type" data-v="int">int</span>[] <span data-v="limit">limit</span> <span class="lit-value">32768</span>
+<span class="lit-keyword" data-v="list" data-context="scores · 1,024 slots">list</span> <span data-v="list" data-context="scores · 1,024 slots">scores</span>: <span class="lit-type" data-v="int">int</span>[] <span data-v="limit">limit</span> <span class="lit-value">1024</span>
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="beginLevel() → void">fn</span> <span class="lit-call" data-v="fn" data-context="beginLevel() → void">beginLevel</span>() {
+    <span data-v="list" data-context="particles · 32,768 slots">particles</span>.<span class="lit-call" data-v="seq.push" data-context="particles · 32,768 slots">push</span>(<span class="lit-value">1</span>)
+    <span data-v="list" data-context="scores · 1,024 slots">scores</span>.<span class="lit-call" data-v="seq.push" data-context="scores · 1,024 slots">push</span>(<span class="lit-value">42</span>)
+}
+
+<span class="lit-keyword" data-v="pub">pub</span> <span class="lit-keyword" data-v="fn" data-context="setPoints(n: int) → void">fn</span> <span class="lit-call" data-v="fn" data-context="setPoints(n: int) → void">setPoints</span>(n: <span class="lit-type" data-v="int">int</span>) {
+    <span data-v="list" data-context="scores · 1,024 slots">scores</span>[<span class="lit-value">0</span>] = n
+}</code></pre></div>
+      <p>Offsets depend on the layout and compiler. Read the current layout from the host adapter. The packet stores one byte per element. A load in Veyra produces an integer. Pick the host array type from <code>storage ?? ty</code> and check the byte length before reading.</p>
+      <p class="references"><a href="views.vey" download>Download the example</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146" title="Lookup by current buffer, offset and length">Host views</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#read-the-storage-layout" title="Check ordinary scalar layout before borrowing a typed array">Packet layout</a> · <a href="https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/grow" title="Fixed-buffer detachment and the shared-buffer exception">Growth</a></p>
+    </details>
+        <details><summary>The maximum is known</summary><p>Create a fixed list or field before play and reuse it for the whole level. The full capacity stays reserved, even on quiet frames.</p>
+          <p>Check startup memory and verify no pool growth during the largest valid burst.</p><p class="references"><a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://veyra-lang.github.io/veyra/guide/memory-study.html" title="Veyra 0.2.1, rules, process measurements and limitations">Memory study</a></p></details><details><summary>Most encounters are small</summary><p>Start a bounded list empty. Reserve room for a typical encounter during loading, then check every new burst before adding it. A large burst can trigger a resize.</p>
+          <p>Measure first growth, the highest live count and the next encounter after clear.</p><p class="references"><a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://veyra-lang.github.io/veyra/guide/memory-study.html" title="Veyra 0.2.1, rules, process measurements and limitations">Memory study</a></p></details><details><summary>Overflow must preserve the current frame</summary><p>Check the remaining slots first. If reservation fails, reject the whole burst before writing a particle. Later errors can still leave completed writes in place.</p>
+          <p>Try one slot too many. Confirm the old values survive and the next ordinary update succeeds.</p><p class="references"><a href="https://github.com/veyra-lang/labs/blob/main/bench/memory-lab/particles.vey" title="Eight words per record, reservation, compaction and refusal test">Particle source</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://veyra-lang.github.io/veyra/guide/memory-study.html" title="Veyra 0.2.1, rules, process measurements and limitations">Memory study</a></p></details><details><summary>Only recent events matter</summary><p>Use a ring for recent visual samples. Apply a score event before discarding it or reserve space in a separate queue. Calling push on a full ring replaces the oldest entry. Use tryPush to reject the new one.</p>
+          <p>Read in logical order after two wraps. Test the full-list policy separately.</p><p class="references"><a href="https://veyra-lang.github.io/veyra/guide/collections.html#keep-the-last-three-scores" title="Ring eviction and checked list writes">Rings</a></p></details><details><summary>A function needs temporary flags</summary><p>Declare a fixed buffer inside the function. Put the shot list outside to keep it between calls. Every call initialises the flags. A function with a local buffer cannot call itself, even indirectly.</p>
+          <p>Run two rounds on one instance and verify the flags reset while the recorded shots persist.</p><p class="references"><a href="https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays" title="Function lifetime, scratch layout, budget diagnostics">Arrays</a> · <a href="https://github.com/veyra-lang/labs/blob/main/examples/targets.vey" title="Local flags reset while the shots persist">Shot list</a> · <a href="https://github.com/veyra-lang/labs/blob/main/examples/scratch.vey" title="paintWave and traceBolts use local storage in succession under main">Wave counters</a></p></details><details><summary>The renderer borrows the simulation data</summary><p>Finish updates, renew the view and hand it to the renderer. Copy a snapshot for a reader that outlives the next write. Copies use bandwidth. Borrowed views need coordination.</p>
+          <p>Grow a neighbouring list, then compare the old frame with the next upload.</p><p class="references"><a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#choose-a-boundary" title="Concurrent callers, module storage and transferred packets">Host boundary</a> · <a href="https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand" title="Length, capacity, reserve, failed growth and logical reset">Lists</a> · <a href="https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146" title="Lookup by current buffer, offset and length">Host views</a></p></details><details><summary>A host reads a packet</summary><p>For scalar buffers use row.storage ?? row.ty to choose the element type. Validate byte length, stride, alignment and bounds first. A byte read produces an integer even though its slot occupies one byte. Packed masks require bit addressing.</p>
+          <p>For a 16-byte packet expect 16 one-byte entries. Read it again after another collection grows.</p><p class="references"><a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#read-the-storage-layout" title="Check ordinary scalar layout before borrowing a typed array">Packet layout</a> · <a href="https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146" title="Lookup by current buffer, offset and length">Host views</a></p></details><details><summary>Several workers update the world</summary><p>Assign disjoint rows to the worker team or use one independent state per worker. Reuse workers and measure transfer cost. The browser worker team keeps private copies. A custom shared-memory protocol belongs to the host.</p>
+          <p>Compare one worker and several on the same input. Cancel one batch and verify the previous complete frame.</p><p class="references"><a href="https://veyra-lang.github.io/veyra/guide/parallel.html#run-in-a-browser-worker-team" title="Worker memory, independent rows and dispatch limits">Workers</a> · <a href="https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#choose-a-boundary" title="Concurrent callers, module storage and transferred packets">Host boundary</a></p></details><details><summary>Compute results cross the GPU boundary</summary><p>Batch several updates before readback when the host only needs the final result. Copy any mapped data you need to keep before unmapping. Include the time the host spends waiting for the device.</p>
+          <p>Compare identical inputs including the last partial group. Measure transfers and elapsed time through readback.</p><p class="references"><a href="https://veyra-lang.github.io/veyra/guide/gpu.html#dispatch-and-synchronisation" title="Run, repeat, transfer and readback">GPU transfers</a> · <a href="https://www.w3.org/TR/webgpu/" title="GPUBuffer mapping, unmapping and detached views">WebGPU</a></p></details>
+        <details><summary>Terms in the tables</summary><dl><dt>Particle pool</dt><dd>A block of slots for sparks, smoke or debris. Once a spark expires, another spark can use its slot.</dd><dt>Live bytes</dt><dd>Storage occupied by the particles still in play.</dd><dt>Capacity</dt><dd>Room the pool has acquired, including empty slots it can reuse.</dd><dt>Limit</dt><dd>The maximum the program accepts, even if the device has more space.</dd><dt>Arena</dt><dd>A region whose allocations can be released together after the last user finishes.</dd><dt>View</dt><dd>A borrowed way to access existing storage. A view may need refreshing after the owner grows.</dd><dt>Linear memory</dt><dd>The WebAssembly instance’s addressable bytes, including room the program has yet to use.</dd><dt>Resident memory</dt><dd>Pages currently resident for the process, including code, libraries and the host runtime.</dd><dt>Garbage collection</dt><dd>Runtime work to find and reclaim unused memory. Some of it can overlap other work.</dd><dt>Frame</dt><dd>One image shown to a player. A simulation may run several update steps before drawing that image.</dd><dt>Median peak</dt><dd>Record the highest resident memory each process reaches. Sort the seven peaks and take the fourth.</dd></dl></details>
+      </section>
+      <section class="pool-chapter" id="evidence">
+        <h2>Reproduce the observations</h2>
+        <p>18,480 checkpoints in 420 fresh processes. Measurements include native applications, virtual machines and host processes. Their startup footprints differ. The same bytes must represent the same particles in every run.</p>
+        <p>A design row with a measuredLane links to a specific implementation in measurements.rows. A null value means no measurement in this study. Read measurementNote for differences between the example and the measured implementation.</p>
+        <p class="pool-foot"><a href="../guide/memory-study.html">Study and limits</a>
+          <a href="https://github.com/veyra-lang/labs/tree/main/bench/memory-lab">Bench sources</a>
+          <a href="memory-study.json" download>Observations</a>
+          <a href="memory-decisions.json" download>Profiles with sources</a>
+          <a href="https://github.com/veyra-lang/labs/tree/main/results">Raw trial files</a></p>
+      </section>
+    </article></main>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.1 · Preview</small></div>
+<nav aria-label="Project links"><a href="../cookbook/index.html">Cookbook</a><a href="../install/index.html">Install 0.2.1</a><a href="../mark/index.html">Motion</a><a href="https://github.com/veyra-lang/veyra/releases">Releases</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MITNC-1.0</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<script src="../assets/site.js"></script><script>(function smallMark(encoded) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let wasm, p
+  const xy = i => p[i] + ' ' + p[i + 1]
+  function shape(i, t) {
+    wasm.pose(0, i, t)
+    return 'M' + xy(0) + ' Q' + xy(2) + ' ' + xy(4) + ' L' + xy(6) + ' Z'
+  }
+  for (const node of document.querySelectorAll('svg[data-sails]')) {
+    const trigger = node.closest('a,button') || node.parentNode
+    let busy = false
+    const play = () => {
+      if (busy || reduced.matches || !globalThis.WebAssembly) return
+      if (!wasm) {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), { math: Math }).exports
+        p = new Float32Array(wasm.memory.buffer, 0, 8)
+      }
+      busy = true
+      const start = performance.now(),
+        original = node.cloneNode(true)
+      node.setAttribute('viewBox', '-109.2 -134.95 213.9 213.9')
+      node.innerHTML = '<path fill="#ff5429"/><path/>'
+      function step(now) {
+        const t = Math.max(0, (now - start) / 610)
+        if (reduced.matches || t >= 1) {
+          node.replaceChildren(...original.childNodes)
+          node.setAttribute('viewBox', original.getAttribute('viewBox'))
+          busy = false
+          return
+        }
+        node.children[0].setAttribute('d', [0, 1, 2].map(i => shape(i, t - 0.07)).join(''))
+        node.children[1].setAttribute('d', [0, 1, 2].map(i => shape(i, t)).join(''))
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    }
+    trigger.addEventListener('pointerenter', play)
+    trigger.addEventListener('focusin', play)
+    if (node.hasAttribute('data-intro')) play()
+  }
+})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>

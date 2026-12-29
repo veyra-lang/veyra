@@ -1,0 +1,3053 @@
+{
+  "schema": "veyra.memory-decisions.1",
+  "title": "Memory decisions",
+  "question": "How should a game store a burst of particles?",
+  "lead": "Keep enough room for an ordinary frame. Decide before play what happens if a burst exceeds it.",
+  "languageVersion": "0.2.1",
+  "compilerRevision": "a95a6a63c4b948f8551ff684a6666b68faf1f44c",
+  "terms": [
+    {
+      "label": "Particle pool",
+      "definition": "A block of slots for sparks, smoke or debris. Once a spark expires, another spark can use its slot."
+    },
+    {
+      "label": "Live bytes",
+      "definition": "Storage occupied by the particles still in play."
+    },
+    {
+      "label": "Capacity",
+      "definition": "Room the pool has acquired, including empty slots it can reuse."
+    },
+    {
+      "label": "Limit",
+      "definition": "The maximum the program accepts, even if the device has more space."
+    },
+    {
+      "label": "Arena",
+      "definition": "A region whose allocations can be released together after the last user finishes."
+    },
+    {
+      "label": "View",
+      "definition": "A borrowed way to access existing storage. A view may need refreshing after the owner grows."
+    },
+    {
+      "label": "Linear memory",
+      "definition": "The WebAssembly instance’s addressable bytes, including room the program has yet to use."
+    },
+    {
+      "label": "Resident memory",
+      "definition": "Pages currently resident for the process, including code, libraries and the host runtime."
+    },
+    {
+      "label": "Garbage collection",
+      "definition": "Runtime work to find and reclaim unused memory. Some of it can overlap other work."
+    },
+    {
+      "label": "Frame",
+      "definition": "One image shown to a player. A simulation may run several update steps before drawing that image."
+    },
+    {
+      "label": "Median peak",
+      "definition": "Record the highest resident memory each process reaches. Sort the seven peaks and take the fourth."
+    }
+  ],
+  "decisions": [
+    {
+      "title": "The maximum is known",
+      "action": "Create a fixed list or field before play and reuse it for the whole level.",
+      "tradeoff": "The full capacity stays reserved, even on quiet frames.",
+      "check": "Check startup memory and verify no pool growth during the largest valid burst.",
+      "sources": [
+        "buffer",
+        "collection",
+        "study"
+      ]
+    },
+    {
+      "title": "Most encounters are small",
+      "action": "Start a bounded list empty. Reserve room for a typical encounter during loading, then check every new burst before adding it.",
+      "tradeoff": "A large burst can trigger a resize.",
+      "check": "Measure first growth, the highest live count and the next encounter after clear.",
+      "sources": [
+        "collection",
+        "study"
+      ]
+    },
+    {
+      "title": "Overflow must preserve the current frame",
+      "action": "Check the remaining slots first. If reservation fails, reject the whole burst before writing a particle.",
+      "tradeoff": "Later errors can still leave completed writes in place.",
+      "check": "Try one slot too many. Confirm the old values survive and the next ordinary update succeeds.",
+      "sources": [
+        "emitter",
+        "collection",
+        "study"
+      ]
+    },
+    {
+      "title": "Only recent events matter",
+      "action": "Use a ring for recent visual samples. Apply a score event before discarding it or reserve space in a separate queue.",
+      "tradeoff": "Calling push on a full ring replaces the oldest entry. Use tryPush to reject the new one.",
+      "check": "Read in logical order after two wraps. Test the full-list policy separately.",
+      "sources": [
+        "ring"
+      ]
+    },
+    {
+      "title": "A function needs temporary flags",
+      "action": "Declare a fixed buffer inside the function. Put the shot list outside to keep it between calls.",
+      "tradeoff": "Every call initialises the flags. A function with a local buffer cannot call itself, even indirectly.",
+      "check": "Run two rounds on one instance and verify the flags reset while the recorded shots persist.",
+      "sources": [
+        "buffer",
+        "control",
+        "localExample"
+      ]
+    },
+    {
+      "title": "The renderer borrows the simulation data",
+      "action": "Finish updates, renew the view and hand it to the renderer. Copy a snapshot for a reader that outlives the next write.",
+      "tradeoff": "Copies use bandwidth. Borrowed views need coordination.",
+      "check": "Grow a neighbouring list, then compare the old frame with the next upload.",
+      "sources": [
+        "embedding",
+        "collection",
+        "getter"
+      ]
+    },
+    {
+      "title": "A host reads a packet",
+      "action": "For scalar buffers use row.storage ?? row.ty to choose the element type. Validate byte length, stride, alignment and bounds first.",
+      "tradeoff": "A byte read produces an integer even though its slot occupies one byte. Packed masks require bit addressing.",
+      "check": "For a 16-byte packet expect 16 one-byte entries. Read it again after another collection grows.",
+      "sources": [
+        "wire",
+        "getter"
+      ]
+    },
+    {
+      "title": "Several workers update the world",
+      "action": "Assign disjoint rows to the worker team or use one independent state per worker. Reuse workers and measure transfer cost.",
+      "tradeoff": "The browser worker team keeps private copies. A custom shared-memory protocol belongs to the host.",
+      "check": "Compare one worker and several on the same input. Cancel one batch and verify the previous complete frame.",
+      "sources": [
+        "threads",
+        "embedding"
+      ]
+    },
+    {
+      "title": "Compute results cross the GPU boundary",
+      "action": "Batch several updates before readback when the host only needs the final result. Copy any mapped data you need to keep before unmapping.",
+      "tradeoff": "Include the time the host spends waiting for the device.",
+      "check": "Compare identical inputs including the last partial group. Measure transfers and elapsed time through readback.",
+      "sources": [
+        "gpuUse",
+        "gpu"
+      ]
+    }
+  ],
+  "selection": [
+    {
+      "name": "Compile-time checks for safe shared and exclusive borrows",
+      "target": "rust",
+      "reason": "Rust can reject a conflicting use while a slice is still borrowed. A Veyra pointer borrowed by a foreign host depends on that host respecting the contract.",
+      "sources": [
+        "rustB",
+        "state"
+      ]
+    },
+    {
+      "name": "Several temporary collections that die together",
+      "target": "cpp",
+      "alternate": "zig",
+      "reason": "A C++ memory resource or Zig arena can give an entire group one release point. Veyra local buffers need fixed sizes and a provable call lifetime.",
+      "sources": [
+        "cppArena",
+        "zig",
+        "buffer"
+      ]
+    },
+    {
+      "name": "Checked lifetime for a native memory region",
+      "target": "java",
+      "reason": "A confined Java arena enforces thread access and rejects use after close. A native Veyra buffer address offers no equivalent check after it leaves the library.",
+      "sources": [
+        "javaArena",
+        "embedding"
+      ]
+    },
+    {
+      "name": "Temporary packets in an existing .NET application",
+      "target": "dotnet",
+      "reason": "ArrayPool rents buffers of different sizes across operations. A Veyra list reuses its own capacity. A shared pool needs a separate owner.",
+      "sources": [
+        "csPool",
+        "csReturn",
+        "collection"
+      ]
+    },
+    {
+      "name": "Jobs tied to existing engine assets",
+      "target": "unity",
+      "reason": "Unity jobs can enforce dependency checks for supported native containers. Veyra workers handle eligible rows and leave engine resource lifetimes to the host.",
+      "sources": [
+        "unityJobs",
+        "threads"
+      ]
+    },
+    {
+      "name": "One checked set of rules for a native host and a web game",
+      "target": "veyra",
+      "alternate": "veyra-wasm",
+      "reason": "Veyra checks declared storage limits and lets both targets use the same burst rule. The host still needs to budget rendering, copies and any recording history.",
+      "sources": [
+        "buffer",
+        "collection",
+        "study"
+      ]
+    }
+  ],
+  "prompt": "Give the pool eight slots. Skip any burst that would overflow it. Keep the existing sparks alive and reuse expired slots.",
+  "notes": [
+    "The comparison describes one concrete way to use each runtime. Languages often support other layouts and allocators.",
+    "A release point ends a lifetime or returns a block to its owner. The process may retain those pages.",
+    "A fixed pool removes resizing from that pool. Rendering, input, tasks, the operating system and other allocations still affect frame time.",
+    "A source on one row can explain runtime behaviour without serving as a performance measurement. Only the implementations in the recorded study have measured values."
+  ],
+  "sourceReviewDate": "2026-12-28",
+  "measurementExplanation": "A design row with a measuredLane links to a specific implementation in measurements.rows. A null value means no measurement in this study. Read measurementNote for differences between the example and the measured implementation.",
+  "localBuffers": {
+    "title": "Which arrays can share space?",
+    "purpose": "Two helpers count occupied cells and repeat hits in a 64 × 64 arena. The second helper starts after the first returns.",
+    "sharedBytes": 16384,
+    "callerBytes": 64,
+    "temporaryBytes": 16448,
+    "separateBytes": 32832,
+    "persistentBytes": 16,
+    "path": "examples/scratch.vey",
+    "argument": 17,
+    "result": 906011,
+    "explanation": "The helpers reuse the same 4,096 integer slots. The caller needs 16 more integers while either helper runs. Four display counters live outside the functions and survive the next call.",
+    "limit": "This counts declared data. Separate element families, alignment, stack use and host allocations can affect the total. Each call still initialises its local arrays.",
+    "sources": [
+      "buffer",
+      "localExample",
+      "control"
+    ]
+  },
+  "borrowedView": {
+    "title": "Can an array move without a change in page count?",
+    "setup": "Create a 16-byte packet followed by two growing integer lists, particles and scores. Give each list one value. The renderer holds a view of scores.",
+    "firstReserve": 128,
+    "secondReserve": 20000,
+    "action": "Use the collection helper for individual reads. For a bulk upload, fetch the current array after a call that could grow a list. Copy the data if the next frame still needs the old values.",
+    "limit": "Offsets depend on the layout and compiler. Read the current layout from the host adapter.",
+    "sources": [
+      "collection",
+      "getter",
+      "wire",
+      "wasmGrow"
+    ]
+  },
+  "sections": [
+    {
+      "id": "ownership",
+      "title": "Who owns the particle pool?",
+      "columns": [
+        "lifetime",
+        "capacity",
+        "release",
+        "reuse"
+      ]
+    },
+    {
+      "id": "frame",
+      "title": "What can change during a frame?",
+      "columns": [
+        "movement",
+        "views",
+        "pauses"
+      ]
+    },
+    {
+      "id": "runtime",
+      "title": "Who may write, and how do I check it?",
+      "columns": [
+        "sharing",
+        "hotPath",
+        "diagnostics"
+      ]
+    },
+    {
+      "id": "choice",
+      "title": "When would I choose this model?",
+      "columns": [
+        "fit",
+        "limit"
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "id": "lifetime",
+      "label": "Who owns it?",
+      "question": "Which object or scope keeps these values alive?"
+    },
+    {
+      "id": "capacity",
+      "label": "Space and limits",
+      "question": "How do I arrange capacity before a burst?"
+    },
+    {
+      "id": "release",
+      "label": "Release point",
+      "question": "Who can end the lifetime, and when?"
+    },
+    {
+      "id": "reuse",
+      "label": "Reuse",
+      "question": "Which space is ready for the next frame?"
+    },
+    {
+      "id": "movement",
+      "label": "What can move?",
+      "question": "When could a copy or relocation happen?"
+    },
+    {
+      "id": "views",
+      "label": "Borrowed access",
+      "question": "What could invalidate an address, index or view?"
+    },
+    {
+      "id": "pauses",
+      "label": "Collection and stalls",
+      "question": "What runtime work can still interrupt an update?"
+    },
+    {
+      "id": "sharing",
+      "label": "Sharing",
+      "question": "Who can read or write the data concurrently?"
+    },
+    {
+      "id": "hotPath",
+      "label": "During play",
+      "question": "What work belongs outside the frame loop?"
+    },
+    {
+      "id": "diagnostics",
+      "label": "Check",
+      "question": "Which signal exposes a mistake?"
+    },
+    {
+      "id": "fit",
+      "label": "Good fit",
+      "question": "What job would justify this model?"
+    },
+    {
+      "id": "limit",
+      "label": "Watch for",
+      "question": "Which guarantee or cost still belongs to me?"
+    }
+  ],
+  "rows": [
+    {
+      "id": "veyra",
+      "name": "Veyra native",
+      "context": "Veyra 0.2.1 library built with --lib",
+      "measuredLane": "veyra",
+      "measurementNote": "The test uses the generated C11 library and counts successful pool requests.",
+      "lifetime": "The host owns the state. Module buffers live with it. Local buffers start fresh on each call.",
+      "capacity": "Fix the size or reserve a list up to a declared limit. The compiler checks the maximum.",
+      "release": "vy_reset releases growing blocks. vy_free destroys the state and its remaining storage.",
+      "reuse": "clear keeps list capacity. On a full ring, push replaces the oldest entry.",
+      "movement": "Each growing list has its own block. Resizing can move that block.",
+      "views": "Get the pointer from vy_buffer again after growth. Drop all pointers before reset or free.",
+      "pauses": "This storage uses no tracing collector. A resize, initialisation or a large reset still takes time.",
+      "sharing": "Use one state per concurrent caller or serialise access to a shared state.",
+      "hotPath": "Reserve on load. The library leaves scheduling to its host. Native programs can use --threads for eligible unmetered loops.",
+      "diagnostics": "Inspect the footprint. V8013 marks a build budget failure. Library status 6 covers collection errors.",
+      "fit": "A server runs the same game rules for independent matches and needs a declared data limit per match.",
+      "limit": "The host must honour borrowed pointer lifetimes. The --module-c interface uses static storage.",
+      "sources": [
+        "state",
+        "buffer",
+        "collection",
+        "embedding",
+        "driver",
+        "captool",
+        "ring"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "state",
+          "buffer",
+          "collection",
+          "ring"
+        ],
+        "frame": [
+          "state",
+          "collection"
+        ],
+        "runtime": [
+          "state",
+          "embedding",
+          "buffer",
+          "driver",
+          "captool"
+        ],
+        "choice": [
+          "state",
+          "collection",
+          "embedding"
+        ]
+      }
+    },
+    {
+      "id": "veyra-wasm",
+      "name": "Veyra WebAssembly",
+      "context": "Veyra 0.2.1 with the Labs host adapter",
+      "measuredLane": "veyra-wasm",
+      "measurementNote": "The recorder runs under Node. Its process measurements include the runtime.",
+      "lifetime": "An instance owns its arrays in linear memory and its scalar state. Local buffers reset on each call.",
+      "capacity": "Use fixed arrays or lists with a ceiling. Extra memory arrives in 64 KiB pages.",
+      "release": "Clearing keeps the pages. A fresh instance starts over. The host chooses when to reclaim the old one.",
+      "reuse": "Keep the same instance for repeated bursts. Track live length and reserved capacity separately.",
+      "movement": "An earlier list can shift a later one, even if the total page count stays the same.",
+      "views": "Fetch the array from vm.arrays after a call that might grow storage. Its offset or backing buffer can change.",
+      "pauses": "The pool needs no tracing collector. Resizing may copy data, and the browser has its own collector.",
+      "sharing": "The supplied worker team transfers disjoint slices. Each worker uses private module memory.",
+      "hotPath": "Reserve before play. Batch updates and count transfer bytes before adding workers.",
+      "diagnostics": "Inspect growth.maximum. Compare list capacity in slots with memory.buffer.byteLength for the whole instance.",
+      "fit": "A browser game needs predictable limits for particles, entity state and short histories.",
+      "limit": "Shrinking the live set leaves the existing pages in place. Workloads with frequent transfers pay copy costs.",
+      "sources": [
+        "buffer",
+        "collection",
+        "study",
+        "getter",
+        "wasm",
+        "threads",
+        "wasmInspect"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "buffer",
+          "collection",
+          "study"
+        ],
+        "frame": [
+          "collection",
+          "getter",
+          "wasm"
+        ],
+        "runtime": [
+          "threads",
+          "buffer",
+          "getter",
+          "wasmInspect"
+        ],
+        "choice": [
+          "study",
+          "threads",
+          "collection"
+        ]
+      }
+    },
+    {
+      "id": "c",
+      "name": "C",
+      "context": "C11 array or a caller-owned allocation",
+      "measuredLane": null,
+      "lifetime": "A block owns an automatic array. The program chooses who frees a heap block.",
+      "capacity": "Use a fixed array or keep an explicit count and capacity. Guard size arithmetic before allocating.",
+      "release": "An ordinary local array expires with its block. Call free for a heap allocation.",
+      "reuse": "Reuse the block by resetting the live count. A region allocator requires an explicit lifetime rule.",
+      "movement": "A successful nonzero realloc can relocate the allocation.",
+      "views": "After a successful realloc, derive every pointer again from the returned pointer even if the address looks unchanged.",
+      "pauses": "These operations require no tracing collector. Allocation and page access can stall.",
+      "sharing": "Assign separate slots to workers. Synchronise shared writes and changes to the owner.",
+      "hotPath": "Preallocate a block. Check bounds and the byte count before writing the first record.",
+      "diagnostics": "Use AddressSanitizer in a development build. Test overflow and failed allocations separately.",
+      "fit": "The host already owns the exact binary layout and needs direct control over each allocation.",
+      "limit": "Lifetime, bounds and error recovery depend on the caller. A dangling pointer can escape review.",
+      "sources": [
+        "c",
+        "asan"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "c"
+        ],
+        "frame": [
+          "c"
+        ],
+        "runtime": [
+          "c",
+          "asan"
+        ],
+        "choice": [
+          "c"
+        ]
+      }
+    },
+    {
+      "id": "cpp",
+      "name": "C++",
+      "context": "C++17 vector with an optional polymorphic allocator",
+      "measuredLane": "cpp",
+      "measurementNote": "The recorded test uses std::vector<int32_t> with a counting allocator. It does not measure a monotonic resource.",
+      "lifetime": "A vector owns its elements. Its memory resource must outlive the vector.",
+      "capacity": "Use a monotonic resource with a fixed buffer. Set std::pmr::null_memory_resource() as its upstream to reject overflow.",
+      "release": "Destroy objects before releasing their arena. A monotonic resource returns its blocks as a group.",
+      "reuse": "Clear a vector to reuse capacity. Reset a frame arena only after every consumer finishes.",
+      "movement": "Capacity growth can relocate all elements. An arena can retain the previous allocation too.",
+      "views": "Reallocation invalidates element pointers, references and iterators. Clearing ends element lifetimes.",
+      "pauses": "There is no required tracing pass. Destructors, allocation and relocation can still delay a frame.",
+      "sharing": "Allow writes to different elements while size stays fixed. Treat vector<bool> separately.",
+      "hotPath": "Keep persistent objects apart from short-lived draw commands. Reserve both before the update.",
+      "diagnostics": "Log capacity changes and allocation failures. Use AddressSanitizer on debug runs.",
+      "fit": "Several temporary containers share one frame arena and release their storage as a group.",
+      "limit": "Growth can invalidate pointers. The fixed arena with a null upstream throws on exhaustion.",
+      "sources": [
+        "cppVec",
+        "cppArena",
+        "cppNull",
+        "cppReturn",
+        "cppThreads",
+        "asan",
+        "cppSequence",
+        "cppDraft",
+        "cppCommittee"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "cppVec",
+          "cppArena",
+          "cppNull",
+          "cppReturn",
+          "cppSequence"
+        ],
+        "frame": [
+          "cppVec",
+          "cppArena"
+        ],
+        "runtime": [
+          "cppThreads",
+          "cppVec",
+          "asan"
+        ],
+        "choice": [
+          "cppArena",
+          "cppNull",
+          "cppVec",
+          "cppDraft",
+          "cppCommittee"
+        ]
+      }
+    },
+    {
+      "id": "rust",
+      "name": "Rust native",
+      "context": "Safe Rust with a Vec of numeric records",
+      "measuredLane": "rust",
+      "measurementNote": "The test uses Vec<i32>, reserve_exact and a counting allocator.",
+      "lifetime": "A Vec owns its allocation. A slice borrows the elements.",
+      "capacity": "Use try_reserve to request extra room. Enforce a separate maximum before insertion.",
+      "release": "Dropping the vector drops its elements and releases the allocation. A destructor can do extra work.",
+      "reuse": "clear drops live elements and retains the backing capacity.",
+      "movement": "Growing the vector can relocate its elements. Moving a Vec value transfers the allocation handle.",
+      "views": "Safe Rust rejects a conflicting mutation while a borrowed slice is still in use.",
+      "pauses": "No tracing collector is required. Budget for reallocation and expensive Drop code.",
+      "sharing": "Use Send and Sync bounds. Split non-overlapping mutable slices with split_at_mut.",
+      "hotPath": "Reserve before spawning. Update disjoint slices, then merge results at the frame boundary.",
+      "diagnostics": "Use compiler borrow errors, try_reserve failures and capacity logs.",
+      "fit": "A simulation library needs compile-time checks for safe borrows and cross-thread ownership.",
+      "limit": "Unsafe code and foreign pointers still need an explicit lifetime contract.",
+      "sources": [
+        "rustVec",
+        "rustD",
+        "rustB",
+        "rustMem",
+        "rustT",
+        "rustSlice",
+        "rustUnsafe"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "rustVec",
+          "rustD"
+        ],
+        "frame": [
+          "rustVec",
+          "rustB",
+          "rustMem"
+        ],
+        "runtime": [
+          "rustT",
+          "rustSlice",
+          "rustVec"
+        ],
+        "choice": [
+          "rustB",
+          "rustT",
+          "rustUnsafe"
+        ]
+      }
+    },
+    {
+      "id": "rust-wasm",
+      "name": "Rust WebAssembly",
+      "context": "Rust targeting wasm32-unknown-unknown",
+      "measuredLane": "rust-wasm",
+      "measurementNote": "The recorder runs the same Rust Vec implementation inside Node with its Wasm heap and stack.",
+      "lifetime": "Rust owns each Vec. The WebAssembly host owns the instance and its memory object.",
+      "capacity": "Reserve vector capacity. Include allocator and stack space in the linear-memory budget.",
+      "release": "Drop returns a vector allocation to the module allocator. Linear memory may keep its pages.",
+      "reuse": "Use clear for repeated bursts. Avoid replacing a large buffer at every call.",
+      "movement": "A vector can relocate inside the module. Page growth can separately replace the host buffer.",
+      "views": "Refetch both the exported address and the host view after any call that could resize storage.",
+      "pauses": "Rust ownership avoids tracing the rows. Allocation, memory growth and host collection can still stall.",
+      "sharing": "std::thread::spawn panics on this target. Launch workers from the host and define ownership.",
+      "hotPath": "Keep the state inside the module and batch results crossing into the host.",
+      "diagnostics": "Log capacity and host memory size separately. Inspect the renewed view in Chrome Memory Inspector.",
+      "fit": "Reuse an existing safe Rust simulation with typed borrows on both targets.",
+      "limit": "Rust cannot check a view that an external script retains after a resize.",
+      "sources": [
+        "rustVec",
+        "rustD",
+        "wasm",
+        "wasmGrow",
+        "rustW",
+        "rustB",
+        "wasmInspect"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "rustVec",
+          "rustD",
+          "wasm"
+        ],
+        "frame": [
+          "rustVec",
+          "wasm",
+          "wasmGrow"
+        ],
+        "runtime": [
+          "rustW",
+          "wasm",
+          "wasmInspect"
+        ],
+        "choice": [
+          "rustW",
+          "rustB",
+          "wasm"
+        ]
+      }
+    },
+    {
+      "id": "zig",
+      "name": "Zig",
+      "context": "Allocator passed to a native game subsystem",
+      "measuredLane": "zig",
+      "measurementNote": "The recorded Zig program uses libc realloc and ReleaseSafe. The arena option is a design comparison.",
+      "lifetime": "The caller picks an allocator and defines how long its allocations live.",
+      "capacity": "Use FixedBufferAllocator for a byte limit. Use an arena when temporary values can die together.",
+      "release": "Use defer for cleanup. Arena deinitialisation returns its blocks to the backing allocator.",
+      "reuse": "Give transient jobs a region. Finish all users before reclaiming it.",
+      "movement": "Growing an ArrayList can move data when the allocator needs more space.",
+      "views": "The caller must discard old slices and pointers after a moving growth or region teardown.",
+      "pauses": "No tracing pass is required here. Growth can copy data and region cleanup can release several blocks.",
+      "sharing": "Use one allocator per worker or synchronise access. Protect shared objects separately.",
+      "hotPath": "Preallocate a frame region. Define what to skip when the fixed buffer fills.",
+      "diagnostics": "Use the testing allocator for leaks and FailingAllocator to exercise refusal paths.",
+      "fit": "Several systems need distinct allocators and a single end-of-frame release point.",
+      "limit": "A pointer can outlive an arena if the caller breaks the ownership contract.",
+      "sources": [
+        "zig",
+        "zigList",
+        "zigThread"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "zig"
+        ],
+        "frame": [
+          "zig",
+          "zigList"
+        ],
+        "runtime": [
+          "zig",
+          "zigThread"
+        ],
+        "choice": [
+          "zig",
+          "zigList"
+        ]
+      }
+    },
+    {
+      "id": "swift",
+      "name": "Swift",
+      "context": "A Swift Array of values, with managed class references where needed",
+      "measuredLane": "swift",
+      "measurementNote": "The measured lane uses UnsafeMutablePointer<Int32> with manual allocation. Swift Array is a separate design option.",
+      "lifetime": "Arrays have value semantics. Class references use automatic reference counting.",
+      "capacity": "Use reserveCapacity before a burst. Keep an explicit maximum for the active count.",
+      "release": "Class cleanup follows the last strong reference. Break cycles. Free raw allocations explicitly.",
+      "reuse": "Use removeAll(keepingCapacity: true) to retain room for the next burst.",
+      "movement": "Arrays can share storage until mutation. A write to a shared array may copy the whole buffer.",
+      "views": "Only use the element pointer within its withUnsafeBufferPointer closure.",
+      "pauses": "Releases can trigger a chain of deinitialisers. First writes to shared buffers may allocate.",
+      "sharing": "An actor can own the changing world. Pass immutable snapshots to other tasks.",
+      "hotPath": "Reserve once and avoid retaining a snapshot while mutating a large array.",
+      "diagnostics": "Use the Allocations instrument and the memory graph to identify copies and retained classes.",
+      "fit": "An Apple app needs isolated game state and read-only snapshots backed by a shared array.",
+      "limit": "A first mutation can move the copy cost into a frame. Cyclic strong references can retain objects.",
+      "sources": [
+        "swiftARC",
+        "swiftArray",
+        "swiftPtr",
+        "swiftThread",
+        "swiftTools"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "swiftARC",
+          "swiftArray",
+          "swiftPtr"
+        ],
+        "frame": [
+          "swiftArray",
+          "swiftARC"
+        ],
+        "runtime": [
+          "swiftThread",
+          "swiftArray",
+          "swiftTools"
+        ],
+        "choice": [
+          "swiftThread",
+          "swiftArray",
+          "swiftARC"
+        ]
+      }
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "context": "A slice of numeric records on the standard Go runtime",
+      "measuredLane": "go",
+      "measurementNote": "The test uses []int32 and explicitly allocates and copies the live prefix when capacity changes.",
+      "lifetime": "A slice refers to a backing array. Another live slice can keep that array reachable.",
+      "capacity": "Make the slice with spare capacity. Check the limit before append if growth must be forbidden.",
+      "release": "Drop every reference to let the collector reclaim the array. There is no exact release tick.",
+      "reuse": "Reuse a numeric slice at length zero. sync.Pool can discard entries without notice.",
+      "movement": "An append beyond capacity allocates a new backing array. The standard collector leaves heap objects in place.",
+      "views": "Keep the slice returned by append. An old slice can still point to the previous backing array.",
+      "pauses": "The collector works concurrently. Pauses and extra work on allocating goroutines can affect latency.",
+      "sharing": "Use separate ranges or a channel to hand work to a goroutine. Other slices can still alias the array.",
+      "hotPath": "Reuse the backing array. Clear references in unused slots if the elements hold pointers.",
+      "diagnostics": "Track allocations with a heap profile and inspect collection activity in a trace.",
+      "fit": "A server combines many concurrent sessions with bounded batches of game updates.",
+      "limit": "A tiny subslice can keep a large backing array alive. Bound queues as well as storage.",
+      "sources": [
+        "goAppend",
+        "goGC",
+        "goPool",
+        "goSync",
+        "goTools",
+        "goSlices",
+        "goClear"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "goAppend",
+          "goGC",
+          "goPool"
+        ],
+        "frame": [
+          "goAppend",
+          "goGC"
+        ],
+        "runtime": [
+          "goSync",
+          "goTools",
+          "goClear"
+        ],
+        "choice": [
+          "goAppend",
+          "goGC",
+          "goSync",
+          "goSlices"
+        ]
+      }
+    },
+    {
+      "id": "java",
+      "name": "Java",
+      "context": "Java 25 int arrays on G1, plus the optional foreign memory API",
+      "measuredLane": null,
+      "lifetime": "The Java heap owns primitive arrays. A foreign memory arena owns its memory segments.",
+      "capacity": "Fix int[] length up front. Use a segment and explicit bounds for an off-heap region.",
+      "release": "The collector reclaims unreachable arrays. Closing a confined or shared arena ends its segments’ lifetimes.",
+      "reuse": "Recycle the primitive array with an active count. Retain the arena until all segment users finish.",
+      "movement": "G1 can copy surviving objects. A larger array requires a new array object.",
+      "views": "Old array references still identify the old array. Access to an arena segment fails after close.",
+      "pauses": "G1 performs concurrent work and pauses for evacuation. A pause target is a goal.",
+      "sharing": "Confined arenas restrict access to their owner thread. Synchronise writes to shared data.",
+      "hotPath": "Keep numeric updates in primitive arrays. Avoid creating a short-lived object per particle.",
+      "diagnostics": "Inspect collection logs with -Xlog:gc*=debug. Record region use and peak live counts separately.",
+      "fit": "A JVM server needs managed game state and an explicit lifetime for native interchange buffers.",
+      "limit": "An off-heap arena needs its own budget. Closing it does not collect the Java heap.",
+      "sources": [
+        "javaArray",
+        "javaArena",
+        "javaGC",
+        "javaThread",
+        "javaTools",
+        "javaBounds"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "javaArray",
+          "javaArena",
+          "javaGC"
+        ],
+        "frame": [
+          "javaArray",
+          "javaGC",
+          "javaArena",
+          "javaBounds"
+        ],
+        "runtime": [
+          "javaArena",
+          "javaThread",
+          "javaTools"
+        ],
+        "choice": [
+          "javaArena",
+          "javaGC"
+        ]
+      }
+    },
+    {
+      "id": "dotnet",
+      "name": "C# on .NET",
+      "context": "Managed numeric arrays and temporary ArrayPool rentals",
+      "measuredLane": null,
+      "lifetime": "A managed array remains live while referenced. A pool rents a buffer to a single owner.",
+      "capacity": "Rent at least the requested size. Save stackalloc for small buffers with a known upper bound.",
+      "release": "Return a rental once. The pool may keep the array. Stack storage ends with its method.",
+      "reuse": "Track the used length. A rental can be larger than requested and contain previous values.",
+      "movement": "The collector may compact managed arrays. Pin a native address only for the required interval.",
+      "views": "After Return, stop using every alias and span over the rental. Another caller can acquire it.",
+      "pauses": "Managed threads can pause during collection. Reusing the buffer reduces one source of allocation.",
+      "sharing": "Keep a single owner through asynchronous work. Finish all consumers before returning the rental.",
+      "hotPath": "Reuse numeric arrays and pass bounded spans to synchronous helpers.",
+      "diagnostics": "Use dotnet-counters for allocation and collection activity. Track late returns separately.",
+      "fit": "An existing .NET host needs temporary arrays of different sizes for packets and geometry.",
+      "limit": "A rental can hold more elements than requested. A stale alias can corrupt a later borrower’s data.",
+      "sources": [
+        "csGC",
+        "csPool",
+        "csStack",
+        "csPin",
+        "csReturn",
+        "csOwner",
+        "csTools"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "csGC",
+          "csPool",
+          "csStack"
+        ],
+        "frame": [
+          "csGC",
+          "csPin",
+          "csReturn"
+        ],
+        "runtime": [
+          "csOwner",
+          "csReturn",
+          "csTools"
+        ],
+        "choice": [
+          "csPool",
+          "csReturn",
+          "csOwner"
+        ]
+      }
+    },
+    {
+      "id": "unity",
+      "name": "Unity Jobs in C#",
+      "context": "Unity 6 native collections in scheduled jobs",
+      "measuredLane": null,
+      "lifetime": "A NativeArray refers to an unmanaged allocation. The job graph determines when its last user finishes.",
+      "capacity": "Allocate the element count explicitly. Choose a temporary job or persistent lifetime.",
+      "release": "Dispose TempJob storage within four frames. Dispose persistent buffers after the last dependent job.",
+      "reuse": "Keep a persistent buffer and an active count for repeated simulation steps.",
+      "movement": "The managed collector does not relocate the native payload. A replacement array has separate storage.",
+      "views": "Complete dependent work before disposal. Discard all views and structure copies that refer to freed storage.",
+      "pauses": "Managed collection can interrupt play. Unity 6 supports incremental collection on selected platforms.",
+      "sharing": "Declare read-only access where possible. Order conflicting jobs with dependencies.",
+      "hotPath": "Schedule early. Delay completion until the result is actually needed.",
+      "diagnostics": "Enable collection safety checks. Inspect job conflicts and temporary allocations that exceed their lifetime.",
+      "fit": "A Unity project needs job dependencies and engine-aware checks on native buffers.",
+      "limit": "Use the engine’s container and allocator rules. Unity 6 web builds lack incremental collection.",
+      "sources": [
+        "unityArray",
+        "unityMem",
+        "unityGC",
+        "unityJobs"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "unityArray",
+          "unityMem"
+        ],
+        "frame": [
+          "unityArray",
+          "unityMem",
+          "unityGC"
+        ],
+        "runtime": [
+          "unityJobs",
+          "unityMem"
+        ],
+        "choice": [
+          "unityJobs",
+          "unityArray",
+          "unityGC"
+        ]
+      }
+    },
+    {
+      "id": "assemblyscript",
+      "name": "AssemblyScript",
+      "context": "A managed StaticArray in a WebAssembly module",
+      "measuredLane": null,
+      "lifetime": "The runtime owns objects in linear memory. With --exportRuntime, use __pin for external roots.",
+      "capacity": "Use a StaticArray for a fixed count. Keep the active length separately.",
+      "release": "The default runtime collects unreachable objects. The minimal runtime requires explicit collection.",
+      "reuse": "Reuse the array. The stub runtime never frees individual allocations, so only use it for bounded lifetimes.",
+      "movement": "The StaticArray length stays fixed, but other allocations can grow the module memory.",
+      "views": "Keep the managed object alive. Refresh the host view after growth, even for an object with a fixed length.",
+      "pauses": "Incremental collection still does work. In minimal mode call __collect between module calls.",
+      "sharing": "Prefer separate module instances. Shared memory needs an explicit maximum and a tested ownership scheme.",
+      "hotPath": "Allocate the array before play. Avoid allocating small managed objects in the inner loop.",
+      "diagnostics": "Use --debug and track page growth. Match each external pin to its __unpin.",
+      "fit": "A Wasm module needs managed classes with a choice of collection policy.",
+      "limit": "A runtime switch changes lifetime duties. Host pinning alone cannot preserve a stale JavaScript memory view.",
+      "sources": [
+        "asGC",
+        "asArray",
+        "wasm",
+        "asCompiler",
+        "asThreads"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "asGC",
+          "asArray"
+        ],
+        "frame": [
+          "asArray",
+          "asGC",
+          "wasm"
+        ],
+        "runtime": [
+          "asCompiler",
+          "asThreads",
+          "asGC"
+        ],
+        "choice": [
+          "asArray",
+          "asGC"
+        ]
+      }
+    },
+    {
+      "id": "typescript",
+      "name": "JavaScript and TypeScript",
+      "context": "Ordinary fixed Int32Array storage on V8",
+      "measuredLane": "typescript",
+      "measurementNote": "The measurement uses TypeScript on Node and a fresh Int32Array on growth. No DOM or browser renderer runs.",
+      "lifetime": "Typed arrays view an ArrayBuffer. TypeScript annotations disappear when the code runs.",
+      "capacity": "Use a fixed Int32Array and separate count. A larger fixed capacity needs replacement storage.",
+      "release": "Dropping references permits collection. JavaScript has no exact free time for this buffer.",
+      "reuse": "Reuse a few fixed buffers. Create reusable views outside the frame loop.",
+      "movement": "V8 may move managed objects. Replacing a fixed buffer leaves existing views on their original storage.",
+      "views": "A transfer detaches an ordinary ArrayBuffer on the sender. Refresh views when the buffer returns.",
+      "pauses": "V8 can pause its main thread even with concurrent collection. Many short-lived wrappers add pressure.",
+      "sharing": "Transfer buffers to a worker or use shared memory with atomics and the required browser isolation.",
+      "hotPath": "Send batches. Recycle the returned storage before allocating another frame buffer.",
+      "diagnostics": "Use an allocation timeline. Track the bytes held by live buffers in addition to the heap trace.",
+      "fit": "Browser controls and drawing already consume a typed array and a second representation would require copying.",
+      "limit": "The host chooses when collection runs. One overlooked view can keep a large buffer reachable.",
+      "sources": [
+        "jsBuffer",
+        "tsErase",
+        "jsGC",
+        "jsTransfer",
+        "jsWorkers",
+        "jsTools",
+        "jsTyped"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "jsBuffer",
+          "tsErase",
+          "jsGC",
+          "jsTyped"
+        ],
+        "frame": [
+          "jsBuffer",
+          "jsTransfer",
+          "jsGC"
+        ],
+        "runtime": [
+          "jsWorkers",
+          "jsTransfer",
+          "jsBuffer",
+          "jsTools"
+        ],
+        "choice": [
+          "jsBuffer",
+          "jsWorkers"
+        ]
+      }
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "context": "CPython 3.12 with array and memoryview",
+      "measuredLane": "python",
+      "measurementNote": "The recorder uses array with a checked four-byte signed element and memoryview to copy active data.",
+      "lifetime": "References keep a numeric array alive. CPython uses reference counts and a cyclic collector.",
+      "capacity": "Pre-size an array and check itemsize. The byte width of a C integer depends on the platform.",
+      "release": "Reference counts can reach zero immediately. Cycles can delay cleanup.",
+      "reuse": "Track a live prefix in an existing array. Release views as soon as the consumer finishes.",
+      "movement": "A length change can move numeric storage. Growing by making a new array leaves old views on old storage.",
+      "views": "Release borrowed views before resizing. A raw array address is only valid while length stays unchanged.",
+      "pauses": "Reference cleanup and cycle collection can take time during an update.",
+      "sharing": "Ordinary CPython 3.12 threads share an interpreter lock. Use processes or a native bulk operation for CPU work.",
+      "hotPath": "Keep loops over large arrays in bulk operations where practical. Avoid one Python object per field.",
+      "diagnostics": "Compare tracemalloc snapshots for Python allocations and measure resident memory separately.",
+      "fit": "An artist or designer needs an inspectable level converter or independent reference simulation.",
+      "limit": "Compact array storage does not remove interpreter work from a Python loop.",
+      "sources": [
+        "pyArray",
+        "pyGC",
+        "pyView",
+        "pyThreads",
+        "pyTrace",
+        "pyProcess",
+        "pyRef"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "pyArray",
+          "pyGC",
+          "pyRef"
+        ],
+        "frame": [
+          "pyView",
+          "pyGC",
+          "pyArray"
+        ],
+        "runtime": [
+          "pyThreads",
+          "pyTrace",
+          "pyView",
+          "pyProcess"
+        ],
+        "choice": [
+          "pyArray",
+          "pyTrace",
+          "pyThreads"
+        ]
+      }
+    },
+    {
+      "id": "lua",
+      "name": "Lua",
+      "context": "Lua 5.4 embedded in a game host",
+      "measuredLane": null,
+      "lifetime": "The Lua state owns tables. Keep a registry reference for values retained across host calls.",
+      "capacity": "lua_createtable accepts size hints. Enforce a separate maximum for a particle table.",
+      "release": "Release registry references when done. A to-be-closed variable can close a resource on scope exit.",
+      "reuse": "Reuse tables with an explicit live count. Clear old references when a slot is retired.",
+      "movement": "Inserting new keys can grow a table. Access table values through the runtime.",
+      "views": "Avoid keeping temporary string pointers after their supporting stack values leave scope.",
+      "pauses": "Incremental and generational modes trade work differently. Garbage collection can still affect a frame.",
+      "sharing": "A coroutine shares its Lua state. Use separate states for independent host threads and pass explicit data.",
+      "hotPath": "Let scripts decide when to emit sparks. Keep dense particle storage in the host if needed.",
+      "diagnostics": "Use collectgarbage(\"count\") for Lua memory and log calls to the host allocator.",
+      "fit": "Designers change level logic frequently while the host already owns the simulation and rendering buffers.",
+      "limit": "Table size hints impose no hard memory ceiling. Coroutine scheduling alone adds no CPU parallelism.",
+      "sources": [
+        "lua"
+      ],
+      "sourcesBySection": {
+        "ownership": [
+          "lua"
+        ],
+        "frame": [
+          "lua"
+        ],
+        "runtime": [
+          "lua"
+        ],
+        "choice": [
+          "lua"
+        ]
+      }
+    }
+  ],
+  "measurements": {
+    "recordedUTC": "2026-12-28T22:15:12.569994+00:00",
+    "sha256": "94dcb35290e50e181fc6653f1c5dccf0fd731993630f8b20eec4578bc62132b8",
+    "compilerWasm": "4d7d1a381d488b0ed7ad2fdd9e02bd1439357fb0665816ccf9169124b8840f21",
+    "versions": {
+      "system": "Darwin 25.4.0",
+      "machine": "arm64",
+      "python": "CPython 3.12.10",
+      "node": "v25.9.0",
+      "rust": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "go": "go version go1.27.5 darwin/arm64",
+      "cc": "Apple clang version 17.0.0 (clang-1700.6.3.2)",
+      "cxx": "Apple clang version 17.0.0 (clang-1700.6.3.2)",
+      "veyra": "Veyra 0.2.1",
+      "processor": "arm",
+      "zig": "0.17.1",
+      "swift": "Apple Swift version 6.2.3 (swiftlang-6.2.3.3.21 clang-1700.6.3.2)"
+    },
+    "limit": 131075,
+    "bytesPerParticle": 32,
+    "processes": 420,
+    "checkpoints": 18480,
+    "mainProcesses": 140,
+    "mainCheckpoints": 6160,
+    "runsPerPolicy": 7,
+    "checkpointsPerProcess": 44,
+    "raw": [
+      {
+        "file": "memory-frames.csv.gz",
+        "sha256": "fbee948c5dd2d5b1979d6f6d6aab0663a11c33dd21a6f99c403e0391fdba545d"
+      },
+      {
+        "file": "memory-control-1.csv.gz",
+        "sha256": "4f96d83aa583395e93b6072ea20541aaa8c25cb2ef5637111a43d6ec0e5ada49"
+      },
+      {
+        "file": "memory-control-2.csv.gz",
+        "sha256": "30dfc26e7ec61cc454a62ca6375eee0259b50a558ff6d9fb533765622e75150d"
+      }
+    ],
+    "checkpointsByStage": [
+      {
+        "name": "empty",
+        "live": 0,
+        "liveBytes": 0,
+        "growBytes": 0,
+        "fixedBytes": 4194400,
+        "label": "Create",
+        "wasmFixedBytes": 4259840,
+        "wasmGrowBytes": 0
+      },
+      {
+        "name": "spawn_1024",
+        "live": 1024,
+        "liveBytes": 32768,
+        "growBytes": 32768,
+        "fixedBytes": 4194400,
+        "label": "First burst",
+        "wasmFixedBytes": 4259840,
+        "wasmGrowBytes": 65536
+      },
+      {
+        "name": "full",
+        "live": 131075,
+        "liveBytes": 4194400,
+        "growBytes": 4194400,
+        "fixedBytes": 4194400,
+        "label": "Fill to limit",
+        "wasmFixedBytes": 4259840,
+        "wasmGrowBytes": 4259840
+      },
+      {
+        "name": "clear_retained",
+        "live": 0,
+        "liveBytes": 0,
+        "growBytes": 4194400,
+        "fixedBytes": 4194400,
+        "label": "Clear",
+        "wasmFixedBytes": 4259840,
+        "wasmGrowBytes": 4259840
+      },
+      {
+        "name": "reset",
+        "live": 0,
+        "liveBytes": 0,
+        "growBytes": 0,
+        "fixedBytes": 4194400,
+        "label": "Reset",
+        "wasmFixedBytes": 4259840,
+        "wasmGrowBytes": 0
+      },
+      {
+        "name": "regrow_2049",
+        "live": 2049,
+        "liveBytes": 65568,
+        "growBytes": 65568,
+        "fixedBytes": 4194400,
+        "label": "Regrow",
+        "wasmFixedBytes": 4259840,
+        "wasmGrowBytes": 131072
+      }
+    ],
+    "rows": [
+      {
+        "id": "veyra",
+        "name": "Veyra",
+        "domain": "native",
+        "storage": "Generated C11 library. One state allocation embeds the fixed list. The growing list calls realloc.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 5701632,
+            "median": 5701632,
+            "max": 5718016
+          },
+          "residentBytes": {
+            "runtime": 1458176,
+            "empty": 1507328,
+            "spawn_1024": 1540096,
+            "full": 5701632,
+            "clear_retained": 5701632,
+            "reset": 5701632,
+            "after_gc": 5701632,
+            "regrow_2049": 5701632,
+            "drop": 5701632
+          },
+          "residentChangeAtFullBytes": 4243456,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 6848512,
+            "median": 6864896,
+            "max": 6946816
+          },
+          "residentBytes": {
+            "runtime": 1458176,
+            "empty": 1458176,
+            "spawn_1024": 1490944,
+            "full": 6832128,
+            "clear_retained": 6832128,
+            "reset": 6832128,
+            "after_gc": 6832128,
+            "regrow_2049": 6864896,
+            "drop": 6864896
+          },
+          "residentChangeAtFullBytes": 5373952,
+          "poolRequests": {
+            "acquires": 2,
+            "resizes": 4,
+            "retires": 2,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "cpp",
+        "name": "C++",
+        "domain": "native",
+        "storage": "std::vector<int32_t> with a counting allocator. Adjacent capacities use reserve and resize.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 5718016,
+            "median": 5718016,
+            "max": 5718016
+          },
+          "residentBytes": {
+            "runtime": 1474560,
+            "empty": 5718016,
+            "spawn_1024": 5718016,
+            "full": 5718016,
+            "clear_retained": 5718016,
+            "reset": 5718016,
+            "after_gc": 5718016,
+            "regrow_2049": 5718016,
+            "drop": 5718016
+          },
+          "residentChangeAtFullBytes": 4243456,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 7012352,
+            "median": 7077888,
+            "max": 7077888
+          },
+          "residentBytes": {
+            "runtime": 1458176,
+            "empty": 1458176,
+            "spawn_1024": 1507328,
+            "full": 7077888,
+            "clear_retained": 7077888,
+            "reset": 7077888,
+            "after_gc": 7077888,
+            "regrow_2049": 7077888,
+            "drop": 7077888
+          },
+          "residentChangeAtFullBytes": 5619712,
+          "poolRequests": {
+            "acquires": 6,
+            "resizes": 0,
+            "retires": 6,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "rust",
+        "name": "Rust",
+        "domain": "native",
+        "storage": "Vec<i32> with reserve_exact and a counting System allocator.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 5767168,
+            "median": 5767168,
+            "max": 5767168
+          },
+          "residentBytes": {
+            "runtime": 1490944,
+            "empty": 5750784,
+            "spawn_1024": 5767168,
+            "full": 5767168,
+            "clear_retained": 5767168,
+            "reset": 5767168,
+            "after_gc": 5767168,
+            "regrow_2049": 5767168,
+            "drop": 5767168
+          },
+          "residentChangeAtFullBytes": 4276224,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 6914048,
+            "median": 6914048,
+            "max": 7012352
+          },
+          "residentBytes": {
+            "runtime": 1490944,
+            "empty": 1490944,
+            "spawn_1024": 1556480,
+            "full": 6897664,
+            "clear_retained": 6897664,
+            "reset": 6897664,
+            "after_gc": 6897664,
+            "regrow_2049": 6914048,
+            "drop": 6914048
+          },
+          "residentChangeAtFullBytes": 5406720,
+          "poolRequests": {
+            "acquires": 2,
+            "resizes": 4,
+            "retires": 2,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "go",
+        "name": "Go",
+        "domain": "native",
+        "storage": "One []int32 slice. Growth calls make and copies the live prefix.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 9420800,
+            "median": 9502720,
+            "max": 9682944
+          },
+          "residentBytes": {
+            "runtime": 4374528,
+            "empty": 5046272,
+            "spawn_1024": 5177344,
+            "full": 9338880,
+            "clear_retained": 9371648,
+            "reset": 9371648,
+            "after_gc": 9486336,
+            "regrow_2049": 9486336,
+            "drop": 9486336
+          },
+          "residentChangeAtFullBytes": 4931584,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 10731520,
+            "median": 10846208,
+            "max": 11010048
+          },
+          "residentBytes": {
+            "runtime": 4489216,
+            "empty": 4505600,
+            "spawn_1024": 4538368,
+            "full": 10633216,
+            "clear_retained": 10633216,
+            "reset": 10633216,
+            "after_gc": 10747904,
+            "regrow_2049": 10829824,
+            "drop": 10829824
+          },
+          "residentChangeAtFullBytes": 6144000,
+          "poolRequests": {
+            "acquires": 6,
+            "resizes": 0,
+            "retires": 6,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "zig",
+        "name": "Zig",
+        "domain": "native",
+        "storage": "A typed pointer backed by libc realloc, built in ReleaseSafe mode.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 5750784,
+            "median": 5750784,
+            "max": 5750784
+          },
+          "residentBytes": {
+            "runtime": 1507328,
+            "empty": 5750784,
+            "spawn_1024": 5750784,
+            "full": 5750784,
+            "clear_retained": 5750784,
+            "reset": 5750784,
+            "after_gc": 5750784,
+            "regrow_2049": 5750784,
+            "drop": 5750784
+          },
+          "residentChangeAtFullBytes": 4243456,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 6897664,
+            "median": 6914048,
+            "max": 7012352
+          },
+          "residentBytes": {
+            "runtime": 1507328,
+            "empty": 1507328,
+            "spawn_1024": 1540096,
+            "full": 6897664,
+            "clear_retained": 6897664,
+            "reset": 6897664,
+            "after_gc": 6897664,
+            "regrow_2049": 6914048,
+            "drop": 6914048
+          },
+          "residentChangeAtFullBytes": 5390336,
+          "poolRequests": {
+            "acquires": 2,
+            "resizes": 4,
+            "retires": 2,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "swift",
+        "name": "Swift",
+        "domain": "native",
+        "storage": "An UnsafeMutablePointer<Int32> with explicit allocation and deallocation.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 5865472,
+            "median": 5865472,
+            "max": 5881856
+          },
+          "residentBytes": {
+            "runtime": 1622016,
+            "empty": 5865472,
+            "spawn_1024": 5865472,
+            "full": 5865472,
+            "clear_retained": 5865472,
+            "reset": 5865472,
+            "after_gc": 5865472,
+            "regrow_2049": 5865472,
+            "drop": 5865472
+          },
+          "residentChangeAtFullBytes": 4243456,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 7208960,
+            "median": 7208960,
+            "max": 7241728
+          },
+          "residentBytes": {
+            "runtime": 1622016,
+            "empty": 1622016,
+            "spawn_1024": 1654784,
+            "full": 7208960,
+            "clear_retained": 7208960,
+            "reset": 7208960,
+            "after_gc": 7208960,
+            "regrow_2049": 7208960,
+            "drop": 7208960
+          },
+          "residentChangeAtFullBytes": 5586944,
+          "poolRequests": {
+            "acquires": 6,
+            "resizes": 0,
+            "retires": 6,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "veyra-wasm",
+        "name": "Veyra Wasm",
+        "domain": "wasm",
+        "storage": "The same Veyra source compiled to Wasm. Linear memory is measured through memory.buffer.byteLength.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 87310336,
+            "median": 87539712,
+            "max": 90685440
+          },
+          "residentBytes": {
+            "runtime": 79560704,
+            "empty": 79577088,
+            "spawn_1024": 79609856,
+            "full": 86818816,
+            "clear_retained": 86835200,
+            "reset": 86900736,
+            "after_gc": 87375872,
+            "regrow_2049": 87375872,
+            "drop": 87375872
+          },
+          "residentChangeAtFullBytes": 7323648,
+          "poolRequests": null,
+          "linearBytes": {
+            "runtime": 0,
+            "empty": 4259840,
+            "spawn_1024": 4259840,
+            "full": 4259840,
+            "clear_retained": 4259840,
+            "reset": 4259840,
+            "after_gc": 4259840,
+            "regrow_2049": 4259840,
+            "drop": 0
+          },
+          "positivePageChanges": 1,
+          "addedPages": 65
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 87212032,
+            "median": 89325568,
+            "max": 90603520
+          },
+          "residentBytes": {
+            "runtime": 81231872,
+            "empty": 81231872,
+            "spawn_1024": 81281024,
+            "full": 88702976,
+            "clear_retained": 88719360,
+            "reset": 88752128,
+            "after_gc": 84983808,
+            "regrow_2049": 85065728,
+            "drop": 85065728
+          },
+          "residentChangeAtFullBytes": 7421952,
+          "poolRequests": null,
+          "linearBytes": {
+            "runtime": 0,
+            "empty": 0,
+            "spawn_1024": 65536,
+            "full": 4259840,
+            "clear_retained": 4259840,
+            "reset": 0,
+            "after_gc": 0,
+            "regrow_2049": 131072,
+            "drop": 0
+          },
+          "positivePageChanges": 5,
+          "addedPages": 67
+        }
+      },
+      {
+        "id": "rust-wasm",
+        "name": "Rust Wasm",
+        "domain": "wasm",
+        "storage": "The same Rust source compiled to wasm32-unknown-unknown, including its stack and allocator.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 87228416,
+            "median": 87556096,
+            "max": 89456640
+          },
+          "residentBytes": {
+            "runtime": 79347712,
+            "empty": 83640320,
+            "spawn_1024": 83640320,
+            "full": 86867968,
+            "clear_retained": 86884352,
+            "reset": 86917120,
+            "after_gc": 87375872,
+            "regrow_2049": 87375872,
+            "drop": 87375872
+          },
+          "residentChangeAtFullBytes": 7421952,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          },
+          "linearBytes": {
+            "runtime": 0,
+            "empty": 5373952,
+            "spawn_1024": 5373952,
+            "full": 5373952,
+            "clear_retained": 5373952,
+            "reset": 5373952,
+            "after_gc": 5373952,
+            "regrow_2049": 5373952,
+            "drop": 0
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 88473600,
+            "median": 88850432,
+            "max": 91914240
+          },
+          "residentBytes": {
+            "runtime": 79642624,
+            "empty": 79708160,
+            "spawn_1024": 79806464,
+            "full": 88326144,
+            "clear_retained": 88342528,
+            "reset": 88375296,
+            "after_gc": 83345408,
+            "regrow_2049": 83460096,
+            "drop": 83492864
+          },
+          "residentChangeAtFullBytes": 8683520,
+          "poolRequests": {
+            "acquires": 2,
+            "resizes": 4,
+            "retires": 2,
+            "requestBytes": 5570688
+          },
+          "linearBytes": {
+            "runtime": 0,
+            "empty": 1114112,
+            "spawn_1024": 1179648,
+            "full": 6684672,
+            "clear_retained": 6684672,
+            "reset": 1114112,
+            "after_gc": 1114112,
+            "regrow_2049": 1245184,
+            "drop": 0
+          }
+        }
+      },
+      {
+        "id": "typescript",
+        "name": "TypeScript",
+        "domain": "managed",
+        "storage": "Int32Array with an explicit copy of the active view. Node runs the TypeScript file.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 88932352,
+            "median": 89227264,
+            "max": 91193344
+          },
+          "residentBytes": {
+            "runtime": 79282176,
+            "empty": 79314944,
+            "spawn_1024": 79462400,
+            "full": 88571904,
+            "clear_retained": 88588288,
+            "reset": 88621056,
+            "after_gc": 89079808,
+            "regrow_2049": 89079808,
+            "drop": 89079808
+          },
+          "residentChangeAtFullBytes": 9256960,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 89161728,
+            "median": 89571328,
+            "max": 92389376
+          },
+          "residentBytes": {
+            "runtime": 79364096,
+            "empty": 79364096,
+            "spawn_1024": 79413248,
+            "full": 88915968,
+            "clear_retained": 88932352,
+            "reset": 88948736,
+            "after_gc": 89423872,
+            "regrow_2049": 89423872,
+            "drop": 89423872
+          },
+          "residentChangeAtFullBytes": 9617408,
+          "poolRequests": {
+            "acquires": 6,
+            "resizes": 0,
+            "retires": 6,
+            "requestBytes": 5570688
+          }
+        }
+      },
+      {
+        "id": "python",
+        "name": "CPython",
+        "domain": "managed",
+        "storage": "CPython array('i') with a checked four-byte item size. A memoryview copies the live prefix.",
+        "fixed": {
+          "peakProcessBytes": {
+            "min": 19316736,
+            "median": 19349504,
+            "max": 19382272
+          },
+          "residentBytes": {
+            "runtime": 15089664,
+            "empty": 19316736,
+            "spawn_1024": 19316736,
+            "full": 19316736,
+            "clear_retained": 19316736,
+            "reset": 19333120,
+            "after_gc": 19333120,
+            "regrow_2049": 19333120,
+            "drop": 19333120
+          },
+          "residentChangeAtFullBytes": 4227072,
+          "poolRequests": {
+            "acquires": 1,
+            "resizes": 0,
+            "retires": 1,
+            "requestBytes": 4194400
+          }
+        },
+        "grow": {
+          "peakProcessBytes": {
+            "min": 20512768,
+            "median": 20545536,
+            "max": 20611072
+          },
+          "residentBytes": {
+            "runtime": 15040512,
+            "empty": 15040512,
+            "spawn_1024": 15073280,
+            "full": 20512768,
+            "clear_retained": 20512768,
+            "reset": 20512768,
+            "after_gc": 20512768,
+            "regrow_2049": 20529152,
+            "drop": 20529152
+          },
+          "residentChangeAtFullBytes": 5472256,
+          "poolRequests": {
+            "acquires": 6,
+            "resizes": 0,
+            "retires": 6,
+            "requestBytes": 5570688
+          }
+        }
+      }
+    ],
+    "controls": [
+      {
+        "recordedUTC": "2026-12-28T22:14:27.256466+00:00",
+        "raw": {
+          "file": "memory-control-1.csv.gz",
+          "sha256": "4f96d83aa583395e93b6072ea20541aaa8c25cb2ef5637111a43d6ec0e5ada49"
+        },
+        "runsPerPolicy": 7,
+        "peaks": [
+          {
+            "lane": "veyra",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5685248,
+              "median": 5701632,
+              "max": 5701632
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "veyra",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 6848512,
+              "median": 6848512,
+              "max": 6848512
+            },
+            "medianPeakDeltaBytes": -16384,
+            "medianPeakDeltaPercent": -0.2387
+          },
+          {
+            "lane": "cpp",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5718016,
+              "median": 5718016,
+              "max": 5718016
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "cpp",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 7045120,
+              "median": 7045120,
+              "max": 7159808
+            },
+            "medianPeakDeltaBytes": -32768,
+            "medianPeakDeltaPercent": -0.463
+          },
+          {
+            "lane": "rust",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5767168,
+              "median": 5767168,
+              "max": 5767168
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "rust",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 6914048,
+              "median": 6914048,
+              "max": 7012352
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "go",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 9469952,
+              "median": 9601024,
+              "max": 9715712
+            },
+            "medianPeakDeltaBytes": 98304,
+            "medianPeakDeltaPercent": 1.0345
+          },
+          {
+            "lane": "go",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 10813440,
+              "median": 10944512,
+              "max": 10977280
+            },
+            "medianPeakDeltaBytes": 98304,
+            "medianPeakDeltaPercent": 0.9063
+          },
+          {
+            "lane": "zig",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5767168,
+              "median": 5767168,
+              "max": 5767168
+            },
+            "medianPeakDeltaBytes": 16384,
+            "medianPeakDeltaPercent": 0.2849
+          },
+          {
+            "lane": "zig",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 6914048,
+              "median": 6914048,
+              "max": 6995968
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "swift",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5881856,
+              "median": 5881856,
+              "max": 5898240
+            },
+            "medianPeakDeltaBytes": 16384,
+            "medianPeakDeltaPercent": 0.2793
+          },
+          {
+            "lane": "swift",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 7225344,
+              "median": 7225344,
+              "max": 7241728
+            },
+            "medianPeakDeltaBytes": 16384,
+            "medianPeakDeltaPercent": 0.2273
+          },
+          {
+            "lane": "veyra-wasm",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 87179264,
+              "median": 87326720,
+              "max": 89456640
+            },
+            "medianPeakDeltaBytes": -212992,
+            "medianPeakDeltaPercent": -0.2433
+          },
+          {
+            "lane": "veyra-wasm",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 87130112,
+              "median": 87228416,
+              "max": 87375872
+            },
+            "medianPeakDeltaBytes": -2097152,
+            "medianPeakDeltaPercent": -2.3478
+          },
+          {
+            "lane": "rust-wasm",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 87261184,
+              "median": 87392256,
+              "max": 87687168
+            },
+            "medianPeakDeltaBytes": -163840,
+            "medianPeakDeltaPercent": -0.1871
+          },
+          {
+            "lane": "rust-wasm",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 88358912,
+              "median": 88539136,
+              "max": 88670208
+            },
+            "medianPeakDeltaBytes": -311296,
+            "medianPeakDeltaPercent": -0.3504
+          },
+          {
+            "lane": "typescript",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 89079808,
+              "median": 89227264,
+              "max": 89374720
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "typescript",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 89358336,
+              "median": 89702400,
+              "max": 90636288
+            },
+            "medianPeakDeltaBytes": 131072,
+            "medianPeakDeltaPercent": 0.1463
+          },
+          {
+            "lane": "python",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 19267584,
+              "median": 19333120,
+              "max": 19382272
+            },
+            "medianPeakDeltaBytes": -16384,
+            "medianPeakDeltaPercent": -0.0847
+          },
+          {
+            "lane": "python",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 20398080,
+              "median": 20512768,
+              "max": 20578304
+            },
+            "medianPeakDeltaBytes": -32768,
+            "medianPeakDeltaPercent": -0.1595
+          }
+        ]
+      },
+      {
+        "recordedUTC": "2026-12-28T22:14:49.246155+00:00",
+        "raw": {
+          "file": "memory-control-2.csv.gz",
+          "sha256": "30dfc26e7ec61cc454a62ca6375eee0259b50a558ff6d9fb533765622e75150d"
+        },
+        "runsPerPolicy": 7,
+        "peaks": [
+          {
+            "lane": "veyra",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5685248,
+              "median": 5701632,
+              "max": 5701632
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "veyra",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 6848512,
+              "median": 6864896,
+              "max": 6930432
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "cpp",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5718016,
+              "median": 5718016,
+              "max": 5718016
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "cpp",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 7012352,
+              "median": 7045120,
+              "max": 7061504
+            },
+            "medianPeakDeltaBytes": -32768,
+            "medianPeakDeltaPercent": -0.463
+          },
+          {
+            "lane": "rust",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5767168,
+              "median": 5767168,
+              "max": 5767168
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "rust",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 6897664,
+              "median": 6914048,
+              "max": 7028736
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "go",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 9486336,
+              "median": 9535488,
+              "max": 9699328
+            },
+            "medianPeakDeltaBytes": 32768,
+            "medianPeakDeltaPercent": 0.3448
+          },
+          {
+            "lane": "go",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 10731520,
+              "median": 10911744,
+              "max": 11190272
+            },
+            "medianPeakDeltaBytes": 65536,
+            "medianPeakDeltaPercent": 0.6042
+          },
+          {
+            "lane": "zig",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5767168,
+              "median": 5767168,
+              "max": 5767168
+            },
+            "medianPeakDeltaBytes": 16384,
+            "medianPeakDeltaPercent": 0.2849
+          },
+          {
+            "lane": "zig",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 6914048,
+              "median": 6914048,
+              "max": 6995968
+            },
+            "medianPeakDeltaBytes": 0,
+            "medianPeakDeltaPercent": 0
+          },
+          {
+            "lane": "swift",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 5865472,
+              "median": 5881856,
+              "max": 5898240
+            },
+            "medianPeakDeltaBytes": 16384,
+            "medianPeakDeltaPercent": 0.2793
+          },
+          {
+            "lane": "swift",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 7225344,
+              "median": 7225344,
+              "max": 7258112
+            },
+            "medianPeakDeltaBytes": 16384,
+            "medianPeakDeltaPercent": 0.2273
+          },
+          {
+            "lane": "veyra-wasm",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 87097344,
+              "median": 87638016,
+              "max": 89522176
+            },
+            "medianPeakDeltaBytes": 98304,
+            "medianPeakDeltaPercent": 0.1123
+          },
+          {
+            "lane": "veyra-wasm",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 87080960,
+              "median": 87162880,
+              "max": 89309184
+            },
+            "medianPeakDeltaBytes": -2162688,
+            "medianPeakDeltaPercent": -2.4211
+          },
+          {
+            "lane": "rust-wasm",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 87408640,
+              "median": 87687168,
+              "max": 90882048
+            },
+            "medianPeakDeltaBytes": 131072,
+            "medianPeakDeltaPercent": 0.1497
+          },
+          {
+            "lane": "rust-wasm",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 88473600,
+              "median": 88604672,
+              "max": 88752128
+            },
+            "medianPeakDeltaBytes": -245760,
+            "medianPeakDeltaPercent": -0.2766
+          },
+          {
+            "lane": "typescript",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 88997888,
+              "median": 89161728,
+              "max": 89276416
+            },
+            "medianPeakDeltaBytes": -65536,
+            "medianPeakDeltaPercent": -0.0734
+          },
+          {
+            "lane": "typescript",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 89292800,
+              "median": 89538560,
+              "max": 89686016
+            },
+            "medianPeakDeltaBytes": -32768,
+            "medianPeakDeltaPercent": -0.0366
+          },
+          {
+            "lane": "python",
+            "mode": "fixed",
+            "peakProcessBytes": {
+              "min": 19234816,
+              "median": 19267584,
+              "max": 19382272
+            },
+            "medianPeakDeltaBytes": -81920,
+            "medianPeakDeltaPercent": -0.4234
+          },
+          {
+            "lane": "python",
+            "mode": "grow",
+            "peakProcessBytes": {
+              "min": 20512768,
+              "median": 20529152,
+              "max": 20578304
+            },
+            "medianPeakDeltaBytes": -16384,
+            "medianPeakDeltaPercent": -0.0797
+          }
+        ]
+      }
+    ],
+    "controlsNote": "In the main series the growing Veyra Wasm policy had the higher median Node process peak. Both controls reversed the order. The pool capacity and Wasm page counts agreed across series.",
+    "scope": "A simulation of eight signed 32-bit words per particle. Rendering, input, audio and network code are outside this run.",
+    "series": "The table uses the final series of seven fresh processes for each target and policy. Two more series serve as controls.",
+    "unit": "Counts and sizes are integers. Sizes use bytes. One MiB is 1,048,576 bytes. The study rounds to two decimals with ties to even.",
+    "residentStatistic": "Median process resident size at a checkpoint. Includes the host and runtime.",
+    "residentChangeStatistic": "At full, take each process’s change in resident bytes since runtime startup. Report the median of those changes.",
+    "peakStatistic": "Minimum, median and maximum of whole-process resident peaks across seven runs. A peak may occur between checkpoints.",
+    "rawLayout": "The main run comes first, then the two controls. The 420 processes and 18,480 checks span all three series.",
+    "limits": [
+      "This test records memory. It does not record frame times, garbage collection pauses or physical phone performance.",
+      "The active count and order-sensitive 31-bit checksum detect many regressions. Unused bytes are outside that check and collisions remain possible.",
+      "The growing policy uses the same logical capacity rule across implementations. It can copy or resize storage at a different cost in each.",
+      "Node hosts the WebAssembly and TypeScript cases. A native executable, Node and CPython include different runtimes.",
+      "The growing WebAssembly reset creates a new instance. The previous memory does not shrink in place."
+    ],
+    "initialNative": {
+      "active": 1024,
+      "reservedBytesDifference": 4161632,
+      "reservedReductionPercent": 99.22,
+      "residentBytesDifference": 49152
+    },
+    "fullNative": {
+      "growingPeakExcessBytes": 1163264
+    },
+    "sources": [
+      "study",
+      "rawData",
+      "protocol",
+      "emitter",
+      "verify"
+    ]
+  },
+  "example": {
+    "file": "burst.vey",
+    "source": "list life: int[] limit 8\n\npub fn burst(count: int, ticks: int) -> bool {\n    if count < 0 || count > life.limit - life.len || ticks < 1 { return false }\n    if !life.reserve(life.len + count) { return false }\n    for i in 0..count { life.push(ticks) }\n    return true\n}\n\npub fn main() -> int {\n    life.clear()\n    if !burst(6, 2) { return -1 }\n    if burst(3, 5) { return -2 }\n    return life.len\n}\n\ntest \"one excess spark cancels the entire burst\" {\n    assert main() == 6\n    for ticks in life { assert ticks == 2 }\n}\n\npub fn advance() -> int {\n    var kept = 0\n    for i in 0..life.len {\n        let left = life[i] - 1\n        if left > 0 {\n            life[kept] = left\n            kept += 1\n        }\n    }\n    while life.len > kept { life.pop() }\n    return kept\n}\n\ntest \"reclaim expired slots without growing the pool\" {\n    assert main() == 6\n    let room = life.capacity\n    assert burst(2, 4)\n    assert life.len == 8\n    assert !burst(1, 4)\n    assert advance() == 8\n    assert advance() == 2\n    assert life[0] == 2 && life[1] == 2\n    assert burst(6, 1)\n    assert life.capacity == room\n}\n\ntest \"invalid input leaves an empty pool\" {\n    assert !burst(-1, 2)\n    assert !burst(1, 0)\n    assert !burst(2147483647, 1)\n    assert life.len == 0\n}\n",
+    "excerpt": "list life: int[] limit 8\n\npub fn burst(count: int, ticks: int) -> bool {\n    if count < 0 || count > life.limit - life.len || ticks < 1 { return false }\n    if !life.reserve(life.len + count) { return false }\n    for i in 0..count { life.push(ticks) }\n    return true\n}\n\npub fn main() -> int {\n    life.clear()\n    if !burst(6, 2) { return -1 }\n    if burst(3, 5) { return -2 }\n    return life.len\n}\n\ntest \"one excess spark cancels the entire burst\" {\n    assert main() == 6\n    for ticks in life { assert ticks == 2 }\n}\n",
+    "expectedReturn": 6,
+    "explanation": "This small example stores one lifetime per spark. Six sparks leave two slots. A request for three fails and all six lifetimes stay unchanged. The full file also removes expired sparks and tests slot reuse.",
+    "checks": {
+      "compiler": "0.2.1",
+      "wasmCompiler": "4d7d1a381d488b0ed7ad2fdd9e02bd1439357fb0665816ccf9169124b8840f21",
+      "programs": {
+        "excerpt": {
+          "sha256": "5092e576b4ce73f6eab99794b0b850164f123bff5eb126fcf0266a8532c242be",
+          "testCount": 1,
+          "nativeReturn": 6,
+          "wasmReturn": 6,
+          "maxBytesAccepted": 32,
+          "maxBytesRefused": 31,
+          "diagnostic": "V8013"
+        },
+        "source": {
+          "sha256": "15394191a6db1852f8e0db7f1b51df178b9ed368883096e75fb53c78a8afda1d",
+          "testCount": 3,
+          "nativeReturn": 6,
+          "wasmReturn": 6,
+          "maxBytesAccepted": 32,
+          "maxBytesRefused": 31,
+          "diagnostic": "V8013"
+        }
+      },
+      "localBuffers": {
+        "temporaryBytes": 16448,
+        "persistentBytes": 16,
+        "result": 906011,
+        "maxBytesAccepted": 16464,
+        "maxBytesRefused": 16463,
+        "diagnostic": "V8013",
+        "programs": {
+          "examples/scratch.vey": {
+            "sha256": "132f898d982807291671edaedebb3c68bf36ea76fa42b91aba3a081631ce1fa1",
+            "testCount": 1,
+            "nativeReturn": 906011,
+            "wasmReturn": 906011
+          },
+          "examples/targets.vey": {
+            "sha256": "8642dbfe7a3785dc800fe0107b2edd7e605de5fcddd5d7e5a1a3acc4ae3582c9",
+            "testCount": 2,
+            "nativeReturn": 3,
+            "wasmReturn": 3
+          }
+        }
+      },
+      "sequence": {
+        "operationsPerBuild": 4096,
+        "states": 2,
+        "burstAccepted": 686,
+        "burstRejected": 1360,
+        "advances": 1175,
+        "clears": 291,
+        "resets": 308,
+        "repeatedMain": 276,
+        "seed": 234649,
+        "commandsSHA256": "61fd93e4119173fa79b9e4a381ce444f6414fa978217cef78da05dd9424fde4c",
+        "runs": [
+          {
+            "compilerMode": "default",
+            "host": "native",
+            "observations": 4096,
+            "resultSHA256": "56621359c4b5311ed5416e0c1cee905b326e4722a7d2ce2437fbf79940f17108"
+          },
+          {
+            "compilerMode": "default",
+            "host": "wasm",
+            "observations": 4096,
+            "resultSHA256": "56621359c4b5311ed5416e0c1cee905b326e4722a7d2ce2437fbf79940f17108"
+          },
+          {
+            "compilerMode": "no-opt",
+            "host": "native",
+            "observations": 4096,
+            "resultSHA256": "56621359c4b5311ed5416e0c1cee905b326e4722a7d2ce2437fbf79940f17108"
+          },
+          {
+            "compilerMode": "no-opt",
+            "host": "wasm",
+            "observations": 4096,
+            "resultSHA256": "56621359c4b5311ed5416e0c1cee905b326e4722a7d2ce2437fbf79940f17108"
+          }
+        ]
+      },
+      "views": {
+        "initialBytes": 65536,
+        "offsetChange": [
+          48,
+          528
+        ],
+        "afterGrowthBytes": 131072,
+        "packet": {
+          "expression": "int",
+          "storage": "byte",
+          "bytes": 16
+        }
+      },
+      "status": "passed"
+    },
+    "sources": [
+      "collection",
+      "emitter"
+    ]
+  },
+  "sources": {
+    "state": {
+      "title": "Veyra library state",
+      "url": "https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/README.md#L91-L124",
+      "locator": "State ownership, return codes, borrowed buffers and native workers",
+      "kind": "project",
+      "shortLabel": "Library ownership"
+    },
+    "embedding": {
+      "title": "Veyra host contracts",
+      "url": "https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#choose-a-boundary",
+      "locator": "Concurrent callers, module storage and transferred packets",
+      "kind": "project",
+      "shortLabel": "Host boundary"
+    },
+    "buffer": {
+      "title": "Veyra arrays and budgets",
+      "url": "https://veyra-lang.github.io/veyra/guide/storage.html#local-arrays-and-persistent-arrays",
+      "locator": "Function lifetime, scratch layout, budget diagnostics",
+      "kind": "project",
+      "shortLabel": "Arrays"
+    },
+    "collection": {
+      "title": "Veyra collections",
+      "url": "https://veyra-lang.github.io/veyra/guide/collections.html#grow-on-demand",
+      "locator": "Length, capacity, reserve, failed growth and logical reset",
+      "kind": "project",
+      "shortLabel": "Lists"
+    },
+    "threads": {
+      "title": "Veyra worker teams",
+      "url": "https://veyra-lang.github.io/veyra/guide/parallel.html#run-in-a-browser-worker-team",
+      "locator": "Worker memory, independent rows and dispatch limits",
+      "kind": "project",
+      "shortLabel": "Workers"
+    },
+    "getter": {
+      "title": "Veyra typed views",
+      "url": "https://github.com/veyra-lang/labs/blob/main/src/index.mjs#L125-L146",
+      "locator": "Lookup by current buffer, offset and length",
+      "kind": "implementation",
+      "shortLabel": "Host views"
+    },
+    "study": {
+      "title": "Particle memory study",
+      "url": "https://veyra-lang.github.io/veyra/guide/memory-study.html",
+      "locator": "Veyra 0.2.1, rules, process measurements and limitations",
+      "kind": "measurement",
+      "shortLabel": "Memory study"
+    },
+    "rawData": {
+      "title": "Memory record",
+      "url": "https://github.com/veyra-lang/labs/blob/main/results/memory-study.json",
+      "locator": "All targets, both policies, machine settings and archived hashes",
+      "kind": "measurement",
+      "shortLabel": "Recorded data"
+    },
+    "protocol": {
+      "title": "Reproduction steps",
+      "url": "https://github.com/veyra-lang/labs/blob/main/bench/memory-lab/README.md",
+      "locator": "Tape, storage choices and counter scope",
+      "kind": "measurement",
+      "shortLabel": "Method"
+    },
+    "emitter": {
+      "title": "Full Veyra emitter",
+      "url": "https://github.com/veyra-lang/labs/blob/main/bench/memory-lab/particles.vey",
+      "locator": "Eight words per record, reservation, compaction and refusal test",
+      "kind": "implementation",
+      "shortLabel": "Particle source"
+    },
+    "verify": {
+      "title": "Independent record checks",
+      "url": "https://github.com/veyra-lang/labs/blob/main/bench/memory-lab/verify.py",
+      "locator": "Reconstruct the tape and compare the observations",
+      "kind": "measurement",
+      "shortLabel": "Verifier"
+    },
+    "wasm": {
+      "title": "WebAssembly JavaScript interface",
+      "url": "https://webassembly.github.io/spec/js-api/",
+      "locator": "Memory object buffers and growth",
+      "kind": "reference",
+      "shortLabel": "Wasm API"
+    },
+    "wasmGrow": {
+      "title": "WebAssembly memory growth",
+      "url": "https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/grow",
+      "locator": "Fixed-buffer detachment and the shared-buffer exception",
+      "kind": "reference",
+      "shortLabel": "Growth"
+    },
+    "c": {
+      "title": "WG14 C11 draft N1570",
+      "url": "https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf",
+      "locator": "Sections 5.1.2.4, 6.2.4, 7.22.3 and 7.22.3.5",
+      "kind": "reference",
+      "shortLabel": "C11 draft"
+    },
+    "asan": {
+      "title": "Clang AddressSanitizer",
+      "url": "https://clang.llvm.org/docs/AddressSanitizer.html",
+      "locator": "Development builds with -fsanitize=address",
+      "kind": "reference",
+      "shortLabel": "AddressSanitizer"
+    },
+    "cppVec": {
+      "title": "C++ vector capacity",
+      "url": "https://eel.is/c++draft/vector.capacity",
+      "locator": "Working draft, vector.capacity",
+      "kind": "reference",
+      "shortLabel": "Vector"
+    },
+    "cppArena": {
+      "title": "C++ monotonic resources",
+      "url": "https://eel.is/c++draft/mem.res.monotonic.buffer",
+      "locator": "Working draft, mem.res.monotonic.buffer",
+      "kind": "reference",
+      "shortLabel": "Arena"
+    },
+    "cppNull": {
+      "title": "C++ fixed upstream",
+      "url": "https://eel.is/c++draft/mem.res.global",
+      "locator": "Working draft, mem.res.global",
+      "kind": "reference",
+      "shortLabel": "Hard limit"
+    },
+    "cppThreads": {
+      "title": "C++ container data races",
+      "url": "https://eel.is/c++draft/container.requirements.dataraces",
+      "locator": "Working draft, container.requirements.dataraces",
+      "kind": "reference",
+      "shortLabel": "Data races"
+    },
+    "cppReturn": {
+      "title": "C++ container destruction",
+      "url": "https://eel.is/c++draft/container.requirements.general",
+      "locator": "Working draft, container.requirements.general",
+      "kind": "reference",
+      "shortLabel": "Destruction"
+    },
+    "rustVec": {
+      "title": "Rust Vec",
+      "url": "https://doc.rust-lang.org/std/vec/struct.Vec.html",
+      "locator": "Capacity, reallocation, clear and try_reserve",
+      "kind": "reference",
+      "shortLabel": "Vec"
+    },
+    "rustB": {
+      "title": "Rust borrowing",
+      "url": "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html",
+      "locator": "Shared and exclusive references",
+      "kind": "reference",
+      "shortLabel": "Borrowing"
+    },
+    "rustT": {
+      "title": "Rust Send and Sync",
+      "url": "https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html",
+      "locator": "Ownership transfer and thread-safe references",
+      "kind": "reference",
+      "shortLabel": "Send and Sync"
+    },
+    "rustD": {
+      "title": "Rust Drop",
+      "url": "https://doc.rust-lang.org/book/ch15-03-drop.html",
+      "locator": "Dropping owned values at scope exit",
+      "kind": "reference",
+      "shortLabel": "Drop"
+    },
+    "rustW": {
+      "title": "Rust Wasm target",
+      "url": "https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html",
+      "locator": "Standard-library limitations of wasm32-unknown-unknown",
+      "kind": "reference",
+      "shortLabel": "Wasm target"
+    },
+    "zig": {
+      "title": "Zig allocation and lifetime",
+      "url": "https://ziglang.org/documentation/master/",
+      "locator": "Choosing an Allocator, Lifetime and Ownership, testing allocators",
+      "kind": "reference",
+      "shortLabel": "Zig reference"
+    },
+    "zigList": {
+      "title": "Zig ArrayList source",
+      "url": "https://github.com/ziglang/zig/blob/master/lib/std/array_list.zig",
+      "locator": "Element pointer invalidation during growth",
+      "kind": "implementation",
+      "shortLabel": "ArrayList"
+    },
+    "zigThread": {
+      "title": "Zig ThreadSafeAllocator source",
+      "url": "https://github.com/ziglang/zig/blob/master/lib/std/heap/ThreadSafeAllocator.zig",
+      "locator": "Allocator synchronisation only",
+      "kind": "implementation",
+      "shortLabel": "Thread safety"
+    },
+    "swiftARC": {
+      "title": "Swift reference counting",
+      "url": "https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/AutomaticReferenceCounting.md",
+      "locator": "Class references and strong reference cycles",
+      "kind": "reference",
+      "shortLabel": "ARC"
+    },
+    "swiftArray": {
+      "title": "Swift Array source",
+      "url": "https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Array.swift",
+      "locator": "Copy on write, reserveCapacity, removeAll and borrowed pointers",
+      "kind": "implementation",
+      "shortLabel": "Array"
+    },
+    "swiftPtr": {
+      "title": "Swift pointer ownership",
+      "url": "https://github.com/swiftlang/swift/blob/main/stdlib/public/core/UnsafePointer.swift",
+      "locator": "Pointer allocation and deallocation",
+      "kind": "implementation",
+      "shortLabel": "Pointers"
+    },
+    "swiftThread": {
+      "title": "Swift isolation",
+      "url": "https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Concurrency.md",
+      "locator": "Actors and task isolation",
+      "kind": "reference",
+      "shortLabel": "Actors"
+    },
+    "swiftTools": {
+      "title": "Apple memory profiling",
+      "url": "https://developer.apple.com/videos/play/wwdc2024/10173/",
+      "locator": "Allocations instrument and the memory graph",
+      "kind": "reference",
+      "shortLabel": "Instruments"
+    },
+    "goAppend": {
+      "title": "Go slice specification",
+      "url": "https://go.dev/ref/spec",
+      "locator": "Slice backing arrays and appending",
+      "kind": "reference",
+      "shortLabel": "Slices"
+    },
+    "goGC": {
+      "title": "Go collector guide",
+      "url": "https://go.dev/doc/gc-guide",
+      "locator": "Non-moving heap, concurrent work and pauses",
+      "kind": "reference",
+      "shortLabel": "Collector"
+    },
+    "goPool": {
+      "title": "Go sync.Pool",
+      "url": "https://pkg.go.dev/sync",
+      "locator": "Temporary objects can leave a pool at any time",
+      "kind": "reference",
+      "shortLabel": "Pool"
+    },
+    "goSync": {
+      "title": "Go memory model",
+      "url": "https://go.dev/ref/mem",
+      "locator": "Coordinating simultaneous access",
+      "kind": "reference",
+      "shortLabel": "Memory model"
+    },
+    "goTools": {
+      "title": "Go profiling",
+      "url": "https://go.dev/doc/diagnostics",
+      "locator": "Heap profiles and traces",
+      "kind": "reference",
+      "shortLabel": "Profiles"
+    },
+    "javaArray": {
+      "title": "Java arrays",
+      "url": "https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html",
+      "locator": "Fixed array length in the Java SE 25 language specification",
+      "kind": "reference",
+      "shortLabel": "Arrays"
+    },
+    "javaArena": {
+      "title": "Java foreign memory arenas",
+      "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html",
+      "locator": "Java 25 confined, shared, automatic and global arena lifetimes",
+      "kind": "reference",
+      "shortLabel": "Arenas"
+    },
+    "javaGC": {
+      "title": "G1 collector",
+      "url": "https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html",
+      "locator": "JDK 25 regions, evacuation and pause boundaries",
+      "kind": "reference",
+      "shortLabel": "G1"
+    },
+    "javaTools": {
+      "title": "G1 logging",
+      "url": "https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-garbage-collector-tuning.html",
+      "locator": "JDK 25 collection diagnostics",
+      "kind": "reference",
+      "shortLabel": "GC logs"
+    },
+    "javaThread": {
+      "title": "Java memory model",
+      "url": "https://docs.oracle.com/javase/specs/jls/se25/html/jls-17.html",
+      "locator": "JLS 17.4 and thread visibility",
+      "kind": "reference",
+      "shortLabel": "Threads"
+    },
+    "csGC": {
+      "title": ".NET garbage collection",
+      "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+      "locator": "Collection stages, surviving references and compaction",
+      "kind": "reference",
+      "shortLabel": ".NET collector"
+    },
+    "csPool": {
+      "title": ".NET ArrayPool rental",
+      "url": "https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.rent?view=net-10.0",
+      "locator": "Minimum length and previous contents",
+      "kind": "reference",
+      "shortLabel": "Rent"
+    },
+    "csReturn": {
+      "title": ".NET ArrayPool return",
+      "url": "https://learn.microsoft.com/en-us/dotnet/api/system.buffers.arraypool-1.return?view=net-10.0",
+      "locator": "Ownership ends on return",
+      "kind": "reference",
+      "shortLabel": "Return"
+    },
+    "csPin": {
+      "title": "C# fixed statement",
+      "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/fixed",
+      "locator": "Address stability within a pin",
+      "kind": "reference",
+      "shortLabel": "Pinning"
+    },
+    "csStack": {
+      "title": "C# stackalloc",
+      "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/stackalloc",
+      "locator": "Temporary buffers and stack limits",
+      "kind": "reference",
+      "shortLabel": "Stack storage"
+    },
+    "csOwner": {
+      "title": ".NET buffer ownership",
+      "url": "https://learn.microsoft.com/en-us/dotnet/standard/memory-and-spans/memory-t-usage-guidelines",
+      "locator": "Consumers and leases",
+      "kind": "reference",
+      "shortLabel": "Ownership"
+    },
+    "csTools": {
+      "title": ".NET counters",
+      "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters",
+      "locator": "Runtime allocation and heap counters",
+      "kind": "reference",
+      "shortLabel": "Counters"
+    },
+    "unityArray": {
+      "title": "Unity NativeArray",
+      "url": "https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Collections.NativeArray_1.html",
+      "locator": "Unity 6 native buffers, shared data and disposal",
+      "kind": "reference",
+      "shortLabel": "NativeArray"
+    },
+    "unityJobs": {
+      "title": "Unity job safety",
+      "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/JobSystemNativeContainer.html",
+      "locator": "Job dependencies and write access",
+      "kind": "reference",
+      "shortLabel": "Jobs"
+    },
+    "unityMem": {
+      "title": "Unity allocator lifetimes",
+      "url": "https://docs.unity3d.com/Packages/com.unity.collections@2.5/manual/allocator-overview.html",
+      "locator": "Collections 2.5, TempJob and Persistent allocations",
+      "kind": "reference",
+      "shortLabel": "Allocators"
+    },
+    "unityGC": {
+      "title": "Unity managed collection",
+      "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/performance-incremental-garbage-collection.html",
+      "locator": "Incremental and full collection modes",
+      "kind": "reference",
+      "shortLabel": "Collection"
+    },
+    "asGC": {
+      "title": "AssemblyScript runtimes",
+      "url": "https://www.assemblyscript.org/runtime.html",
+      "locator": "Incremental, minimal and stub policies, pinning and collection",
+      "kind": "reference",
+      "shortLabel": "Runtimes"
+    },
+    "asArray": {
+      "title": "AssemblyScript StaticArray",
+      "url": "https://www.assemblyscript.org/stdlib/staticarray.html",
+      "locator": "Fixed-length managed storage",
+      "kind": "reference",
+      "shortLabel": "StaticArray"
+    },
+    "asCompiler": {
+      "title": "AssemblyScript compiler options",
+      "url": "https://www.assemblyscript.org/compiler.html",
+      "locator": "Shared memory, maximum memory and debug builds",
+      "kind": "reference",
+      "shortLabel": "Compiler"
+    },
+    "asThreads": {
+      "title": "AssemblyScript feature status",
+      "url": "https://www.assemblyscript.org/status.html",
+      "locator": "Threading support status",
+      "kind": "reference",
+      "shortLabel": "Threads"
+    },
+    "jsBuffer": {
+      "title": "ECMAScript binary data",
+      "url": "https://tc39.es/ecma262/multipage/structured-data.html",
+      "locator": "Fixed and resizable buffers, shared buffers, typed arrays and Atomics",
+      "kind": "reference",
+      "shortLabel": "Buffers"
+    },
+    "jsTransfer": {
+      "title": "HTML transfer semantics",
+      "url": "https://html.spec.whatwg.org/multipage/structured-data.html",
+      "locator": "Serialized transfers, source detachment and isolation requirements",
+      "kind": "reference",
+      "shortLabel": "Transfer"
+    },
+    "jsGC": {
+      "title": "V8 collection design",
+      "url": "https://v8.dev/blog/trash-talk",
+      "locator": "Main-thread pauses and compaction in V8",
+      "kind": "reference",
+      "shortLabel": "V8 collector"
+    },
+    "jsTools": {
+      "title": "Chrome memory profiling",
+      "url": "https://developer.chrome.com/docs/devtools/memory-problems",
+      "locator": "Allocation timelines and heap snapshots",
+      "kind": "reference",
+      "shortLabel": "Allocation timeline"
+    },
+    "tsErase": {
+      "title": "TypeScript type erasure",
+      "url": "https://www.typescriptlang.org/docs/handbook/2/basic-types.html",
+      "locator": "Emitted JavaScript and runtime behaviour",
+      "kind": "reference",
+      "shortLabel": "Type erasure"
+    },
+    "pyGC": {
+      "title": "CPython 3.12 collection",
+      "url": "https://docs.python.org/3.12/library/gc.html",
+      "locator": "Reference counting and cyclic collection",
+      "kind": "reference",
+      "shortLabel": "Collector"
+    },
+    "pyArray": {
+      "title": "Python numeric arrays",
+      "url": "https://docs.python.org/3.12/library/array.html",
+      "locator": "Item widths and buffer address lifetime",
+      "kind": "reference",
+      "shortLabel": "Numeric arrays"
+    },
+    "pyView": {
+      "title": "Python memoryview",
+      "url": "https://docs.python.org/3.12/library/stdtypes.html",
+      "locator": "Borrowed buffer access and release",
+      "kind": "reference",
+      "shortLabel": "Views"
+    },
+    "pyThreads": {
+      "title": "CPython 3.12 threading",
+      "url": "https://docs.python.org/3.12/library/threading.html",
+      "locator": "Interpreter lock and concurrency",
+      "kind": "reference",
+      "shortLabel": "Threads"
+    },
+    "pyTrace": {
+      "title": "Python tracemalloc",
+      "url": "https://docs.python.org/3.12/library/tracemalloc.html",
+      "locator": "Allocation tracebacks and snapshot differences",
+      "kind": "reference",
+      "shortLabel": "Tracemalloc"
+    },
+    "lua": {
+      "title": "Lua 5.4 reference",
+      "url": "https://www.lua.org/manual/5.4/manual.html",
+      "locator": "Sections 2.5, 2.6 and 4, lua_createtable, luaL_ref, collectgarbage",
+      "kind": "reference",
+      "shortLabel": "Lua manual"
+    },
+    "rustMem": {
+      "title": "Rust ownership",
+      "url": "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html",
+      "locator": "Storage duration and the absence of a general tracing collector in safe ownership",
+      "kind": "reference",
+      "shortLabel": "Ownership"
+    },
+    "rustSlice": {
+      "title": "Rust slice splitting",
+      "url": "https://doc.rust-lang.org/nomicon/borrow-splitting.html",
+      "locator": "Disjoint mutable slices using split_at_mut",
+      "kind": "reference",
+      "shortLabel": "Slice splitting"
+    },
+    "cppSequence": {
+      "title": "C++ sequence requirements",
+      "url": "https://eel.is/c++draft/sequence.reqmts",
+      "locator": "Working draft, sequence.reqmts on clear",
+      "kind": "reference",
+      "shortLabel": "Clear"
+    },
+    "jsWorkers": {
+      "title": "HTML workers",
+      "url": "https://html.spec.whatwg.org/multipage/workers.html",
+      "locator": "A transferred ArrayBuffer sent back to its owner",
+      "kind": "reference",
+      "shortLabel": "Web workers"
+    },
+    "driver": {
+      "title": "Veyra native driver",
+      "url": "https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/compiler/driver.c#L537-L558",
+      "locator": "Limits on --threads and metering",
+      "kind": "implementation",
+      "shortLabel": "Driver"
+    },
+    "gpu": {
+      "title": "WebGPU buffer mapping",
+      "url": "https://www.w3.org/TR/webgpu/",
+      "locator": "GPUBuffer mapping, unmapping and detached views",
+      "kind": "reference",
+      "shortLabel": "WebGPU"
+    },
+    "gpuUse": {
+      "title": "Veyra GPU transfers",
+      "url": "https://veyra-lang.github.io/veyra/guide/gpu.html#dispatch-and-synchronisation",
+      "locator": "Run, repeat, transfer and readback",
+      "kind": "project",
+      "shortLabel": "GPU transfers"
+    },
+    "pyProcess": {
+      "title": "Python worker processes",
+      "url": "https://docs.python.org/3.12/library/multiprocessing.html",
+      "locator": "Process isolation and parallel work",
+      "kind": "reference",
+      "shortLabel": "Processes"
+    },
+    "ring": {
+      "title": "Veyra score history",
+      "url": "https://veyra-lang.github.io/veyra/guide/collections.html#keep-the-last-three-scores",
+      "locator": "Ring eviction and checked list writes",
+      "kind": "project",
+      "shortLabel": "Rings"
+    },
+    "captool": {
+      "title": "Veyra storage diagnostics",
+      "url": "https://veyra-lang.github.io/veyra/guide/storage.html#diagnostics",
+      "locator": "Capacity and lifetime errors",
+      "kind": "project",
+      "shortLabel": "Budgets"
+    },
+    "control": {
+      "title": "Veyra local target flags",
+      "url": "https://github.com/veyra-lang/labs/blob/main/examples/targets.vey",
+      "locator": "Local flags reset while the shots persist",
+      "kind": "implementation",
+      "shortLabel": "Shot list"
+    },
+    "wire": {
+      "title": "Veyra storage type and stride",
+      "url": "https://github.com/veyra-lang/veyra/blob/a95a6a63c4b948f8551ff684a6666b68faf1f44c/docs/embedding.md#read-the-storage-layout",
+      "locator": "Check ordinary scalar layout before borrowing a typed array",
+      "kind": "project",
+      "shortLabel": "Packet layout"
+    },
+    "rustUnsafe": {
+      "title": "Rust raw pointers",
+      "url": "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html",
+      "locator": "Checking lifetimes at unsafe boundaries",
+      "kind": "reference",
+      "shortLabel": "Raw pointers"
+    },
+    "goSlices": {
+      "title": "Go backing arrays",
+      "url": "https://go.dev/blog/slices-intro",
+      "locator": "Retaining a source allocation through a small slice",
+      "kind": "reference",
+      "shortLabel": "Backing arrays"
+    },
+    "goClear": {
+      "title": "Go slice retention",
+      "url": "https://go.dev/blog/generic-slice-functions",
+      "locator": "Clearing obsolete pointer slots",
+      "kind": "reference",
+      "shortLabel": "Unused slots"
+    },
+    "javaBounds": {
+      "title": "Java memory segments",
+      "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/MemorySegment.html",
+      "locator": "Bounds and lifetime of segment access",
+      "kind": "reference",
+      "shortLabel": "Segments"
+    },
+    "pyRef": {
+      "title": "CPython reference lifetimes",
+      "url": "https://docs.python.org/3.12/reference/datamodel.html",
+      "locator": "How releasing references interacts with cyclic garbage",
+      "kind": "reference",
+      "shortLabel": "Lifetimes"
+    },
+    "jsTyped": {
+      "title": "ECMAScript typed arrays",
+      "url": "https://tc39.es/ecma262/multipage/indexed-collections.html",
+      "locator": "Integer views in the working language specification",
+      "kind": "reference",
+      "shortLabel": "Typed arrays"
+    },
+    "wasmInspect": {
+      "title": "Chrome Memory Inspector",
+      "url": "https://developer.chrome.com/docs/devtools/memory-inspector",
+      "locator": "Inspect an instance and its host views",
+      "kind": "reference",
+      "shortLabel": "Inspector"
+    },
+    "cppDraft": {
+      "title": "WG21 draft source",
+      "url": "https://github.com/cplusplus/draft",
+      "locator": "Working sources for the C++ standard. The clause links use a navigable rendering of that working draft.",
+      "kind": "reference",
+      "shortLabel": "Draft source"
+    },
+    "cppCommittee": {
+      "title": "C++ standards committee",
+      "url": "https://www.open-std.org/jtc1/sc22/wg21/",
+      "locator": "Working draft and published editions",
+      "kind": "reference",
+      "shortLabel": "WG21"
+    },
+    "localExample": {
+      "title": "Veyra wave and projectile counters",
+      "url": "https://github.com/veyra-lang/labs/blob/main/examples/scratch.vey",
+      "locator": "paintWave and traceBolts use local storage in succession under main",
+      "kind": "implementation",
+      "shortLabel": "Wave counters"
+    }
+  }
+}
