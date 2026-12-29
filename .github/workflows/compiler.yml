@@ -1,0 +1,72 @@
+name: Compiler
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compiler-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bootstrap:
+    name: Bootstrap · ${{ matrix.host }}
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Rebuild both targets twice and run native tests
+        if: runner.os == 'macOS'
+        run: make -j2 test CC=clang
+
+      - name: Compare Wasm, native and reference results
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          p="$RUNNER_TEMP/venv/bin/python"
+          "$p" -m pip install --only-binary=:all: --require-hashes -r tests/host/linux-requirements.txt
+          make -j2 audit CC=clang PYTHON="$p"
+
+      - name: Prepare LLVM-MinGW
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mingw.zip'
+          $target = Join-Path $env:RUNNER_TEMP 'mingw'
+          $url = 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') {
+            throw 'Unexpected LLVM-MinGW archive'
+          }
+          New-Item -ItemType Directory -Path $target | Out-Null
+          tar.exe -xf $archive -C $target
+          if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+          $compiler = Get-Item "$target\*\bin\clang.exe"
+          if ($compiler.Count -ne 1) { throw 'Expected a single Windows compiler' }
+          $compiler.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Rebuild from C, compare C and Wasm, and exercise the Windows driver
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for %%I in (clang.exe) do set "TOOL=%%~$PATH:I"
+          call build-windows.cmd || exit /b 1
+          build\veyra.exe test tests\population.vey --cc "%TOOL%" || exit /b 1
+          build\veyra.exe build examples\ten\quarry.vey --native --cc "%TOOL%" -o build\quarry.exe || exit /b 1
+          build\quarry.exe > build\quarry.txt || exit /b 1
+          findstr /x "153" build\quarry.txt >nul || exit /b 1
+          build\veyra.exe build tests\atlas\suite.vey --module-c -o build\atlas.c || exit /b 1
+          clang.exe -O2 -std=c11 -ffp-contract=off -fno-math-errno -c build\atlas.c -o build\atlas.obj || exit /b 1
