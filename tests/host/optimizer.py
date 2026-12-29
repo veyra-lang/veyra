@@ -28,8 +28,14 @@ def ensure(ok, detail):
 
 
 class Compiler:
-    def __init__(self, path):
-        self.engine = wasm.Engine()
+    def __init__(self, path, *, deterministic=False):
+        config = wasm.Config()
+        if deterministic:
+            # WebAssembly arithmetic can select a different quiet NaN on
+            # different CPUs. Fix that choice inside the runtime for the
+            # exact comparison. Loads, stores and copies stay bit-exact.
+            config.cranelift_nan_canonicalization = True
+        self.engine = wasm.Engine(config)
         self.store = wasm.Store(self.engine)
         module = wasm.Module.from_file(self.engine, str(path))
         self.vm = wasm.Instance(self.store, module, []).exports(self.store)
@@ -214,6 +220,11 @@ def comparison(compiler, path, scalar_engine, native_driver):
                     ensure(expected[2][:len(prefix)] == prefix, (case, "incorrect prefix"))
                 if budget == 0 and name in {"negative", "wrapping"}:
                     ensure(expected[2] == memory, (case, "memory changed before trap"))
+                if budget == 0 and name == "copy" and path.stem == "weights":
+                    # Copying a NaN must never canonicalize its payload. The
+                    # two destination columns start at 560 and 1,408 bytes.
+                    ensure(expected[2][584:1112] == memory[24:552], (case, "double copy"))
+                    ensure(expected[2][1408:1676] == memory[1120:1388], (case, "real copy"))
                 if budget == 0 and name == "signedZero":
                     # The second contiguous column starts after 70 doubles.
                     ensure(expected[2][568:1088] == struct.pack("<d", -0.0) * 65, case)
@@ -634,8 +645,12 @@ def main():
               "series_edges": series_edges(compiler), "search_edges": search_edges(compiler),
               "row_edges": row_edges(compiler), "event_edges": event_edges(compiler)}
     driver = (args.build_dir / "veyra").resolve() if args.native else None
+    exact = Compiler(args.build_dir / "veyra.wasm", deterministic=True)
     for path in sorted((HERE / "optimizer").glob("*.vey")):
-        result[path.stem] = comparison(compiler, path, scalar_engine, driver)
+        result[path.stem] = comparison(exact, path, scalar_engine, driver)
+    # Exercise payload-preserving transfers in the ordinary runtime too.
+    result["raw_transfers"] = comparison(
+        compiler, HERE / "optimizer" / "weights.vey", scalar_engine, driver)
     ensure({"guards", "integers", "weights"} <= result.keys(), "Missing fixture")
     if args.atlas:
         result["atlas"] = atlas(compiler)
