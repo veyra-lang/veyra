@@ -75,7 +75,9 @@ width. It can pack eligible `each` loops while still checking the shader.
 The [flow tests](../tests/host/flow.py) compare scalar and packed memory at 13
 sizes, check the resource graph and verify native runs with 1, 2, 3 and 7
 threads. A dynamic partial range cannot assume that it owns the whole array.
-Its bounds are checked separately.
+Its bounds are checked once at entry. Its rows then use the same lanes as the
+whole kernel, and a scalar loop finishes the last ones. The tests compare
+every column at 13 row counts with up to eight threads.
 
 ## Choosing an architecture
 

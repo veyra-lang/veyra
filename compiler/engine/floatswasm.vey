@@ -188,12 +188,14 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
     let step = ordered ? 1 << shift : 16
     let stationary = fpStationaryPlan()
     let baseValue = fpRoundedStart()
-    let width = fpDynamic || stationary || baseValue >= 0 ? 8 : fpUsesIndex ? 2 : fpSequential ? 4 :
+    let width = fpPart ? (blocks >= 16 && fpTerms <= 16 ? 4 : blocks >= 8 && fpTerms <= 40 ? 2 : 1) :
+    fpDynamic || stationary || baseValue >= 0 ? 8 : fpUsesIndex ? 2 : fpSequential ? 4 :
     fpPrevious != 0 ? trajWidth(blocks) : ordered ? 8 : trajectory ? trajWidth(
         blocks) : blocks <= 8 &&
         fpTerms * blocks <= 112 ? blocks :
     blocks >= 16 && fpTerms <= 16 && blocks % 4 == 0 ? 4 :
     blocks >= 8 && fpTerms <= 40 && blocks % 2 == 0 ? 2 : 1
+    let looped = fpPart || width != blocks
     let stop = allocate(INT)
     let terms = locals
     if fpNeutral >= 0 {
@@ -214,15 +216,40 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
         intLiteral(-width * lanes)
         put(0x71)
         localSet(stop)
+    } else if fpPart {
+        // Whole groups of rows only. The scalar loop finishes the part.
+        localGet(fpIndex + 1)
+        localGet(fpIndex)
+        put(0x6b)
+        intLiteral(-width * lanes)
+        put(0x71)
+        put(0x22)
+        unsigned(stop)
+        beginIf(0, VOID)
     }
     for i in 0..fpBases {
         fpBase[i].reg = allocate(INT)
         fpWasmPos(fpBase[i].pos, fpFirst + fpBase[i].delta)
+        if fpPart {
+            localGet(fpIndex)
+            put(0x6a)
+        }
         intLiteral(shift)
         put(0x74)
         localSet(fpBase[i].reg)
     }
-    if !fpDynamic && width != blocks {
+    if fpPart {
+        localGet(fpIndex)
+        localGet(stop)
+        put(0x6a)
+        localSet(fpIndex)
+        localGet(fpBase[0].reg)
+        localGet(stop)
+        intLiteral(shift)
+        put(0x74)
+        put(0x6a)
+        localSet(stop)
+    } else if !fpDynamic && looped {
         localGet(fpBase[0].reg)
         intLiteral(blocks * step)
         put(0x6a)
@@ -258,7 +285,7 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
         localGet(fpTerm[fpPrevious].reg)
         localSet(fpCarry)
     }
-    if width != blocks {
+    if looped {
         put(3)
         put(0x40)
     }
@@ -350,7 +377,7 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
     } else if fpNeutral >= 0 {
         fpNeutralCommit(terms, width)
     }
-    if width != blocks {
+    if looped {
         if fpUsesIndex {
             lagAdvance(fpIndex, width)
         }
@@ -394,11 +421,11 @@ fn fpWasm(lanes: int, limit: int, blocks: int) {
         }
         localSet(dest)
     }
-    if limit != fpStop {
+    if limit != fpStop && !fpPart {
         intLiteral(limit)
         localSet(fpIndex)
     }
-    if fpExact || fpDynamic {
+    if fpExact || fpDynamic || fpPart {
         endIf()
     }
 }
