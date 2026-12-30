@@ -28,6 +28,10 @@ do
     suites=$((suites+1))
 done
 test "$("$compiler" run examples/replay/courier.vey --with library/replay.vey)" = 731
+# Wrapping operators give the same answers when other overflow stops.
+test "$("$compiler" run examples/replay/courier.vey --with library/replay.vey --checked)" = 731
+"$compiler" test tests/wrapping.vey --checked
+"$compiler" test tests/enums.vey --checked
 # The atomic C module is opt-in. The ordinary interface still exits on a trap.
 "$compiler" build examples/host/atomic/shop.vey --module-c --prefix shop --atomic --budget 2000 -o "$1/shop.c"
 "${CC:-cc}" -std=c11 -O2 -ffp-contract=off -fno-math-errno "$1/shop.c" examples/host/atomic/main.c -lm -o "$1/purchase"
@@ -52,6 +56,11 @@ test "$("$compiler" run examples/ten/quarry.vey)" = 153
 test "$("$compiler" run tests/population.vey)" = 24777
 "$compiler" build tests/population.vey --module-c -o "$1/population.c"
 "${CC:-cc}" -std=c11 -O2 -c "$1/population.c" -o "$1/population.o"
+if "$compiler" run examples/checked.vey spend 55 --checked > "$1/checked.txt" 2>&1; then
+    printf 'Expected an overflow in examples/checked.vey\n' >&2
+    exit 1
+fi
+grep -q 'V3009 at line 11, column 21' "$1/checked.txt"
 
 for invalid in tests/reject/*.vey; do
     if "$compiler" check "$invalid" --json > "$1/rejected.json" 2>&1; then

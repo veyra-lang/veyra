@@ -10,7 +10,7 @@ The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.ve
 
 ## Build from this branch
 
-[Download 0.3.0](https://github.com/veyra-lang/veyra/releases/tag/v0.3.0) or build from source. [Check the changes](releases/0.3.0.md) before upgrading. An installed 0.2.1 command still uses the earlier language. Run `veyra --version` to see which compiler you are using.
+[Download 0.3.0](https://github.com/veyra-lang/veyra/releases/tag/v0.3.0) or build from source. [Check the changes](releases/0.3.0.md) before upgrading. An installed 0.2.1 command still uses the earlier language. Run `veyra --version` to see which compiler you are using. Records in function signatures, enums and `--checked` came after the 0.3.0 downloads, so build from source to use them.
 
 | What you want to do | Start here |
 | --- | --- |
@@ -18,6 +18,8 @@ The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.ve
 | Track many particles without copying an entire row on each update | [Named records and column storage](examples/particles.vey) |
 | Combine files that both define `cost` | [Import the workshop modules](examples/workshop/repair.vey) |
 | Find a calculation that mixes a time with an angle | [Units checked during compilation](docs/language.md#keep-time-and-angles-apart) |
+| Give each state of a character its own data | [Cases with payloads and a complete match](docs/language.md#one-of-several-cases) |
+| Find the line where an integer overflows | [Build with `--checked`](docs/language.md#stop-when-an-integer-overflows) |
 | Reverse an incomplete purchase | [Guard one C module call](compiler/README.md#roll-back-a-purchase-in-a-c-module) |
 | Check a recorded input stream across devices | [Compare a million steps](docs/replay.md) |
 | Stop at a source line in a native debugger | [Build with debug information](compiler/README.md#stop-on-a-veyra-source-line) |

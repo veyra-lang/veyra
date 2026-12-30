@@ -49,6 +49,7 @@ static void usage(FILE *stream) {
           "  --show NAME        Print a declared big integer after a native run\n"
           "  --scalar           Emit portable WebAssembly without SIMD\n"
           "  --no-opt           Disable loop and index optimizations\n"
+          "  --checked          Stop when an integer result does not fit (slower)\n"
           "  --metadata         Include a veyra custom section in WebAssembly\n"
           "  --trace            Add debugger callbacks and source metadata to WebAssembly\n"
           "  --strip            Write bare WebAssembly (default)\n"
@@ -451,7 +452,7 @@ static int cli(int argc, char **argv) {
 
     const char *cache = NULL, *src = NULL, *dest = NULL, *entry = NULL;
     int native = 0, target = -1, maximum = 268435456, level = 2, budget = test ? 10000000 : 0;
-    int lanes = 0, trace = 0;
+    int lanes = 0, trace = 0, checked = 0;
     const char *prefix = NULL, *show = NULL;
     int tests = test, args = 0, max_set = 0, budget_set = 0, mode = 0;
     char *values[129];
@@ -503,6 +504,8 @@ static int cli(int argc, char **argv) {
             tests = 1;
         else if (!strcmp(a, "--trace") && !trace)
             trace = 1;
+        else if (!strcmp(a, "--checked") && !checked)
+            checked = 1;
         else if (!strcmp(a, "--json") && !json)
             json = 1;
         else if (!strcmp(a, "--scalar") && level == 2)
@@ -558,7 +561,7 @@ static int cli(int argc, char **argv) {
         (show && (target != PROGRAM || tests || !*show || strlen(show) > 1024)))
         goto invalid;
     if (target < 0)
-        target = tests ? METADATA : WASM;
+        target = tests || checked ? METADATA : WASM;
     if (tests && target == WASM && !check)
         goto invalid;
     if (test && !dest && json)
@@ -590,7 +593,7 @@ static int cli(int argc, char **argv) {
             return diagnostic(8018, 0, 0);
     }
     vy_threaded = lanes > 1;
-    if (vx_configure(level, budget, tests) != 0)
+    if (vx_configure(level, budget, tests) != 0 || vx_integerChecks(checked) != 0)
         goto invalid;
     size_t length = 0;
     int status = read_units(&length);

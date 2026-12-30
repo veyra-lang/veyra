@@ -607,6 +607,9 @@ fn primary() -> int {
         return q
     }
     if eat(45) || eat(43) || eat(33) || eat(126) {
+        if wraps(t) {
+            return explainAt(SYNTAX, t, WRAP_PREFIX)
+        }
         let x = expression(12)
         let tag = op == 45 ? NEG : op == 43 ? POS : op
         let hint = op == 33 ? BOOL : op == 126 ? INT : tree[x].hint
@@ -661,7 +664,9 @@ fn expression(minimum: int) -> int {
             if bits(op) {
                 hint = INT
             }
-            if wideCount != 0 && compare(op) && (exactValue(q) || exactValue(right)) {
+            if wideCount != 0 && wraps(t) && (exactValue(q) || exactValue(right)) {
+                q = explainAt(TYPE, t, WRAP_INTEGER)
+            } else if wideCount != 0 && compare(op) && (exactValue(q) || exactValue(right)) {
                 q = wideCompare(t, op, q, right)
             } else if (op == EQ || op == NE) && (aggregate(q) || aggregate(right)) {
                 q = recordCompare(t, op, q, right)

@@ -110,6 +110,9 @@ const ARM_TWICE = 105
 const MEMBER_SCALAR = 106
 const NAMED_BEFORE = 107
 const MATCH_ELSE = 108
+const WRAP_INTEGER = 109
+const WRAP_PREFIX = 110
+const CONSTANT_RANGE = 111
 
 state issueToken = 0
 state issueReason = 0
@@ -567,6 +570,15 @@ fn describeTypeIssue() {
     else if issueReason == MATCH_ELSE {
         append(writeText(output, used, "Constants do not cover every value. End the match with else => {}."))
     }
+    else if issueReason == WRAP_INTEGER {
+        append(writeText(output, used, "Wrapping operators work on int values. Remove the % after the operator."))
+    }
+    else if issueReason == WRAP_PREFIX {
+        append(writeText(output, used, "A wrapping operator needs a value on each side. For a wrapping negation, write 0 -% x."))
+    }
+    else if issueReason == CONSTANT_RANGE {
+        append(writeText(output, used, "This constant does not fit in int. Use a smaller value, or +%, -% or *% to keep the low 32 bits."))
+    }
     else if issueReason == RECORD_LATER {
         append(writeText(output, used, "Declare "))
         issueName(issueToken)
@@ -614,7 +626,7 @@ fn describeIssue() {
         issueName(issueToken)
         put(46)
     }
-    else if issueReason >= RECORD_PUBLIC && issueReason <= MATCH_ELSE {
+    else if issueReason >= RECORD_PUBLIC && issueReason <= CONSTANT_RANGE {
         describeTypeIssue()
     }
     else if issueReason == MOD_MISSING {

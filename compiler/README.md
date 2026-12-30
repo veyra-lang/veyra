@@ -119,8 +119,9 @@ All public calls take the state pointer and every argument. A function with a re
 | 7 | Empty random range |
 | 8 | Decimal overflow or zero divisor |
 | 9 | Metered native call depth exceeded |
+| 10 | Integer result out of range in a build with `--checked` |
 
-Call `totals_error_line` and `totals_error_column` before the next operation to read a saved location. A zero means the trap has no saved source location. The location for collection, random, decimal and depth errors is in the combined source.
+Call `totals_error_line` and `totals_error_column` before the next operation to read a saved location. A zero means the trap has no saved source location. The location for collection, random, decimal, depth and integer range errors is in the combined source.
 
 Use `totals_buffer(program, "point.x", &bytes)` to borrow a column and `totals_global(program, "elapsed")` for a state variable. A growable collection can start with a null pointer and zero capacity. Reacquire its pointer and size after any operation that can increase capacity. Allocation counters are private. The host is responsible for respecting declared types and sizes.
 
@@ -173,7 +174,7 @@ status 5, coins 50, items 1
 | −3 | Nested call on the same module. The nested body did not run. |
 | −4 | Snapshot exceeds the byte limit or invalid collection bookkeeping |
 | −5 | Snapshot allocation failed before the body ran |
-| Positive | Checked module trap, state restored. Codes include 1 for bounds, 2 for integer division, 3 for fuel, 5 for assertions and collection failures, and 9 for excessive call depth. |
+| Positive | Checked module trap, state restored. Codes include 1 for bounds, 2 for integer division, 3 for fuel, 5 for assertions and collection failures, 9 for excessive call depth and 10 for integer range errors in a checked build. |
 
 The budget is fresh for each guarded call. Fuel consumed by a failed call stays consumed. Read state through the existing accessors or start another guarded call after exhausting the budget. A raw export called outside this boundary can still exit the process.
 
@@ -200,7 +201,8 @@ A compiler instance owns all mutable working storage. Do not call one instance c
 1. Call `configure(level, budget, tests)`. The optimization level is 0 for checked scalar code, 1 for scalar optimizations or 2 for the default speed profile. Zero budget disables metering.
 2. For optional settings, `chooseEntry`, `choosePrefix` and `chooseShow` copy a UTF-8 name from the source buffer. Pass its length in bytes, or zero to clear the setting. `parallelism(1)` restores serial native execution.
 3. Call `tracing(0)` to clear earlier debugger settings and file registrations. For targets 3 and 4, optionally register source files with `traceUnit` as described below. This gives test declarations and runtime faults file-local coordinates even with tracing disabled.
-4. Copy the source to the input buffer. Call `compile(length, target, maximum)`. On success the return value is the number of output bytes. A negative result is the negated diagnostic number. `errorOffset()` reports the byte position. The host displays one-based lines and UTF-16 columns.
+4. Optionally call `integerChecks(1)` for [checked integers](../docs/language.md#stop-when-an-integer-overflows), or `integerChecks(0)` to clear an earlier request. A checked build always uses optimization level 0. Targets 0 and 7 stop without recording the site, so use target 3 to identify it.
+5. Copy the source to the input buffer. Call `compile(length, target, maximum)`. On success the return value is the number of output bytes. A negative result is the negated diagnostic number. `errorOffset()` reports the byte position. The host displays one-based lines and UTF-16 columns.
 
 | Target | Output |
 | ---: | --- |
@@ -236,6 +238,7 @@ An optimized Wasm module can identify an invalid operation without debugger call
 | `V3005` | `$collectionFault` | `collectionFaults` |
 | `V3006` | `$randomFault` | `randomFaults` |
 | `V3007` | `$bigFault` | `bigFaults` |
+| `V3009` | `$integerFault` | `integerFaults` |
 
 For raw exports, clear each available global to zero before a call. After a trap, a positive number selects the record at that number minus one. Leave other traps unclassified when every global stays zero. The package's `vm.call` handles this automatically. A stripped module omits these globals and metadata tables.
 
@@ -252,7 +255,7 @@ For native source locations, select `tracing(3)` with target 1 or 2 and register
 | `frame(site: i32)` | Finish a selected event and allow execution to resume. |
 | `trap(site: i32, a: f64, b: f64)` | Report a paused statement or failed condition with its original operands. |
 
-A non-recording breakpoint uses `trap` with code `V0000`. Faults `V3001` through `V3007` distinguish invalid indices, integer arithmetic, assertions, the work budget, collections, random ranges and decimal integers. The debugger receives each operand exactly once. If a trap callback returns, the module executes an unreachable instruction. This prevents an unchecked operation from proceeding.
+A non-recording breakpoint uses `trap` with code `V0000`. Faults `V3001` through `V3007` distinguish invalid indices, integer arithmetic, assertions, the work budget, collections, random ranges and decimal integers. `V3009` reports an integer result out of range in a checked build. The debugger receives each operand exactly once. If a trap callback returns, the module executes an unreachable instruction. This prevents an unchecked operation from proceeding.
 
 Frame recordings and snapshots across generated collection or decimal helpers retain up to 32 live variables. Statement sites include file coordinates, current bindings and the original source excerpt, limited to 320 UTF-16 units. The table accepts up to 256 source units and 65,536 bytes of UTF-8 file names. Recording is a debugging aid. Apply execution and memory limits when hosting editable programs.
 

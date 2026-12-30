@@ -15,6 +15,7 @@ python3 -B tests/host/library.py
 python3 -B tests/host/buffer_parameters.py
 python3 -B tests/host/records.py
 python3 -B tests/host/enums.py
+python3 -B tests/host/checked.py
 python3 -B tests/host/replay.py
 python3 -B tests/host/writable.py
 python3 -B tests/host/ten.py

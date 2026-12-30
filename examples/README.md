@@ -9,6 +9,7 @@ Build the command once with `make -j2 verify` from the repository root. Start a 
 | [Water between ridges](tour/basin.vey) | Edit the list of heights. The second array follows its length. |
 | [A bouncing ball](bounce.vey) | Change how much speed a bounce keeps. The step function returns the next ball. |
 | [Slimes with moods](slime.vey) | Add a case to the enum. The compiler lists each match that must handle it. |
+| [Overflowing price](checked.vey) | Run `spend 55`, then add `--checked`. The first run pays the player. The second one stops at the multiplication. |
 | [Large integers](factorial.vey) | Change the decimal digit budget and print the value with `--show product`. |
 | [Growing storage](grow.vey) | Reach a capacity limit without losing the previous data. |
 | [Replayable randomness](dice.vey) | Draw another card without changing the weather stream. |

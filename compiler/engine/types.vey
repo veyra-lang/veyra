@@ -87,6 +87,9 @@ fn foldBinary(q: int, ty: int) {
         if op == 47 && a == -2147483648.0f64 && b == -1 {
             return
         }
+        if foldOverflows(op, a, b, tree[q].spot) {
+            return
+        }
         folded(q, double(integerBinary(op, int(a), int(b))))
     } else {
         var result = 0.0f64
@@ -285,7 +288,7 @@ fn infer(q: int, want: int) -> int {
     }
     if tag >= CAST_INT && tag <= CAST_DOUBLE {
         checkValue(x, INTEGER)
-        if tree[x].folded {
+        if tree[x].folded && (tag != CAST_INT || !castOverflows(tree[x].value, t)) {
             folded(q, normalized(ty, tree[x].value))
         }
         return ty
@@ -341,7 +344,7 @@ fn infer(q: int, want: int) -> int {
             if tag == POS {
                 folded(q, a)
             }
-            if tag == NEG {
+            if tag == NEG && (ty != INT || !foldOverflows(45, 0.0f64, a, t)) {
                 folded(q, ty == INT ? double(-int(a)) : -a)
             }
             if tag == 33 {
@@ -364,6 +367,7 @@ fn infer(q: int, want: int) -> int {
     checkValue(x, input)
     checkValue(y, input)
     let out = binaryType(tag, input, t)
+    wrapType(t, input)
     if failure == 0 {
         foldBinary(q, input)
     }
@@ -395,8 +399,12 @@ fn checkValue(q: int, want: int) -> int = validate(q, want, false)
 fn constantValue(want: int) -> int {
     nodes = 0
     let q = expression(0)
+    constantOverflow = 0
     checkValue(q, want)
     if !tree[q].folded {
+        if constantOverflow != 0 {
+            return explainAt(CONSTANT, constantOverflow, CONSTANT_RANGE)
+        }
         return failAt(CONSTANT, tree[q].spot)
     }
     return q

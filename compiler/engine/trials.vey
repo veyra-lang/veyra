@@ -359,6 +359,9 @@ fn cTrialHeader() {
     append(writeText(output, used, "#include <setjmp.h>\nstatic jmp_buf vt_env;static I vt_code,vt_line,vt_at,vt_ready,vt_input[16];\n"))
     append(writeText(output, used, "static unsigned long long vt_checks;\n"))
     append(writeText(output, used, "static _Noreturn void stop(int n){vt_code=n;longjmp(vt_env,1);}\n"))
+    if checkedBuild {
+        append(writeText(output, used, "static int vt_row,vt_col;\nstatic _Noreturn void stopped(int n,int row,int col){vt_row=row;vt_col=col;stop(n);}\n"))
+    }
 }
 
 // Encode generated JSON as data, never as a C format string. Octal
@@ -401,6 +404,9 @@ fn cTrialString(start: int) {
 fn cResetTrials() {
     append(writeText(output, used, "static void vt_reset(void){\n"))
     append(writeText(output, used, "vt_checks=0;vt_line=0;vt_at=-1;vt_code=0;vt_ready=0;\n"))
+    if checkedBuild {
+        append(writeText(output, used, "vt_row=vt_col=0;\n"))
+    }
     if meterBudget > 0 {
         append(writeText(output, used, "vy_depth=0;vy_fuel="))
         decimal(meterBudget)
@@ -482,12 +488,19 @@ fn cTrials() {
     append(writeText(output, used, "const vt_case *t=vt_cases+i;vt_run(t->run);checks+=vt_checks;passed+=!vt_code;\n"))
     append(writeText(output, used, "if(json){if(i)putchar(',');\n"))
     append(writeText(output, used, "printf(\"{\\\"title\\\":%s%s,\\\"ok\\\":%s,\\\"code\\\":%d,\\\"assertions\\\":%llu\",t->title,t->info,vt_code?\"false\":\"true\",vt_code,vt_checks);\n"))
+    if checkedBuild {
+        append(writeText(output, used, "if(vt_row)printf(\",\\\"line\\\":%d,\\\"column\\\":%d\",vt_row,vt_col);\n"))
+    }
     append(writeText(output, used, "if(vt_line)printf(\",\\\"lastAssertion\\\":%d\",vt_line);\n"))
     append(writeText(output, used, "if(vt_at>=0)printf(\",\\\"sample\\\":%d\",vt_at);\n"))
     append(writeText(output, used, "if(vt_code&&vt_ready){fputs(\",\\\"values\\\":[\",stdout);for(int k=0;k<t->arity;k++)printf(\"%s%d\",k?\",\":\"\",vt_input[k]);putchar(']');}\n"))
     append(writeText(output, used, "putchar('}');}else{\n"))
     append(writeText(output, used, "printf(\"%s %d - %s (line %d, %llu assertions)\",vt_code?\"fail\":\"ok\",i+1,t->title,t->line,vt_checks);\n"))
-    append(writeText(output, used, "if(vt_code){printf(\" trap %d\",vt_code);if(vt_line)printf(\", last assertion at line %d\",vt_line);\n"))
+    append(writeText(output, used, "if(vt_code){printf(\" trap %d\",vt_code);"))
+    if checkedBuild {
+        append(writeText(output, used, "if(vt_row)printf(\", integer result out of range at line %d, column %d\",vt_row,vt_col);"))
+    }
+    append(writeText(output, used, "if(vt_line)printf(\", last assertion at line %d\",vt_line);\n"))
     append(writeText(output, used, "if(vt_at>=0){printf(\", sample %d\",vt_at);if(vt_ready)for(int k=0;k<t->arity;k++)printf(\" %d\",vt_input[k]);}}\n"))
     append(writeText(output, used, "putchar('\\n');}}\n"))
     append(writeText(output, used, "int ok=vt_count>0&&passed==vt_count;\n"))

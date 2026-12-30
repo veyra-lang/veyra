@@ -222,6 +222,10 @@ fn assignmentOrCall() {
         explainAt(IMMUTABLE, tree[q].spot, CANNOT_CHANGE)
         return
     }
+    if wraps(operator) && (tree[q].tag == BIG_REF || tree[q].action > 0) {
+        explainAt(TYPE, operator, WRAP_INTEGER)
+        return
+    }
     if tree[q].tag == BIG_REF {
         wideAssignment(q, op)
         return
@@ -244,6 +248,7 @@ fn assignmentOrCall() {
     checkValue(rhs, ty)
     if op != 61 {
         binaryType(op - UPDATE, ty, tree[q].spot)
+        wrapType(operator, ty)
     }
     if failure != 0 {
         return
@@ -319,6 +324,9 @@ fn assignmentOrCall() {
         rememberMerge(mark)
     }
     value = updatedValue(op, operator, rhs, ty, prev, value)
+    if cell && column[tree[q].y].shift == 0 {
+        value = storedByte(value, tree[q].spot, operator)
+    }
     if cell {
         if !merge {
             storedCellValue(q)
@@ -344,7 +352,7 @@ fn updatedValue(op: int, operator: int, rhs: int, ty: int, prev: int, input: int
             value = divideConstant(op - UPDATE, prev, rhs)
         }
         else {
-            value = binary(op - UPDATE, ty, prev, value)
+            value = checkedBinary(op - UPDATE, ty, prev, value, operator)
         }
     }
     return value

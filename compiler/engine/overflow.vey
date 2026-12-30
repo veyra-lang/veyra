@@ -1,0 +1,260 @@
+// A checked build stops when an integer result does not fit. An ordinary
+// build keeps the low 32 bits. Only operators written in the program are
+// checked. Generated helpers and the forms +%, -% and *% always wrap and
+// use the same instructions in both builds.
+const WRAPS = 1
+const OUT_OF_RANGE = 3009
+const STORE_BYTE = 509
+
+state requestedChecks = false
+state checkedBuild = false
+state numberFlag = -1
+state constantOverflow = 0
+
+pub fn integerChecks(on: int) -> int {
+    if on < 0 || on > 1 {
+        return -TARGET
+    }
+    requestedChecks = on == 1
+    return 0
+}
+
+fn wraps(t: int) -> bool {
+    let op = tok[t].kind & (UPDATE - 1)
+    return tok[t].hash == WRAPS && (op == 43 || op == 45 || op == 42)
+}
+
+fn checksInteger(t: int) -> bool =
+    checkedBuild && t > 0 && tok[t].start < originalSize && !wraps(t)
+
+fn wrapType(t: int, ty: int) {
+    if failure == 0 && ty != INT && wraps(t) {
+        explainAt(TYPE, t, WRAP_INTEGER)
+    }
+}
+
+// Every sum and difference of two ints is exact in a double. A product
+// can round, but only when it is far outside the range of an int.
+fn foldOverflows(op: int, a: double, b: double, t: int) -> bool {
+    if op != 43 && op != 45 && op != 42 || !checksInteger(t) {
+        return false
+    }
+    let exact = op == 43 ? a + b : op == 45 ? a - b : a * b
+    if exact >= -2147483648.0f64 && exact <= 2147483647.0f64 {
+        return false
+    }
+    constantOverflow = t
+    return true
+}
+
+fn castOverflows(value: double, t: int) -> bool {
+    if value > -2147483649.0f64 && value < 2147483648.0f64 || !checksInteger(t) {
+        return false
+    }
+    constantOverflow = t
+    return true
+}
+
+fn checkedHeader() {
+    append(writeText(output, used, "#define VY_FIT(name,args,value) static I name("))
+    if libraryBuild {
+        append(writeText(output, used, "VState *ctx,"))
+    }
+    append(writeText(output, used, "args,int row,int col){int64_t x=value;"))
+    append(writeText(output, used, "if(x<INT32_MIN||x>INT32_MAX)stopped("))
+    if libraryBuild {
+        append(writeText(output, used, "ctx,"))
+    }
+    append(writeText(output, used, "10,row,col);return (I)x;}\n#define VY_PAIR I a,I b\n"))
+    append(writeText(output, used, "VY_FIT(addI,VY_PAIR,(int64_t)a+b)\nVY_FIT(subI,VY_PAIR,(int64_t)a-b)\n"))
+    append(writeText(output, used, "VY_FIT(mulI,VY_PAIR,(int64_t)a*b)\nVY_FIT(negI,I a,-(int64_t)a)\n"))
+    append(writeText(output, used, "VY_FIT(absI,I a,a<0?-(int64_t)a:a)\n"))
+    append(writeText(output, used, "VY_FIT(cutI,D a,a>-2147483649.&&a<2147483648.?(int64_t)a:INT64_MAX)\n"))
+    append(writeText(output, used, "VY_FIT(byteI,I a,(U)a>255?INT64_MAX:a)\n"))
+}
+
+fn checkedSite(t: int) {
+    nativeMayTrap = true
+    libraryLocation(t)
+    put(44)
+    decimal(siteLine)
+    put(44)
+    decimal(siteColumn)
+    append(writeText(output, used, ");"))
+}
+
+fn checkedCall(op: int) {
+    if op == 43 {
+        append(writeText(output, used, "addI("))
+    }
+    else if op == 45 {
+        append(writeText(output, used, "subI("))
+    }
+    else if op == 42 {
+        append(writeText(output, used, "mulI("))
+    }
+    else if op == NEG {
+        append(writeText(output, used, "negI("))
+    }
+    else if op == ABS {
+        append(writeText(output, used, "absI("))
+    }
+    else if op == CAST_INT {
+        append(writeText(output, used, "cutI("))
+    }
+    else {
+        append(writeText(output, used, "byteI("))
+    }
+    if libraryBuild {
+        append(writeText(output, used, "ctx,"))
+    }
+}
+
+// The condition is on the stack. Nothing has been stored yet.
+fn stopOutside(t: int, op: int, a: int, b: int, ty: int) {
+    put(4)
+    put(0x40)
+    if traceActive {
+        traceTrap(traceSite(t, OUT_OF_RANGE, 0, op), a, b, ty)
+    } else if numberFlag >= 0 {
+        intLiteral(addFaultSite(t, OUT_OF_RANGE, 0, op))
+        setFaultFlag(numberFlag)
+    }
+    put(0)
+    put(0x0b)
+}
+
+fn checkedBinary(op: int, ty: int, a: int, b: int, t: int) -> int {
+    if ty != INT || op != 43 && op != 45 && op != 42 || !checksInteger(t) {
+        return binary(op, ty, a, b)
+    }
+    let out = allocate(INT)
+    if nativeCode {
+        assign(out)
+        checkedCall(op)
+        reg(a)
+        put(44)
+        reg(b)
+        checkedSite(t)
+        return out
+    }
+    let x = allocate(INT)
+    let y = allocate(INT)
+    localSet(y)
+    localSet(x)
+    localGet(x)
+    localGet(y)
+    wasmBinary(op, INT)
+    localSet(out)
+    if op == 42 {
+        localGet(x)
+        put(0xac)
+        localGet(y)
+        put(0xac)
+        put(0x7e)
+        localGet(out)
+        put(0xac)
+        put(0x52)
+    } else {
+        // The operands share a sign that the wrapped result lost. For a
+        // difference, the second operand counts with its sign reversed.
+        localGet(x)
+        localGet(op == 43 ? out : y)
+        put(0x73)
+        localGet(op == 43 ? y : x)
+        localGet(out)
+        put(0x73)
+        put(0x71)
+        intLiteral(0)
+        put(0x48)
+    }
+    stopOutside(t, op, x, y, INT)
+    localGet(out)
+    return 0
+}
+
+fn checkedUnary(op: int, ty: int, to: int, a: int, t: int) -> int {
+    let cut = op == CAST_INT && (ty == REAL || ty == DOUBLE)
+    if !cut && (ty != INT || op != NEG && op != ABS) || !checksInteger(t) {
+        return unary(op, ty, to, a)
+    }
+    if nativeCode {
+        let out = allocate(INT)
+        assign(out)
+        checkedCall(op)
+        reg(a)
+        checkedSite(t)
+        return out
+    }
+    let x = allocate(ty)
+    localSet(x)
+    if cut {
+        for side in 0..2 {
+            localGet(x)
+            if ty == REAL {
+                put(0xbb)
+            }
+            wasmLiteral(DOUBLE, side == 0 ? -2147483649.0f64 : 2147483648.0f64)
+            put(side == 0 ? 0x64 : 0x63)
+        }
+        put(0x71)
+        put(0x45)
+    } else {
+        localGet(x)
+        intLiteral(-2147483648)
+        put(0x46)
+    }
+    stopOutside(t, op, x, -1, ty)
+    localGet(x)
+    return unary(op, ty, to, 0)
+}
+
+// Byte storage keeps eight bits. operator separates b[i] +%= 1, which
+// wraps at 256, from b[i] += 1.
+fn storedByte(value: int, t: int, operator: int) -> int {
+    if !checksInteger(t) || wraps(operator) {
+        return value
+    }
+    if nativeCode {
+        let out = allocate(INT)
+        assign(out)
+        checkedCall(STORE_BYTE)
+        reg(value)
+        checkedSite(t)
+        return out
+    }
+    let x = allocate(INT)
+    localSet(x)
+    localGet(x)
+    intLiteral(255)
+    put(0x4b)
+    stopOutside(t, STORE_BYTE, x, -1, INT)
+    localGet(x)
+    return 0
+}
+
+fn overflowOperation(op: int) {
+    append(writeText(output, used, "\"operation\":\""))
+    if op == 43 {
+        append(writeText(output, used, "add"))
+    }
+    else if op == 45 {
+        append(writeText(output, used, "sub"))
+    }
+    else if op == 42 {
+        append(writeText(output, used, "mul"))
+    }
+    else if op == NEG {
+        append(writeText(output, used, "negate"))
+    }
+    else if op == ABS {
+        append(writeText(output, used, "abs"))
+    }
+    else if op == CAST_INT {
+        append(writeText(output, used, "int"))
+    }
+    else {
+        append(writeText(output, used, "byte"))
+    }
+    put(34)
+}

@@ -31,9 +31,60 @@ The first command prints `385`. The next one uses your argument and prints `14`.
 - `pub` exposes a function to the host. A function without `pub` is private. A single expression can follow `=` in place of a block.
 - `let` names an immutable value. `var` introduces a mutable local. `state` declares a value that survives the next call.
 - `1..=n` includes `n`. `0..n` stops before `n`. A `repeat` loop takes a count.
-- `int` is a signed 32-bit integer. Addition, subtraction and multiplication wrap. `byte` stores the low eight bits in packed storage. `real` is a 32-bit float, `double` a 64-bit float, and `bool` is true or false. Conversion between typed numerical values is explicit.
+- `int` is a signed 32-bit integer. Addition, subtraction and multiplication wrap unless you [build with `--checked`](#stop-when-an-integer-overflows). `byte` stores the low eight bits in packed storage. `real` is a 32-bit float, `double` a 64-bit float, and `bool` is true or false. Conversion between typed numerical values is explicit.
 - `round` chooses the nearest integer, breaking ties toward the even integer. For example, `round(2.5)` produces `2.0` and `round(-1.5)` produces `-2.0`. Use the same rule for packet encoding on every host.
 - A `field` groups `int`, `bool`, `real` and `double` columns. For eight-bit data, use a separate `buffer data: byte[16]`. The [host guide](embedding.md) covers byte views and exact 64-bit revisions.
+
+## Stop when an integer overflows
+
+A shop raises a price by a third at each level. At level 55 the price passes the largest `int`. The product wraps to a negative number, so buying the upgrade adds gold.
+
+```veyra
+state gold = 1000
+
+pub fn spend(level: int = 55) -> int {
+    var cost = 100
+    for i in 0..level {
+        cost = cost * 4 / 3
+    }
+    if cost > gold {
+        return -1
+    }
+    gold -= cost
+    return gold
+}
+
+pub fn main() -> int = spend()
+```
+
+This prints `696061814`. Save it as `shop.vey` and run it with `--checked`. It stops at the multiplication.
+
+```text
+$ veyra run shop.vey --checked
+V3009 at line 6, column 21: integer result out of range
+```
+
+`--checked` works with `run`, `test`, `build` and `inspect`. The checks apply to WebAssembly, native programs, C output and libraries.
+
+- **What stops.** `+`, `-`, `*`, their compound forms, negation, `abs` and `sqr` stop when the exact result does not fit in an `int`. `int(x)` stops when `x` is NaN or outside the range. Dropping a fraction is still allowed, so `int(2.9)` is `2`. Storing a number outside 0 to 255 in a `byte` buffer stops too. Write `value & 255` to keep the low byte.
+- **What does not.** Shifts and the bit operators `&`, `|`, `^` and `~` have no overflow. `real` and `double` follow floating-point rules. Converting a large `int` to `real` rounds. Built-in helpers such as `rng`, `big` and `dotI8` keep their own rules.
+- **Constants.** A constant that does not fit is a compile error in a checked build.
+
+Hashes and random generators rely on wrapping. Write `+%`, `-%` or `*%` there. They keep the low 32 bits in every build and have the same precedence as `+`, `-` and `*`. `+%=`, `-%=` and `*%=` update a value. On a `byte` buffer they wrap at 256.
+
+```veyra
+pub fn pick(seed: int, choices: int) -> int {
+    var h = seed *% 0x9e3779b9 +% 0x16b47a2d
+    h = (h ^ (h >>> 15)) *% 0x2c1b3c6d
+    return ((h ^ (h >>> 12)) & 0x7fffffff) % choices
+}
+
+pub fn main() -> int = pick(7, 100)
+```
+
+This prints `58` with and without `--checked`. [Both functions with their tests](../examples/checked.vey) are in one example.
+
+A checked build turns off loop and SIMD optimizations, so use it for tests and while looking for a bug. Without the option, `+%` and `+` produce the same bytes. The 0.3.0 downloads do not have this option or the wrapping operators. Build from source to use them.
 
 ## Keep time and angles apart
 
@@ -279,7 +330,7 @@ This prints `0.46875`. The original ball stays at height `1.0`. [Run a longer fa
 - **Where it fits.** Use a constructor, a local record, a field row, a call or a choice such as `a.height > b.height ? a : b` as an argument or after `return`. `match` can choose a record too. Read one member of a result with `fall(ball, 0.1).height`.
 - **Equality.** `==` and `!=` compare two records of the same type member by member. A NaN member makes them unequal, as it does for a single number.
 - **Cost.** A record travels as separate scalars. A call allocates no memory for it, and recursion is safe. One signature can carry at most 1,000 values in each direction.
-- **Private functions only.** An exported function, a kernel and a flow keep scalar signatures. For a host, take the members as parameters or publish a field row. Declare the `struct` above the first signature that names it. A record parameter has no default value.
+- **Private functions only.** An exported function, a kernel and a flow keep scalar signatures. For a host, take the members as parameters or publish a field row. Declare the `struct` above the first signature that names it. A record parameter has no default value. The 0.3.0 downloads accept scalar signatures only. Build from source to use records there.
 
 ## One of several cases
 
@@ -333,7 +384,7 @@ slime.vey:5:31  V8010  This match leaves out Mood.Splat. Handle each case or end
 - A zeroed row is the first case with zero payloads. Choose the first case with that in mind. For one persistent value, declare a field with a single row, such as `field phase: Phase[1]`.
 - `field slimes: Mood[4]` stores a column for the case number and one for each payload name. The host reads `slimes.tag`, `slimes.left`, `slimes.dir` and `slimes.rise`. The manifest lists the cases in order under `enums`. A payload that the current case does not use is written as zero. If two payloads share a name with different types, the later column adds its type, such as `value_real`.
 - A host can write any case number. A row with an unknown number stops the program with V3001 when it is read.
-- Exported functions, `state`, `const`, `buffer`, struct members and GPU kernels do not take enum values. In a named module, `pub enum` makes the type and its cases available to an import.
+- Exported functions, `state`, `const`, `buffer`, struct members and GPU kernels do not take enum values. In a named module, `pub enum` makes the type and its cases available to an import. The 0.3.0 downloads do not have enums. Build from source to use them.
 
 ## One function for several buffers
 
