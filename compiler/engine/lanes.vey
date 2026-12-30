@@ -25,22 +25,27 @@ const CLAIM_LIMIT = 16
 const GAP_LIMIT = 2048
 const EXTRA_CARRIED = 1 << 31
 
-field lane[CODE_LIMIT + 1] { shape: int, form: int, needs: int, done: int, hoist: int, split: bool }
+field lane[CODE_LIMIT + 1] {
+    shape: int, form: int, needs: int, done: int, hoist: int, split: bool, guarded: bool
+}
 field form[FORM_LIMIT] { step: int, base: int, first: int, count: int }
 field term[TERM_LIMIT] { key: int, scale: int }
 field slotLane[LOCAL_LIMIT] {
     sets: int, gets: int, shape: int, form: int, needs: int, wide: int, origin: int,
-    split: bool, seen: bool
+    arm: int, split: bool, seen: bool
 }
 field hoist[HOIST_LIMIT] { root: int, value: int, slot: int, real: bool }
 field touch[TOUCH_LIMIT] { form: int, offset: int, width: int, site: int, store: bool, early: bool }
 field zone[TOUCH_LIMIT] { form: int, low: int, high: int, slot: int, store: bool }
 field claim[CLAIM_LIMIT] { form: int, limit: int }
-field fold[CLAIM_LIMIT] { root: int, slot: int, wide: int, op: int, real: bool, swapped: bool }
+field fold[CLAIM_LIMIT] { root: int, slot: int, wide: int, op: int, real: bool, swapped: bool, guarded: bool }
 buffer gap: int[GAP_LIMIT]
 
 state laneFits = false
 state laneStrict = false
+state laneArm = 0
+state armSlot = 0
+state armTaken = false
 state carriedLoads = 0
 state laneIndex = 0
 state laneWide = 0
@@ -310,6 +315,7 @@ fn shapeFold(i: int, a: int, b: int) {
     fold[folds].op = op
     fold[folds].real = op >= 0x92
     fold[folds].swapped = swapped
+    fold[folds].guarded = laneArm != 0
     fold[folds].wide = 0
     folds += 1
 }
@@ -327,6 +333,10 @@ fn shapeLocal(i: int) {
             addTerm(lane[i].form, x, 1)
         }
     } else if slotLane[x].seen {
+        if slotLane[x].arm != 0 && slotLane[x].arm != laneArm {
+            laneLoose(i)
+            return
+        }
         lane[i].shape = slotLane[x].shape
         lane[i].form = slotLane[x].form
         lane[i].split = slotLane[x].split
@@ -353,10 +363,30 @@ fn storeLocal(i: int, a: int) {
             slotLane[x].form = -1
             slotLane[x].split = false
             slotLane[x].seen = true
+            slotLane[x].arm = laneArm
             lane[i].shape = SHAPE_ALIAS
             return
         }
         laneStrict = false
+    }
+    // Inside an arm, a local with an earlier value needs a selection. One
+    // that only the arm knows does not. After both arms it is complete.
+    if laneArm != 0 && slotLane[x].seen && slotLane[x].arm != laneArm {
+        if code[i].op == CODE_TEE || slotLane[x].shape == SHAPE_TOTAL ||
+            slotLane[x].arm != 0 && slotLane[x].arm != laneArm - 1 {
+            laneMiss()
+        }
+        lane[i].guarded = true
+        lane[i].form = int(slotLane[x].split)
+        slotLane[x].shape = SHAPE_VARIED
+        slotLane[x].form = -1
+        slotLane[x].split = slotLane[x].split && lane[a].split
+        lane[i].split = slotLane[x].split
+        slotLane[x].arm = 0
+        return
+    }
+    if !slotLane[x].seen {
+        slotLane[x].arm = laneArm
     }
     let scaled = holds(a) && lane[a].form >= 0
     slotLane[x].shape = scaled ? SHAPE_SCALED : SHAPE_VARIED
@@ -404,6 +434,7 @@ fn memoryWidth(op: int) -> int =
 fn shapeBody(lo: int, hi: int) -> bool {
     var arms = 0
     var i = lo
+    laneArm = 0
     while i < hi && laneFits {
         let op = code[i].op
         lane[i].shape = SHAPE_NONE
@@ -412,25 +443,32 @@ fn shapeBody(lo: int, hi: int) -> bool {
         lane[i].done = 0
         lane[i].hoist = -1
         lane[i].split = false
+        lane[i].guarded = false
         if op == CODE_BLOCK {
-            if code[i].b != 0x40 || code[i].labels != 0 || arms != 0 {
+            if code[i].b != 0x40 || code[i].labels != 0 || arms != 0 || laneArm != 0 {
                 laneMiss()
             }
         } else if op == CODE_IF {
-            if isCheck(i) && arms == 0 {
+            if isCheck(i) && arms == 0 && laneArm == 0 {
                 shapeClaim(i)
                 i += 2
                 lane[i].shape = SHAPE_NONE
             } else if (code[i].b == 0x7f || code[i].b == 0x7d) && code[i].labels == 0 &&
                 code[code[i].link].op == CODE_ELSE {
                 arms += 1
+            } else if laneArm == 0 && arms == 0 && code[i].b == 0x40 && code[i].labels == 0 &&
+                lane[operandBefore(i)].shape <= SHAPE_VARIED {
+                laneArm = i * 2 + 1
             } else {
                 laneMiss()
             }
         } else if op == CODE_ELSE {
+            laneArm += int(arms == 0)
         } else if op == CODE_END {
             let open = code[i].a
-            if code[open].op == CODE_IF {
+            if code[open].op == CODE_IF && code[open].b == 0x40 {
+                laneArm = 0
+            } else if code[open].op == CODE_IF {
                 let other = code[open].link
                 let yes = other - 1
                 let no = i - 1
@@ -464,7 +502,11 @@ fn shapeBody(lo: int, hi: int) -> bool {
             if lane[value].shape > SHAPE_VARIED {
                 laneStrict = false
             }
-            touchMemory(i, at, memoryWidth(op), store, arms != 0)
+            touchMemory(i, at, memoryWidth(op), store, arms != 0 || laneArm != 0)
+            lane[i].guarded = store && laneArm != 0
+            if lane[i].guarded && memoryWidth(op) != 4 {
+                laneMiss()
+            }
             lane[i].shape = store ? SHAPE_NONE : SHAPE_VARIED
         } else if lanePlain(op) {
             let count = operandCount(i)
@@ -513,7 +555,7 @@ fn carriedBy(p: int) -> int {
             continue
         }
         let apart = touch[q].offset - touch[p].offset
-        if touch[q].width != 4 || !sameForm(touch[p].form, touch[q].form) || (apart & 3) != 0 ||
+        if touch[q].early || touch[q].width != 4 || !sameForm(touch[p].form, touch[q].form) || (apart & 3) != 0 ||
             apart == 0 && q < p {
             return -1
         }
@@ -589,6 +631,11 @@ fn hoisted(root: int, value: int, real: bool) -> int {
     return hoists - 1
 }
 
+fn armsEnd(i: int) -> int {
+    let link = code[i].link
+    return code[link].op == CODE_ELSE ? code[link].link : link
+}
+
 // Collect the starts of the complete statements in a range.
 fn collect(lo: int, hi: int) -> int {
     let first = gaps
@@ -598,7 +645,7 @@ fn collect(lo: int, hi: int) -> int {
         let op = code[i].op
         if op == CODE_BLOCK || op == CODE_END && code[code[i].a].op == CODE_BLOCK {
             from = i + 1
-        } else if (op == CODE_SET || op >= 0x36 && op <= 0x3e || op == CODE_IF && isCheck(i)) &&
+        } else if (op == CODE_SET || op >= 0x36 && op <= 0x3e || op == CODE_IF && code[i].b == 0x40) &&
             code[i].first == from {
             if gaps == GAP_LIMIT {
                 laneMiss()
@@ -606,7 +653,7 @@ fn collect(lo: int, hi: int) -> int {
             }
             gap[gaps] = i
             gaps += 1
-            i += op == CODE_IF ? 2 : 0
+            i = op == CODE_IF ? armsEnd(i) : i
             from = i + 1
         }
         i += 1
@@ -644,15 +691,46 @@ fn wantStatement(i: int) {
             let f = lane[c].hoist
             let real = fold[f].real
             lanePrice += real ? 8 : 1
+            if fold[f].guarded {
+                lanePrice += real ? 8 : 2
+            }
             wantFold(c)
             return
         }
         let x = code[i].a
         let needs = lane[i].needs | slotLane[x].needs
+        if lane[i].guarded {
+            // The earlier value stays wanted for the rows that skip it.
+            lane[i].needs = needs
+            if (needs & LANE_SCALAR) != 0 {
+                laneMiss()
+            }
+            wantTwice(c, i, needs)
+            if needs != 0 {
+                if !lane[i].split {
+                    hoisted(-1, 1, false)
+                    wantNumber(c)
+                } else {
+                    wantVector(c)
+                }
+                lanePrice += 1
+            }
+            return
+        }
         slotLane[x].needs = 0
         lane[i].needs = needs
         wantTwice(c, i, needs)
         want(c, needs)
+        return
+    }
+    if op == CODE_IF && !isCheck(i) {
+        let link = code[i].link
+        if code[link].op == CODE_ELSE {
+            wantRange(link + 1, code[link].link)
+        }
+        wantRange(i + 1, link)
+        wantRange(c + 1, i)
+        wantMask(c)
         return
     }
     if op == CODE_IF {
@@ -668,7 +746,7 @@ fn wantStatement(i: int) {
     wantNumber(c)
     wantRange(at + 1, code[c].first)
     want(at, LANE_SCALAR)
-    lanePrice += memoryWidth(op) == 1 ? 6 : 1
+    lanePrice += memoryWidth(op) == 1 ? 6 : lane[i].guarded ? 3 : 1
     if op == 0x3a {
         lane[i].hoist = hoisted(-1, 255, false)
     }
@@ -968,6 +1046,36 @@ fn giveSet(r: int, c: int) {
     }
 }
 
+fn giveGuarded(i: int, c: int) {
+    if lane[i].needs == 0 {
+        giveRange(c + 1, i)
+        return
+    }
+    let wide = laneSlot(code[i].a)
+    let fresh = allocate(VECTOR_LOCAL)
+    if lane[i].split {
+        giveVector(c)
+    } else {
+        giveNumber(c)
+    }
+    giveRange(c + 1, i)
+    place(CODE_SET, fresh, 0, 0)
+    if armTaken {
+        place(CODE_GET, fresh, 0, 0)
+    }
+    place(CODE_GET, wide, 0, 0)
+    if !lane[i].split && lane[i].form != 0 {
+        placeHoist(-1, 1, false)
+        placeLane(78)
+    }
+    if !armTaken {
+        place(CODE_GET, fresh, 0, 0)
+    }
+    place(CODE_GET, armSlot, 0, 0)
+    placeLane(82)
+    place(CODE_SET, wide, 0, 0)
+}
+
 fn giveStatement(i: int) {
     let op = code[i].op
     let c = operandBefore(i)
@@ -981,7 +1089,26 @@ fn giveStatement(i: int) {
             giveRange(c + 1, i)
             return
         }
+        if lane[i].guarded {
+            giveGuarded(i, c)
+            return
+        }
         giveSet(i, c)
+        return
+    }
+    if op == CODE_IF && !isCheck(i) {
+        let link = code[i].link
+        giveMask(c)
+        giveRange(c + 1, i)
+        let slot = allocate(VECTOR_LOCAL)
+        place(CODE_SET, slot, 0, 0)
+        armSlot = slot
+        armTaken = true
+        giveRange(i + 1, link)
+        if code[link].op == CODE_ELSE {
+            armTaken = false
+            giveRange(link + 1, code[link].link)
+        }
         return
     }
     if op == CODE_IF {
@@ -994,6 +1121,29 @@ fn giveStatement(i: int) {
     }
     let at = operandBefore(code[c].first)
     giveScalar(at)
+    if lane[i].guarded {
+        // Rows outside the arm write back what they hold.
+        let place0 = allocate(INT)
+        let fresh = allocate(VECTOR_LOCAL)
+        place(CODE_SET, place0, 0, 0)
+        giveRange(at + 1, code[c].first)
+        giveNumber(c)
+        giveRange(c + 1, i)
+        place(CODE_SET, fresh, 0, 0)
+        place(CODE_GET, place0, 0, 0)
+        if armTaken {
+            place(CODE_GET, fresh, 0, 0)
+        }
+        place(CODE_GET, place0, 0, 0)
+        place(CODE_SIMD, code[i].a, 2, 0)
+        if !armTaken {
+            place(CODE_GET, fresh, 0, 0)
+        }
+        place(CODE_GET, armSlot, 0, 0)
+        placeLane(82)
+        place(CODE_SIMD + 11, code[i].a, 2, 0)
+        return
+    }
     giveRange(at + 1, code[c].first)
     giveNumber(c)
     giveRange(c + 1, i)
@@ -1015,6 +1165,18 @@ fn giveStatement(i: int) {
     place(CODE_SIMD + 11, code[i].a, 2, 0)
 }
 
+fn placeFoldStep(f: int, wide: int, k: int) {
+    if !fold[f].swapped {
+        place(CODE_GET, fold[f].slot, 0, 0)
+    }
+    place(CODE_GET, wide, 0, 0)
+    place(CODE_SIMD + 31, 0, k << 8, 0)
+    if fold[f].swapped {
+        place(CODE_GET, fold[f].slot, 0, 0)
+    }
+    place(fold[f].op, 0, 0, 0)
+}
+
 // Real folds add one lane after another, exactly as the scalar loop does.
 fn giveFold(r: int) {
     let f = lane[r].hoist
@@ -1028,6 +1190,18 @@ fn giveFold(r: int) {
         giveNumber(b)
     }
     if !fold[f].real {
+        if fold[f].guarded {
+            // A skipped row adds the value that changes nothing.
+            place(CODE_GET, armSlot, 0, 0)
+            if fold[f].op != 0x71 {
+                placeLane(armTaken ? 78 : 79)
+            } else {
+                if armTaken {
+                    placeLane(77)
+                }
+                placeLane(80)
+            }
+        }
         place(CODE_GET, fold[f].wide, 0, 0)
         if fold[f].op == 0x6b {
             // The total collects what the scalar loop subtracts.
@@ -1040,6 +1214,23 @@ fn giveFold(r: int) {
     }
     let wide = allocate(VECTOR_LOCAL)
     place(CODE_SET, wide, 0, 0)
+    if fold[f].guarded {
+        for k in 0..4 {
+            let old = fold[f].slot
+            if armTaken {
+                placeFoldStep(f, wide, k)
+            }
+            place(CODE_GET, old, 0, 0)
+            if !armTaken {
+                placeFoldStep(f, wide, k)
+            }
+            place(CODE_GET, armSlot, 0, 0)
+            place(CODE_SIMD + 27, 0, k << 8, 0)
+            place(0x1b, 0, 0, 0)
+            place(CODE_SET, old, 0, 0)
+        }
+        return
+    }
     if fold[f].swapped {
         for k in 0..4 {
             place(CODE_GET, wide, 0, 0)
@@ -1561,6 +1752,7 @@ fn planLanes(at: int) -> bool {
             slotLane[code[i].a].needs = 0
             slotLane[code[i].a].wide = 0
             slotLane[code[i].a].seen = false
+            slotLane[code[i].a].arm = 0
         } else if op == CODE_LOOP && i != at || op == 0x10 || op >= CODE_SIMD {
             return false
         }
@@ -1607,6 +1799,11 @@ fn planLanes(at: int) -> bool {
         if op == CODE_SET || op == CODE_TEE {
             let x = code[i].a
             if localUses[x] != slotLane[x].gets && lane[i].shape != SHAPE_FOLD {
+                // The last scalar row can only stand for one that always
+                // assigns the local.
+                if slotLane[x].arm != 0 {
+                    return false
+                }
                 laneRest = 1
             }
         }

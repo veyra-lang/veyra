@@ -3,7 +3,7 @@
 // costs no more than the same text written in place. Arguments move to
 // fresh locals in evaluation order. Every check keeps its place.
 const KEPT_LIMIT = 65_536
-const KEPT_FUNCTION = 120
+const KEPT_FUNCTION = 64
 const KEPT_COLD = 10
 const KEPT_TOKENS = 12
 const KEPT_LOCALS = 64
@@ -434,8 +434,29 @@ fn findPending(call: int) -> bool {
     return true
 }
 
+fn copyable(i: int, limit: int) -> bool {
+    let id = code[i].a - imports
+    return code[i].op == 0x10 && id >= 0 && id < functions && id != running &&
+        keeper[id].stage == 1 && keeper[id].count <= limit
+}
+
+fn copyableCalls() -> bool {
+    var loops = 0
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op == CODE_LOOP {
+            loops += 1
+        } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
+            loops -= 1
+        } else if copyable(i, loops > 0 ? KEPT_FUNCTION : KEPT_COLD) {
+            return true
+        }
+    }
+    return false
+}
+
 fn inlineBody() -> bool {
-    if optimizeLevel < 2 || !prepareCallees() {
+    if optimizeLevel < 2 || !prepareCallees() || !copyableCalls() {
         return true
     }
     if !measureCode() {
@@ -452,14 +473,10 @@ fn inlineBody() -> bool {
             loops += 1
         } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
             loops -= 1
-        } else if op == 0x10 && code[i].a >= imports {
-            let id = code[i].a - imports
-            if id < functions && id != running && keeper[id].stage == 1 &&
-                keeper[id].count <= min(inlineRoom, loops > 0 ? KEPT_FUNCTION : KEPT_COLD) &&
-                locals < LOCAL_LIMIT / 2 && codeSize < CODE_LIMIT / 2 && findPending(i) {
-                placeCall(id)
-                continue
-            }
+        } else if copyable(i, min(inlineRoom, loops > 0 ? KEPT_FUNCTION : KEPT_COLD)) &&
+            locals < LOCAL_LIMIT / 2 && codeSize < CODE_LIMIT / 2 && findPending(i) {
+            placeCall(code[i].a - imports)
+            continue
         }
         placeCopy(i)
     }

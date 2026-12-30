@@ -431,16 +431,16 @@ pub fn fill() -> real {
 
 | Decision | What changes | Conditions |
 | --- | --- | --- |
-| `inlined-call` | [A small helper](engine/inline.vey) is copied into its caller, together with its checks and early returns. | The helper has no loop, does not call itself and has at most 120 instructions inside a loop or 10 outside. A helper below its caller is compiled ahead of its turn. |
+| `inlined-call` | [A small helper](engine/inline.vey) is copied into its caller, together with its checks and early returns. | The helper has no loop, does not call itself and has at most 64 instructions inside a loop or 10 outside. A helper below its caller is compiled ahead of its turn. |
 | `unroll` | [A loop of up to eight known steps](engine/copies.vey) inside another loop is written out. Each copy reads its step as a constant. | At most 480 instructions, or 900 for up to four steps when a comparison uses the step. `break` and `continue` keep their targets. |
 | `mixed-lanes` | [Four rows run at once](engine/lanes.vey), with integers, reals, bytes, comparisons, selections and conversions in one body. | See below. |
 | `carried-load` | A value stored for the next row stays in a local instead of being read back. | Every store in the loop lies a known distance from the load. |
 
 A vector loop needs one index that rises by one, a straight body and addresses that follow the index row by row. A test in front of the loop covers what is not known earlier. It asks for at least four rows, for index checks that hold in every row and for written ranges that are apart from the others. If the test fails, the original loop runs from the first row, so a trap still happens at its own row with the same memory. Two accesses to one array are fine when the distance between them cannot change the order of a write inside a group of four.
 
-Real sums, products and limits add their four lanes one after another, in the order of the scalar loop. The answer has the same bits as with `--no-opt`. Integer sums and bit folds collect lanes and join them at the end. A selection may read both of its sides. A read that its own test has not allowed yet has to stay inside the memory of the module, and the selection discards its value.
+Real sums, products and limits add their four lanes one after another, in the order of the scalar loop. The answer has the same bits as with `--no-opt`. Integer sums and bit folds collect lanes and join them at the end. An assignment in an arm of `if` becomes a selection, and a store in an arm writes back the rows that the arm does not reach. Such a loop computes both sides. A read that its own test has not allowed yet has to stay inside the memory of the module, and the selection discards its value.
 
-These loops stay ordered: a conditional assignment that is too large for a selection, a division of integers, 64-bit reals, a lookup through another array, a step other than one, a break and a value that depends on the previous row in any other way than a sum. The C11 backend leaves this work to the C toolchain, which sees the same loops. `--scalar` keeps calls and loops as they are written.
+These loops stay ordered: nested arms, a check inside an arm, a conditional assignment whose last match is needed after the loop, a division of integers, 64-bit reals, a lookup through another array, an inclusive range, a step other than one, a break and a value that depends on the previous row in any other way than a sum. The C11 backend leaves this work to the C toolchain, which sees the same loops. `--scalar` keeps calls and loops as they are written.
 
 [The lane tests](../tests/host/optimizer/lanes.vey) cover each form next to a similar loop that has to stay ordered.
 

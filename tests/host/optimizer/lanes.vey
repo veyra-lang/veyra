@@ -168,3 +168,75 @@ pub fn neighbours(seed: int) -> int {
     }
     return sum
 }
+
+// Assignments in an arm become selections, and stores write back the rows
+// that the arm does not reach.
+pub fn bounce(seed: int) -> real {
+    var energy = 0.0
+    var hits = seed
+    var marks = 0
+    for i in 0..131 {
+        level[i] += slope[i] * 0.1
+        if level[i] < 0.0 {
+            level[i] = -level[i]
+            slope[i] = -slope[i] * 0.9
+            hits += 1
+        }
+        if text[i] != 0 {
+            energy += slope[i] * slope[i]
+        } else {
+            other[i] = i * 3
+            marks ^= cells[i]
+        }
+    }
+    observed = hits * 7 + marks
+    return energy
+}
+
+pub fn twoArms(seed: int) -> int {
+    var bitsLeft = -1
+    for i in 0..130 {
+        var k = seed
+        if level[i] > slope[i] {
+            let twice = cells[i] * 2
+            k = twice + 1
+        } else {
+            k += int(slope[i])
+            bitsLeft &= cells[i]
+        }
+        if cells[i] == k { k = other[i] }
+        other[i] = k
+    }
+    return bitsLeft
+}
+
+// The answer comes from the last row that matches, wherever it is.
+pub fn lastMatch(seed: int) -> int {
+    var found = -1
+    var near = 0.0
+    for i in 0..131 {
+        if level[i] > slope[i] {
+            found = cells[i] ^ seed
+            near = level[i]
+        }
+    }
+    observed = int(near)
+    return found
+}
+
+// Row i + 3 is written by the same group, row i + 4 by the next one.
+pub fn threeApart(seed: int) -> int {
+    for i in 0..127 {
+        cells[i] = cells[i] * seed + int(level[i])
+        other[i] = cells[i + 3] ^ int(slope[i])
+    }
+    return other[60]
+}
+
+pub fn fourApart(seed: int) -> int {
+    for i in 0..127 {
+        cells[i] = cells[i] * seed + int(level[i])
+        other[i] = cells[i + 4] ^ int(slope[i])
+    }
+    return other[60]
+}

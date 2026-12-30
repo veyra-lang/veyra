@@ -591,7 +591,7 @@ def series_edges(compiler):
               json.loads(compiler.build(lanes, 2, target=4))["optimizations"]}
     ensure({n for n, k in spread if k == "mixed-lanes"} ==
            {"noise", "quantized", "chosenRows", "helpers", "moved", "unchecked", "shortRows",
-            "bytes"}, ("mixed lanes", spread))
+            "bytes", "bounce", "twoArms", "fourApart"}, ("mixed lanes", spread))
     ensure({n for n, k in spread if k == "inlined-call"} == {"noise", "helpers", "effects"},
            ("copied helpers", spread))
     ensure({n for n, k in spread if k == "carried-load"} == {"rope"}, ("carried load", spread))
