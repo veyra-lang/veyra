@@ -48,6 +48,7 @@ static int usage(FILE *stream) {
           "  --threads N        Run independent row kernels on up to 64 lanes\n"
           "  --scalar           Emit portable WebAssembly without SIMD\n"
           "  --no-opt           Disable loop and index optimizations\n"
+          "  --checked          Stop when an integer result does not fit (slower)\n"
           "  --metadata         Include a veyra custom section in WebAssembly\n"
           "  --trace            Add debugger callbacks and source metadata to WebAssembly\n"
           "  --strip            Write bare WebAssembly (default)\n"
@@ -207,7 +208,7 @@ int wmain(int argc, wchar_t **argv) {
     const wchar_t *src = NULL, *dest = NULL, *tool = NULL, *archiver = NULL, *cache = NULL;
     const wchar_t *entry = NULL, *prefix = NULL, *show = NULL, *values[129] = {0};
     int target = -1, native = 0, maximum = 268435456, level = 2, budget = test ? 10000000 : 0;
-    int args = 0, tests = test, max_set = 0, budget_set = 0, lanes = 0, trace = 0;
+    int args = 0, tests = test, max_set = 0, budget_set = 0, lanes = 0, trace = 0, checked = 0;
     int atomic_call = 0;
     for (int i = 2; i < argc; ++i) {
         const wchar_t *a = argv[i];
@@ -266,6 +267,8 @@ int wmain(int argc, wchar_t **argv) {
             json = 1;
         else if (!wcscmp(a, L"--scalar") && level == 2)
             level = 1;
+        else if (!wcscmp(a, L"--checked") && !checked)
+            checked = 1;
         else if (!wcscmp(a, L"--no-opt") && level > 0)
             level = 0;
         else if (!wcscmp(a, L"--debug") && !mode) {
@@ -313,7 +316,7 @@ int wmain(int argc, wchar_t **argv) {
         (archiver && (target != LIBRARY || !*archiver)) || (tool && !native && target != LIBRARY))
         return usage(stderr);
     if (target < 0)
-        target = tests ? METADATA : WASM;
+        target = tests || checked ? METADATA : WASM;
     if (tests && target == WASM && !check)
         return usage(stderr);
     if (lanes && (target != PROGRAM || tests || (lanes > 1 && budget) || vx_parallelism(lanes)))
@@ -335,7 +338,7 @@ int wmain(int argc, wchar_t **argv) {
         return diagnostic(8017, 0, 0);
     if (show && !choose(show, 1024, vx_chooseShow))
         return diagnostic(8018, 0, 0);
-    if (vx_configure(level, budget, tests))
+    if (vx_configure(level, budget, tests) || vx_integerChecks(checked))
         return usage(stderr);
     size_t length = 0;
     for (int i = 0; i < count; ++i) {
