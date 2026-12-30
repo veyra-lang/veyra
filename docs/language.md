@@ -377,6 +377,34 @@ slime.vey:5:31  V8010  This match leaves out Mood.Splat. Handle each case or end
 - **Every case.** A match on an enum handles each case or ends with `else`. `_` means the same as `else`. A repeated case and an `else` with nothing left to cover are errors, so adding a case later points at each match that needs a decision.
 - **Constants.** `match key { 0 => 1, 1 => 10, else => 1000 }` chooses by a scalar. Constants cannot cover every value, so the last arm is `else`. One match takes up to 96 arms.
 
+### Return nothing from a lookup
+
+A search can come back empty. A special number such as `-1` is easy to use as an index by mistake. An enum with two cases makes the caller handle both.
+
+```veyra
+enum Found { Nothing, At(slot: int) }
+
+buffer keys: int[4] = [12, 7, 30, 0]
+
+fn find(key: int) -> Found {
+    for i in 0..4 {
+        if keys[i] == key {
+            return Found.At(i)
+        }
+    }
+    return Found.Nothing
+}
+
+pub fn score(key: int) -> int = match find(key) {
+    Found.At(slot) => slot * 10,
+    Found.Nothing => -1,
+}
+
+pub fn main() -> int = score(30) * 100 + score(5)
+```
+
+This prints `1999`. Key 30 sits in slot 2 and gives 20 points. Key 5 is missing and gives -1. For a plain yes or no, compare with `find(key) != Found.Nothing`. There is no built-in optional type such as `int?`.
+
 ### Store and compare cases
 
 - A payload is `int`, `bool`, `real` or `double`. Give it by position or by name, as in a call. Two cases can use the same payload name.

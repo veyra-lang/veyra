@@ -59,6 +59,19 @@ fn unwind(m: Move, left: int) -> Move {
     return deeper == m ? Move.Idle : deeper
 }
 
+buffer keys: int[4] = [12, 7, 30, 0]
+
+enum Found { Nothing, At(slot: int) }
+
+fn find(key: int) -> Found {
+    for i in 0..4 {
+        if keys[i] == key {
+            return Found.At(i)
+        }
+    }
+    return Found.Nothing
+}
+
 pub fn main(steps: int = 12) -> real {
     var m = Move.Idle
     var player = Player(x: 0.0, y: 0.0)
@@ -192,4 +205,11 @@ test "each row can be read, matched and replaced" {
     }
     assert total == 72.0
     assert moves[4] == Move.Jump(4.0, 4) && moves[5] == Move.Walk(1.0)
+}
+
+test "a lookup returns a slot or nothing" {
+    assert find(30) == Found.At(2) && find(5) == Found.Nothing
+    assert (match find(0) { Found.At(slot) => slot, else => -1 }) == 3
+    keys.fill(5)
+    assert find(5) != Found.Nothing
 }

@@ -190,7 +190,7 @@ def tests_on_each_target(c, driver, folder):
         subprocess.run([driver, "test", fixture, "--wasm", *args, "-o", out], check=True)
         code = out.read_bytes()
         cases = json.loads(code.rsplit(b"\x05veyra", 1)[-1])["tests"]
-        ensure(len(cases) == 8, cases)
+        ensure(len(cases) == 9, cases)
         for case in cases:
             c.instance(code)[case["name"]](c.store)
 
