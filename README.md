@@ -10,7 +10,7 @@ The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.ve
 
 ## Build from this branch
 
-This checkout targets [0.3.0](releases/0.3.0.md). Prebuilt 0.2.1 commands and packages still use the earlier language. Run `veyra --version` to see which compiler you are using.
+[Download 0.3.0](https://github.com/veyra-lang/veyra/releases/tag/v0.3.0) or build from source. [Check the changes](releases/0.3.0.md) before upgrading. An installed 0.2.1 command still uses the earlier language. Run `veyra --version` to see which compiler you are using.
 
 | What you want to do | Start here |
 | --- | --- |
