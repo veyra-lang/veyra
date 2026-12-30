@@ -1,0 +1,215 @@
+enum Move { Idle, Walk(speed: real), Jump(power: real, held: int) }
+enum Cell { Free, Wall(hits: int), Door(open: bool, price: double) }
+enum Token { End, Int(value: int), Real(value: real), Word(start: int, len: int) }
+enum Lone { Only(n: int) }
+struct Player { x: real, y: real }
+
+field moves: Move[17]
+field grid: Cell[3]
+state order = 0
+state seen = 0
+
+fn tap(code: int) -> int {
+    order = order * 10 + code
+    return code
+}
+
+fn reach(m: Move) -> real = match m {
+    Move.Walk(speed) => speed * 2.0,
+    Move.Jump(power, held) => power + real(held),
+    Move.Idle => 0.0,
+}
+
+fn next(m: Move, pressed: bool) -> Move {
+    match m {
+        Move.Idle => { return pressed ? Move.Jump(4.0, held: 0) : Move.Walk(1.5) }
+        Move.Walk(speed) => {
+            if pressed {
+                return Move.Jump(power: speed * 2.0, held: 1)
+            }
+            return Move.Walk(speed + 0.5)
+        }
+        Move.Jump(power, held) => {
+            if held >= 2 {
+                return Move.Idle
+            }
+            return Move.Jump(power * 0.5, held + 1)
+        }
+    }
+}
+
+fn place(m: Move, p: Player) -> Player = match m {
+    Move.Idle => p,
+    Move.Walk(speed) => Player(x: p.x + speed, y: p.y),
+    Move.Jump(power, _) => Player(x: p.x, y: p.y + power),
+}
+
+fn number(t: Token) -> int = match t {
+    Token.Int(v) => v,
+    Token.Real(v) => int(v * 10.0),
+    Token.Word(_, len) => len,
+    else => -1,
+}
+
+fn unwind(m: Move, left: int) -> Move {
+    if left == 0 {
+        return m
+    }
+    let deeper = unwind(next(m, left % 2 == 0), left - 1)
+    return deeper == m ? Move.Idle : deeper
+}
+
+buffer keys: int[4] = [12, 7, 30, 0]
+
+enum Found { Nothing, At(slot: int) }
+
+fn find(key: int) -> Found {
+    for i in 0..4 {
+        if keys[i] == key {
+            return Found.At(i)
+        }
+    }
+    return Found.Nothing
+}
+
+pub fn main(steps: int = 12) -> real {
+    var m = Move.Idle
+    var player = Player(x: 0.0, y: 0.0)
+    for i in 0..steps {
+        m = next(m, i % 5 == 0)
+        moves[i] = m
+        player = place(m, player)
+    }
+    return player.x * 100.0 + player.y
+}
+
+pub fn openDoor(at: int) -> int {
+    var c = grid[at]
+    match c {
+        Cell.Door(open, price) => {
+            c = Cell.Door(open: true, price: price + 1.0f64)
+            seen += open ? 1 : 10
+        }
+        Cell.Wall(hits) => { c = hits > 1 ? Cell.Free : Cell.Wall(hits + 1) }
+        Cell.Free => {}
+    }
+    grid[at] = c
+    return match grid[at] { Cell.Free => 0, Cell.Wall(hits) => hits, Cell.Door(_, price) => 100 + int(price) }
+}
+
+test "zeroed rows hold the first case" {
+    assert moves[16] == Move.Idle
+    assert grid[2] == Cell.Free
+    assert reach(moves[3]) == 0.0
+}
+
+test "a match runs the arm of the current case" {
+    assert reach(Move.Walk(3.0)) == 6.0
+    assert reach(Move.Jump(held: 2, power: 0.5)) == 2.5
+    assert reach(Move.Idle) == 0.0
+    assert number(Token.Int(7)) == 7 && number(Token.Real(2.5)) == 25
+    assert number(Token.Word(4, len: 9)) == 9 && number(Token.End) == -1
+    assert (match Lone.Only(6) { Lone.Only(n) => n * 7 }) == 42
+}
+
+test "values pass through calls, rows and recursion" {
+    // Walks add 1.5, 1.5 and 2. Jumps add 4, 2, 1, 3, 1.5, 4 and 2.
+    assert main() == 517.5
+    assert moves[0] == Move.Jump(4.0, 0) && moves[3] == Move.Idle
+    assert moves[5] == Move.Jump(3.0, 1)
+    assert unwind(Move.Idle, 3) == next(next(next(Move.Idle, false), true), false)
+}
+
+test "equality looks at the case and its own payloads" {
+    assert Move.Walk(1.0) == Move.Walk(1.0)
+    assert Move.Walk(1.0) != Move.Walk(2.0)
+    assert Move.Walk(0.0) != Move.Idle
+    assert !(Move.Walk(0.0 / 0.0) == Move.Walk(0.0 / 0.0))
+}
+
+test "payload names keep the matched value when the variable changes" {
+    seen = 0
+    grid[0] = Cell.Door(false, 4.0f64)
+    assert openDoor(0) == 105 && openDoor(0) == 106
+    assert seen == 11
+    grid[1] = Cell.Wall(1)
+    assert openDoor(1) == 2 && openDoor(1) == 0 && openDoor(1) == 0
+    var m = Move.Walk(1.0)
+    match m {
+        Move.Walk(speed) => {
+            m = Move.Jump(speed + 1.0, 5)
+            assert speed == 1.0
+        }
+        else => { assert false }
+    }
+    assert m == Move.Jump(2.0, 5)
+}
+
+test "payloads and the matched value are evaluated once" {
+    order = 0
+    let c = Cell.Door(price: double(tap(1)), open: tap(2) == 2)
+    assert order == 12
+    order = 0
+    match Token.Word(tap(3), tap(4)) {
+        Token.Word(start, len) => { seen = start * 10 + len }
+        else => { seen = 0 }
+    }
+    assert order == 34 && seen == 34
+    assert c == Cell.Door(true, 1.0f64)
+}
+
+test "statement arms can loop, leave a loop and match constants" {
+    var sum = 0
+    for i in 0..20 {
+        match i % 7 {
+            0 => { continue }
+            1 => {
+                for j in 0..3 {
+                    if j == 2 {
+                        break
+                    }
+                    sum += 1
+                }
+            }
+            6 => {
+                if i > 10 {
+                    break
+                }
+            }
+            else => { sum += 10 }
+        }
+    }
+    assert sum == 84
+    var kind = 0
+    match 2.5 {
+        1.0 => { kind = 1 }
+        2.5 => { kind = 2 }
+        _ => { kind = 3 }
+    }
+    assert kind == 2
+}
+
+test "each row can be read, matched and replaced" {
+    for i in 0..17 {
+        moves[i] = i % 2 == 0 ? Move.Walk(real(i)) : Move.Idle
+    }
+    var total = 0.0
+    each m in moves {
+        match m {
+            Move.Walk(speed) => {
+                total += speed
+                m = Move.Jump(speed, m.index)
+            }
+            else => { m = Move.Walk(1.0) }
+        }
+    }
+    assert total == 72.0
+    assert moves[4] == Move.Jump(4.0, 4) && moves[5] == Move.Walk(1.0)
+}
+
+test "a lookup returns a slot or nothing" {
+    assert find(30) == Found.At(2) && find(5) == Found.Nothing
+    assert (match find(0) { Found.At(slot) => slot, else => -1 }) == 3
+    keys.fill(5)
+    assert find(5) != Found.Nothing
+}

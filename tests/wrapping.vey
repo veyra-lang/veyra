@@ -1,0 +1,91 @@
+// These programs give the same results with and without --checked.
+const SEED = 2147483647 +% 2
+const PRIME = 0x01000193 *% 0x01000193
+state total = 0
+buffer cells: int[4]
+buffer packed: byte[4]
+field rows[3] { x: int }
+
+fn next(view: mut int[], amount: int) {
+    view[0] +%= amount
+    view[1] = view[0] *% amount
+}
+
+pub fn hash(text: int) -> int {
+    var h = 0x811c9dc5
+    for i in 0..4 {
+        h = (h ^ ((text >>> (i * 8)) & 255)) *% 0x01000193
+    }
+    return h
+}
+
+fn bits(value: int) -> int {
+    var rest = value
+    var n = 0
+    while rest != 0 {
+        rest = rest & (rest -% 1)
+        n += 1
+    }
+    return n
+}
+
+test "constants keep the low 32 bits" {
+    assert SEED == -2147483647
+    assert PRIME == 637696617
+    assert 0 -% (-2147483648) == -2147483648
+}
+
+test "wrapping operators share the precedence of the ordinary ones" {
+    let a = 2147483647
+    assert a +% 2 *% 3 == -2147483643
+    assert (a +% 2) *% 3 == -2147483645
+    assert 10 -% 4 -% 3 == 3
+    assert 7 % 4 +% 1 == 4
+    assert a+%1 == -2147483648
+}
+
+test "compound forms work on every kind of integer storage" {
+    total = 2147483647
+    total +%= 1
+    assert total == -2147483648
+    total -%= 1
+    assert total == 2147483647
+    cells[2] = 65536
+    cells[2] *%= 65537
+    assert cells[2] == 65536
+    packed[1] = 250
+    packed[1] +%= 10
+    assert packed[1] == 4
+    packed[1] -%= 5
+    assert packed[1] == 255
+    each row in rows {
+        row.x -%= 2147483647
+        row.x -%= 2
+        row.x -%= row.index
+    }
+    assert rows[0].x == 2147483647 && rows[2].x == 2147483645
+    cells[0] = 2147483000
+    next(cells[0..2], 1000)
+    assert cells[0] == -2147483296 && cells[1] == 352000
+}
+
+test "hashes and bit loops" {
+    assert hash(0) == 1268118805
+    assert hash(0x64636261) == -835421763
+    assert bits(-2147483648) == 1 && bits(-1) == 32
+}
+
+test "values at the edge still fit" {
+    let low = -2147483648
+    let high = 2147483647
+    assert low + high == -1 && high - high == 0 && low / 1 == low
+    assert -high == low + 1 && abs(low + 1) == high
+    assert 65536 * -32768 == low && 46340 * 46340 == 2147395600
+    assert int(2147483647.9f64) == high && int(-2147483648.9f64) == low
+    assert int(-2147483648.0) == low && int(2147483520.0) == 2147483520
+    packed[0] = 255
+    packed[0] -= 255
+    assert packed[0] == 0
+    packed.fill(200, 2, 4)
+    assert packed[3] == 200
+}

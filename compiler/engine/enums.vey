@@ -1,0 +1,786 @@
+// "enum" is contextual, like "struct". A value is one of several cases and
+// carries the payloads of that case. The layout keeps the case number in
+// slot zero and each distinct payload in a scalar slot of its own. Records
+// and enums therefore share locals, rows, parameters, results and copies.
+// A payload slot that the current case does not use is always zero.
+const ENUM = 407
+const CASE_LOCAL = 408
+const CASE_FORM = 483
+const CASE_READ = 484
+const CASE_MATCH = 485
+const CASE_ARM = 486
+const ENUM_LIMIT = 1024
+const CASE_LIMIT = 4096
+const PAYLOAD_LIMIT = 8192
+const ARM_STACK = 8192
+const SLOT_RADIX = 1024
+
+field enumPart[ENUM_LIMIT] { first: int, count: int, slot: int }
+field enumCase[CASE_LIMIT] { key: int, first: int, arity: int }
+field enumPayload[PAYLOAD_LIMIT] { key: int, slot: int }
+// The name is the token in the source. The key names the column. They
+// differ if two cases use one name for payloads of different types.
+field enumSlot[PAYLOAD_LIMIT] { name: int, key: int, ty: int, uses: int }
+field enumScope[1] { parts: int, cases: int, payloads: int, slots: int, tag: int, arms: int }
+
+// Open matches form a stack. An enum match owns one mark per case and a
+// match on a scalar owns the constants of the arms it has already read.
+buffer armMark: double[ARM_STACK]
+
+fn resetEnums() {
+    enumScope[0].parts = 0
+    enumScope[0].cases = 0
+    enumScope[0].payloads = 0
+    enumScope[0].slots = 0
+    enumScope[0].tag = 0
+    enumScope[0].arms = 0
+}
+
+fn enumTag(t: int) -> bool =
+    t > 0 && t + 2 < total && tok[t].kind == WORD &&
+    tok[t + 1].kind == WORD && tok[t + 2].kind == 123 &&
+    tokenLength(t) == 4 && textAt(source, tok[t].start, "enum")
+
+fn caseCount(layout: int) -> int = enumPart[symbol[layout].home].count
+
+fn caseRow(layout: int, n: int) -> int = enumPart[symbol[layout].home].first + n
+
+fn enumMember(layout: int, n: int) -> int =
+    n == 0 ? enumScope[0].tag : enumSlot[enumPart[symbol[layout].home].slot + n - 1].key
+
+fn enumMemberType(layout: int, n: int) -> int =
+    n == 0 ? INT : enumSlot[enumPart[symbol[layout].home].slot + n - 1].ty
+
+fn sameSpelling(a: int, b: int) -> bool {
+    let n = tokenLength(a)
+    if n != tokenLength(b) {
+        return false
+    }
+    for i in 0..n {
+        if source[tok[a].start + i] != source[tok[b].start + i] {
+            return false
+        }
+    }
+    return true
+}
+
+// Cases can share a payload name. One name with one type uses one column.
+// The same name with a second type gets a column with that type appended.
+fn payloadSlot(part: int, prop: int, ty: int) -> int {
+    let first = enumPart[part].slot
+    var known = false
+    for i in first..enumScope[0].slots {
+        if same(prop, enumSlot[i].name) {
+            if enumSlot[i].ty == ty {
+                enumSlot[i].uses += 1
+                return i - first + 1
+            }
+            known = true
+        }
+    }
+    let n = enumScope[0].slots
+    if n == PAYLOAD_LIMIT || n - first + 2 > SIGNATURE_SLOTS {
+        return failAt(LIMIT, prop)
+    }
+    var key = prop
+    if known {
+        let saved = used
+        used = 0
+        printName(prop)
+        put(95)
+        printedType(ty)
+        key = internalName(prop)
+        used = saved
+    }
+    enumSlot[n].name = prop
+    enumSlot[n].key = key
+    enumSlot[n].ty = ty
+    enumSlot[n].uses = 1
+    enumScope[0].slots = n + 1
+    return n - first + 1
+}
+
+fn casePayloads(part: int, row: int) {
+    let at = enumCase[row].key
+    while failure == 0 && peek() != 41 {
+        if peek() != WORD || tok[cursor + 1].kind != 58 {
+            explainAt(SYNTAX, cursor, PAYLOAD_LABEL, at)
+            return
+        }
+        let prop = name()
+        need(58)
+        if peek() == WORD && tokenLength(cursor) == 4 &&
+            textAt(source, tok[cursor].start, "byte") {
+            explainAt(TYPE, cursor, FIELD_BYTE)
+            return
+        }
+        if layoutHere() != 0 {
+            explainAt(TYPE, cursor, PAYLOAD_SCALAR, cursor)
+            return
+        }
+        let ty = scalar(false)
+        if failure != 0 {
+            return
+        }
+        if tokenLength(prop) == 3 && textAt(source, tok[prop].start, "tag") {
+            explainAt(DUPLICATE, prop, PAYLOAD_TAG)
+            return
+        }
+        for i in 0..enumCase[row].arity {
+            if same(prop, enumPayload[enumCase[row].first + i].key) {
+                explainAt(DUPLICATE, prop, MEMBER_DUPLICATE)
+                return
+            }
+        }
+        let n = enumScope[0].payloads
+        if n == PAYLOAD_LIMIT || enumCase[row].arity == ARITY_LIMIT {
+            failAt(LIMIT, prop)
+            return
+        }
+        enumPayload[n].key = prop
+        enumPayload[n].slot = payloadSlot(part, prop, ty)
+        enumScope[0].payloads = n + 1
+        enumCase[row].arity += 1
+        if !eat(44) {
+            break
+        }
+    }
+    if failure == 0 && enumCase[row].arity == 0 {
+        explainAt(SYNTAX, at, PAYLOAD_NONE, at)
+        return
+    }
+    need(41)
+}
+
+fn enumDeclaration() {
+    cursor += 1
+    let key = name()
+    if scalarSpelling(key) {
+        explainAt(DUPLICATE, key, STRUCT_RESERVED)
+        return
+    }
+    let part = enumScope[0].parts
+    if part == ENUM_LIMIT {
+        failAt(LIMIT, key)
+        return
+    }
+    let id = bind(key, ENUM, VOID, part, false)
+    need(123)
+    if failure == 0 && enumScope[0].tag == 0 {
+        let saved = used
+        used = writeText(output, 0, "tag")
+        enumScope[0].tag = internalName(key)
+        used = saved
+    }
+    let first = enumScope[0].cases
+    enumPart[part].first = first
+    enumPart[part].slot = enumScope[0].slots
+    enumPart[part].count = 0
+    while failure == 0 && peek() != 125 {
+        let at = name()
+        let row = enumScope[0].cases
+        for i in first..row {
+            if same(at, enumCase[i].key) {
+                explainAt(DUPLICATE, at, CASE_DECLARED)
+                return
+            }
+        }
+        if row == CASE_LIMIT {
+            failAt(LIMIT, at)
+            return
+        }
+        enumCase[row].key = at
+        enumCase[row].first = enumScope[0].payloads
+        enumCase[row].arity = 0
+        enumScope[0].cases = row + 1
+        if eat(40) {
+            casePayloads(part, row)
+        }
+        if !eat(44) {
+            break
+        }
+    }
+    if failure != 0 {
+        return
+    }
+    if enumScope[0].cases == first {
+        explainAt(SYNTAX, key, ENUM_EMPTY)
+        return
+    }
+    if peek() != 125 {
+        explainAt(SYNTAX, cursor, CASE_COMMA)
+        return
+    }
+    need(125)
+    // A name with an appended type must not meet a name from the source.
+    let slot = enumPart[part].slot
+    for i in slot..enumScope[0].slots {
+        for j in slot..i {
+            if (enumSlot[i].key > sourceTokens || enumSlot[j].key > sourceTokens) &&
+                sameSpelling(enumSlot[i].key, enumSlot[j].key) {
+                explainAt(DUPLICATE, max(enumSlot[i].name, enumSlot[j].name), MEMBER_DUPLICATE)
+                return
+            }
+        }
+    }
+    enumPart[part].count = enumScope[0].cases - first
+    symbol[id].width = 1 + enumScope[0].slots - slot
+    enumScope[0].parts = part + 1
+}
+
+fn caseNumber(layout: int, at: int) -> int {
+    if failure != 0 {
+        return 0
+    }
+    for i in 0..caseCount(layout) {
+        if same(at, enumCase[caseRow(layout, i)].key) {
+            return i
+        }
+    }
+    return explainAt(UNKNOWN, at, CASE_UNKNOWN, layout)
+}
+
+// Payloads can be named or follow the order of the declaration, as in a
+// function call. Expressions run in the order in which they are written.
+fn caseValue(t: int, layout: int) -> int {
+    if !eat(46) {
+        return explainAt(TYPE, t, CASE_NEEDED, layout)
+    }
+    let c = caseNumber(layout, name())
+    if failure != 0 {
+        return 0
+    }
+    let row = caseRow(layout, c)
+    let n = enumCase[row].arity
+    let from = enumCase[row].first
+    var first = 0
+    var last = 0
+    var count = 0
+    var named = false
+    let open = cursor
+    if eat(40) {
+        while failure == 0 && peek() != 41 {
+            var slot = count
+            if peek() == WORD && tok[cursor + 1].kind == 58 {
+                let prop = name()
+                cursor += 1
+                named = true
+                slot = 0
+                while slot < n && !same(prop, enumPayload[from + slot].key) {
+                    slot += 1
+                }
+                if slot == n {
+                    return explainAt(UNKNOWN, prop, n == 0 ? PAYLOAD_NONE : PAYLOAD_UNKNOWN, row)
+                }
+            } else if named {
+                return explainAt(ARITY, cursor, NAMED_BEFORE)
+            }
+            let at = cursor
+            let value = expression(0)
+            if failure != 0 {
+                return 0
+            }
+            if slot >= n {
+                return explainAt(ARITY, at, n == 0 ? PAYLOAD_NONE : PAYLOAD_COUNT, row)
+            }
+            tree[value].argument = slot
+            if first == 0 {
+                first = value
+            } else {
+                tree[last].next = value
+            }
+            last = value
+            count += 1
+            if !eat(44) {
+                break
+            }
+        }
+        need(41)
+        if failure == 0 && n == 0 {
+            return explainAt(ARITY, open, PAYLOAD_NONE, row)
+        }
+    }
+    // Nested calls have finished parsing before we reuse the label table.
+    for j in 0..n {
+        ordered[j] = 0
+    }
+    var item = first
+    while item != 0 {
+        let j = tree[item].argument
+        if ordered[j] != 0 {
+            return explainAt(ARITY, tree[item].spot, RECORD_TWICE, enumPayload[from + j].key)
+        }
+        ordered[j] = item
+        tree[item].argument = enumPayload[from + j].slot
+        item = tree[item].next
+    }
+    for j in 0..n {
+        if ordered[j] == 0 {
+            return explainAt(ARITY, t, PAYLOAD_MISSING, row, enumPayload[from + j].key)
+        }
+    }
+    return node(CASE_FORM, t, first, c, 0, RECORD_BASE + layout)
+}
+
+fn fillCase(q: int, first: int) {
+    let layout = layoutOf(q)
+    writeLocal(first, emitLiteral(INT, double(tree[q].y)))
+    var item = tree[q].x
+    while item != 0 && failure == 0 {
+        writeLocal(first + tree[item].argument, emit(item))
+        item = tree[item].next
+    }
+    for i in 1..symbol[layout].width {
+        var given = false
+        item = tree[q].x
+        while item != 0 {
+            given = given || tree[item].argument == i
+            item = tree[item].next
+        }
+        if !given {
+            writeLocal(first + i, emitLiteral(enumMemberType(layout, i), 0.0f64))
+        }
+    }
+}
+
+// A host can write any number into the column of case numbers. Check it
+// where the row is read, so that a match never sees an unknown case.
+fn checkCase(q: int, slot: int, col: int) {
+    let count = caseCount(layoutOf(q))
+    if nativeCode {
+        nativeMayTrap = true
+        append(writeText(output, used, "indexOf("))
+        reg(slot)
+        put(44)
+        decimal(count)
+        append(writeText(output, used, ");"))
+        return
+    }
+    localGet(slot)
+    intLiteral(count)
+    put(0x4f)
+    put(4)
+    put(0x40)
+    if traceActive {
+        traceBounds(tree[q].spot, col, slot, count)
+    }
+    put(0)
+    put(0x0b)
+}
+
+// Is this payload slot part of the case in the given local? A host may
+// leave other values behind in the columns that a case does not use.
+fn slotInUse(layout: int, slot: int, number: int) -> int {
+    var result = 0
+    var found = false
+    for c in 0..caseCount(layout) {
+        let row = caseRow(layout, c)
+        for j in 0..enumCase[row].arity {
+            if enumPayload[enumCase[row].first + j].slot == slot {
+                let one = binary(EQ, INT, readLocal(number), emitLiteral(INT, double(c)))
+                result = found ? binary(124, BOOL, result, one) : one
+                found = true
+                break
+            }
+        }
+    }
+    return result
+}
+
+// The two records already have equal case numbers on the operand stack.
+fn samePayload(layout: int, slot: int, number: int, equal: int) -> int {
+    if enumSlot[enumPart[symbol[layout].home].slot + slot - 1].uses == caseCount(layout) {
+        return equal
+    }
+    let unused = unary(33, BOOL, BOOL, slotInUse(layout, slot, number))
+    return binary(124, BOOL, equal, unused)
+}
+
+fn fallbackArm() -> bool {
+    if eat(ELSE) {
+        return true
+    }
+    if peek() == WORD && tokenLength(cursor) == 1 && source[tok[cursor].start] == 95 {
+        cursor += 1
+        return true
+    }
+    return false
+}
+
+fn openArms(count: int) -> int {
+    let base = enumScope[0].arms
+    if base > ARM_STACK - count {
+        return fail(LIMIT)
+    }
+    for i in base..base + count {
+        armMark[i] = 0.0f64
+    }
+    enumScope[0].arms = base + count
+    return base
+}
+
+fn missingCases(base: int, count: int) -> int {
+    var n = 0
+    for i in base..base + count {
+        n += int(armMark[i] == 0)
+    }
+    return n
+}
+
+// Read one pattern and declare its names. In a statement a name is an
+// immutable local on the copied slot. In an expression no slot exists yet,
+// so the name refers to the node of the value that is being matched.
+fn casePattern(layout: int, base: int, home: int, kind: int) -> int {
+    let spot = cursor
+    let count = caseCount(layout)
+    if fallbackArm() {
+        if missingCases(base, count) == 0 {
+            return explainAt(CONTROL, spot, CASE_REDUNDANT, layout)
+        }
+        return -1
+    }
+    if peek() != WORD || lookup(cursor) != layout {
+        let other = peek() == WORD ? lookup(cursor) : 0
+        return explainAt(symbol[other].kind == ENUM ? TYPE : SYNTAX, spot, CASE_PATTERN, layout)
+    }
+    cursor += 1
+    if !eat(46) {
+        return explainAt(SYNTAX, spot, CASE_PATTERN, layout)
+    }
+    let c = caseNumber(layout, name())
+    if failure != 0 {
+        return 0
+    }
+    if armMark[base + c] != 0 {
+        return explainAt(DUPLICATE, spot, CASE_TWICE, layout, c)
+    }
+    armMark[base + c] = 1.0f64
+    let row = caseRow(layout, c)
+    if !eat(40) {
+        return c
+    }
+    let n = enumCase[row].arity
+    let from = enumCase[row].first
+    if n == 0 {
+        return explainAt(ARITY, cursor - 1, PAYLOAD_NONE, row)
+    }
+    for j in 0..n {
+        if j != 0 && !eat(44) || peek() == 41 {
+            return explainAt(ARITY, cursor, PAYLOAD_COUNT, row)
+        }
+        if peek() == WORD && tokenLength(cursor) == 1 && source[tok[cursor].start] == 95 {
+            cursor += 1
+            continue
+        }
+        let key = name()
+        for k in 0..n {
+            if k != j && failure == 0 && same(key, enumPayload[from + k].key) {
+                return explainAt(DUPLICATE, key, PAYLOAD_ORDER, row)
+            }
+        }
+        let slot = enumPayload[from + j].slot
+        let ty = enumMemberType(layout, slot)
+        let s = bind(key, kind, ty, kind == LOCAL ? home + slot : home, false)
+        if failure != 0 {
+            return 0
+        }
+        symbol[s].width = kind == LOCAL ? 0 : slot
+    }
+    eat(44)
+    if peek() != 41 {
+        return explainAt(ARITY, cursor, PAYLOAD_COUNT, row)
+    }
+    cursor += 1
+    return c
+}
+
+fn caseReference(t: int, s: int) -> int {
+    let q = node(CASE_READ, t, 0, 0, 0, symbol[s].ty)
+    tree[q].value = double(symbol[s].home * SLOT_RADIX + symbol[s].width)
+    return q
+}
+
+fn emitCaseRead(q: int) -> int {
+    let place = int(tree[q].value)
+    return readLocal(tree[place / SLOT_RADIX].temporary + place % SLOT_RADIX)
+}
+
+fn caseMatch(t: int, key: int) -> int {
+    let layout = layoutOf(key)
+    if symbol[layout].kind != ENUM {
+        return explainAt(TYPE, tree[key].spot, MATCH_RECORD, layout)
+    }
+    need(123)
+    let total = caseCount(layout)
+    let base = openArms(total)
+    var head = 0
+    var tail = 0
+    var hint = INTEGER
+    var count = 0
+    var fallback = false
+    while failure == 0 && peek() != 125 {
+        if fallback {
+            return explainAt(SYNTAX, cursor, MATCH_LAST)
+        }
+        if count == DEPTH_LIMIT {
+            return fail(LIMIT)
+        }
+        let spot = cursor
+        let outer = scope
+        let mark = symbols
+        scope = mark
+        let c = casePattern(layout, base, key, CASE_LOCAL)
+        fallback = c < 0
+        need(ARM)
+        let value = expression(0)
+        if failure != 0 {
+            return 0
+        }
+        unwind(mark)
+        scope = outer
+        let arm = node(CASE_ARM, spot, c + 1, value, 0, INTEGER)
+        hint = combined(hint, tree[value].hint)
+        if tail != 0 {
+            tree[tail].next = arm
+        } else {
+            head = arm
+        }
+        tail = arm
+        count += 1
+        if !eat(44) {
+            break
+        }
+    }
+    closeArms(t, layout, base, total, fallback)
+    if failure != 0 {
+        return 0
+    }
+    return node(CASE_MATCH, t, key, head, count, hint)
+}
+
+fn closeArms(t: int, layout: int, base: int, count: int, fallback: bool) {
+    if failure != 0 {
+        return
+    }
+    if peek() != 125 {
+        explainAt(SYNTAX, cursor, MATCH_COMMA)
+        return
+    }
+    cursor += 1
+    if !fallback && missingCases(base, count) != 0 {
+        explainAt(CONTROL, t, CASE_MISSING, layout, base)
+        return
+    }
+    enumScope[0].arms = base
+}
+
+fn checkCases(q: int, ty: int) -> int {
+    validateRecord(tree[q].x, 0)
+    var arm = tree[q].y
+    while arm != 0 && failure == 0 {
+        if ty >= RECORD_BASE {
+            validateRecord(tree[arm].y, ty - RECORD_BASE)
+        } else {
+            checkValue(tree[arm].y, ty)
+        }
+        arm = tree[arm].next
+    }
+    return ty
+}
+
+// The arms of a statement are blocks. Look for the first arrow before
+// parsing. An expression that starts with match and continues as a pipe
+// keeps its meaning, and nothing else may start a statement that way.
+fn blockMatch(t: int) -> bool {
+    var depth = 0
+    var groups = 0
+    var values = false
+    var at = t + 1
+    while tok[at].kind != 0 {
+        let kind = tok[at].kind
+        groups += int(kind == 40) - int(kind == 41)
+        if groups == 0 && kind == ARM && depth == 1 && !values {
+            if tok[at + 1].kind == 123 {
+                return true
+            }
+            values = true
+        }
+        if groups == 0 && (kind == 123 || kind == 125) {
+            depth += kind == 123 ? 1 : -1
+            // A conditional value may come before the arms of the match.
+            let next = tok[at + 1].kind
+            if depth <= 0 && (values || next != 123 && next != ELSE) {
+                break
+            }
+        }
+        at += 1
+    }
+    if values && tok[at].kind != 0 && tok[at + 1].kind != PIPE {
+        explainAt(SYNTAX, t, MATCH_BLOCK)
+    }
+    return !values
+}
+
+// Constants of a scalar match stay on the stack while its arms are read,
+// so a repeated constant is an error rather than an unreachable block.
+fn scalarPattern(ty: int, base: int) -> int {
+    let spot = cursor
+    if fallbackArm() {
+        return -1
+    }
+    nodes = 0
+    let q = constantValue(ty)
+    if failure != 0 {
+        return 0
+    }
+    let value = tree[q].value
+    for i in base..enumScope[0].arms {
+        if armMark[i] == value || armMark[i] != armMark[i] && value != value {
+            return explainAt(DUPLICATE, spot, ARM_TWICE)
+        }
+    }
+    let at = openArms(1)
+    armMark[at] = value
+    return at
+}
+
+fn matchStatement() -> bool {
+    let t = cursor - 1
+    if nesting == DEPTH_LIMIT {
+        fail(LIMIT)
+        return false
+    }
+    if traceActive {
+        traceStep(t, IF)
+    }
+    nesting += 1
+    stopLoopPlans()
+    forgetFlow()
+    nodes = 0
+    let q = expression(0)
+    if failure != 0 {
+        return false
+    }
+    let layout = aggregate(q) ? layoutOf(q) : 0
+    var ty = INT
+    var saved = 0
+    if layout != 0 {
+        if symbol[layout].kind != ENUM {
+            explainAt(TYPE, tree[q].spot, MATCH_RECORD, layout)
+            return false
+        }
+        validateRecord(q, layout)
+        if failure != 0 {
+            return false
+        }
+        // The body may assign to the matched variable. Its payload names
+        // keep the values from the moment of the match.
+        saved = tree[q].tag == RECORD_COPY && !symbol[tree[q].x].mutable ?
+        borrowRecord(q) : stageRecord(q)
+    } else {
+        ty = checkValue(q, INTEGER)
+        saved = allocate(ty)
+        writeLocal(saved, emit(q))
+    }
+    need(123)
+    let total = layout != 0 ? caseCount(layout) : 0
+    let base = openArms(total)
+    var leaves = true
+    var fallback = false
+    var opened = 0
+    while failure == 0 && peek() != 125 {
+        if fallback {
+            explainAt(SYNTAX, cursor, MATCH_LAST)
+            return false
+        }
+        if opened == DEPTH_LIMIT {
+            fail(LIMIT)
+            return false
+        }
+        let outer = scope
+        let mark = symbols
+        scope = mark
+        let c = layout != 0 ? casePattern(layout, base, saved, LOCAL) : scalarPattern(ty, base)
+        fallback = c < 0
+        need(ARM)
+        if failure == 0 && peek() != 123 {
+            explainAt(SYNTAX, cursor, MATCH_BLOCK)
+        }
+        if failure != 0 {
+            return false
+        }
+        // The last arm needs no test once every other case is excluded.
+        let last = fallback || layout != 0 && missingCases(base, total) == 0
+        if !last {
+            let value = layout != 0 ? double(c) : armMark[c]
+            beginIf(binary(EQ, ty, readLocal(saved), emitLiteral(ty, value)), VOID)
+            opened += 1
+            labels += 1
+        }
+        let yes = scopedBlock()
+        leaves = leaves && yes
+        unwind(mark)
+        scope = outer
+        forgetFlow()
+        if !last {
+            otherwise()
+        }
+        eat(44)
+    }
+    if failure == 0 && layout == 0 {
+        need(125)
+        if !fallback {
+            explainAt(CONTROL, t, MATCH_ELSE)
+        }
+        enumScope[0].arms = base
+    } else {
+        closeArms(t, layout, base, total, fallback)
+    }
+    repeat opened {
+        endIf()
+    }
+    labels -= opened
+    forgetFlow()
+    nesting -= 1
+    return leaves
+}
+
+// Manifest readers map a case number to its name and its columns.
+fn describeEnums() {
+    if enumScope[0].parts == 0 {
+        return
+    }
+    append(writeText(output, used, ",\"enums\":["))
+    var n = 0
+    for s in 1..=symbols {
+        if symbol[s].kind != ENUM {
+            continue
+        }
+        comma(n)
+        n += 1
+        append(writeText(output, used, "{\"name\":"))
+        jsonName(symbol[s].key)
+        append(writeText(output, used, ",\"cases\":["))
+        for c in 0..caseCount(s) {
+            let row = caseRow(s, c)
+            comma(c)
+            append(writeText(output, used, "{\"name\":"))
+            jsonName(enumCase[row].key)
+            append(writeText(output, used, ",\"payload\":["))
+            for j in 0..enumCase[row].arity {
+                let at = enumCase[row].first + j
+                comma(j)
+                append(writeText(output, used, "{\"name\":"))
+                jsonName(enumPayload[at].key)
+                append(writeText(output, used, ",\"type\":"))
+                jsonType(enumMemberType(s, enumPayload[at].slot))
+                append(writeText(output, used, ",\"column\":"))
+                jsonName(enumMember(s, enumPayload[at].slot))
+                put(125)
+            }
+            append(writeText(output, used, "]}"))
+        }
+        append(writeText(output, used, "]}"))
+    }
+    put(93)
+}

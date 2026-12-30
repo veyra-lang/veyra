@@ -1,20 +1,30 @@
 // A local record is a group of typed scalar slots. A whole-row read
 // snapshots one checked index. A write stages every component before
 // touching its destination. No address or public record ABI is needed.
+// The type of a record is its layout symbol above every scalar type, so an
+// expression hint, a parameter and a result all carry it the same way.
 const RECORD_LOCAL = 404
 const RECORD_SLOT = 405
 const RECORD_ROW = 444
 const RECORD_COPY = 445
 const RECORD_FORM = 446
+const RECORD_PART = 447
+const RECORD_SAME = 448
+const RECORD_BASE = 65_536
 
-fn aggregate(q: int) -> bool =
-    tree[q].tag == RECORD_ROW || tree[q].tag == RECORD_COPY || tree[q].tag == RECORD_FORM
+fn aggregate(q: int) -> bool = tree[q].hint >= RECORD_BASE
+
+fn layoutOf(q: int) -> int = tree[q].hint - RECORD_BASE
 
 // All declarations went through fieldLayout. Each member is a name, a
 // colon and one scalar, followed by a comma unless it is the last one.
-fn memberKey(layout: int, n: int) -> int = symbol[layout].home + 1 + 4 * n
+fn memberKey(layout: int, n: int) -> int =
+    symbol[layout].kind == ENUM ? enumMember(layout, n) : symbol[layout].home + 1 + 4 * n
 
 fn propertyType(layout: int, n: int) -> int {
+    if symbol[layout].kind == ENUM {
+        return enumMemberType(layout, n)
+    }
     let saved = cursor
     cursor = memberKey(layout, n) + 2
     let ty = scalar(false)
@@ -23,6 +33,9 @@ fn propertyType(layout: int, n: int) -> int {
 }
 
 fn memberNumber(layout: int, prop: int) -> int {
+    if symbol[layout].kind == ENUM {
+        return explainAt(TYPE, prop, PAYLOAD_READ, layout)
+    }
     for i in 0..symbol[layout].width {
         if same(prop, memberKey(layout, i)) {
             return i
@@ -79,13 +92,13 @@ fn constructor(t: int, layout: int) -> int {
             return explainAt(ARITY, t, RECORD_MISSING, memberKey(layout, j))
         }
     }
-    return node(RECORD_FORM, t, first, 0, layout, VOID)
+    return node(RECORD_FORM, t, first, 0, 0, RECORD_BASE + layout)
 }
 
 fn recordReference(t: int, s: int) -> int {
     let layout = symbol[s].home
     if !eat(46) {
-        return node(RECORD_COPY, t, s, 0, layout, VOID)
+        return node(RECORD_COPY, t, s, 0, 0, RECORD_BASE + layout)
     }
     let at = name()
     let slot = s + 1 + memberNumber(layout, at)
@@ -100,29 +113,63 @@ fn recordRow(t: int, owner: int, index: int) -> int {
     if layout <= 0 {
         return explainAt(TYPE, t, RECORD_ANONYMOUS)
     }
-    return node(RECORD_ROW, t, index, owner, layout, VOID)
+    return node(RECORD_ROW, t, index, owner, 0, RECORD_BASE + layout)
 }
 
+// A member of a returned record. The whole value is computed once.
+fn recordPart(q: int) -> int {
+    let layout = layoutOf(q)
+    let at = name()
+    let slot = memberNumber(layout, at)
+    if failure != 0 {
+        return 0
+    }
+    return node(RECORD_PART, at, q, slot, 0, propertyType(layout, slot))
+}
+
+// Equal records have equal members. The operator belongs to the node, so
+// scalar comparison plans never mistake a record for one of their operands.
+fn recordCompare(t: int, op: int, left: int, right: int) -> int =
+    node(RECORD_SAME, t, left, right, op, BOOL)
+
 fn validateRecord(q: int, required: int) {
-    if !aggregate(q) {
+    if failure != 0 {
+        return
+    }
+    if !aggregate(q) || required != 0 && layoutOf(q) != required {
         explainAt(TYPE, tree[q].spot, RECORD_EXPECTED, symbol[required].key)
         return
     }
-    let layout = tree[q].z
-    if required != 0 && layout != required {
-        explainAt(TYPE, tree[q].spot, RECORD_EXPECTED, symbol[required].key)
+    if checking >= DEPTH_LIMIT {
+        failAt(LIMIT, tree[q].spot)
         return
     }
-    if tree[q].tag == RECORD_ROW {
+    checking += 1
+    let layout = layoutOf(q)
+    let tag = tree[q].tag
+    if tag == RECORD_ROW {
         checkIndex(tree[q].x, column[symbol[tree[q].y].home].count)
-    }
-    if tree[q].tag == RECORD_FORM {
+    } else if tag == RECORD_FORM || tag == CASE_FORM {
         var item = tree[q].x
         while item != 0 && failure == 0 {
             checkValue(item, propertyType(layout, tree[item].argument))
             item = tree[item].next
         }
+    } else if tag == CALL {
+        checkArguments(q)
+    } else if tag == CHOOSE {
+        checkValue(tree[q].x, BOOL)
+        validateRecord(tree[q].y, layout)
+        validateRecord(tree[q].z, layout)
+    } else if tag == MATCH {
+        checkArms(q, tree[q].hint)
+    } else if tag == CASE_MATCH {
+        checkCases(q, tree[q].hint)
+    } else if tag != RECORD_COPY {
+        explainAt(TYPE, tree[q].spot, RECORD_CONTEXT, layout)
     }
+    checking -= 1
+    tree[q].ty = tree[q].hint
 }
 
 fn capturedIndex(q: int) -> int {
@@ -137,7 +184,7 @@ fn capturedIndex(q: int) -> int {
 }
 
 fn stageRecord(q: int) -> int {
-    let layout = tree[q].z
+    let layout = layoutOf(q)
     let width = symbol[layout].width
     if locals > LOCAL_LIMIT - width {
         return failAt(LIMIT, tree[q].spot)
@@ -146,20 +193,38 @@ fn stageRecord(q: int) -> int {
     for i in 0..width {
         allocate(propertyType(layout, i))
     }
-    if checkingTrial || failure != 0 {
-        return first
+    if !checkingTrial {
+        fillRecord(q, first)
     }
-    if tree[q].tag == RECORD_FORM {
+    return first
+}
+
+// An argument, a result and a comparison only read their record. A local
+// cannot change inside an expression, so it lends its own slots.
+fn borrowRecord(q: int) -> int =
+    tree[q].tag == RECORD_COPY ? symbol[tree[q].x + 1].home : stageRecord(q)
+
+// Every path writes each slot exactly once. Both sides of a choice share
+// the destination, which is always fresh and never one of the sources.
+fn fillRecord(q: int, first: int) {
+    if failure != 0 {
+        return
+    }
+    let width = symbol[layoutOf(q)].width
+    let tag = tree[q].tag
+    if tag == RECORD_FORM {
         var item = tree[q].x
         while item != 0 && failure == 0 {
             writeLocal(first + tree[item].argument, emit(item))
             item = tree[item].next
         }
-    } else if tree[q].tag == RECORD_COPY {
+    } else if tag == CASE_FORM {
+        fillCase(q, first)
+    } else if tag == RECORD_COPY {
         for j in 0..width {
             writeLocal(first + j, readLocal(symbol[tree[q].x + 1 + j].home))
         }
-    } else {
+    } else if tag == RECORD_ROW {
         let idx = capturedIndex(q)
         for j in 0..width {
             let col = symbol[tree[q].y].home + j
@@ -168,14 +233,136 @@ fn stageRecord(q: int) -> int {
                 wasmAddress(col, true)
             }
             writeLocal(first + j, loadCell(col, idx))
+            if j == 0 && symbol[layoutOf(q)].kind == ENUM {
+                checkCase(q, first, col)
+            }
         }
+    } else if tag == CALL {
+        // Wasm returns one value per member, with the last one on top. C
+        // returns a private struct by value. Neither uses shared storage.
+        let result = emitCall(q)
+        for j in 0..width {
+            if nativeCode {
+                assign(first + j)
+                reg(result)
+                append(writeText(output, used, ".m"))
+                decimal(j)
+                put(59)
+            } else {
+                localSet(first + width - 1 - j)
+            }
+        }
+    } else if tag == CHOOSE {
+        beginIf(emit(tree[q].x), VOID)
+        fillRecord(tree[q].y, first)
+        otherwise()
+        fillRecord(tree[q].z, first)
+        endIf()
+    } else {
+        fillMatch(q, first)
     }
-    return first
+}
+
+fn fillMatch(q: int, first: int) {
+    let saved = matchKey(q)
+    var arm = tree[q].y
+    while arm != 0 {
+        let last = tree[arm].next == 0
+        if !last {
+            beginIf(armTest(q, arm, saved), VOID)
+        }
+        fillRecord(tree[arm].y, first)
+        if !last {
+            otherwise()
+        }
+        arm = tree[arm].next
+    }
+    repeat tree[q].z - 1 {
+        endIf()
+    }
+}
+
+fn emitPart(q: int) -> int = readLocal(borrowRecord(tree[q].x) + tree[q].y)
+
+fn emitSame(q: int) -> int {
+    let layout = layoutOf(tree[q].x)
+    let a = borrowRecord(tree[q].x)
+    let b = borrowRecord(tree[q].y)
+    var result = 0
+    for i in 0..symbol[layout].width {
+        let ty = propertyType(layout, i)
+        var one = binary(EQ, ty, readLocal(a + i), readLocal(b + i))
+        if i != 0 && symbol[layout].kind == ENUM {
+            one = samePayload(layout, i, a, one)
+        }
+        result = i == 0 ? one : binary(38, BOOL, result, one)
+    }
+    return tree[q].z == NE ? unary(33, BOOL, BOOL, result) : result
+}
+
+fn returnRecord(layout: int) {
+    nodes = 0
+    let q = expression(0)
+    validateRecord(q, layout)
+    if failure != 0 || checkingTrial {
+        return
+    }
+    let forward = tree[q].tag == CALL
+    let first = forward ? emitCall(q) : borrowRecord(q)
+    if !nativeCode {
+        for i in 0..forward ? 0 : symbol[layout].width {
+            localGet(first + i)
+        }
+        put(0x0f)
+        return
+    }
+    append(writeText(output, used, "return "))
+    if forward {
+        reg(first)
+    } else {
+        put(40)
+        cType(RECORD_BASE + layout)
+        append(writeText(output, used, "){"))
+        for i in 0..symbol[layout].width {
+            comma(i)
+            reg(first + i)
+        }
+        put(125)
+    }
+    put(59)
 }
 
 // The scope contains one public spelling followed by private scalar slots.
 // Slots are resolved via the owner, never inserted into the name hash table.
 // Their owner link is used for debugger display and scope exit.
+fn recordName(key: int, layout: int, first: int, mutable: bool) -> int {
+    let width = symbol[layout].width
+    if symbols + 1 + width >= NAME_LIMIT {
+        return failAt(LIMIT, key)
+    }
+    let id = bind(key, RECORD_LOCAL, VOID, layout, mutable)
+    if failure != 0 {
+        return 0
+    }
+    symbol[id].width = width
+    for i in 0..width {
+        symbols += 1
+        symbol[symbols].kind = RECORD_SLOT
+        symbol[symbols].key = key
+        symbol[symbols].home = first + i
+        symbol[symbols].link = id
+        symbol[symbols].ty = propertyType(layout, i)
+        symbol[symbols].width = memberKey(layout, i)
+        symbol[symbols].mutable = mutable
+        if hasMeasures[0] {
+            // These private slots bypass bind(). Never inherit a fact
+            // from a previous function, statement or compiler invocation.
+            nameMeasure[symbols] = 0
+        }
+    }
+    return id
+}
+
 fn recordBinding(key: int, layout: int, q: int, mutable: bool) {
     if checkingKernel {
         failAt(GPU_VALUE, key)
@@ -185,36 +372,17 @@ fn recordBinding(key: int, layout: int, q: int, mutable: bool) {
     if failure != 0 {
         return
     }
-    let owner = tree[q].z
-    let width = symbol[owner].width
-    if symbols + 1 + width >= NAME_LIMIT {
-        failAt(LIMIT, key)
-        return
-    }
+    let owner = layoutOf(q)
     stopLoopPlans()
     forgetFlow()
     let first = stageRecord(q)
-    let id = bind(key, RECORD_LOCAL, VOID, owner, mutable)
+    let id = recordName(key, owner, first, mutable)
     if failure != 0 {
         return
     }
-    symbol[id].width = width
-    for i in 0..width {
-        symbols += 1
-        symbol[symbols].kind = RECORD_SLOT
-        symbol[symbols].key = key
-        symbol[symbols].home = first + i
-        symbol[symbols].link = id
-        symbol[symbols].ty = localType[first + i]
-        symbol[symbols].width = memberKey(owner, i)
-        symbol[symbols].mutable = mutable
-        if hasMeasures[0] {
-            // These private slots bypass bind(). Never inherit a fact
-            // from a previous function, statement or compiler invocation.
-            nameMeasure[symbols] = 0
-            if !mutable && tree[q].tag == RECORD_COPY {
-                nameMeasure[symbols] = nameMeasure[tree[q].x + 1 + i]
-            }
+    if hasMeasures[0] && !mutable && tree[q].tag == RECORD_COPY {
+        for i in 1..=symbol[owner].width {
+            nameMeasure[id + i] = nameMeasure[tree[q].x + i]
         }
     }
     if hasMeasures[0] && !mutable && tree[q].tag == RECORD_FORM {
@@ -227,8 +395,9 @@ fn recordBinding(key: int, layout: int, q: int, mutable: bool) {
 }
 
 fn recordWrite(q: int, op: int) {
-    if checkingKernel || op != 61 || tree[q].tag == RECORD_FORM ||
-        tree[q].tag == RECORD_COPY && !symbol[tree[q].x].mutable {
+    let tag = tree[q].tag
+    if checkingKernel || op != 61 || tag != RECORD_ROW &&
+        (tag != RECORD_COPY || !symbol[tree[q].x].mutable) {
         explainAt(IMMUTABLE, tree[q].spot, RECORD_ASSIGN)
         return
     }
@@ -237,19 +406,19 @@ fn recordWrite(q: int, op: int) {
         return
     }
     validateRecord(q, 0)
-    validateRecord(rhs, tree[q].z)
+    validateRecord(rhs, layoutOf(q))
     if failure != 0 || checkingTrial {
         return
     }
     stopLoopPlans()
     forgetFlow()
-    let row = tree[q].tag == RECORD_ROW
+    let row = tag == RECORD_ROW
     let idx = row ? capturedIndex(q) : 0
     let first = stageRecord(rhs)
     if failure != 0 {
         return
     }
-    for i in 0..symbol[tree[q].z].width {
+    for i in 0..symbol[layoutOf(q)].width {
         if row {
             let col = symbol[tree[q].y].home + i
             if !nativeCode {
@@ -260,5 +429,97 @@ fn recordWrite(q: int, op: int) {
         } else {
             writeLocal(symbol[tree[q].x + 1 + i].home, readLocal(first + i))
         }
+    }
+}
+
+// A caller may ignore a returned record, as it may ignore a scalar result.
+fn discardRecord(q: int) {
+    if tree[q].tag != CALL {
+        failAt(SYNTAX, tree[q].spot)
+        return
+    }
+    validateRecord(q, 0)
+    if failure == 0 && !checkingTrial {
+        stageRecord(q)
+    }
+}
+
+// Private signatures. A record travels as one parameter per member, in
+// declaration order at its place in the list. The engine and host limits
+// on parameters and results bound the expanded signature.
+const SIGNATURE_SLOTS = 1000
+
+fn layoutKind(kind: int) -> bool = kind == STRUCT || kind == ENUM
+
+fn layoutHere() -> int {
+    if peek() != WORD {
+        return 0
+    }
+    let s = lookup(cursor)
+    return layoutKind(symbol[s].kind) ? s : 0
+}
+
+fn recordParameter(layout: int, exposed: bool, write: bool, key: int) -> int {
+    let t = cursor
+    cursor += 1
+    if write {
+        return explainAt(TYPE, t, RECORD_MUT, symbol[layout].key)
+    }
+    if peek() == 91 {
+        return explainAt(TYPE, t, RECORD_VIEW, symbol[layout].key)
+    }
+    if exposed {
+        return explainAt(TYPE, key, RECORD_PUBLIC, symbol[layout].key)
+    }
+    if peek() == 61 {
+        return explainAt(ARITY, cursor, RECORD_DEFAULT)
+    }
+    return RECORD_BASE + layout
+}
+
+fn resultType(exposed: bool) -> int {
+    let layout = layoutHere()
+    if layout == 0 {
+        return scalar(true)
+    }
+    let t = cursor
+    cursor += 1
+    if exposed {
+        return explainAt(TYPE, t, RECORD_RESULT, symbol[layout].key)
+    }
+    if peek() == 91 {
+        return explainAt(TYPE, t, RECORD_VIEW, symbol[layout].key)
+    }
+    return RECORD_BASE + layout
+}
+
+fn checkSignature(id: int) {
+    let result = routine[id].result
+    if parameterSlots(id) > SIGNATURE_SLOTS ||
+        result >= RECORD_BASE && symbol[result - RECORD_BASE].width > SIGNATURE_SLOTS {
+        explainAt(LIMIT, routine[id].key, RECORD_WIDE, SIGNATURE_SLOTS)
+    }
+}
+
+// C returns a record as a struct of its members. Each used layout is
+// declared once. The flag has no other meaning on a type symbol.
+fn cResultTypes() {
+    for i in 0..functions {
+        let ty = routine[i].result
+        if ty < RECORD_BASE || symbol[ty - RECORD_BASE].mutable {
+            continue
+        }
+        let layout = ty - RECORD_BASE
+        symbol[layout].mutable = true
+        append(writeText(output, used, "typedef struct{"))
+        for j in 0..symbol[layout].width {
+            cType(propertyType(layout, j))
+            append(writeText(output, used, " m"))
+            decimal(j)
+            put(59)
+        }
+        put(125)
+        cType(ty)
+        append(writeText(output, used, ";\n"))
     }
 }

@@ -87,6 +87,9 @@ fn foldBinary(q: int, ty: int) {
         if op == 47 && a == -2147483648.0f64 && b == -1 {
             return
         }
+        if foldOverflows(op, a, b, tree[q].spot) {
+            return
+        }
         folded(q, double(integerBinary(op, int(a), int(b))))
     } else {
         var result = 0.0f64
@@ -121,6 +124,60 @@ fn binaryType(op: int, ty: int, t: int) -> int {
     return compare(op) ? BOOL : ty
 }
 
+fn checkArguments(q: int) {
+    let x = tree[q].x
+    let y = tree[q].y
+    var hasWriter = false
+    var item = x
+    while item != 0 && failure == 0 {
+        let p = routine[y].first + tree[item].argument
+        if param[p].ty < 0 {
+            hasWriter = hasWriter || spanWritable(param[p].ty)
+            spanArgument(item, param[p].ty)
+        } else if param[p].ty >= RECORD_BASE {
+            validateRecord(item, param[p].ty - RECORD_BASE)
+        } else {
+            checkValue(item, param[p].ty)
+        }
+        item = tree[item].next
+    }
+    if hasWriter && failure == 0 {
+        viewPairs(x, routine[y].first)
+    }
+}
+
+fn checkArms(q: int, ty: int) -> int {
+    let y = tree[q].y
+    let key = checkValue(tree[q].x, INTEGER)
+    var arm = y
+    while arm != 0 && failure == 0 {
+        let pattern = tree[arm].x
+        if pattern != 0 {
+            checkValue(pattern, key)
+            if !tree[pattern].folded {
+                return failAt(CONSTANT, tree[arm].spot)
+            }
+            let candidate = tree[pattern].value
+            var old = y
+            while old != arm {
+                let before = tree[tree[old].x].value
+                if before == candidate ||
+                    before != before && candidate != candidate {
+                    return explainAt(DUPLICATE, tree[arm].spot, ARM_TWICE)
+                }
+                old = tree[old].next
+            }
+        }
+        if ty >= RECORD_BASE {
+            validateRecord(tree[arm].y, ty - RECORD_BASE)
+        } else {
+            checkValue(tree[arm].y, ty)
+        }
+        arm = tree[arm].next
+    }
+    return ty
+}
+
 fn infer(q: int, want: int) -> int {
     let tag = tree[q].tag
     let t = tree[q].spot
@@ -132,7 +189,7 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if aggregate(q) {
-        return explainAt(TYPE, t, RECORD_CONTEXT)
+        return explainAt(TYPE, t, RECORD_CONTEXT, layoutOf(q))
     }
     if tag == SPAN_INDEX {
         checkValue(x, INT)
@@ -166,7 +223,7 @@ fn infer(q: int, want: int) -> int {
         folded(q, value)
         return ty
     }
-    if tag == READ {
+    if tag == READ || tag == CASE_READ {
         return ty
     }
     if tag == MASK_VALUE {
@@ -200,22 +257,18 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if tag == CALL {
-        var hasWriter = false
-        var item = x
-        while item != 0 && failure == 0 {
-            let p = routine[y].first + tree[item].argument
-            if param[p].ty < 0 {
-                hasWriter = hasWriter || spanWritable(param[p].ty)
-                spanArgument(item, param[p].ty)
-            } else {
-                checkValue(item, param[p].ty)
-            }
-            item = tree[item].next
-        }
-        if hasWriter && failure == 0 {
-            viewPairs(x, routine[y].first)
-        }
+        checkArguments(q)
         return ty
+    }
+    if tag == RECORD_PART {
+        validateRecord(x, 0)
+        return ty
+    }
+    if tag == RECORD_SAME {
+        let layout = layoutOf(aggregate(x) ? x : y)
+        validateRecord(x, layout)
+        validateRecord(y, layout)
+        return BOOL
     }
     if tag >= SEED && tag <= SHUFFLE {
         if tag == PICK || tag == SHUFFLE {
@@ -235,7 +288,7 @@ fn infer(q: int, want: int) -> int {
     }
     if tag >= CAST_INT && tag <= CAST_DOUBLE {
         checkValue(x, INTEGER)
-        if tree[x].folded {
+        if tree[x].folded && (tag != CAST_INT || !castOverflows(tree[x].value, t)) {
             folded(q, normalized(ty, tree[x].value))
         }
         return ty
@@ -259,30 +312,10 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if tag == MATCH {
-        let key = checkValue(x, INTEGER)
-        var arm = y
-        while arm != 0 && failure == 0 {
-            let pattern = tree[arm].x
-            if pattern != 0 {
-                checkValue(pattern, key)
-                if !tree[pattern].folded {
-                    return failAt(CONSTANT, tree[arm].spot)
-                }
-                let candidate = tree[pattern].value
-                var old = y
-                while old != arm {
-                    let before = tree[tree[old].x].value
-                    if before == candidate ||
-                        before != before && candidate != candidate {
-                        return failAt(DUPLICATE, tree[arm].spot)
-                    }
-                    old = tree[old].next
-                }
-            }
-            checkValue(tree[arm].y, ty)
-            arm = tree[arm].next
-        }
-        return ty
+        return checkArms(q, ty)
+    }
+    if tag == CASE_MATCH {
+        return checkCases(q, ty)
     }
     if tag == CHOOSE {
         checkValue(x, BOOL)
@@ -311,7 +344,7 @@ fn infer(q: int, want: int) -> int {
             if tag == POS {
                 folded(q, a)
             }
-            if tag == NEG {
+            if tag == NEG && (ty != INT || !foldOverflows(45, 0.0f64, a, t)) {
                 folded(q, ty == INT ? double(-int(a)) : -a)
             }
             if tag == 33 {
@@ -334,6 +367,7 @@ fn infer(q: int, want: int) -> int {
     checkValue(x, input)
     checkValue(y, input)
     let out = binaryType(tag, input, t)
+    wrapType(t, input)
     if failure == 0 {
         foldBinary(q, input)
     }
@@ -365,8 +399,12 @@ fn checkValue(q: int, want: int) -> int = validate(q, want, false)
 fn constantValue(want: int) -> int {
     nodes = 0
     let q = expression(0)
+    constantOverflow = 0
     checkValue(q, want)
     if !tree[q].folded {
+        if constantOverflow != 0 {
+            return explainAt(CONSTANT, constantOverflow, CONSTANT_RANGE)
+        }
         return failAt(CONSTANT, tree[q].spot)
     }
     return q

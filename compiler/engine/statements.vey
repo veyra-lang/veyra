@@ -66,7 +66,7 @@ fn binding(mutable: bool) {
     var layout = 0
     var want = INTEGER
     if eat(58) {
-        if peek() == WORD && symbol[lookup(cursor)].kind == STRUCT {
+        if layoutHere() != 0 {
             layout = structName()
         } else {
             want = scalar(false)
@@ -185,6 +185,10 @@ fn assignmentOrCall() {
             failAt(SYNTAX, tree[q].spot)
             return
         }
+        if aggregate(q) {
+            discardRecord(q)
+            return
+        }
         let tag = tree[q].tag
         if tag != CALL && tag != PLANNED && tag != DOT &&
             tag != MASK_COUNT && (tag < CAST_INT || tag > FRACT) &&
@@ -218,6 +222,10 @@ fn assignmentOrCall() {
         explainAt(IMMUTABLE, tree[q].spot, CANNOT_CHANGE)
         return
     }
+    if wraps(operator) && (tree[q].tag == BIG_REF || tree[q].action > 0) {
+        explainAt(TYPE, operator, WRAP_INTEGER)
+        return
+    }
     if tree[q].tag == BIG_REF {
         wideAssignment(q, op)
         return
@@ -240,6 +248,7 @@ fn assignmentOrCall() {
     checkValue(rhs, ty)
     if op != 61 {
         binaryType(op - UPDATE, ty, tree[q].spot)
+        wrapType(operator, ty)
     }
     if failure != 0 {
         return
@@ -315,6 +324,9 @@ fn assignmentOrCall() {
         rememberMerge(mark)
     }
     value = updatedValue(op, operator, rhs, ty, prev, value)
+    if cell && column[tree[q].y].shift == 0 {
+        value = storedByte(value, tree[q].spot, operator)
+    }
     if cell {
         if !merge {
             storedCellValue(q)
@@ -340,7 +352,7 @@ fn updatedValue(op: int, operator: int, rhs: int, ty: int, prev: int, input: int
             value = divideConstant(op - UPDATE, prev, rhs)
         }
         else {
-            value = binary(op - UPDATE, ty, prev, value)
+            value = checkedBinary(op - UPDATE, ty, prev, value, operator)
         }
     }
     return value
@@ -354,6 +366,10 @@ fn returnValue(empty: bool) {
     let ty = routine[running].result
     if empty != (ty == VOID) {
         fail(TYPE)
+        return
+    }
+    if ty >= RECORD_BASE {
+        returnRecord(ty - RECORD_BASE)
         return
     }
     let value = empty ? 0 : checkedExpression(ty)
@@ -760,6 +776,10 @@ fn statement() -> bool {
     }
     else if eat(WHILE) || eat(FOR) || eat(REPEAT) || eat(EACH) {
         loop(tag)
+    }
+    else if tag == MATCH && blockMatch(cursor) {
+        cursor += 1
+        return matchStatement()
     }
     else if eat(BREAK) || eat(CONTINUE) {
         jump(tag == BREAK)

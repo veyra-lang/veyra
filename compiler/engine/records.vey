@@ -43,6 +43,9 @@ fn fieldLayout(key: int, count: int, verified: bool) -> int {
             textAt(source, tok[cursor].start, "byte") {
             return explainAt(TYPE, cursor, FIELD_BYTE)
         }
+        if layoutHere() != 0 {
+            return explainAt(TYPE, cursor, MEMBER_SCALAR)
+        }
         let ty = scalar(false)
         if count > 0 {
             addColumn(prop, ty, count, false)
@@ -76,7 +79,7 @@ fn structDeclaration() {
 fn structName() -> int {
     let t = name()
     let s = lookup(t)
-    if symbol[s].kind != STRUCT {
+    if !layoutKind(symbol[s].kind) {
         return explainAt(s == 0 ? UNKNOWN : TYPE, t, STRUCT_REQUIRED)
     }
     return s
@@ -98,6 +101,14 @@ fn declareField(key: int) {
     }
     let s = bind(key, FIELD, INT, columns, false)
     if failure != 0 {
+        return
+    }
+    if symbol[layout].kind == ENUM {
+        for i in 0..symbol[layout].width {
+            addColumn(memberKey(layout, i), propertyType(layout, i), count, false)
+        }
+        symbol[s].width = symbol[layout].width
+        symbol[s].value = double(layout)
         return
     }
     let next = cursor

@@ -9,7 +9,7 @@ fn skipBody(id: int) {
             let tag = tok[at].kind
             if tag == 0 || tag == 59 || (moduleScope[0].reading != 0 && at == moduleBlock[moduleScope[0].reading].end) ||
                 (tag >= FIRST_DECL && tag <= EXTENSION && tok[at - 1].kind != 46) ||
-                (tag == WORD && (moduleTag(at, true) != 0 || collectionTag(at) != 0 || viewTag(at) || curveTag(at) || flowTag(at) || structTag(at))) {
+                (tag == WORD && (moduleTag(at, true) != 0 || collectionTag(at) != 0 || viewTag(at) || curveTag(at) || flowTag(at) || structTag(at) || enumTag(at))) {
                 break
             }
             at += 1
@@ -72,7 +72,7 @@ fn signature(exposed: bool) {
         }
     }
     need(41)
-    let result = eat(ARROW) ? scalar(true) : VOID
+    let result = eat(ARROW) ? resultType(exposed) : VOID
     if peek() == 91 && result != VOID {
         explainAt(TYPE, cursor, SPAN_RETURN)
         return
@@ -94,6 +94,7 @@ fn signature(exposed: bool) {
         }
     }
     functions += 1
+    checkSignature(id)
     skipBody(id)
 }
 
@@ -110,6 +111,10 @@ fn globalValue(kind: int) {
     let key = name()
     let want = eat(58) ? scalar(false) : INTEGER
     need(61)
+    if failure == 0 && layoutHere() != 0 {
+        explainAt(TYPE, cursor, RECORD_SCALAR)
+        return
+    }
     let q = constantValue(want)
     let s = bind(key, kind, tree[q].ty, states, kind == STATE)
     symbol[s].value = tree[q].value
@@ -271,7 +276,7 @@ fn declarations() {
         let kernelFunction = eat(KERNEL)
         let tag = peek()
         if moduleScope[0].reading != 0 && (kernelFunction || tag != FN && tag != CONST &&
-                !structTag(cursor) && !(tag == TEST && !exposed)) {
+                !structTag(cursor) && !enumTag(cursor) && !(tag == TEST && !exposed)) {
             explainAt(UNSUPPORTED, cursor, MOD_CONTENT)
             return
         }
@@ -290,6 +295,9 @@ fn declarations() {
         }
         else if structTag(cursor) {
             structDeclaration()
+        }
+        else if enumTag(cursor) {
+            enumDeclaration()
         }
         else if viewWord(cursor) {
             viewDeclaration()

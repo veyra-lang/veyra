@@ -21,6 +21,10 @@ fn parameterType(exposed: bool, key: int) -> int {
     if write {
         cursor += 1
     }
+    let layout = layoutHere()
+    if layout != 0 {
+        return recordParameter(layout, exposed, write, key)
+    }
     let packed = peek() == WORD && tokenLength(cursor) == 4 &&
         textAt(source, tok[cursor].start, "byte") && tok[cursor + 1].kind == 91
     let ty = packed ? INT : scalar(false)
@@ -40,14 +44,39 @@ fn parameterType(exposed: bool, key: int) -> int {
 }
 
 // Keep source argument ordinals unchanged for labels, defaults and pipes.
-// The hidden lengths follow the ordinary parameters in declaration order.
-fn parameterSlots(id: int) -> int {
+// A record occupies one slot per member at its position in the list. The
+// hidden lengths follow the ordinary parameters in declaration order.
+fn slotWidth(ty: int) -> int =
+    ty >= RECORD_BASE ? symbol[ty - RECORD_BASE].width : 1
+
+fn valueSlots(id: int) -> int {
     let count = routine[id].arity
     if routine[id].exposed {
         return count
     }
-    var n = count
+    var n = 0
     for i in 0..count {
+        n += slotWidth(param[routine[id].first + i].ty)
+    }
+    return n
+}
+
+// A record of one member keeps the slot count, so counts cannot tell.
+fn takesRecord(id: int) -> bool {
+    for i in 0..routine[id].arity {
+        if param[routine[id].first + i].ty >= RECORD_BASE {
+            return true
+        }
+    }
+    return false
+}
+
+fn parameterSlots(id: int) -> int {
+    var n = valueSlots(id)
+    if routine[id].exposed {
+        return n
+    }
+    for i in 0..routine[id].arity {
         n += int(param[routine[id].first + i].ty < 0)
     }
     return n
@@ -71,24 +100,28 @@ fn spanShift(s: int) -> int {
 }
 
 fn bindParameters(id: int, normalize: bool) {
-    var length = routine[id].arity
+    var length = valueSlots(id)
+    var slot = 0
     for i in 0..routine[id].arity {
         let p = routine[id].first + i
         let ty = param[p].ty
         if ty < 0 {
-            let s = bind(param[p].key, SPAN, spanElement(ty), i, spanWritable(ty))
+            let s = bind(param[p].key, SPAN, spanElement(ty), slot, spanWritable(ty))
             if failure != 0 {
                 return
             }
             symbol[s].width = length
             length += 1
+        } else if ty >= RECORD_BASE {
+            recordName(param[p].key, ty - RECORD_BASE, slot, false)
         } else {
-            bind(param[p].key, LOCAL, ty, i, false)
+            bind(param[p].key, LOCAL, ty, slot, false)
             if normalize && ty == BOOL {
-                let value = unary(33, BOOL, BOOL, readLocal(i))
-                writeLocal(i, unary(33, BOOL, BOOL, value))
+                let value = unary(33, BOOL, BOOL, readLocal(slot))
+                writeLocal(slot, unary(33, BOOL, BOOL, value))
             }
         }
+        slot += slotWidth(ty)
     }
 }
 

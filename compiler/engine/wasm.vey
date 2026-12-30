@@ -147,6 +147,18 @@ fn exportName(key: int, kind: int, id: int) {
     unsigned(id)
 }
 
+// A record in a private signature is a run of scalars, as a parameter and
+// as a result. Several results need no memory and are safe in recursion.
+fn wasmValues(ty: int) {
+    if ty < RECORD_BASE {
+        put(wasmType(ty))
+        return
+    }
+    for j in 0..slotWidth(ty) {
+        put(wasmType(propertyType(ty - RECORD_BASE, j)))
+    }
+}
+
 fn wasmHeader() -> int {
     little(0x6d736100)
     little(1)
@@ -160,15 +172,15 @@ fn wasmHeader() -> int {
             let slots = parameterSlots(i)
             unsigned(slots)
             for j in 0..routine[i].arity {
-                put(wasmType(param[routine[i].first + j].ty))
+                wasmValues(param[routine[i].first + j].ty)
             }
-            for j in routine[i].arity..slots {
+            for j in valueSlots(i)..slots {
                 put(0x7f)
             }
             let result = routine[i].result
-            put(int(result != VOID))
+            unsigned(result == VOID ? 0 : slotWidth(result))
             if result != VOID {
-                put(wasmType(result))
+                wasmValues(result)
             }
         }
         if presetFills > 0 {

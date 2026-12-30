@@ -1,0 +1,43 @@
+// A price grows by a third at each level. At level 55 it no longer fits in
+// an int. An ordinary build then pays the player. Run spend 55 --checked to
+// stop at the line that overflows.
+state gold = 1000
+
+fn price(level: int) -> int {
+    var cost = 100
+    for i in 0..level {
+        // The factor 4 comes first, so this product overflows before cost
+        // itself is too large for an int.
+        cost = cost * 4 / 3
+    }
+    return cost
+}
+
+pub fn spend(level: int) -> int {
+    let cost = price(level)
+    if cost > gold {
+        return -1
+    }
+    gold -= cost
+    return gold
+}
+
+// A hash relies on wrapping. The operators +%, -% and *% keep the low
+// 32 bits in every build.
+pub fn pick(seed: int, choices: int) -> int {
+    var h = seed *% 0x9e3779b9 +% 0x16b47a2d
+    h = (h ^ (h >>> 15)) *% 0x2c1b3c6d
+    return ((h ^ (h >>> 12)) & 0x7fffffff) % choices
+}
+
+pub fn main() -> int = spend(3) * 100 + pick(7, 100)
+
+test "ordinary prices fit" {
+    assert price(3) == 236
+    assert spend(3) == 764
+    assert spend(30) == -1
+}
+
+test "the hash is the same with and without --checked" {
+    assert pick(7, 100) == 58
+}

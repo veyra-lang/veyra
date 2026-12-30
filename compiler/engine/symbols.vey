@@ -278,6 +278,16 @@ fn scalar(optionalVoid: bool) -> int {
     if n == 3 && (textAt(source, i, "u64") || textAt(source, i, "i64")) {
         return explainAt(TYPE, t, WIDE_COUNTER)
     }
+    if layoutKind(symbol[lookup(t)].kind) {
+        return explainAt(TYPE, t, RECORD_SCALAR)
+    }
+    // Fields and signatures are resolved in source order. Say so when the
+    // same module declares the type further down.
+    for later in t..sourceTokens {
+        if (structTag(later) || enumTag(later)) && same(t, later + 1) && moduleOf(t) == moduleOf(later) {
+            return explainAt(TYPE, t, RECORD_LATER)
+        }
+    }
     return explainAt(TYPE, t, UNSUPPORTED_SCALAR)
 }
 
@@ -305,7 +315,7 @@ fn reservedBinding(t: int, kind: int) -> bool {
             size >= 5 && (textAt(source, i, "_seq_") || textAt(source, i, "_rnd_"))) {
         return true
     }
-    if kind == LOCAL || kind == ROW || kind == SPAN || kind == RECORD_LOCAL || kind == BIG || kind == CURVE ||
+    if kind == LOCAL || kind == ROW || kind == SPAN || kind == RECORD_LOCAL || kind == CASE_LOCAL || kind == BIG || kind == CURVE ||
         kind >= TEXT && kind <= LIST {
         return false
     }
@@ -403,6 +413,9 @@ fn allocate(ty: int) -> int {
 }
 
 fn member(s: int, key: int) -> int {
+    if symbol[s].kind == FIELD && symbol[int(symbol[s].value)].kind == ENUM {
+        return explainAt(TYPE, key, PAYLOAD_READ, int(symbol[s].value))
+    }
     let first = symbol[s].home
     for j in first..first + symbol[s].width {
         if same(column[j].key, key) {

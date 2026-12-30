@@ -6,7 +6,8 @@ const FAULT_LIMIT = 65_536
 
 field faultSite[FAULT_LIMIT] { token: int, code: int, owner: int, op: int, caller: int }
 
-buffer faultCounts: int[3]
+// Codes 3005 to 3009. The host reports V3008 without a table.
+buffer faultCounts: int[5]
 
 state faultSites = 0
 state faultControls = 0
@@ -20,7 +21,8 @@ fn resetFaults() {
     collectionFlag = -1
     decimalFlag = -1
     streamFlag = -1
-    for i in 0..3 {
+    numberFlag = -1
+    for i in 0..5 {
         faultCounts[i] = 0
     }
 }
@@ -122,6 +124,9 @@ fn prepareFaults() {
     if rangeCalls() {
         streamFlag = newFaultFlag()
     }
+    if checkedBuild {
+        numberFlag = newFaultFlag()
+    }
     if faultControls > 0 || testBuild {
         prepareLocations()
     }
@@ -170,7 +175,7 @@ fn publishHelperFault() {
 }
 
 fn describeFaults() {
-    for code in 3005..=3007 {
+    for code in 3005..=OUT_OF_RANGE {
         if faultCounts[code - 3005] == 0 {
             continue
         }
@@ -180,8 +185,11 @@ fn describeFaults() {
         else if code == 3006 {
             append(writeText(output, used, ",\"randomFaults\":["))
         }
-        else {
+        else if code == 3007 {
             append(writeText(output, used, ",\"bigFaults\":["))
+        }
+        else {
+            append(writeText(output, used, ",\"integerFaults\":["))
         }
         var site = 0
         for i in 0..faultSites {
@@ -203,8 +211,13 @@ fn describeFaults() {
             else if code == 3006 {
                 traceStream(owner, op, site, caller)
             }
-            else {
+            else if code == 3007 {
                 traceDecimal(owner, op, site, caller)
+            }
+            else {
+                put(123)
+                overflowOperation(op)
+                traceDetails(site, caller)
             }
         }
         put(93)
