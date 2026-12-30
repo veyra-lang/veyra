@@ -1,0 +1,131 @@
+// Write out a loop of a few known steps that runs inside another loop.
+// Each copy reads its step as a constant. Exits keep their targets, and
+// the outer loop then has a straight body that other passes can use.
+const COPY_LIMIT = 480
+const COPY_SPLIT = 900
+const COPY_STEPS = 8
+
+state copyRoom = 0
+state copiedLoops = 0
+
+// The parts of a counted loop as the front end writes it.
+state copyStart = 0
+state copyCount = 0
+state copyFirst = 0
+state copyLast = 0
+
+fn countedLoop(at: int) -> bool {
+    let z = code[at].link
+    if at < 5 || z - at < 11 || code[at].labels != 1 || code[at].b != 0x40 ||
+        code[at - 1].op != CODE_BLOCK || code[at - 1].b != 0x40 || code[at - 1].link != z + 1 ||
+        code[at - 2].op != CODE_SET || code[at - 3].op != 0x41 ||
+        code[at - 4].op != CODE_SET || code[at - 5].op != 0x41 {
+        return false
+    }
+    let step = code[at - 4].a
+    let limit = code[at - 2].a
+    let leaves = code[at + 3].op
+    let exits = code[at + 1].op == CODE_GET && code[at + 1].a == step &&
+        code[at + 2].op == CODE_GET && code[at + 2].a == limit &&
+        (leaves == 0x4e || leaves == 0x4a) && code[at + 4].op == CODE_BR_IF &&
+        code[at + 4].a == at - 1
+    let turns = code[z - 1].op == CODE_BR && code[z - 1].a == at && code[z - 2].op == CODE_SET &&
+        code[z - 2].a == step && code[z - 3].op == 0x6a && code[z - 4].op == 0x41 &&
+        code[z - 4].a == 1 && code[z - 5].op == CODE_GET && code[z - 5].a == step
+    if !exits || !turns || step == limit {
+        return false
+    }
+    var last = z - 5
+    copyStart = code[at - 5].a
+    let end = code[at - 3].a
+    if copyStart < -65536 || copyStart > 65536 || end < -65536 || end > 65536 {
+        return false
+    }
+    copyCount = end - copyStart
+    if leaves == 0x4a {
+        copyCount += 1
+        last -= 4
+        if last < at + 5 || code[last].op != CODE_GET || code[last].a != step ||
+            code[last + 1].op != CODE_GET || code[last + 1].a != limit ||
+            code[last + 2].op != 0x46 || code[last + 3].op != CODE_BR_IF {
+            return false
+        }
+    }
+    copyFirst = at + 5
+    copyLast = last
+    // A step that decides a comparison leaves less work in each copy, and
+    // each copy then has branches of its own. That is worth more room.
+    var split = false
+    var loops = false
+    for i in copyFirst..last {
+        let op = code[i].op
+        if op >= CODE_SIMD ||
+            (op == CODE_SET || op == CODE_TEE) && (code[i].a == step || code[i].a == limit) {
+            return false
+        }
+        loops = loops || op == CODE_LOOP
+        split = split || op == CODE_GET && code[i].a == step && code[i + 1].op == 0x41 &&
+            integerTest(code[i + 2].op)
+    }
+    let size = (last - copyFirst) * copyCount
+    return copyCount >= 1 && copyCount <= COPY_STEPS && (split || !loops) &&
+        size <= min(copyRoom, split && copyCount <= 4 ? COPY_SPLIT : COPY_LIMIT)
+}
+
+fn innerCounts() -> bool {
+    var loops = 0
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op == CODE_LOOP {
+            if loops > 0 && countedLoop(i) {
+                return true
+            }
+            loops += 1
+        } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
+            loops -= 1
+        }
+    }
+    return false
+}
+
+fn copyShortLoops() -> bool {
+    copyRoom = 1500
+    if optimizeLevel < 2 || !innerCounts() {
+        return true
+    }
+    let before = copiedLoops
+    var loops = 0
+    countLocals()
+    drafted = 0
+    var i = 0
+    while i < codeSize {
+        let op = code[i].op
+        if op == CODE_LOOP && loops > 0 && countedLoop(i) {
+            let step = code[i - 4].a
+            let z = code[i].link
+            copyRoom -= (copyLast - copyFirst) * copyCount
+            copiedLoops += 1
+            for k in 0..copyCount {
+                for j in copyFirst..copyLast {
+                    if code[j].op == CODE_GET && code[j].a == step {
+                        place(0x41, copyStart + k, 0, 0)
+                    } else {
+                        placeCopy(j)
+                    }
+                }
+            }
+            place(0x41, copyStart + copyCount - int(code[i + 3].op == 0x4a), 0, 0)
+            place(CODE_SET, step, 0, 0)
+            i = z + 1
+            continue
+        }
+        if op == CODE_LOOP {
+            loops += 1
+        } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
+            loops -= 1
+        }
+        placeCopy(i)
+        i += 1
+    }
+    return copiedLoops == before || commitDraft() && measureCode()
+}

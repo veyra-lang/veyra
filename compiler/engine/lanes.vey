@@ -1,0 +1,1843 @@
+// Run four iterations of a finished innermost loop at once. The loop is
+// already in its final scalar form, so integers, reals, conversions and
+// several stored columns may share one body, whatever the source looked
+// like. The scalar loop stays behind for the last iterations and for all
+// cases that a test in front of the vector loop turns away.
+//
+// Each operation has a shape. A fixed value is the same in all iterations
+// and moves in front. A scaled value is a sum of fixed terms and a multiple
+// of the index, so an address needs only its first lane. All others vary.
+const LANE_BODY = 1200
+const SHAPE_NONE = 0
+const SHAPE_FIXED = 1
+const SHAPE_SCALED = 2
+const SHAPE_VARIED = 3
+const SHAPE_TOTAL = 4
+const SHAPE_FOLD = 5
+const SHAPE_ALIAS = 6
+const LANE_SCALAR = 1
+const LANE_VECTOR = 2
+const FORM_LIMIT = 4096
+const TERM_LIMIT = 8192
+const HOIST_LIMIT = 64
+const TOUCH_LIMIT = 64
+const CLAIM_LIMIT = 16
+const GAP_LIMIT = 2048
+const EXTRA_CARRIED = 1 << 31
+
+field lane[CODE_LIMIT + 1] {
+    shape: int, form: int, needs: int, done: int, hoist: int, split: bool, guarded: bool
+}
+field form[FORM_LIMIT] { step: int, base: int, first: int, count: int }
+field term[TERM_LIMIT] { key: int, scale: int }
+field slotLane[LOCAL_LIMIT] {
+    sets: int, gets: int, shape: int, form: int, needs: int, wide: int, origin: int,
+    arm: int, split: bool, seen: bool
+}
+field hoist[HOIST_LIMIT] { root: int, value: int, slot: int, real: bool }
+field touch[TOUCH_LIMIT] { form: int, offset: int, width: int, site: int, store: bool, early: bool }
+field zone[TOUCH_LIMIT] { form: int, low: int, high: int, slot: int, store: bool }
+field claim[CLAIM_LIMIT] { form: int, limit: int }
+field fold[CLAIM_LIMIT] { root: int, slot: int, wide: int, op: int, real: bool, swapped: bool, guarded: bool }
+buffer gap: int[GAP_LIMIT]
+
+state laneFits = false
+state laneStrict = false
+state laneArm = 0
+state armSlot = 0
+state armTaken = false
+state carriedLoads = 0
+state laneIndex = 0
+state laneWide = 0
+state laneUsesIndex = false
+state lanePrice = 0
+state forms = 0
+state terms = 0
+state hoists = 0
+state touches = 0
+state zones = 0
+state claims = 0
+state folds = 0
+state gaps = 0
+state laneLoops = 0
+
+fn laneMiss() -> int {
+    laneFits = false
+    return 0
+}
+
+// Lanes are ruled out, but a value may still pass from step to step.
+fn laneLoose(i: int) {
+    laneStrict = false
+    lane[i].shape = SHAPE_VARIED
+    lane[i].form = -1
+}
+
+// The vector form of an operation, or 0.
+fn laneOperation(op: int) -> int {
+    if op >= 0x46 && op <= 0x4f {
+        return op - 0x46 + 55
+    }
+    if op >= 0x5b && op <= 0x60 {
+        return op - 0x5b + 65
+    }
+    if op >= 0x92 && op <= 0x97 {
+        return op - 0x92 + 228
+    }
+    if op >= 0x8d && op <= 0x90 {
+        return op - 0x8d + 103
+    }
+    if op >= 0x74 && op <= 0x76 {
+        return op - 0x74 + 171
+    }
+    return op == 0x6a ? 174 : op == 0x6b ? 177 : op == 0x6c ? 181 :
+        op == 0x71 ? 78 : op == 0x72 ? 80 : op == 0x73 ? 81 :
+        op == 0x8b ? 224 : op == 0x8c ? 225 : op == 0x91 ? 227 :
+        op == 0xb2 ? 250 : op == 0xb3 ? 251 :
+        op == CODE_BULK ? 248 : op == CODE_BULK + 1 ? 249 : 0
+}
+
+fn lanePlain(op: int) -> bool =
+    op == CODE_GET || op == 0x41 || op == 0x43 || op == 0x1b || op == 0x45 ||
+    op == 0xbc || op == 0xbe || op == 0x77 || op == 0x78 || laneOperation(op) != 0
+
+fn newForm(scale: int, base: int) -> int {
+    if forms == FORM_LIMIT {
+        return laneMiss()
+    }
+    form[forms].step = scale
+    form[forms].base = base
+    form[forms].first = terms
+    form[forms].count = 0
+    forms += 1
+    return forms - 1
+}
+
+fn sameTree(a: int, b: int) -> bool {
+    let n = a - code[a].first
+    if b - code[b].first != n {
+        return false
+    }
+    for j in 0..=n {
+        let p = code[a - j].op
+        if p != code[b - j].op || code[a - j].a != code[b - j].a {
+            return false
+        }
+        if copiedBytes(p) != 0 {
+            for k in 0..code[a - j].b {
+                if output[code[a - j].at + k] != output[code[b - j].at + k] {
+                    return false
+                }
+            }
+        }
+    }
+    return true
+}
+
+fn sameTerm(a: int, b: int) -> bool =
+    a == b || a < 0 && b < 0 && sameTree(-a - 1, -b - 1)
+
+fn addTerm(f: int, key: int, scale: int) {
+    let first = form[f].first
+    for j in first..first + form[f].count {
+        if sameTerm(term[j].key, key) {
+            term[j].scale += scale
+            return
+        }
+    }
+    if terms == TERM_LIMIT {
+        laneMiss()
+        return
+    }
+    term[terms].key = key
+    term[terms].scale = scale
+    terms += 1
+    form[f].count += 1
+}
+
+fn joinForms(a: int, x: int, b: int, y: int) -> int {
+    let f = newForm(form[a].step * x + form[b].step * y, form[a].base * x + form[b].base * y)
+    for j in form[a].first..form[a].first + form[a].count {
+        addTerm(f, term[j].key, term[j].scale * x)
+    }
+    for j in form[b].first..form[b].first + form[b].count {
+        addTerm(f, term[j].key, term[j].scale * y)
+    }
+    return f
+}
+
+fn termScale(f: int, key: int) -> int {
+    for j in form[f].first..form[f].first + form[f].count {
+        if sameTerm(term[j].key, key) {
+            return term[j].scale
+        }
+    }
+    return 0
+}
+
+// Equal up to the constant.
+fn sameForm(a: int, b: int) -> bool {
+    if form[a].step != form[b].step {
+        return false
+    }
+    for j in form[a].first..form[a].first + form[a].count {
+        if termScale(b, term[j].key) != term[j].scale {
+            return false
+        }
+    }
+    for j in form[b].first..form[b].first + form[b].count {
+        if termScale(a, term[j].key) != term[j].scale {
+            return false
+        }
+    }
+    return true
+}
+
+fn constantForm(f: int) -> bool {
+    for j in form[f].first..form[f].first + form[f].count {
+        if term[j].scale != 0 {
+            return false
+        }
+    }
+    return form[f].step == 0
+}
+
+fn isCheck(i: int) -> bool =
+    code[i].op == CODE_IF && code[i].b == 0x40 && code[i].link == i + 2 && code[i + 1].op == 0
+
+// The end of the value in front of p. Complete statements between two
+// operands do not touch the stack.
+fn operandBefore(p: int) -> int {
+    var j = p - 1
+    while j > 0 && !givesValue(j) {
+        j = code[code[j].op == CODE_END ? code[j].a : j].first - 1
+    }
+    return j
+}
+
+fn operandCount(r: int) -> int {
+    if code[r].op == CODE_END {
+        return 0
+    }
+    return stackShape(r) ? pops : 0
+}
+
+fn holds(i: int) -> bool =
+    lane[i].shape == SHAPE_FIXED || lane[i].shape == SHAPE_SCALED
+
+fn touchMemory(i: int, at: int, width: int, store: bool, early: bool) {
+    if !holds(at) || lane[at].form < 0 || touches == TOUCH_LIMIT {
+        laneStrict = false
+        laneFits = laneFits && !store
+        return
+    }
+    let scale = form[lane[at].form].step
+    if scale != width && (store || scale != 0 || early) {
+        laneStrict = false
+        laneFits = laneFits && !store
+        return
+    }
+    touch[touches].form = lane[at].form
+    touch[touches].offset = code[i].a + form[lane[at].form].base
+    touch[touches].width = width
+    touch[touches].store = store
+    touch[touches].site = i
+    touch[touches].early = early
+    touches += 1
+}
+
+fn shapeInteger(i: int, a: int, b: int) {
+    let op = code[i].op
+    let fa = lane[a].form
+    let fb = lane[b].form
+    if fa >= 0 && fb >= 0 {
+        var f = -1
+        if op == 0x6a {
+            f = joinForms(fa, 1, fb, 1)
+        } else if op == 0x6b {
+            f = joinForms(fa, 1, fb, -1)
+        } else if op == 0x6c && constantForm(fb) {
+            f = joinForms(fa, form[fb].base, fb, 0)
+        } else if op == 0x6c && constantForm(fa) {
+            f = joinForms(fb, form[fa].base, fa, 0)
+        } else if op == 0x74 && constantForm(fb) {
+            f = joinForms(fa, 1 << (form[fb].base & 31), fb, 0)
+        }
+        if f >= 0 {
+            lane[i].form = f
+            if lane[i].shape != SHAPE_FIXED {
+                lane[i].shape = SHAPE_SCALED
+            }
+            return
+        }
+    }
+    if lane[i].shape == SHAPE_FIXED {
+        opaqueForm(i)
+    }
+}
+
+// A fixed value may run in front of the loop when nothing else lies in it.
+fn pureRange(r: int) -> bool {
+    for j in code[r].first..=r {
+        if !lanePlain(code[j].op) {
+            return false
+        }
+    }
+    return true
+}
+
+fn opaqueForm(i: int) {
+    if !pureRange(i) {
+        return
+    }
+    lane[i].form = newForm(0, 0)
+    addTerm(lane[i].form, -i - 1, 1)
+}
+
+fn foldable(op: int) -> bool =
+    op == 0x6a || op == 0x6b || op >= 0x71 && op <= 0x73 || op >= 0x92 && op <= 0x97 && op != 0x95
+
+fn shapeFold(i: int, a: int, b: int) {
+    let op = code[i].op
+    let swapped = lane[b].shape == SHAPE_TOTAL
+    let total = swapped ? b : a
+    let other = swapped ? a : b
+    if !foldable(op) || lane[other].shape == SHAPE_TOTAL || folds == CLAIM_LIMIT ||
+        swapped && op == 0x6b || code[i + 1].op != CODE_SET ||
+        code[i + 1].a != slotLane[code[total].a].origin {
+        laneLoose(i)
+        return
+    }
+    lane[i].shape = SHAPE_FOLD
+    lane[i].hoist = folds
+    fold[folds].root = other
+    fold[folds].slot = slotLane[code[total].a].origin
+    fold[folds].op = op
+    fold[folds].real = op >= 0x92
+    fold[folds].swapped = swapped
+    fold[folds].guarded = laneArm != 0
+    fold[folds].wide = 0
+    folds += 1
+}
+
+fn shapeLocal(i: int) {
+    let x = code[i].a
+    let whole = localType[x] == INT || localType[x] == BOOL
+    if x == laneIndex {
+        lane[i].shape = SHAPE_SCALED
+        lane[i].form = newForm(1, 0)
+    } else if slotLane[x].sets == 0 {
+        lane[i].shape = SHAPE_FIXED
+        if whole {
+            lane[i].form = newForm(0, 0)
+            addTerm(lane[i].form, x, 1)
+        }
+    } else if slotLane[x].seen {
+        if slotLane[x].arm != 0 && slotLane[x].arm != laneArm {
+            laneLoose(i)
+            return
+        }
+        lane[i].shape = slotLane[x].shape
+        lane[i].form = slotLane[x].form
+        lane[i].split = slotLane[x].split
+    } else if slotLane[x].sets == 1 && slotLane[x].gets == 1 {
+        lane[i].shape = SHAPE_TOTAL
+        slotLane[x].origin = x
+    } else {
+        laneLoose(i)
+    }
+}
+
+fn storeLocal(i: int, a: int) {
+    let x = code[i].a
+    if lane[a].shape == SHAPE_FOLD {
+        lane[i].shape = SHAPE_FOLD
+        return
+    }
+    if lane[a].shape == SHAPE_TOTAL {
+        // A copy of the running total only waits for the rest of its sum.
+        if code[i].op == CODE_SET && slotLane[x].sets == 1 && slotLane[x].gets == 1 &&
+            slotLane[code[a].a].origin != x {
+            slotLane[x].origin = slotLane[code[a].a].origin
+            slotLane[x].shape = SHAPE_TOTAL
+            slotLane[x].form = -1
+            slotLane[x].split = false
+            slotLane[x].seen = true
+            slotLane[x].arm = laneArm
+            lane[i].shape = SHAPE_ALIAS
+            return
+        }
+        laneStrict = false
+    }
+    // Inside an arm, a local with an earlier value needs a selection. One
+    // that only the arm knows does not. After both arms it is complete.
+    if laneArm != 0 && slotLane[x].seen && slotLane[x].arm != laneArm {
+        if code[i].op == CODE_TEE || slotLane[x].shape == SHAPE_TOTAL ||
+            slotLane[x].arm != 0 && slotLane[x].arm != laneArm - 1 {
+            laneMiss()
+        }
+        lane[i].guarded = true
+        lane[i].form = int(slotLane[x].split)
+        slotLane[x].shape = SHAPE_VARIED
+        slotLane[x].form = -1
+        slotLane[x].split = slotLane[x].split && lane[a].split
+        lane[i].split = slotLane[x].split
+        slotLane[x].arm = 0
+        return
+    }
+    if !slotLane[x].seen {
+        slotLane[x].arm = laneArm
+    }
+    let scaled = holds(a) && lane[a].form >= 0
+    slotLane[x].shape = scaled ? SHAPE_SCALED : SHAPE_VARIED
+    slotLane[x].form = scaled ? lane[a].form : -1
+    slotLane[x].split = lane[a].split
+    slotLane[x].seen = true
+    if code[i].op == CODE_TEE {
+        lane[i].shape = slotLane[x].shape
+        lane[i].form = slotLane[x].form
+        lane[i].split = slotLane[x].split
+    }
+}
+
+fn shapeClaim(i: int) {
+    let c = operandBefore(i)
+    let b = operandBefore(c)
+    let a = operandBefore(code[b].first)
+    let f = lane[a].form
+    if code[c].op != 0x4f || lane[b].shape != SHAPE_FIXED || !holds(a) || f < 0 ||
+        (form[f].step & -2) != 0 || !pureRange(b) ||
+        code[b].first != a + 1 || c != b + 1 || i != c + 1 {
+        laneMiss()
+        return
+    }
+    for j in 0..claims {
+        if sameForm(claim[j].form, f) && form[claim[j].form].base == form[f].base &&
+            sameTree(claim[j].limit, b) {
+            return
+        }
+    }
+    if claims == CLAIM_LIMIT {
+        laneMiss()
+        return
+    }
+    claim[claims].form = f
+    claim[claims].limit = b
+    claims += 1
+}
+
+fn memoryWidth(op: int) -> int =
+    op == 0x28 || op == 0x2a || op == 0x36 || op == 0x38 ? 4 :
+    op == 0x2c || op == 0x2d || op == 0x3a ? 1 : 0
+
+// Give every operation its shape, in program order.
+fn shapeBody(lo: int, hi: int) -> bool {
+    var arms = 0
+    var i = lo
+    laneArm = 0
+    while i < hi && laneFits {
+        let op = code[i].op
+        lane[i].shape = SHAPE_NONE
+        lane[i].form = -1
+        lane[i].needs = 0
+        lane[i].done = 0
+        lane[i].hoist = -1
+        lane[i].split = false
+        lane[i].guarded = false
+        if op == CODE_BLOCK {
+            if code[i].b != 0x40 || code[i].labels != 0 || arms != 0 || laneArm != 0 {
+                laneMiss()
+            }
+        } else if op == CODE_IF {
+            if isCheck(i) && arms == 0 && laneArm == 0 {
+                shapeClaim(i)
+                i += 2
+                lane[i].shape = SHAPE_NONE
+            } else if (code[i].b == 0x7f || code[i].b == 0x7d) && code[i].labels == 0 &&
+                code[code[i].link].op == CODE_ELSE {
+                arms += 1
+            } else if laneArm == 0 && arms == 0 && code[i].b == 0x40 && code[i].labels == 0 &&
+                lane[operandBefore(i)].shape <= SHAPE_VARIED {
+                laneArm = i * 2 + 1
+            } else {
+                laneMiss()
+            }
+        } else if op == CODE_ELSE {
+            laneArm += int(arms == 0)
+        } else if op == CODE_END {
+            let open = code[i].a
+            if code[open].op == CODE_IF && code[open].b == 0x40 {
+                laneArm = 0
+            } else if code[open].op == CODE_IF {
+                let other = code[open].link
+                let yes = other - 1
+                let no = i - 1
+                arms -= 1
+                if code[yes].first != open + 1 || code[no].first != other + 1 {
+                    laneMiss()
+                }
+                if lane[yes].shape > SHAPE_VARIED || lane[no].shape > SHAPE_VARIED ||
+                    lane[operandBefore(open)].shape > SHAPE_VARIED {
+                    laneStrict = false
+                }
+                lane[i].shape = SHAPE_VARIED
+                lane[i].split = lane[yes].split && lane[no].split
+            }
+        } else if op == CODE_SET || op == CODE_TEE {
+            if arms != 0 {
+                laneMiss()
+            }
+            storeLocal(i, operandBefore(i))
+        } else if op == CODE_GET {
+            shapeLocal(i)
+        } else if op == 0x41 {
+            lane[i].shape = SHAPE_FIXED
+            lane[i].form = newForm(0, code[i].a)
+        } else if op == 0x43 {
+            lane[i].shape = SHAPE_FIXED
+        } else if memoryWidth(op) != 0 && (arms == 0 || op < 0x36) {
+            let store = op >= 0x36
+            let value = operandBefore(i)
+            let at = store ? operandBefore(code[value].first) : value
+            if lane[value].shape > SHAPE_VARIED {
+                laneStrict = false
+            }
+            touchMemory(i, at, memoryWidth(op), store, arms != 0 || laneArm != 0)
+            lane[i].guarded = store && laneArm != 0
+            if lane[i].guarded && memoryWidth(op) != 4 {
+                laneMiss()
+            }
+            lane[i].shape = store ? SHAPE_NONE : SHAPE_VARIED
+        } else if lanePlain(op) {
+            let count = operandCount(i)
+            let c = operandBefore(i)
+            let b = count > 1 ? operandBefore(code[c].first) : c
+            let a = count > 2 ? operandBefore(code[b].first) : b
+            let fixed = lane[a].shape == SHAPE_FIXED && lane[b].shape == SHAPE_FIXED &&
+                lane[c].shape == SHAPE_FIXED
+            lane[i].shape = fixed ? SHAPE_FIXED : SHAPE_VARIED
+            if count == 2 && (lane[a].shape == SHAPE_TOTAL || lane[c].shape == SHAPE_TOTAL) {
+                shapeFold(i, a, c)
+            } else if lane[a].shape > SHAPE_VARIED || lane[b].shape > SHAPE_VARIED ||
+                lane[c].shape > SHAPE_VARIED {
+                laneLoose(i)
+            } else if count == 2 && op >= 0x6a && op <= 0x78 {
+                shapeInteger(i, a, c)
+            } else if fixed && (integerTest(op) || op == 0x1b || op == 0xbc ||
+                op == CODE_BULK || op == CODE_BULK + 1) {
+                opaqueForm(i)
+            }
+            lane[i].split = !fixed && (integerTest(op) ||
+                op >= 0x71 && op <= 0x73 && lane[a].split && lane[c].split ||
+                op == 0x1b && lane[a].split && lane[b].split)
+        } else if op >= 0x41 && op <= 0xc4 && memoryWidth(op) == 0 {
+            laneLoose(i)
+        } else {
+            laneMiss()
+        }
+        i += 1
+    }
+    return laneFits
+}
+
+// A load that finds what the last iteration stored reads a local instead.
+// Every store in the loop has the same form as the load, so its distance
+// is known. Only the first iteration still needs the value from memory.
+fn carriedBy(p: int) -> int {
+    let load = code[touch[p].site].op
+    let scale = form[touch[p].form].step
+    var found = -1
+    if touch[p].store || touch[p].early || touch[p].width != 4 || scale != 4 {
+        return -1
+    }
+    for q in 0..touches {
+        if !touch[q].store {
+            continue
+        }
+        let apart = touch[q].offset - touch[p].offset
+        if touch[q].early || touch[q].width != 4 || !sameForm(touch[p].form, touch[q].form) || (apart & 3) != 0 ||
+            apart == 0 && q < p {
+            return -1
+        }
+        if apart == 4 {
+            found = code[touch[q].site].op == load + 14 ? q : -2
+        }
+    }
+    return found > p ? found : -1
+}
+
+fn planCarried(at: int, last: int) -> bool {
+    if !laneFits || claims != 0 || touches > 32 {
+        return false
+    }
+    var any = false
+    for i in at..last {
+        lane[i].hoist = 0
+    }
+    for p in 0..touches {
+        let q = carriedBy(p)
+        if q < 0 {
+            continue
+        }
+        let site = touch[p].site
+        let source = touch[q].site
+        if lane[source].hoist == 0 {
+            let slot = allocate(code[site].op == 0x2a ? REAL : INT)
+            placeForm(touch[p].form, laneIndex)
+            place(code[site].op, touch[p].offset - form[touch[p].form].base, 2, 0)
+            place(CODE_SET, slot, 0, 0)
+            lane[source].hoist = slot + 1
+        }
+        lane[site].hoist = lane[source].hoist
+        any = true
+    }
+    if !any {
+        return false
+    }
+    for i in at..=code[at].link {
+        let slot = i > at && i < last ? lane[i].hoist : 0
+        if slot != 0 && memoryWidth(code[i].op) != 0 {
+            if code[i].op >= 0x36 {
+                place(CODE_TEE, slot - 1, 0, 0)
+            } else {
+                place(0x1a, 0, 0, 0)
+                place(CODE_GET, slot - 1, 0, 0)
+                carriedLoads += 1
+                continue
+            }
+        }
+        placeCopy(i)
+    }
+    return true
+}
+
+fn hoisted(root: int, value: int, real: bool) -> int {
+    for h in 0..hoists {
+        if hoist[h].real != real {
+            continue
+        }
+        if root < 0 ? hoist[h].root < 0 && hoist[h].value == value :
+            hoist[h].root >= 0 && sameTree(hoist[h].root, root) {
+            return h
+        }
+    }
+    if hoists == HOIST_LIMIT {
+        return laneMiss()
+    }
+    hoist[hoists].root = root
+    hoist[hoists].value = value
+    hoist[hoists].real = real
+    hoists += 1
+    return hoists - 1
+}
+
+fn armsEnd(i: int) -> int {
+    let link = code[i].link
+    return code[link].op == CODE_ELSE ? code[link].link : link
+}
+
+// Collect the starts of the complete statements in a range.
+fn collect(lo: int, hi: int) -> int {
+    let first = gaps
+    var from = lo
+    var i = lo
+    while i < hi {
+        let op = code[i].op
+        if op == CODE_BLOCK || op == CODE_END && code[code[i].a].op == CODE_BLOCK {
+            from = i + 1
+        } else if (op == CODE_SET || op >= 0x36 && op <= 0x3e || op == CODE_IF && code[i].b == 0x40) &&
+            code[i].first == from {
+            if gaps == GAP_LIMIT {
+                laneMiss()
+                return first
+            }
+            gap[gaps] = i
+            gaps += 1
+            i = op == CODE_IF ? armsEnd(i) : i
+            from = i + 1
+        }
+        i += 1
+    }
+    if from != hi {
+        laneMiss()
+    }
+    return first
+}
+
+// Walk backwards from the stores and find which locals need lanes, which
+// need a scalar for an address and which need both.
+fn wantRange(lo: int, hi: int) {
+    if lo >= hi {
+        return
+    }
+    let first = collect(lo, hi)
+    var j = gaps
+    while j > first && laneFits {
+        j -= 1
+        wantStatement(gap[j])
+    }
+    gaps = first
+}
+
+fn wantStatement(i: int) {
+    let op = code[i].op
+    let c = operandBefore(i)
+    if op == CODE_SET {
+        wantRange(c + 1, i)
+        if lane[i].shape == SHAPE_ALIAS {
+            return
+        }
+        if lane[i].shape == SHAPE_FOLD {
+            let f = lane[c].hoist
+            let real = fold[f].real
+            lanePrice += real ? 8 : 1
+            if fold[f].guarded {
+                lanePrice += real ? 8 : 2
+            }
+            wantFold(c)
+            return
+        }
+        let x = code[i].a
+        let needs = lane[i].needs | slotLane[x].needs
+        if lane[i].guarded {
+            // The earlier value stays wanted for the rows that skip it.
+            lane[i].needs = needs
+            if (needs & LANE_SCALAR) != 0 {
+                laneMiss()
+            }
+            wantTwice(c, i, needs)
+            if needs != 0 {
+                if !lane[i].split {
+                    hoisted(-1, 1, false)
+                    wantNumber(c)
+                } else {
+                    wantVector(c)
+                }
+                lanePrice += 1
+            }
+            return
+        }
+        slotLane[x].needs = 0
+        lane[i].needs = needs
+        wantTwice(c, i, needs)
+        want(c, needs)
+        return
+    }
+    if op == CODE_IF && !isCheck(i) {
+        let link = code[i].link
+        if code[link].op == CODE_ELSE {
+            wantRange(link + 1, code[link].link)
+        }
+        wantRange(i + 1, link)
+        wantRange(c + 1, i)
+        wantMask(c)
+        return
+    }
+    if op == CODE_IF {
+        // The claim itself runs in front of the loop. Its operands may
+        // still define locals for the access.
+        let b = operandBefore(c)
+        let a = operandBefore(code[b].first)
+        wantTees(a)
+        return
+    }
+    let at = operandBefore(code[c].first)
+    wantRange(c + 1, i)
+    wantNumber(c)
+    wantRange(at + 1, code[c].first)
+    want(at, LANE_SCALAR)
+    lanePrice += memoryWidth(op) == 1 ? 6 : lane[i].guarded ? 3 : 1
+    if op == 0x3a {
+        lane[i].hoist = hoisted(-1, 255, false)
+    }
+}
+
+fn wantFold(r: int) {
+    let b = operandBefore(r)
+    let a = operandBefore(code[b].first)
+    if !fold[lane[r].hoist].swapped {
+        wantNumber(b)
+        wantRange(a + 1, code[b].first)
+    } else {
+        wantRange(a + 1, code[b].first)
+        wantNumber(a)
+    }
+}
+
+// An index that only a claim reads is not computed at all.
+fn wantTees(r: int) {
+    if code[r].op != CODE_TEE {
+        for j in code[r].first..r {
+            if code[j].op == CODE_TEE || code[j].op == CODE_SET {
+                laneMiss()
+            }
+        }
+        return
+    }
+    let x = code[r].a
+    lane[r].needs |= slotLane[x].needs
+    slotLane[x].needs = 0
+    let c = operandBefore(r)
+    wantTwice(c, r, lane[r].needs)
+    wantRange(c + 1, r)
+    want(c, lane[r].needs)
+}
+
+// A value in both forms runs twice. It must not change its own operands.
+fn wantTwice(c: int, r: int, needs: int) {
+    if needs == LANE_SCALAR || needs == LANE_VECTOR {
+        return
+    }
+    if c + 1 != r {
+        laneMiss()
+    }
+    for j in code[c].first..=c {
+        if code[j].op == CODE_SET || code[j].op == CODE_TEE {
+            // An unused value is not computed, so it must not define more.
+            if needs == 0 {
+                laneMiss()
+            }
+            for k in code[c].first..j {
+                if code[k].op == CODE_GET && code[k].a == code[j].a {
+                    laneMiss()
+                }
+            }
+        }
+    }
+}
+
+fn want(r: int, needs: int) {
+    if (needs & LANE_SCALAR) != 0 {
+        wantScalar(r)
+    }
+    if (needs & LANE_VECTOR) != 0 {
+        wantVector(r)
+    }
+}
+
+fn wantTee(r: int, need: int) {
+    let x = code[r].a
+    lane[r].needs |= slotLane[x].needs | need
+    slotLane[x].needs = 0
+    let c = operandBefore(r)
+    wantTwice(c, r, lane[r].needs)
+    wantRange(c + 1, r)
+    want(c, lane[r].needs)
+}
+
+fn wantScalar(r: int) {
+    if !holds(r) || lane[r].form < 0 {
+        laneMiss()
+    }
+    if !laneFits || (lane[r].done & LANE_SCALAR) != 0 {
+        return
+    }
+    lane[r].done |= LANE_SCALAR
+    let op = code[r].op
+    if op == CODE_GET {
+        if slotLane[code[r].a].sets != 0 && code[r].a != laneIndex {
+            slotLane[code[r].a].needs |= LANE_SCALAR
+        }
+        return
+    }
+    if op == CODE_TEE {
+        wantTee(r, LANE_SCALAR)
+        return
+    }
+    let count = operandCount(r)
+    var p = r
+    for k in 0..count {
+        let c = operandBefore(p)
+        wantRange(c + 1, p)
+        wantScalar(c)
+        p = code[c].first
+    }
+}
+
+fn wantMask(r: int) {
+    wantVector(r)
+    if !lane[r].split {
+        hoisted(-1, 0, false)
+        lanePrice += 1
+    }
+}
+
+fn wantNumber(r: int) {
+    wantVector(r)
+    if lane[r].split {
+        hoisted(-1, 1, false)
+        lanePrice += 1
+    }
+}
+
+fn wantVector(r: int) {
+    if !laneFits || (lane[r].done & LANE_VECTOR) != 0 {
+        return
+    }
+    lane[r].done |= LANE_VECTOR
+    let op = code[r].op
+    if lane[r].shape == SHAPE_FIXED {
+        let ty = codeType(r)
+        if ty != INT && ty != BOOL && ty != REAL || !pureRange(r) {
+            laneMiss()
+        }
+        lane[r].hoist = op == 0x41 ? hoisted(-1, code[r].a, false) : hoisted(r, 0, ty == REAL)
+        return
+    }
+    if op == CODE_GET {
+        if code[r].a == laneIndex {
+            laneUsesIndex = true
+        } else {
+            slotLane[code[r].a].needs |= LANE_VECTOR
+        }
+        return
+    }
+    if op == CODE_TEE {
+        wantTee(r, LANE_VECTOR)
+        return
+    }
+    if op == CODE_END {
+        let open = code[r].a
+        let other = code[open].link
+        let c = operandBefore(open)
+        if lane[r].split {
+            wantMask(r - 1)
+            wantMask(other - 1)
+        } else {
+            wantNumber(r - 1)
+            wantNumber(other - 1)
+        }
+        wantRange(c + 1, open)
+        wantMask(c)
+        lanePrice += 2
+        return
+    }
+    if memoryWidth(op) != 0 {
+        let at = operandBefore(r)
+        wantRange(at + 1, r)
+        wantScalar(at)
+        lanePrice += memoryWidth(op) == 1 ? 3 : 1
+        return
+    }
+    let count = operandCount(r)
+    let c = operandBefore(r)
+    wantRange(c + 1, r)
+    lanePrice += op == 0x6c ? 2 : op == 0x95 || op == 0x91 ? 4 : 1
+    if op == 0x1b {
+        let b = operandBefore(code[c].first)
+        let a = operandBefore(code[b].first)
+        wantMask(c)
+        wantRange(b + 1, code[c].first)
+        if lane[r].split {
+            wantMask(b)
+        } else {
+            wantNumber(b)
+        }
+        wantRange(a + 1, code[b].first)
+        if lane[r].split {
+            wantMask(a)
+        } else {
+            wantNumber(a)
+        }
+        return
+    }
+    if op == 0x45 {
+        if lane[c].split {
+            wantVector(c)
+        } else {
+            wantVector(c)
+            hoisted(-1, 0, false)
+        }
+        return
+    }
+    if count == 1 {
+        wantNumber(c)
+        return
+    }
+    let a = operandBefore(code[c].first)
+    if op >= 0x74 && op <= 0x78 {
+        if lane[c].shape != SHAPE_FIXED || op >= 0x77 && code[c].op != 0x41 {
+            laneMiss()
+        }
+        wantRange(a + 1, code[c].first)
+        wantNumber(a)
+        return
+    }
+    if lane[r].split && op >= 0x71 && op <= 0x73 {
+        wantVector(c)
+        wantRange(a + 1, code[c].first)
+        wantVector(a)
+        return
+    }
+    wantNumber(c)
+    wantRange(a + 1, code[c].first)
+    wantNumber(a)
+}
+
+fn placeLane(op: int) {
+    place(CODE_SIMD + op, 0, 0, 0)
+}
+
+fn placeInteger(n: int) {
+    place(0x41, n, 0, 0)
+}
+
+fn placeForm(f: int, index: int) {
+    placeInteger(form[f].base)
+    for j in form[f].first..form[f].first + form[f].count {
+        if term[j].scale == 0 {
+            continue
+        }
+        if term[j].key >= 0 {
+            place(CODE_GET, term[j].key, 0, 0)
+        } else {
+            let r = -term[j].key - 1
+            placeRange(code[r].first, r + 1)
+        }
+        if term[j].scale != 1 {
+            placeInteger(term[j].scale)
+            place(0x6c, 0, 0, 0)
+        }
+        place(0x6a, 0, 0, 0)
+    }
+    if form[f].step != 0 {
+        place(CODE_GET, index, 0, 0)
+        if form[f].step != 1 {
+            placeInteger(form[f].step)
+            place(0x6c, 0, 0, 0)
+        }
+        place(0x6a, 0, 0, 0)
+    }
+}
+
+fn laneSlot(x: int) -> int {
+    if slotLane[x].wide == 0 {
+        slotLane[x].wide = allocate(VECTOR_LOCAL)
+    }
+    return slotLane[x].wide
+}
+
+fn giveRange(lo: int, hi: int) {
+    if lo >= hi {
+        return
+    }
+    let first = collect(lo, hi)
+    let last = gaps
+    for j in first..last {
+        giveStatement(gap[j])
+    }
+    gaps = first
+}
+
+fn giveSet(r: int, c: int) {
+    let x = code[r].a
+    if (lane[r].needs & LANE_VECTOR) != 0 {
+        giveVector(c)
+        giveRange(c + 1, r)
+        place(CODE_SET, laneSlot(x), 0, 0)
+    }
+    if (lane[r].needs & LANE_SCALAR) != 0 {
+        giveScalar(c)
+        giveRange(c + 1, r)
+        place(CODE_SET, x, 0, 0)
+    }
+    if lane[r].needs == 0 {
+        giveRange(c + 1, r)
+    }
+}
+
+fn giveGuarded(i: int, c: int) {
+    if lane[i].needs == 0 {
+        giveRange(c + 1, i)
+        return
+    }
+    let wide = laneSlot(code[i].a)
+    let fresh = allocate(VECTOR_LOCAL)
+    if lane[i].split {
+        giveVector(c)
+    } else {
+        giveNumber(c)
+    }
+    giveRange(c + 1, i)
+    place(CODE_SET, fresh, 0, 0)
+    if armTaken {
+        place(CODE_GET, fresh, 0, 0)
+    }
+    place(CODE_GET, wide, 0, 0)
+    if !lane[i].split && lane[i].form != 0 {
+        placeHoist(-1, 1, false)
+        placeLane(78)
+    }
+    if !armTaken {
+        place(CODE_GET, fresh, 0, 0)
+    }
+    place(CODE_GET, armSlot, 0, 0)
+    placeLane(82)
+    place(CODE_SET, wide, 0, 0)
+}
+
+fn giveStatement(i: int) {
+    let op = code[i].op
+    let c = operandBefore(i)
+    if op == CODE_SET {
+        if lane[i].shape == SHAPE_ALIAS {
+            giveRange(c + 1, i)
+            return
+        }
+        if lane[i].shape == SHAPE_FOLD {
+            giveFold(c)
+            giveRange(c + 1, i)
+            return
+        }
+        if lane[i].guarded {
+            giveGuarded(i, c)
+            return
+        }
+        giveSet(i, c)
+        return
+    }
+    if op == CODE_IF && !isCheck(i) {
+        let link = code[i].link
+        giveMask(c)
+        giveRange(c + 1, i)
+        let slot = allocate(VECTOR_LOCAL)
+        place(CODE_SET, slot, 0, 0)
+        armSlot = slot
+        armTaken = true
+        giveRange(i + 1, link)
+        if code[link].op == CODE_ELSE {
+            armTaken = false
+            giveRange(link + 1, code[link].link)
+        }
+        return
+    }
+    if op == CODE_IF {
+        let b = operandBefore(c)
+        let a = operandBefore(code[b].first)
+        if code[a].op == CODE_TEE {
+            giveSet(a, operandBefore(a))
+        }
+        return
+    }
+    let at = operandBefore(code[c].first)
+    giveScalar(at)
+    if lane[i].guarded {
+        // Rows outside the arm write back what they hold.
+        let place0 = allocate(INT)
+        let fresh = allocate(VECTOR_LOCAL)
+        place(CODE_SET, place0, 0, 0)
+        giveRange(at + 1, code[c].first)
+        giveNumber(c)
+        giveRange(c + 1, i)
+        place(CODE_SET, fresh, 0, 0)
+        place(CODE_GET, place0, 0, 0)
+        if armTaken {
+            place(CODE_GET, fresh, 0, 0)
+        }
+        place(CODE_GET, place0, 0, 0)
+        place(CODE_SIMD, code[i].a, 2, 0)
+        if !armTaken {
+            place(CODE_GET, fresh, 0, 0)
+        }
+        place(CODE_GET, armSlot, 0, 0)
+        placeLane(82)
+        place(CODE_SIMD + 11, code[i].a, 2, 0)
+        return
+    }
+    giveRange(at + 1, code[c].first)
+    giveNumber(c)
+    giveRange(c + 1, i)
+    if op == 0x3a {
+        let wide = allocate(VECTOR_LOCAL)
+        place(CODE_GET, hoist[lane[i].hoist].slot, 0, 0)
+        placeLane(78)
+        place(CODE_SET, wide, 0, 0)
+        place(CODE_GET, wide, 0, 0)
+        place(CODE_GET, wide, 0, 0)
+        placeLane(134)
+        place(CODE_SET, wide, 0, 0)
+        place(CODE_GET, wide, 0, 0)
+        place(CODE_GET, wide, 0, 0)
+        placeLane(102)
+        place(CODE_SIMD + 90, code[i].a, 0, 0)
+        return
+    }
+    place(CODE_SIMD + 11, code[i].a, 2, 0)
+}
+
+fn placeFoldStep(f: int, wide: int, k: int) {
+    if !fold[f].swapped {
+        place(CODE_GET, fold[f].slot, 0, 0)
+    }
+    place(CODE_GET, wide, 0, 0)
+    place(CODE_SIMD + 31, 0, k << 8, 0)
+    if fold[f].swapped {
+        place(CODE_GET, fold[f].slot, 0, 0)
+    }
+    place(fold[f].op, 0, 0, 0)
+}
+
+// Real folds add one lane after another, exactly as the scalar loop does.
+fn giveFold(r: int) {
+    let f = lane[r].hoist
+    let b = operandBefore(r)
+    let a = operandBefore(code[b].first)
+    if fold[f].swapped {
+        giveNumber(a)
+        giveRange(a + 1, code[b].first)
+    } else {
+        giveRange(a + 1, code[b].first)
+        giveNumber(b)
+    }
+    if !fold[f].real {
+        if fold[f].guarded {
+            // A skipped row adds the value that changes nothing.
+            place(CODE_GET, armSlot, 0, 0)
+            if fold[f].op != 0x71 {
+                placeLane(armTaken ? 78 : 79)
+            } else {
+                if armTaken {
+                    placeLane(77)
+                }
+                placeLane(80)
+            }
+        }
+        place(CODE_GET, fold[f].wide, 0, 0)
+        if fold[f].op == 0x6b {
+            // The total collects what the scalar loop subtracts.
+            placeLane(174)
+        } else {
+            placeLane(laneOperation(fold[f].op))
+        }
+        place(CODE_SET, fold[f].wide, 0, 0)
+        return
+    }
+    let wide = allocate(VECTOR_LOCAL)
+    place(CODE_SET, wide, 0, 0)
+    if fold[f].guarded {
+        for k in 0..4 {
+            let old = fold[f].slot
+            if armTaken {
+                placeFoldStep(f, wide, k)
+            }
+            place(CODE_GET, old, 0, 0)
+            if !armTaken {
+                placeFoldStep(f, wide, k)
+            }
+            place(CODE_GET, armSlot, 0, 0)
+            place(CODE_SIMD + 27, 0, k << 8, 0)
+            place(0x1b, 0, 0, 0)
+            place(CODE_SET, old, 0, 0)
+        }
+        return
+    }
+    if fold[f].swapped {
+        for k in 0..4 {
+            place(CODE_GET, wide, 0, 0)
+            place(CODE_SIMD + 31, 0, k << 8, 0)
+            place(CODE_GET, fold[f].slot, 0, 0)
+            place(fold[f].op, 0, 0, 0)
+            place(CODE_SET, fold[f].slot, 0, 0)
+        }
+        return
+    }
+    place(CODE_GET, fold[f].slot, 0, 0)
+    for k in 0..4 {
+        place(CODE_GET, wide, 0, 0)
+        place(CODE_SIMD + 31, 0, k << 8, 0)
+        place(fold[f].op, 0, 0, 0)
+    }
+    place(CODE_SET, fold[f].slot, 0, 0)
+}
+
+fn giveScalar(r: int) {
+    let op = code[r].op
+    if op == CODE_TEE {
+        let x = code[r].a
+        let c = operandBefore(r)
+        if (lane[r].needs & LANE_VECTOR) != 0 {
+            giveVector(c)
+            place(CODE_SET, laneSlot(x), 0, 0)
+        }
+        giveScalar(c)
+        giveRange(c + 1, r)
+        place(CODE_TEE, x, 0, 0)
+        return
+    }
+    let count = operandCount(r)
+    if count == 2 {
+        let b = operandBefore(r)
+        let a = operandBefore(code[b].first)
+        giveScalar(a)
+        giveRange(a + 1, code[b].first)
+        giveScalar(b)
+        giveRange(b + 1, r)
+    } else if count == 1 {
+        let a = operandBefore(r)
+        giveScalar(a)
+        giveRange(a + 1, r)
+    } else if count == 3 {
+        placeRange(code[r].first, r)
+    }
+    place(op, code[r].a, code[r].b, code[r].at)
+}
+
+fn placeHoist(root: int, value: int, real: bool) {
+    place(CODE_GET, hoist[hoisted(root, value, real)].slot, 0, 0)
+}
+
+fn giveMask(r: int) {
+    giveVector(r)
+    if !lane[r].split {
+        placeHoist(-1, 0, false)
+        placeLane(56)
+    }
+}
+
+fn giveNumber(r: int) {
+    giveVector(r)
+    if lane[r].split {
+        placeHoist(-1, 1, false)
+        placeLane(78)
+    }
+}
+
+fn giveVector(r: int) {
+    let op = code[r].op
+    if lane[r].shape == SHAPE_FIXED {
+        place(CODE_GET, hoist[lane[r].hoist].slot, 0, 0)
+        return
+    }
+    if op == CODE_GET {
+        place(CODE_GET, code[r].a == laneIndex ? laneWide : laneSlot(code[r].a), 0, 0)
+        return
+    }
+    if op == CODE_TEE {
+        let x = code[r].a
+        let c = operandBefore(r)
+        if (lane[r].needs & LANE_SCALAR) != 0 {
+            giveScalar(c)
+            place(CODE_SET, x, 0, 0)
+        }
+        giveVector(c)
+        giveRange(c + 1, r)
+        place(CODE_TEE, laneSlot(x), 0, 0)
+        return
+    }
+    if op == CODE_END {
+        let open = code[r].a
+        let other = code[open].link
+        let c = operandBefore(open)
+        if lane[r].split {
+            giveMask(other - 1)
+            giveMask(r - 1)
+        } else {
+            giveNumber(other - 1)
+            giveNumber(r - 1)
+        }
+        giveMask(c)
+        giveRange(c + 1, open)
+        placeLane(82)
+        return
+    }
+    let c = operandBefore(r)
+    if memoryWidth(op) != 0 {
+        giveScalar(c)
+        giveRange(c + 1, r)
+        let still = form[lane[c].form].step == 0
+        if memoryWidth(op) == 4 {
+            place(CODE_SIMD + (still ? 9 : 0), code[r].a, 2, 0)
+        } else if still {
+            place(op, code[r].a, code[r].b, 0)
+            placeLane(17)
+        } else {
+            place(CODE_SIMD + 92, code[r].a, 0, 0)
+            placeLane(op == 0x2d ? 137 : 135)
+            placeLane(op == 0x2d ? 169 : 167)
+        }
+        return
+    }
+    if op == 0x1b {
+        let b = operandBefore(code[c].first)
+        let a = operandBefore(code[b].first)
+        if lane[r].split {
+            giveMask(a)
+        } else {
+            giveNumber(a)
+        }
+        giveRange(a + 1, code[b].first)
+        if lane[r].split {
+            giveMask(b)
+        } else {
+            giveNumber(b)
+        }
+        giveRange(b + 1, code[c].first)
+        giveMask(c)
+        giveRange(c + 1, r)
+        placeLane(82)
+        return
+    }
+    if op == 0x45 {
+        giveVector(c)
+        giveRange(c + 1, r)
+        if lane[c].split {
+            placeLane(77)
+        } else {
+            placeHoist(-1, 0, false)
+            placeLane(55)
+        }
+        return
+    }
+    if operandCount(r) == 1 {
+        giveNumber(c)
+        giveRange(c + 1, r)
+        if laneOperation(op) != 0 {
+            placeLane(laneOperation(op))
+        }
+        return
+    }
+    let a = operandBefore(code[c].first)
+    if op >= 0x74 && op <= 0x78 {
+        giveNumber(a)
+        giveRange(a + 1, code[c].first)
+        giveRange(c + 1, r)
+        if op <= 0x76 {
+            placeRange(code[c].first, c + 1)
+            placeLane(laneOperation(op))
+            return
+        }
+        let wide = allocate(VECTOR_LOCAL)
+        let count = (op == 0x77 ? code[c].a : -code[c].a) & 31
+        place(CODE_SET, wide, 0, 0)
+        place(CODE_GET, wide, 0, 0)
+        placeInteger(count)
+        placeLane(171)
+        place(CODE_GET, wide, 0, 0)
+        placeInteger(-count & 31)
+        placeLane(173)
+        placeLane(80)
+        return
+    }
+    if lane[r].split && op >= 0x71 && op <= 0x73 {
+        giveVector(a)
+        giveRange(a + 1, code[c].first)
+        giveVector(c)
+        giveRange(c + 1, r)
+    } else {
+        giveNumber(a)
+        giveRange(a + 1, code[c].first)
+        giveNumber(c)
+        giveRange(c + 1, r)
+    }
+    placeLane(laneOperation(op))
+}
+
+// Two accesses with the same form lie a known distance apart. The vector
+// loop finishes the earlier statement for four iterations first. That
+// changes nothing unless the later one reaches back into those four.
+fn orderedTouches() -> bool {
+    zones = 0
+    for q in 0..touches {
+        for p in 0..q {
+            if !touch[p].store && !touch[q].store || !sameForm(touch[p].form, touch[q].form) {
+                continue
+            }
+            let width = touch[q].width
+            let apart = touch[q].offset - touch[p].offset
+            if touch[p].width != width || apart > 0 && apart < width * 4 ||
+                form[touch[p].form].step == 0 || apart % width != 0 {
+                return false
+            }
+        }
+        var z = 0
+        while z < zones && !sameForm(zone[z].form, touch[q].form) {
+            z += 1
+        }
+        if z == zones {
+            zones += 1
+            zone[z].form = touch[q].form
+            zone[z].low = touch[q].offset
+            zone[z].high = touch[q].offset + touch[q].width
+            zone[z].store = false
+            zone[z].slot = -1
+        }
+        zone[z].low = min(zone[z].low, touch[q].offset)
+        zone[z].high = max(zone[z].high, touch[q].offset + touch[q].width)
+        zone[z].store = zone[z].store || touch[q].store
+    }
+    var pairs = 0
+    for p in 0..zones {
+        for q in 0..p {
+            pairs += int(zone[p].store || zone[q].store)
+        }
+    }
+    return pairs <= 6
+}
+
+fn placeZone(z: int) {
+    if zone[z].slot < 0 {
+        zone[z].slot = allocate(INT)
+        placeForm(zone[z].form, laneIndex)
+        placeInteger(zone[z].low - form[zone[z].form].base)
+        place(0x6a, 0, 0, 0)
+        place(CODE_SET, zone[z].slot, 0, 0)
+    }
+}
+
+fn placeSpan(z: int, steps: int) {
+    place(CODE_GET, steps, 0, 0)
+    placeInteger(form[zone[z].form].step)
+    place(0x6c, 0, 0, 0)
+    placeInteger(zone[z].high - zone[z].low)
+    place(0x6a, 0, 0, 0)
+}
+
+// Leaves one 0 or 1 on the stack.
+fn placeGuards(steps: int) {
+    for p in 0..zones {
+        for q in 0..p {
+            if zone[p].store || zone[q].store {
+                placeZone(p)
+                placeZone(q)
+            }
+        }
+    }
+    place(CODE_GET, steps, 0, 0)
+    placeInteger(laneRest + 4)
+    place(0x4f, 0, 0, 0)
+    for p in 0..zones {
+        for q in 0..p {
+            if !zone[p].store && !zone[q].store {
+                continue
+            }
+            place(CODE_GET, zone[q].slot, 0, 0)
+            place(CODE_GET, zone[p].slot, 0, 0)
+            place(0x6b, 0, 0, 0)
+            placeSpan(p, steps)
+            place(0x4f, 0, 0, 0)
+            place(CODE_GET, zone[p].slot, 0, 0)
+            place(CODE_GET, zone[q].slot, 0, 0)
+            place(0x6b, 0, 0, 0)
+            placeSpan(q, steps)
+            place(0x4f, 0, 0, 0)
+            place(0x71, 0, 0, 0)
+            place(0x71, 0, 0, 0)
+        }
+    }
+    // A load whose own test has not run yet stays inside the memory.
+    let bytes = (staticBytes + 65535) & -65536
+    for j in 0..touches {
+        if !touch[j].early {
+            continue
+        }
+        let at = allocate(INT)
+        placeForm(touch[j].form, laneIndex)
+        placeInteger(touch[j].offset - form[touch[j].form].base)
+        place(0x6a, 0, 0, 0)
+        place(CODE_SET, at, 0, 0)
+        place(CODE_GET, at, 0, 0)
+        placeInteger(bytes)
+        place(0x4d, 0, 0, 0)
+        place(CODE_GET, steps, 0, 0)
+        placeInteger(bytes)
+        place(CODE_GET, at, 0, 0)
+        place(0x6b, 0, 0, 0)
+        placeInteger(touch[j].width)
+        place(0x6e, 0, 0, 0)
+        place(0x4d, 0, 0, 0)
+        place(0x71, 0, 0, 0)
+        place(0x71, 0, 0, 0)
+    }
+    for j in 0..claims {
+        let f = claim[j].form
+        let b = claim[j].limit
+        let at = allocate(INT)
+        placeForm(f, laneIndex)
+        place(CODE_SET, at, 0, 0)
+        place(CODE_GET, at, 0, 0)
+        placeRange(code[b].first, b + 1)
+        place(0x49, 0, 0, 0)
+        if form[f].step != 0 {
+            place(CODE_GET, steps, 0, 0)
+            placeRange(code[b].first, b + 1)
+            place(CODE_GET, at, 0, 0)
+            place(0x6b, 0, 0, 0)
+            place(0x4d, 0, 0, 0)
+            place(0x71, 0, 0, 0)
+        }
+        place(0x71, 0, 0, 0)
+    }
+}
+
+fn placeBytes(first: int, second: int, third: int, fourth: int) {
+    let at = used
+    put(0xfd)
+    unsigned(12)
+    for k in 0..4 {
+        let word = k == 0 ? first : k == 1 ? second : k == 2 ? third : fourth
+        for j in 0..4 {
+            put(word >>> (8 * j) & 255)
+        }
+    }
+    place(CODE_SIMD + 12, 0, used - at, at)
+}
+
+// The number of iterations that always stay scalar.
+state laneRest = 0
+
+fn placeVectorLoop(at: int, last: int, limit: int) {
+    let skip = laneRest == 0 ? placeBlock(0x40) : 0
+    let steps = allocate(INT)
+    let stop = allocate(INT)
+    place(code[limit].op, code[limit].a, 0, 0)
+    place(CODE_GET, laneIndex, 0, 0)
+    place(0x6b, 0, 0, 0)
+    place(CODE_SET, steps, 0, 0)
+    placeGuards(steps)
+    place(CODE_IF, 0, 0x40, 0)
+    place(CODE_GET, laneIndex, 0, 0)
+    place(CODE_GET, steps, 0, 0)
+    placeInteger(-laneRest)
+    place(0x6a, 0, 0, 0)
+    placeInteger(-4)
+    place(0x71, 0, 0, 0)
+    place(0x6a, 0, 0, 0)
+    place(CODE_SET, stop, 0, 0)
+    for h in 0..hoists {
+        let r = hoist[h].root
+        if r < 0 {
+            placeInteger(hoist[h].value)
+        } else {
+            placeRange(code[r].first, r + 1)
+        }
+        placeLane(hoist[h].real ? 19 : 17)
+        hoist[h].slot = allocate(VECTOR_LOCAL)
+        place(CODE_SET, hoist[h].slot, 0, 0)
+    }
+    for f in 0..folds {
+        if fold[f].real {
+            continue
+        }
+        fold[f].wide = allocate(VECTOR_LOCAL)
+        placeInteger(fold[f].op == 0x71 ? -1 : 0)
+        placeLane(17)
+        place(CODE_SET, fold[f].wide, 0, 0)
+    }
+    var stride = 0
+    if laneUsesIndex {
+        laneWide = allocate(VECTOR_LOCAL)
+        stride = allocate(VECTOR_LOCAL)
+        place(CODE_GET, laneIndex, 0, 0)
+        placeLane(17)
+        placeBytes(0, 1, 2, 3)
+        placeLane(174)
+        place(CODE_SET, laneWide, 0, 0)
+        placeInteger(4)
+        placeLane(17)
+        place(CODE_SET, stride, 0, 0)
+    }
+    let top = -drafted - 2
+    place(CODE_LOOP, 0, 0x40, 0)
+    giveRange(at + 1, last)
+    if laneUsesIndex {
+        place(CODE_GET, laneWide, 0, 0)
+        place(CODE_GET, stride, 0, 0)
+        placeLane(174)
+        place(CODE_SET, laneWide, 0, 0)
+    }
+    place(CODE_GET, laneIndex, 0, 0)
+    placeInteger(4)
+    place(0x6a, 0, 0, 0)
+    place(CODE_TEE, laneIndex, 0, 0)
+    place(CODE_GET, stop, 0, 0)
+    place(0x47, 0, 0, 0)
+    place(CODE_BR_IF, top, 0, 0)
+    place(CODE_END, 0, 0, 0)
+    for f in 0..folds {
+        if fold[f].real {
+            continue
+        }
+        place(CODE_GET, fold[f].slot, 0, 0)
+        for k in 0..4 {
+            place(CODE_GET, fold[f].wide, 0, 0)
+            place(CODE_SIMD + 27, 0, k << 8, 0)
+            place(fold[f].op, 0, 0, 0)
+        }
+        place(CODE_SET, fold[f].slot, 0, 0)
+    }
+    if laneRest == 0 {
+        place(CODE_GET, laneIndex, 0, 0)
+        place(code[limit].op, code[limit].a, 0, 0)
+        place(0x46, 0, 0, 0)
+        place(CODE_BR_IF, skip, 0, 0)
+    }
+    place(CODE_END, 0, 0, 0)
+    placeRange(at, code[at].link + 1)
+    if laneRest == 0 {
+        place(CODE_END, 0, 0, 0)
+    }
+}
+
+// A tail that another plan has left behind runs too few iterations.
+fn knownSteps(at: int) -> int {
+    let x = laneIndex
+    var first = UNKNOWN_BOUND
+    var last = UNKNOWN_BOUND
+    let z = code[at].link
+    if code[z - 3].op == 0x41 {
+        last = code[z - 3].a
+    }
+    var j = at - 1
+    while j > 0 && at - j < 12 {
+        let op = code[j].op
+        if op == CODE_END || op == CODE_LOOP || op == CODE_IF || op == CODE_ELSE {
+            break
+        }
+        if op == CODE_SET && code[j - 1].op == 0x41 {
+            if code[j].a == x && first == UNKNOWN_BOUND {
+                first = code[j - 1].a
+            }
+            if code[z - 3].op == CODE_GET && code[j].a == code[z - 3].a && last == UNKNOWN_BOUND {
+                last = code[j - 1].a
+            }
+        } else if op == CODE_SET && code[j].a == x {
+            break
+        }
+        j -= 1
+    }
+    return first == UNKNOWN_BOUND || last == UNKNOWN_BOUND ? -1 : last - first
+}
+
+fn afterLanes(at: int) -> bool {
+    var j = at - 1
+    while j > 0 && code[j].op != CODE_LOOP {
+        if code[j].op == CODE_END && code[code[j].a].op == CODE_LOOP {
+            for k in code[j].a..j {
+                if code[k].op >= CODE_SIMD {
+                    return true
+                }
+            }
+            return false
+        }
+        j -= 1
+    }
+    return false
+}
+
+fn planLanes(at: int) -> bool {
+    let z = code[at].link
+    if z - at > LANE_BODY || z - at < 12 || code[at].labels != 1 || code[at].b != 0x40 ||
+        code[z - 1].op != CODE_BR_IF || code[z - 1].a != at || code[z - 2].op != 0x48 ||
+        code[z - 3].op != CODE_GET && code[z - 3].op != 0x41 ||
+        code[z - 4].op != CODE_TEE || code[z - 5].op != 0x6a || code[z - 6].op != 0x41 ||
+        code[z - 6].a != 1 || code[z - 7].op != CODE_GET || code[z - 7].a != code[z - 4].a ||
+        locals > LOCAL_LIMIT - 2048 || drafted > CODE_LIMIT / 2 {
+        return false
+    }
+    laneIndex = code[z - 4].a
+    let last = z - 7
+    let limit = z - 3
+    if localType[laneIndex] != INT || code[limit].op == CODE_GET && code[limit].a == laneIndex {
+        return false
+    }
+    let count = knownSteps(at)
+    if count >= 0 ? count < 8 : afterLanes(at) {
+        return false
+    }
+    for i in at..z {
+        let op = code[i].op
+        if op >= CODE_GET && op <= CODE_TEE {
+            slotLane[code[i].a].sets = 0
+            slotLane[code[i].a].gets = 0
+            slotLane[code[i].a].needs = 0
+            slotLane[code[i].a].wide = 0
+            slotLane[code[i].a].seen = false
+            slotLane[code[i].a].arm = 0
+        } else if op == CODE_LOOP && i != at || op == 0x10 || op >= CODE_SIMD {
+            return false
+        }
+    }
+    var scalar = 0
+    for i in at + 1..last {
+        let op = code[i].op
+        let x = code[i].a
+        if op == CODE_GET {
+            slotLane[x].gets += 1
+        } else if op == CODE_SET || op == CODE_TEE {
+            slotLane[x].sets += 1
+            if x == laneIndex || code[limit].op == CODE_GET && x == code[limit].a {
+                return false
+            }
+        } else if op >= 0x28 && op != 0x41 && op != 0x43 {
+            scalar += op == 0x95 || op == 0x91 ? 4 : 1
+        }
+    }
+    laneFits = true
+    laneUsesIndex = false
+    lanePrice = 0
+    forms = 0
+    terms = 0
+    hoists = 0
+    touches = 0
+    claims = 0
+    folds = 0
+    gaps = 0
+    laneStrict = true
+    if !shapeBody(at + 1, last) {
+        return false
+    }
+    if !laneStrict || !orderedTouches() {
+        return planCarried(at, last)
+    }
+    wantRange(at + 1, last)
+    if !laneFits || lanePrice * 2 > scalar * 4 {
+        return false
+    }
+    laneRest = 0
+    for i in at + 1..last {
+        let op = code[i].op
+        if op == CODE_SET || op == CODE_TEE {
+            let x = code[i].a
+            if localUses[x] != slotLane[x].gets && lane[i].shape != SHAPE_FOLD {
+                // The last scalar row can only stand for one that always
+                // assigns the local.
+                if slotLane[x].arm != 0 {
+                    return false
+                }
+                laneRest = 1
+            }
+        }
+    }
+    placeVectorLoop(at, last, limit)
+    laneLoops += 1
+    return true
+}
+
+fn footCounts() -> bool {
+    for i in 7..codeSize {
+        if code[i].op == CODE_BR_IF && code[i - 1].op == 0x48 && code[i - 3].op == CODE_TEE &&
+            code[i].a < i {
+            return true
+        }
+    }
+    return false
+}
+
+fn laneBody() -> bool {
+    if optimizeLevel < 2 || !footCounts() {
+        return true
+    }
+    let before = laneLoops + carriedLoads
+    countLocals()
+    drafted = 0
+    var i = 0
+    while i < codeSize {
+        if code[i].op == CODE_LOOP && planLanes(i) {
+            i = code[i].link + 1
+            continue
+        }
+        placeCopy(i)
+        i += 1
+    }
+    return laneLoops + carriedLoads == before || commitDraft()
+}

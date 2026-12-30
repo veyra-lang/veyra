@@ -1,0 +1,242 @@
+// Four rows at once in loops that mix integers, reals and conversions, and
+// helpers that are copied into them. Each group of functions below also has
+// a neighbour that must keep the ordered loop.
+buffer cells: int[131]
+buffer other: int[131]
+buffer text: byte[131]
+buffer level: real[131]
+buffer slope: real[131]
+state observed = 0
+
+fn mixed(x: int, y: int) -> real {
+    var h = x * 374761393 + y * 668265263
+    h = (h ^ (h >>> 13)) * 1274126177
+    return real((h ^ (h >>> 16)) & 65535) * 0.0000152587890625
+}
+
+fn clipped(x: real) -> real {
+    if x < 0.0 { return 0.0 }
+    if x > 100.0 { return 100.0 }
+    return x
+}
+
+fn counted(x: int) -> int {
+    observed += 1
+    if x < 0 { return -x }
+    return x + observed
+}
+
+pub fn noise(seed: int) -> real {
+    var sum = 0.0
+    for row in 0..8 {
+        for column in 0..16 {
+            var size = 0.125
+            var value = 0.0
+            repeat 2 {
+                let px = real(column + seed) * size
+                let gx = int(px)
+                let part = px - real(gx)
+                value += mixed(gx, row) * (1.0 - part) + mixed(gx + 1, row) * part
+                size *= 2.0
+            }
+            level[row * 16 + column] = value
+            sum += value
+        }
+    }
+    return sum
+}
+
+pub fn quantized(seed: int) -> int {
+    var count = seed
+    for i in 0..131 {
+        let v = int(level[i] * 64.0)
+        cells[i] = (v << 3) ^ (v >>> 5) ^ (v >> 9)
+        slope[i] = floor(level[i]) + sqrt(abs(slope[i])) / real(i)
+        count += v & 255
+    }
+    return count
+}
+
+pub fn chosenRows(seed: int) -> int {
+    var flags = 0
+    for i in 1..130 {
+        let warm = level[i] > slope[i] && cells[i] != seed
+        other[i] = warm ? cells[i] : text[i]
+        level[i] = warm ? min(level[i], 1.0) : max(slope[i], -1.0)
+        flags ^= int(warm) + i
+    }
+    return flags
+}
+
+pub fn helpers(seed: int) -> real {
+    var sum = 0.5
+    for i in 0..131 {
+        sum += later(clipped(level[i]) * 0.5, i) - slope[i]
+    }
+    return sum
+}
+
+fn later(x: real, i: int) -> real = x * x + real(i & 7)
+
+// The helper writes a global, so each call runs once and in order.
+pub fn effects(seed: int) -> int {
+    var sum = 0
+    for i in 0..40 {
+        sum = sum * 3 + counted(cells[i] + counted(seed))
+    }
+    return sum
+}
+
+// The two ranges may overlap. A test in front of the loop decides.
+pub fn moved(seed: int) -> int {
+    let from = seed & 15
+    let to = (seed >> 4) & 15
+    for i in 0..100 {
+        cells[to + i] = cells[from + i] * 3 + int(level[i])
+    }
+    return cells[50]
+}
+
+// The last rows may fail. The rows before them must be complete.
+pub fn unchecked(seed: int) -> int {
+    let end = 120 + (seed & 15)
+    for i in 0..end {
+        cells[i] += int(level[i] * 0.5)
+        level[i] = real(cells[i])
+    }
+    return cells[7]
+}
+
+pub fn shortRows(seed: int) -> int {
+    var last = 0
+    for i in 0..seed & 7 {
+        let v = cells[i] * i + int(level[i])
+        other[i] = v
+        last = v
+    }
+    observed = last
+    return last
+}
+
+pub fn bytes(seed: int) -> int {
+    var total = 0
+    for i in 0..131 {
+        let v = (text[i] * 7 + cells[i]) >> 2
+        text[i] = v & 255
+        total += v
+    }
+    return total
+}
+
+// Each step reads what the last one stored.
+pub fn rope(seed: int) -> real {
+    for i in 0..130 {
+        let pull = (level[i + 1] - level[i]) * 0.25
+        level[i] += pull
+        level[i + 1] -= pull
+        slope[i] = pull
+    }
+    return level[64]
+}
+
+pub fn chain(seed: int) -> int {
+    for i in 0..130 {
+        cells[i + 1] = (cells[i] ^ seed) * 5 + (cells[i + 1] >> 3)
+    }
+    return cells[130]
+}
+
+// A second store changes the row that the next step reads.
+pub fn broken(seed: int) -> int {
+    for i in 1..129 {
+        cells[i] = cells[i] * 3
+        cells[i + 1] = cells[i] + cells[i - 1]
+        cells[i + 1] ^= seed
+    }
+    return cells[129]
+}
+
+pub fn neighbours(seed: int) -> int {
+    var sum = 0
+    for i in 0..121 {
+        for side in 0..4 {
+            let at = i + int(side == 0) - int(side == 1) + (side == 2 ? 9 : 0)
+            if at < 0 || at > 130 { continue }
+            if cells[at] > seed { break }
+            sum += cells[at] * (side + 1)
+        }
+    }
+    return sum
+}
+
+// Assignments in an arm become selections, and stores write back the rows
+// that the arm does not reach.
+pub fn bounce(seed: int) -> real {
+    var energy = 0.0
+    var hits = seed
+    var marks = 0
+    for i in 0..131 {
+        level[i] += slope[i] * 0.1
+        if level[i] < 0.0 {
+            level[i] = -level[i]
+            slope[i] = -slope[i] * 0.9
+            hits += 1
+        }
+        if text[i] != 0 {
+            energy += slope[i] * slope[i]
+        } else {
+            other[i] = i * 3
+            marks ^= cells[i]
+        }
+    }
+    observed = hits * 7 + marks
+    return energy
+}
+
+pub fn twoArms(seed: int) -> int {
+    var bitsLeft = -1
+    for i in 0..130 {
+        var k = seed
+        if level[i] > slope[i] {
+            let twice = cells[i] * 2
+            k = twice + 1
+        } else {
+            k += int(slope[i])
+            bitsLeft &= cells[i]
+        }
+        if cells[i] == k { k = other[i] }
+        other[i] = k
+    }
+    return bitsLeft
+}
+
+// The answer comes from the last row that matches, wherever it is.
+pub fn lastMatch(seed: int) -> int {
+    var found = -1
+    var near = 0.0
+    for i in 0..131 {
+        if level[i] > slope[i] {
+            found = cells[i] ^ seed
+            near = level[i]
+        }
+    }
+    observed = int(near)
+    return found
+}
+
+// Row i + 3 is written by the same group, row i + 4 by the next one.
+pub fn threeApart(seed: int) -> int {
+    for i in 0..127 {
+        cells[i] = cells[i] * seed + int(level[i])
+        other[i] = cells[i + 3] ^ int(slope[i])
+    }
+    return other[60]
+}
+
+pub fn fourApart(seed: int) -> int {
+    for i in 0..127 {
+        cells[i] = cells[i] * seed + int(level[i])
+        other[i] = cells[i + 4] ^ int(slope[i])
+    }
+    return other[60]
+}
