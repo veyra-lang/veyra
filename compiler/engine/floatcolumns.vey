@@ -1,6 +1,8 @@
 // A row-major product broadcasts one left element across neighbouring
 // right columns. Every lane accumulates k in source order. The enclosing
 // row, if present, must be independent of both blocked indices.
+// Integer sums wrap, so the same plan serves them without an order.
+const OPT_COLUMNS = 1 << 30
 state fpMatrix = false
 state fpARow = -1
 state fpAStride = 0
@@ -10,7 +12,7 @@ state fpCStride = 0
 
 fn fpMatrixCell(q: int) -> bool =
     tree[q].tag == LOAD && tree[q].ty == lagType && tree[q].action == 0 &&
-    column[tree[q].y].flex == 0
+    column[tree[q].y].flex == 0 && column[tree[q].y].shift == (lagType == DOUBLE ? 3 : 2)
 
 fn fpMatrixRow(q: int, idx: int, extent: int, dest: bool) -> bool {
     let col = tree[q].y
@@ -137,7 +139,8 @@ fn fpColumnBase(slot: int, stride: int, bytes: int, columnIndex: bool) {
 }
 
 fn fpColumnsWasm(groups: int, lanes: int, limit: int) {
-    let narrow = lagType == REAL
+    let whole = lagType == INT
+    let narrow = lagType != DOUBLE
     let shift = narrow ? 2 : 3
     let bytes = 1 << shift
     let p = allocate(INT)
@@ -163,7 +166,7 @@ fn fpColumnsWasm(groups: int, lanes: int, limit: int) {
     localSet(dst)
     for i in 0..groups {
         wasmLiteral(lagType, lagSeed)
-        simdOp(narrow ? 19 : 20)
+        simdOp(whole ? 17 : narrow ? 19 : 20)
         localSet(sums + i)
     }
     put(3)
@@ -179,8 +182,8 @@ fn fpColumnsWasm(groups: int, lanes: int, limit: int) {
         if lagReverse {
             localGet(broadcast)
         }
-        simdOp(narrow ? 230 : 242)
-        simdOp(narrow ? 228 : 240)
+        simdOp(whole ? 181 : narrow ? 230 : 242)
+        simdOp(whole ? 174 : narrow ? 228 : 240)
         localSet(sums + i)
     }
     lagAdvance(q, fpBStride * bytes)
@@ -205,7 +208,7 @@ fn fpColumnsWasm(groups: int, lanes: int, limit: int) {
     put(0x0b)
     if lagShared {
         localGet(sums + groups - 1)
-        simdOp(narrow ? 31 : 33)
+        simdOp(whole ? 27 : narrow ? 31 : 33)
         put(lanes - 1)
         localSet(lagAcc)
     }
@@ -230,7 +233,11 @@ fn fpColumnsNative(groups: int, lanes: int, limit: int) {
     append(writeText(output, used, "+="))
     decimal(groups * lanes)
     append(writeText(output, used, "){typedef "))
-    cType(lagType)
+    if lagType == INT {
+        put(85)
+    } else {
+        cType(lagType)
+    }
     append(writeText(output, used, " T;typedef T V __attribute__((vector_size(16)));enum{L="))
     decimal(lanes)
     append(writeText(output, used, ",G="))
@@ -276,7 +283,11 @@ fn fpColumns(lanes: int, span: int) {
         fpColumnsWasm(groups, lanes, limit)
     }
     if fpReplace(start, finish, before, limit != lagEnd) {
-        recordExtraOptimization(lagType == REAL ? EXTRA_F32_COLUMNS : EXTRA_F64_COLUMNS)
+        if lagType == INT {
+            recordOptimization(OPT_COLUMNS)
+        } else {
+            recordExtraOptimization(lagType == REAL ? EXTRA_F32_COLUMNS : EXTRA_F64_COLUMNS)
+        }
     }
 }
 

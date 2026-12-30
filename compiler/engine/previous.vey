@@ -1,0 +1,140 @@
+// A local that receives a new value in every row and is read before that
+// assignment holds the previous row's value. Its lanes are the new values
+// shifted by one, so the loop needs no serial dependency. The new value
+// may not depend on any previous one and must be ready before its first
+// reader. A store in between could change a loaded value, so none is kept.
+const V_PREVIOUS = 910
+const OPT_PREVIOUS = 1 << 31
+const PREVIOUS_LIMIT = 4
+
+field previous[PREVIOUS_LIMIT] { local: int, step: int, carry: int }
+state previousCount = 0
+
+fn plainTerm(op: int) -> bool =
+    op == NUM || op == V_INDEX || op == LOAD || op == V_REPEAT || op == V_SLOT
+
+fn oneOperand(op: int) -> bool =
+    op == ABS || op == NEG || op == 33 || op == 126 || op == POPCNT || op == CAST_BOOL ||
+    op == CAST_INT || op == SQR || op == 47 || op == 37 || op == V_INTERVAL
+
+// The term may run before step, reads no carried local and no output cell.
+fn earlyTerm(id: int, step: int) -> bool {
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    if op == NUM || op == V_INDEX {
+        return true
+    }
+    if op == READ {
+        return vectorSlot(x) < 0
+    }
+    if op == LOAD || op == V_REPEAT {
+        return x != vWrite
+    }
+    if op == V_SLOT {
+        return x < step && vStep[x].reduce == 0
+    }
+    if oneOperand(op) {
+        return earlyTerm(x, step)
+    }
+    return (op == CHOOSE || vectorOpcode(op) != 0) && earlyTerm(x, step) &&
+        earlyTerm(vTerm[id].y, step) && (op != CHOOSE || earlyTerm(vTerm[id].z, step))
+}
+
+fn previousLocal(id: int, step: int) -> int {
+    for i in 0..previousCount {
+        if previous[i].local == id {
+            return i
+        }
+    }
+    let last = vectorSlot(id)
+    if previousCount == PREVIOUS_LIMIT || id >= LOCAL_LIMIT || last <= step ||
+        vStep[last].reduce != 0 || vStep[last].exchange || !earlyTerm(vStep[last].root, step) {
+        return -1
+    }
+    for i in 0..vSteps {
+        if i != last && vStep[i].dest == id {
+            return -1
+        }
+    }
+    previous[previousCount].local = id
+    previous[previousCount].step = last
+    previousCount += 1
+    return previousCount - 1
+}
+
+fn previousTerm(id: int, step: int) -> bool {
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    if op == READ && vectorSlot(x) >= 0 {
+        let k = previousLocal(x, step)
+        if k < 0 {
+            return false
+        }
+        historyRead = id
+        vTerm[id].op = V_PREVIOUS
+        vTerm[id].x = k
+        return true
+    }
+    if op == READ || op == V_PREVIOUS || plainTerm(op) {
+        return true
+    }
+    if oneOperand(op) {
+        return previousTerm(x, step)
+    }
+    return (op == CHOOSE || vectorOpcode(op) != 0) && previousTerm(x, step) &&
+        previousTerm(vTerm[id].y, step) && (op != CHOOSE || previousTerm(vTerm[id].z, step))
+}
+
+// Steps run in source order. The first reader therefore decides how early
+// the shifted value has to exist.
+fn planPrevious() -> bool {
+    previousCount = 0
+    if historyRead != 0 || nativeCode || vExtent >= 0 || bestIndex >= 0 || scoreGuards != 0 ||
+        activePredicate != 0 || vCorrected || vCells != 0 || vAnchor >= 0 || vectorSpan() != 0 {
+        return true
+    }
+    var carried = false
+    for i in 1..=vTerms {
+        carried = carried || vTerm[i].op == READ && vectorSlot(vTerm[i].x) >= 0
+    }
+    if !carried {
+        return true
+    }
+    for i in 0..vSteps {
+        if vStep[i].exchange || !previousTerm(vStep[i].root, i) {
+            return false
+        }
+    }
+    return true
+}
+
+fn startPrevious() {
+    for i in 0..previousCount {
+        let id = previous[i].local
+        previous[i].carry = allocate(VECTOR_LOCAL)
+        localGet(id)
+        if localType[id] == BOOL {
+            intLiteral(-1)
+            put(0x6c)
+        }
+        simdOp(17)
+        localSet(previous[i].carry)
+    }
+    vOptimizations |= OPT_PREVIOUS
+}
+
+fn previousValue(k: int) {
+    localGet(previous[k].carry)
+    vectorValue(vStep[previous[k].step].root)
+    simdOp(13)
+    for j in 0..16 {
+        put(12 + j)
+    }
+}
+
+fn advancePrevious() {
+    for i in 0..previousCount {
+        localGet(vStep[previous[i].step].reg)
+        localSet(previous[i].carry)
+    }
+}

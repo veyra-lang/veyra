@@ -38,9 +38,42 @@ fn lagCell(q: int) -> bool =
     tree[q].tag == LOAD && tree[q].ty == lagType && tree[q].z == 0 &&
     tree[q].action == 0 && column[tree[q].y].flex == 0
 
+// Integer resets are common, and a pending plan holds back other plans
+// for the same loops. Start one only when the tokens show the whole
+// shape: a single product of two cells, then one store of the sum.
+fn columnsAhead(first: int, open: int) -> bool {
+    let name = tok[first].kind == WORD ? first : first + 1
+    var i = open
+    while i < min(open + 16, total) && tok[i].kind != 123 {
+        i += 1
+    }
+    if i + 3 >= total || tok[i].kind != 123 || tok[following(i + 1)].kind != WORD ||
+        !same(following(i + 1), name) {
+        return false
+    }
+    var depth = 0
+    var cells = 0
+    var products = 0
+    let stop = min(i + 64, total - 4)
+    i += 1
+    while i < stop && tok[i].kind != 125 {
+        let tag = tok[i].kind
+        if tag == 123 || tag == 40 || tag == 63 {
+            return false
+        }
+        cells += int(tag == 91 && depth == 0)
+        products += int(tag == 42 && depth == 0)
+        depth += int(tag == 91) - int(tag == 93)
+        i += 1
+    }
+    let next = following(i + 1)
+    return i < stop && cells == 2 && products == 1 && next + 1 < total &&
+        tok[next].kind == WORD && tok[next + 1].kind == 91
+}
+
 fn lagReset(first: int, slot: int, q: int, external: bool) {
     if lagFrame < 0 || !tree[q].folded || failure != 0 ||
-        (tree[q].ty != REAL && tree[q].ty != DOUBLE) || loopDepth == 0 ||
+        (tree[q].ty != REAL && tree[q].ty != DOUBLE && tree[q].ty != INT) || loopDepth == 0 ||
         !scalarProofs() || shortDepth > 0 {
         return
     }
@@ -50,7 +83,7 @@ fn lagReset(first: int, slot: int, q: int, external: bool) {
     }
     let next = following(cursor)
     if next + 3 >= total || tok[next].kind != FOR || tok[next + 1].kind != WORD ||
-        tok[next + 2].kind != IN {
+        tok[next + 2].kind != IN || tree[q].ty == INT && !columnsAhead(first, next + 3) {
         return
     }
     fpMatrix = false
@@ -116,7 +149,7 @@ fn lagProduct(q: int) -> bool {
             return true
         }
     }
-    if !lagCell(a) || !lagCell(b) {
+    if lagType == INT || !lagCell(a) || !lagCell(b) {
         return false
     }
     lagReverse = !lagLocal(tree[a].x, lagInner)
@@ -238,7 +271,7 @@ fn finishOffsets() {
         locals > LOCAL_LIMIT - 32 || used > outputRoom - 16384 {
         return
     }
-    let lanes = lagType == REAL ? 4 : 2
+    let lanes = lagType == DOUBLE ? 2 : 4
     let span = lagEnd - lagFirst
     if span < lanes {
         return

@@ -187,6 +187,10 @@ fn vectorValue(id: int) {
         localGet(activeMask)
         return
     }
+    if tag == V_PREVIOUS {
+        previousValue(x)
+        return
+    }
     if tag == V_COLUMN_SCAN {
         vExtended |= MORE_COLUMN_SCAN
         vectorValue(x)
@@ -374,7 +378,7 @@ fn vectorInputs(id: int, live: int) {
     let tag = vTerm[id].op
     let x = vTerm[id].x
     if tag == SPAN_INDEX || tag == V_ACTIVE || tag == NUM || tag == V_INDEX ||
-        tag == READ || tag == LOAD || tag == V_REPEAT {
+        tag == READ || tag == LOAD || tag == V_REPEAT || tag == V_PREVIOUS {
         return
     }
     if tag == V_SLOT {
@@ -480,6 +484,7 @@ fn vectorPass(tail: int) {
                 }
             }
         }
+        advancePrevious()
     }
 }
 
@@ -650,7 +655,7 @@ fn vectorFinish() {
             }
             // The carry crosses groups in source order. More copies give
             // little extra parallelism on a serial dependency.
-            if historyRead != 0 {
+            if historyRead != 0 && previousCount == 0 {
                 vBlocks = min(vBlocks, 2)
             }
             if vGathers == 0 && vWrite < 0 && historyRead == 0 &&
