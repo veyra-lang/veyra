@@ -1,0 +1,467 @@
+// Copy small finished functions into their callers. The copy starts from
+// final instructions, so a helper with locals, early returns or checks
+// costs no more than the same text written in place. Arguments move to
+// fresh locals in evaluation order. Every check keeps its place.
+const KEPT_LIMIT = 65_536
+const KEPT_FUNCTION = 120
+const KEPT_COLD = 10
+const KEPT_TOKENS = 12
+const KEPT_LOCALS = 64
+const MORE_INLINED = 1 << 19
+const MORE_LANES = 1 << 31
+
+field kept[KEPT_LIMIT] { op: int, a: int, b: int, at: int, link: int }
+field keeper[FUNCTION_LIMIT] { stage: int, first: int, count: int, types: int, slots: int }
+buffer keptType: int[KEPT_LIMIT]
+buffer keptByte: byte[KEPT_LIMIT]
+buffer savedType: int[KEPT_LIMIT]
+
+// Stage 0 has not been tried, 1 holds a body and 2 cannot be copied.
+state keptSize = 0
+state keptTypes = 0
+state keptBytes = 0
+state savedTypes = 0
+state inlinedCalls = 0
+state inlineRoom = 0
+state inlineSite = 0
+state nestedBodies = 0
+
+fn resetInline() {
+    keptSize = 0
+    keptTypes = 0
+    keptBytes = 0
+    savedTypes = 0
+    nestedBodies = 0
+    for i in 0..functions {
+        keeper[i].stage = 0
+    }
+}
+
+// Store the body that has just been finished. Constants keep their bytes
+// in a side buffer because the output moves on.
+fn keepBody() {
+    if optimizeLevel < 2 || running >= FUNCTION_LIMIT || keeper[running].stage == 1 {
+        return
+    }
+    keeper[running].stage = 2
+    var last = codeSize - 1
+    let slots = parameterSlots(running)
+    if last > KEPT_FUNCTION || locals > KEPT_LOCALS || keptSize + last > KEPT_LIMIT ||
+        keptTypes + locals > KEPT_LIMIT || keptBytes + last * 9 > KEPT_LIMIT ||
+        routine[running].motion != 0 || routine[running].reserve != 0 {
+        return
+    }
+    if last > 0 && code[last - 1].op == 0 {
+        last -= 1
+        if last > 0 && code[last - 1].op == 0x0f && code[last - 1].labels == 0 {
+            last -= 1
+        }
+    }
+    for i in 0..last {
+        let op = code[i].op
+        if op == CODE_LOOP || op == 0x10 && code[i].a == running + imports ||
+            op == CODE_SIMD + 12 || op == CODE_SIMD + 13 {
+            return
+        }
+    }
+    // A copy in a loop does not start from zeroed locals.
+    for i in slots..locals {
+        localUses[i] = 0
+    }
+    for i in 0..last {
+        let op = code[i].op
+        if op == CODE_SET || op == CODE_TEE {
+            localUses[code[i].a] = 1
+        } else if op == CODE_GET && code[i].a >= slots && localUses[code[i].a] == 0 {
+            return
+        }
+    }
+    let first = keptSize
+    for i in 0..last {
+        let op = code[i].op
+        let count = copiedBytes(op)
+        kept[first + i].op = op
+        kept[first + i].a = op == CODE_BR || op == CODE_BR_IF || op == CODE_ELSE ||
+            op == CODE_END ? 0 : code[i].a
+        kept[first + i].b = code[i].b
+        kept[first + i].at = keptBytes
+        // Branches name the distance to their opener.
+        kept[first + i].link = op == CODE_BR || op == CODE_BR_IF ? code[i].a :
+            op >= CODE_BLOCK && op <= CODE_ELSE ? code[i].link : 0
+        if count != 0 {
+            for j in 0..code[i].b {
+                keptByte[keptBytes + j] = output[code[i].at + j]
+            }
+            keptBytes += code[i].b
+        }
+    }
+    for i in 0..locals {
+        keptType[keptTypes + i] = localType[i]
+    }
+    keeper[running].stage = 1
+    keeper[running].first = first
+    keeper[running].count = last
+    keeper[running].types = keptTypes
+    keeper[running].slots = locals
+    keptSize += last
+    keptTypes += locals
+}
+
+// A helper that follows its caller in the source is compiled once ahead of
+// its turn. Its bytes are dropped. Only a short plain body qualifies, and
+// one that fails or adds a fault site is left to its own turn.
+fn simpleTokens(id: int) -> bool {
+    let n = routine[id].end - routine[id].body
+    if n < 1 || n > 200 || tok[routine[id].key].start >= originalSize ||
+        flowSlot[id] != 0 || dispatchRole[id] != 0 {
+        return false
+    }
+    for t in routine[id].body..routine[id].end {
+        let kind = tok[t].kind
+        if kind == STRING || kind == MATCH || kind == FOR || kind == WHILE || kind == REPEAT ||
+            kind == EACH || kind == ASSERT {
+            return false
+        }
+    }
+    return true
+}
+
+fn compileAhead(id: int) {
+    keeper[id].stage = 2
+    if nestedBodies >= 8 || !simpleTokens(id) || locals > KEPT_LIMIT - savedTypes ||
+        testBuild || id >= functions {
+        return
+    }
+    let caller = running
+    let callerScope = scope
+    let callerCursor = cursor
+    let callerLocals = locals
+    let callerSites = faultSites
+    let callerUsed = used
+    let callerSerial = serial
+    let first = savedTypes
+    unwind(scope)
+    for i in 0..locals {
+        savedType[first + i] = localType[i]
+    }
+    savedTypes += locals
+    nestedBodies += 1
+    keeper[id].stage = 0
+    functionBody(id)
+    if failure != 0 || faultSites != callerSites {
+        keeper[id].stage = 2
+        failure = 0
+        issueToken = 0
+        issueReason = 0
+        issueExpected = 0
+        issueActual = 0
+        issueSuggestion = 0
+        faultSites = callerSites
+    }
+    // A body that was left as it is has not been stored either.
+    if keeper[id].stage == 0 {
+        keeper[id].stage = 2
+    }
+    nestedBodies -= 1
+    savedTypes = first
+    for i in 0..callerLocals {
+        localType[i] = savedType[first + i]
+    }
+    running = caller
+    scope = callerScope
+    cursor = callerCursor
+    locals = callerLocals
+    used = callerUsed
+    serial = callerSerial
+}
+
+// Returns false when the body holds no call to a function of the module.
+fn prepareCallees() -> bool {
+    var any = false
+    for round in 0..32 {
+        var next = -1
+        var loops = 0
+        for i in 0..codeSize {
+            let op = code[i].op
+            if op == CODE_LOOP {
+                loops += 1
+            } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
+                loops -= 1
+            }
+            if op != 0x10 || code[i].a < imports {
+                continue
+            }
+            let id = code[i].a - imports
+            any = true
+            if id < functions && id != running && keeper[id].stage == 0 &&
+                (loops > 0 || routine[id].end - routine[id].body <= KEPT_TOKENS) {
+                next = id
+                break
+            }
+        }
+        if next < 0 {
+            return any
+        }
+        let start = code[0].at
+        let end = used
+        compileAhead(next)
+        if !decodeBody(start, end) {
+            return false
+        }
+    }
+    return false
+}
+
+fn returnsAt(first: int, last: int) -> bool {
+    for i in first..last {
+        if kept[i].op == 0x0f {
+            return true
+        }
+    }
+    return false
+}
+
+fn placeKept(i: int, base: int) {
+    let op = kept[i].op
+    if copiedBytes(op) != 0 {
+        let at = used
+        for j in 0..kept[i].b {
+            put(int(keptByte[kept[i].at + j]))
+        }
+        place(op, 0, kept[i].b, at)
+        return
+    }
+    if op == CODE_BR || op == CODE_BR_IF {
+        place(op, -kept[inlineSite + kept[i].link].a - 2, 0, 0)
+        return
+    }
+    if op >= CODE_BLOCK && op <= CODE_IF {
+        kept[i].a = drafted
+        place(op, 0, kept[i].b, 0)
+        return
+    }
+    if op >= CODE_GET && op <= CODE_TEE {
+        place(op, base + kept[i].a, 0, 0)
+        return
+    }
+    place(op, kept[i].a, kept[i].b, 0)
+}
+
+// An if whose arm always returns takes the rest of the body as its else
+// arm. Any other early return leaves an enclosing block.
+fn placeCallee(first: int, last: int, base: int, result: int) {
+    var i = first
+    while i < last {
+        let z = inlineSite + kept[i].link
+        if kept[i].op == CODE_IF && kept[i].b == 0x40 && kept[z].op == CODE_END &&
+            kept[z - 1].op == 0x0f && !returnsAt(i + 1, z - 1) &&
+            simpleArm(i, z) {
+            place(CODE_IF, 0, result, 0)
+            placeCallee(i + 1, z - 1, base, result)
+            place(CODE_ELSE, 0, 0, 0)
+            placeCallee(z + 1, last, base, result)
+            place(CODE_END, 0, 0, 0)
+            return
+        }
+        i += 1
+        if kept[i - 1].op == 0x0f {
+            place(CODE_BR, inlineExit, 0, 0)
+        } else {
+            placeKept(i - 1, base)
+        }
+    }
+}
+
+state inlineExit = 0
+
+// No branch in the arm may leave it, because its depth changes.
+fn simpleArm(lo: int, hi: int) -> bool {
+    for i in lo + 1..hi {
+        if kept[i].op == CODE_BR || kept[i].op == CODE_BR_IF {
+            if inlineSite + kept[i].link <= lo {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// Whether all returns become else arms. Then no block is needed.
+fn structuredReturns(first: int, last: int) -> bool {
+    var depth = 0
+    var i = first
+    while i < last {
+        let op = kept[i].op
+        let z = inlineSite + kept[i].link
+        if depth == 0 && op == CODE_IF && kept[i].b == 0x40 && kept[z].op == CODE_END &&
+            kept[z - 1].op == 0x0f && !returnsAt(i + 1, z - 1) && simpleArm(i, z) {
+            i = z + 1
+            continue
+        }
+        if op == 0x0f {
+            return false
+        }
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            depth += 1
+        } else if op == CODE_END {
+            depth -= 1
+        }
+        i += 1
+    }
+    return true
+}
+
+fn placeCall(id: int) {
+    let first = keeper[id].first
+    let last = first + keeper[id].count
+    let base = locals
+    let ty = routine[id].result
+    let result = ty == VOID ? 0x40 : wasmType(ty)
+    let slots = parameterSlots(id)
+    locals += keeper[id].slots
+    for i in 0..keeper[id].slots {
+        localType[base + i] = keptType[keeper[id].types + i]
+    }
+    var i = slots
+    while i > 0 {
+        i -= 1
+        place(CODE_SET, base + i, 0, 0)
+    }
+    for j in 0..pendings {
+        place(CODE_SET, pending[j], 0, 0)
+    }
+    inlineSite = first
+    inlinedCalls += 1
+    inlineRoom -= keeper[id].count
+    if structuredReturns(first, last) {
+        placeCallee(first, last, base, result)
+    } else {
+        inlineExit = placeBlock(result)
+        for j in first..last {
+            if kept[j].op == 0x0f {
+                place(CODE_BR, inlineExit, 0, 0)
+            } else {
+                placeKept(j, base)
+            }
+        }
+        place(CODE_END, 0, 0, 0)
+    }
+    if pendings == 0 {
+        return
+    }
+    let answer = ty == VOID ? 0 : allocate(ty)
+    if ty != VOID {
+        place(CODE_SET, answer, 0, 0)
+    }
+    var j = pendings
+    while j > 0 {
+        j -= 1
+        place(CODE_GET, pending[j], 0, 0)
+    }
+    if ty != VOID {
+        place(CODE_GET, answer, 0, 0)
+    }
+}
+
+// Values that wait on the stack below the arguments move to locals, so a
+// copied statement never sits inside another operand.
+const PENDING_LIMIT = 16
+
+buffer pending: int[PENDING_LIMIT]
+state pendings = 0
+
+fn givesValue(i: int) -> bool {
+    let op = code[i].op
+    if op == CODE_END {
+        return code[code[i].a].b != 0x40
+    }
+    return op > CODE_END && op != CODE_BR && op != CODE_BR_IF && op != 0x0f &&
+        stackShape(i) && pushes == 1
+}
+
+// VOID means that the type is not known.
+fn codeType(i: int) -> int {
+    let op = code[i].op
+    if op == CODE_GET || op == CODE_TEE {
+        return localType[code[i].a]
+    }
+    if op == CODE_END {
+        let ty = code[code[i].a].b
+        return ty == 0x7f ? INT : ty == 0x7d ? REAL : ty == 0x7c ? DOUBLE : VOID
+    }
+    if op == 0x10 {
+        let id = code[i].a - imports
+        return id >= 0 && id < functions ? routine[id].result : VOID
+    }
+    if op == 0x1b {
+        let other = code[i - 1].first - 1
+        return codeType(other)
+    }
+    if op == 0x41 || op == 0x28 || op >= 0x2c && op <= 0x2f || op >= 0x45 && op <= 0x78 ||
+        op >= 0xa7 && op <= 0xab || op == 0xbc || op == 0xc0 || op == 0xc1 ||
+        op >= CODE_BULK && op <= CODE_BULK + 3 {
+        return INT
+    }
+    if op == 0x43 || op == 0x2a || op >= 0x8b && op <= 0x98 || op >= 0xb2 && op <= 0xb6 ||
+        op == 0xbe {
+        return REAL
+    }
+    let wide = op == 0x44 || op == 0x2b || op >= 0x99 && op <= 0xa6 || op >= 0xb7 && op <= 0xbb
+    return wide ? DOUBLE : VOID
+}
+
+fn findPending(call: int) -> bool {
+    var p = code[call].first
+    pendings = 0
+    while p > 0 {
+        let op = code[p - 1].op
+        if !givesValue(p - 1) {
+            // A complete statement between two operands leaves no value.
+            if op >= CODE_BLOCK && op <= CODE_ELSE {
+                break
+            }
+            p = code[op == CODE_END ? code[p - 1].a : p - 1].first
+            continue
+        }
+        let ty = codeType(p - 1)
+        if ty == VOID || pendings == PENDING_LIMIT || locals > LOCAL_LIMIT - 64 {
+            return false
+        }
+        pending[pendings] = allocate(ty)
+        pendings += 1
+        p = code[p - 1].first
+    }
+    return true
+}
+
+fn inlineBody() -> bool {
+    if optimizeLevel < 2 || !prepareCallees() {
+        return true
+    }
+    if !measureCode() {
+        return false
+    }
+    let before = inlinedCalls
+    var loops = 0
+    countLocals()
+    drafted = 0
+    inlineRoom = 3000
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op == CODE_LOOP {
+            loops += 1
+        } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
+            loops -= 1
+        } else if op == 0x10 && code[i].a >= imports {
+            let id = code[i].a - imports
+            if id < functions && id != running && keeper[id].stage == 1 &&
+                keeper[id].count <= min(inlineRoom, loops > 0 ? KEPT_FUNCTION : KEPT_COLD) &&
+                locals < LOCAL_LIMIT / 2 && codeSize < CODE_LIMIT / 2 && findPending(i) {
+                placeCall(id)
+                continue
+            }
+        }
+        placeCopy(i)
+    }
+    return inlinedCalls == before || commitDraft() && measureCode()
+}

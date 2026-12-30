@@ -586,6 +586,17 @@ def series_edges(compiler):
                        ("clamped", "lane-conversion"), ("shifted", "shared-access-base")):
         ensure((name, kind) in chosen, ("missing body pass", name, kind))
     ensure(("movedByCall", "proved-bounds") not in chosen, "A call kept a global bound")
+    lanes = (HERE / "optimizer" / "lanes.vey").read_text()
+    spread = {(e["fn"], e["kind"]) for e in
+              json.loads(compiler.build(lanes, 2, target=4))["optimizations"]}
+    ensure({n for n, k in spread if k == "mixed-lanes"} ==
+           {"noise", "quantized", "chosenRows", "helpers", "moved", "unchecked", "shortRows",
+            "bytes"}, ("mixed lanes", spread))
+    ensure({n for n, k in spread if k == "inlined-call"} == {"noise", "helpers", "effects"},
+           ("copied helpers", spread))
+    ensure({n for n, k in spread if k == "carried-load"} == {"rope"}, ("carried load", spread))
+    ensure({n for n, k in spread if k == "unroll"} >= {"noise", "neighbours"},
+           ("short loops", spread))
     for level, budget in ((0, 0), (2, 40)):
         entries = json.loads(compiler.build(shortcuts, level, budget, 4))["optimizations"]
         ensure(entries == [], ("body pass in checked mode", level, budget, entries))

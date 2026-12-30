@@ -104,6 +104,17 @@ fn eagerChoice(z: int, kind: int) -> bool {
         eagerTest(lo, hi, code[open - 1].first, open)
 }
 
+// A loop repeats far more often than it ends, so the branches that leave
+// it are predicted and cost less than joining their tests.
+fn loopExit(i: int) -> bool {
+    let open = code[i].a
+    return code[i].op == CODE_BR_IF && code[open].op == CODE_BLOCK &&
+        code[open + 1].op == CODE_LOOP && code[code[open + 1].link + 1].op == CODE_END &&
+        open + 1 < i && i < code[open + 1].link
+}
+
+state splitExit = false
+
 fn splitTest(z: int, depth: int) -> bool {
     if depth == 0 || z < 0 {
         return false
@@ -112,7 +123,7 @@ fn splitTest(z: int, depth: int) -> bool {
         return splitTest(z - 1, depth - 1)
     }
     let kind = choiceKind(z)
-    return kind != 0 && (!eagerChoice(z, kind) || splitTest(code[z].a - 1, depth - 1))
+    return kind != 0 && (splitExit || !eagerChoice(z, kind) || splitTest(code[z].a - 1, depth - 1))
 }
 
 // Emit code[lo..hi], a complete condition, and branch when it is taken.
@@ -153,7 +164,9 @@ fn placeTest(lo: int, hi: int, label: int, taken: bool, depth: int) {
 fn placeSplit(lo: int, c: int) -> int {
     reshapes += 1
     if code[c].op == CODE_BR_IF {
+        splitExit = loopExit(c)
         placeTest(lo, c, code[c].a, true, 32)
+        splitExit = false
         return c + 1
     }
     let ty = code[c].b
@@ -237,7 +250,7 @@ fn nextExit(i: int, hi: int) -> int {
         z += 1
     }
     return z < hi && z > i + 1 && code[z].op == CODE_BR_IF &&
-        code[z].a == code[i].a && code[z - 1].first == i + 1 &&
+        code[z].a == code[i].a && !loopExit(i) && code[z - 1].first == i + 1 &&
         code[i - 1].plain && code[z - 1].plain &&
         eagerTest(i + 1, z, code[i - 1].first, i) ? z : 0
 }
@@ -475,11 +488,13 @@ fn reshape(lo: int, hi: int) {
 fn markSplits() {
     for c in 1..codeSize {
         let op = code[c].op
+        splitExit = loopExit(c)
         if (op == CODE_BR_IF || op == CODE_IF) && code[c - 1].op >= CODE_END &&
             splitTest(c - 1, 32) {
             code[code[c].first].owner = c
         }
     }
+    splitExit = false
 }
 
 // Test a loop at its foot. The first test moves in front of the loop and

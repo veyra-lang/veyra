@@ -124,15 +124,27 @@ fn turnBody() -> bool {
     return turned == 0 || commitDraft() && measureCode()
 }
 
-fn polishBody(start: int) -> bool {
-    for j in 0..routine[running].arity {
-        let ty = param[routine[running].first + j].ty
-        localType[j] = ty < 0 ? INT : ty
+// A record occupies one slot per member, so slots and arguments differ.
+fn parameterTypes(id: int, base: int) {
+    var slot = base
+    for j in 0..routine[id].arity {
+        let ty = param[routine[id].first + j].ty
+        for i in 0..slotWidth(ty) {
+            localType[slot + i] = ty >= RECORD_BASE ? propertyType(ty - RECORD_BASE, i) :
+                ty < 0 ? INT : ty
+        }
+        slot += slotWidth(ty)
     }
-    for j in routine[running].arity..parameterSlots(running) {
+    for j in slot..base + parameterSlots(id) {
         localType[j] = INT
     }
-    if !decodeBody(start, used) || !measureCode() {
+}
+
+fn polishBody(start: int) -> bool {
+    parameterTypes(running, 0)
+    let calls = inlinedCalls
+    let loops = copiedLoops
+    if !decodeBody(start, used) || !inlineBody() || !measureCode() || !copyShortLoops() {
         return false
     }
     reshapes = 0
@@ -162,11 +174,19 @@ fn polishBody(start: int) -> bool {
             return false
         }
     }
+    let loads = carriedLoads
+    let spread = laneLoops
+    if !laneBody() {
+        return false
+    }
     var lanes = 0
     for i in 0..codeSize {
         lanes += int(laneConversion(code[i].op))
     }
-    if reshapes + chosen + provedChecks + folded + turned + lanes == 0 {
+    let copied = inlinedCalls - calls
+    let written = copiedLoops - loops
+    if reshapes + chosen + provedChecks + folded + turned + lanes + copied + written + laneLoops - spread + carriedLoads - loads == 0 {
+        keepBody()
         return false
     }
     encodeBody(start)
@@ -175,6 +195,10 @@ fn polishBody(start: int) -> bool {
             (chosen != 0 ? OPT_BRANCHLESS : 0) | (provedChecks != 0 ? OPT_BOUNDS : 0) |
             (folded != 0 ? OPT_ACCESS_BASE : 0) | (turned != 0 ? OPT_TURNED : 0) |
             (lanes != 0 ? OPT_LANE_CONVERSION : 0)
+        optKindsHigh[running] |= copied != 0 ? MORE_INLINED : 0
+        optKindsHigh[running] |= laneLoops != spread ? MORE_LANES : 0
+        optKindsExtra[running] |= carriedLoads != loads ? EXTRA_CARRIED : 0
+        optKinds[running] |= written != 0 ? OPT_SHORT : 0
     }
     return true
 }
@@ -184,7 +208,9 @@ fn finishBody(start: int) {
         return
     }
     let count = locals
+    let end = used
     if !polishBody(start) {
         locals = count
+        used = end
     }
 }

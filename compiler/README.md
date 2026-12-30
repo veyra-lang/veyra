@@ -400,9 +400,49 @@ pub fn sort() {
 | `shared-access-base` | `cells[j]` and `cells[j + 1]` use one address and two displacements. | The index is nonnegative and neither the sum nor the scaled address leaves the 32-bit range. |
 | `lane-conversion` | `int(x)` of a floating value uses one lane of the vector conversion. The scalar form needs a branch and a second conversion on x86. | Both saturate and turn NaN into zero. |
 
+Exits from a loop stay separate branches, because a loop repeats more often than it ends and its exits are easy to predict.
+
 The [interval analysis](engine/valueranges.vey) gives every operand a value number, so a test also narrows the copies and simple sums made from it. A loop starts from an assumed interval for each local it assigns. Trials widen the assumption until every repetition fits, then try the narrower interval that the repetitions really produced. One last walk checks the entry and every repetition of each loop against the final assumptions. Only that walk may remove a check. An unknown instruction, a full table or an exhausted step allowance leaves the original function as it was. A call discards what is known about globals.
 
 A selection costs the same on every input. It is faster than a branch that is hard to predict and slower than one that always goes the same way. Binary searches with random keys gain, and repeated searches for one key lose. The step runs neither with an execution budget nor with `--no-opt` or `--trace`. With `--scalar` it leaves loops tested at their head and uses no vector conversion. The C11 backend leaves these decisions to the C toolchain.
+
+### Helpers, short loops and mixed lanes
+
+The same step can work on several rows at once. It starts from finished instructions, so the names, the nesting and the split into statements do not matter. This loop mixes a helper, a conversion, integer hashing and a real sum:
+
+```veyra
+buffer level: real[4096]
+
+fn grain(x: int) -> real {
+    var h = x * 374761393
+    h = (h ^ (h >>> 13)) * 1274126177
+    return real(h & 65535) / 65536.0
+}
+
+pub fn fill() -> real {
+    var sum = 0.0
+    for i in 0..level.len {
+        level[i] = grain(int(level[i]) + i)
+        sum += level[i]
+    }
+    return sum
+}
+```
+
+| Decision | What changes | Conditions |
+| --- | --- | --- |
+| `inlined-call` | [A small helper](engine/inline.vey) is copied into its caller, together with its checks and early returns. | The helper has no loop, does not call itself and has at most 120 instructions inside a loop or 10 outside. A helper below its caller is compiled ahead of its turn. |
+| `unroll` | [A loop of up to eight known steps](engine/copies.vey) inside another loop is written out. Each copy reads its step as a constant. | At most 480 instructions, or 900 for up to four steps when a comparison uses the step. `break` and `continue` keep their targets. |
+| `mixed-lanes` | [Four rows run at once](engine/lanes.vey), with integers, reals, bytes, comparisons, selections and conversions in one body. | See below. |
+| `carried-load` | A value stored for the next row stays in a local instead of being read back. | Every store in the loop lies a known distance from the load. |
+
+A vector loop needs one index that rises by one, a straight body and addresses that follow the index row by row. A test in front of the loop covers what is not known earlier. It asks for at least four rows, for index checks that hold in every row and for written ranges that are apart from the others. If the test fails, the original loop runs from the first row, so a trap still happens at its own row with the same memory. Two accesses to one array are fine when the distance between them cannot change the order of a write inside a group of four.
+
+Real sums, products and limits add their four lanes one after another, in the order of the scalar loop. The answer has the same bits as with `--no-opt`. Integer sums and bit folds collect lanes and join them at the end. A selection may read both of its sides. A read that its own test has not allowed yet has to stay inside the memory of the module, and the selection discards its value.
+
+These loops stay ordered: a conditional assignment that is too large for a selection, a division of integers, 64-bit reals, a lookup through another array, a step other than one, a break and a value that depends on the previous row in any other way than a sum. The C11 backend leaves this work to the C toolchain, which sees the same loops. `--scalar` keeps calls and loops as they are written.
+
+[The lane tests](../tests/host/optimizer/lanes.vey) cover each form next to a similar loop that has to stay ordered.
 
 ### A value from the preceding row
 
