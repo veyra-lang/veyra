@@ -1,0 +1,1085 @@
+// Prove bounds on finished code. Every operand has a value number that is
+// fixed once computed, so a fact learned from a test follows the number
+// into all its copies. A loop starts from an assumed interval for each
+// slot it writes. Trials widen the assumption until the back edges fit.
+// One last walk then checks entry and back edges against the frozen
+// assumptions, and only that walk may remove a check. An incomplete
+// analysis or an exhausted allowance changes nothing.
+const VALUE_LIMIT = 32_768
+const VALUE_BUCKETS = 4096
+const MEET_LIMIT = 65_536
+const TRAIL_LIMIT = 65_536
+const LOW = -2147483648
+const HIGH = 2147483647
+const V_FRESH = 1000
+const V_PHI = 1001
+const V_MEET = 1002
+
+field value[VALUE_LIMIT] { op: int, a: int, b: int, low: int, high: int, chain: int }
+field bucket[VALUE_BUCKETS] { head: int, stamp: int }
+field trail[TRAIL_LIMIT] { key: int, low: int, high: int }
+field meet[MEET_LIMIT] { id: int, low: int, high: int }
+// Assumed interval, back edge interval and trial count of a loop slot.
+field held[MEET_LIMIT] { slot: int, low: int, high: int, backLow: int, backHigh: int, grown: int }
+buffer limitValue: int[64]
+
+buffer slotValue: int[LOCAL_LIMIT]
+buffer slotStamp: int[LOCAL_LIMIT]
+buffer slotOf: int[LOCAL_LIMIT]
+buffer globalSlot: int[LOCAL_LIMIT]
+buffer codeFlag: int[CODE_LIMIT + 1]
+
+state values = 0
+state valueStamp = 0
+state trails = 0
+state meets = 0
+state heldCount = 0
+state slots = 0
+state localSlots = 0
+state slotEpoch = 0
+state reached = false
+state proving = false
+state broken = false
+state allowance = 0
+state provedChecks = 0
+state foldedOffsets = 0
+state limits = 0
+
+fn setRange(v: int, low: int, high: int) {
+    if trails == TRAIL_LIMIT {
+        broken = true
+        return
+    }
+    trail[trails].key = v
+    trail[trails].low = value[v].low
+    trail[trails].high = value[v].high
+    trails += 1
+    value[v].low = low
+    value[v].high = high
+}
+
+fn setSlot(s: int, v: int) {
+    if trails == TRAIL_LIMIT {
+        broken = true
+        return
+    }
+    trail[trails].key = -s - 1
+    trail[trails].low = slotValue[s]
+    trails += 1
+    slotValue[s] = v
+}
+
+fn rewind(mark: int) {
+    while trails > mark {
+        trails -= 1
+        let key = trail[trails].key
+        if key < 0 {
+            slotValue[-key - 1] = trail[trails].low
+        } else {
+            value[key].low = trail[trails].low
+            value[key].high = trail[trails].high
+        }
+    }
+}
+
+// A number survives the arm that created it, but its facts do not.
+fn leaveFacts(f: int) {
+    rewind(frame[f].trail)
+    for v in frame[f].values..values {
+        if value[v].op != 0x41 {
+            value[v].low = LOW
+            value[v].high = HIGH
+        }
+    }
+}
+
+fn numberOf(op: int, a: int, b: int) -> int {
+    let k = ((op * 73856093 ^ a * 19349663 ^ b * 83492791) >>> 7) & (VALUE_BUCKETS - 1)
+    if bucket[k].stamp != valueStamp {
+        bucket[k].stamp = valueStamp
+        bucket[k].head = 0
+    }
+    var v = bucket[k].head
+    while v != 0 {
+        if value[v].op == op && value[v].a == a && value[v].b == b {
+            return v
+        }
+        v = value[v].chain
+    }
+    if values == VALUE_LIMIT {
+        broken = true
+        return 0
+    }
+    v = values
+    values += 1
+    value[v].op = op
+    value[v].a = a
+    value[v].b = b
+    value[v].low = LOW
+    value[v].high = HIGH
+    value[v].chain = bucket[k].head
+    bucket[k].head = v
+    return v
+}
+
+fn literalNumber(n: int) -> int {
+    let v = numberOf(0x41, n, 0)
+    value[v].low = n
+    value[v].high = n
+    return v
+}
+
+fn fixedValue(v: int) -> bool = value[v].low == value[v].high
+
+state spanLow = 0
+state spanHigh = 0
+
+fn spanAny() {
+    spanLow = LOW
+    spanHigh = HIGH
+}
+
+fn spanSet(low: int, high: int) {
+    spanLow = low
+    spanHigh = high
+}
+
+fn spanExact(low: double, high: double) {
+    if low < -2147483648.0f64 || high > 2147483647.0f64 {
+        spanAny()
+    } else {
+        spanSet(int(low), int(high))
+    }
+}
+
+fn spanTest(op: int, a: int, b: int) {
+    let al = value[a].low
+    let ah = value[a].high
+    let bl = value[b].low
+    let bh = value[b].high
+    let ordered = (op & 1) == 0 || al >= 0 && bl >= 0
+    var yes = false
+    var no = false
+    if op == 0x46 || op == 0x47 {
+        let same = a == b || al == ah && bl == bh && al == bl
+        let apart = ah < bl || bh < al
+        yes = op == 0x46 ? same : apart
+        no = op == 0x46 ? apart : same
+    } else if ordered {
+        if op <= 0x49 {
+            yes = ah < bl
+            no = al >= bh
+        } else if op <= 0x4b {
+            yes = al > bh
+            no = ah <= bl
+        } else if op <= 0x4d {
+            yes = ah <= bl
+            no = al > bh
+        } else {
+            yes = al >= bh
+            no = ah < bl
+        }
+    }
+    spanSet(int(yes), int(!no))
+}
+
+fn spanProduct(a: int, b: int) {
+    let p = double(value[a].low)
+    let q = double(value[a].high)
+    let r = double(value[b].low)
+    let s = double(value[b].high)
+    spanExact(min(min(p * r, p * s), min(q * r, q * s)),
+        max(max(p * r, p * s), max(q * r, q * s)))
+}
+
+fn spanBits(op: int, a: int, b: int) {
+    let al = value[a].low
+    let bl = value[b].low
+    if op == 0x71 {
+        if al < 0 && bl < 0 {
+            spanAny()
+        } else {
+            spanSet(0, min(al < 0 ? HIGH : value[a].high, bl < 0 ? HIGH : value[b].high))
+        }
+        return
+    }
+    if al < 0 || bl < 0 {
+        spanAny()
+        return
+    }
+    let top = max(value[a].high, value[b].high)
+    spanSet(op == 0x72 ? max(al, bl) : 0, top == 0 ? 0 : -1 >>> clz(top))
+}
+
+fn spanScaled(op: int, a: int, b: int) {
+    let al = value[a].low
+    let ah = value[a].high
+    if !fixedValue(b) {
+        if op != 0x74 && al >= 0 {
+            spanSet(0, ah)
+        } else {
+            spanAny()
+        }
+        return
+    }
+    let n = value[b].low & 31
+    if op == 0x74 {
+        let scale = n == 31 ? 2147483648.0f64 : double(1 << n)
+        spanExact(double(al) * scale, double(ah) * scale)
+    } else if op == 0x75 || al >= 0 {
+        spanSet(al >> n, ah >> n)
+    } else if n == 0 {
+        spanAny()
+    } else {
+        spanSet(0, -1 >>> n)
+    }
+}
+
+fn spanQuotient(op: int, a: int, b: int) {
+    let al = value[a].low
+    let ah = value[a].high
+    let bl = value[b].low
+    let bh = value[b].high
+    if bl <= 0 || al < 0 && op != 0x6d && op != 0x6f {
+        spanAny()
+    } else if op == 0x6d || op == 0x6e {
+        spanSet(al < 0 ? al / bl : al / bh, ah < 0 ? ah / bh : ah / bl)
+    } else {
+        spanSet(al < 0 ? max(al, 1 - bh) : 0, ah < 0 ? 0 : min(ah, bh - 1))
+    }
+}
+
+// A floating-point number carries the interval of its saturating integer
+// conversion. The conversion turns NaN into zero, so zero stays inside
+// whenever an operand may be NaN.
+fn spanReal(op: int, a: int, b: int) {
+    let least = op == 0x96 || op == 0xa4
+    let al = value[a].low
+    let ah = value[a].high
+    let bl = value[b].low
+    let bh = value[b].high
+    spanSet(min(0, least ? min(al, bl) : max(al, bl)),
+        max(0, least ? min(ah, bh) : max(ah, bh)))
+}
+
+// Compute the interval of an operation from the current facts about its
+// operands. Values without a rule keep the full range.
+fn spanOf(op: int, a: int, b: int) {
+    if op == 0x41 {
+        spanSet(a, a)
+    } else if op == 0x6a {
+        spanExact(double(value[a].low) + double(value[b].low),
+            double(value[a].high) + double(value[b].high))
+    } else if op == 0x6b {
+        spanExact(double(value[a].low) - double(value[b].high),
+            double(value[a].high) - double(value[b].low))
+    } else if op == 0x6c {
+        spanProduct(a, b)
+    } else if op >= 0x71 && op <= 0x73 {
+        spanBits(op, a, b)
+    } else if op >= 0x74 && op <= 0x76 {
+        spanScaled(op, a, b)
+    } else if op >= 0x6d && op <= 0x70 {
+        spanQuotient(op, a, b)
+    } else if op >= 0x46 && op <= 0x4f {
+        spanTest(op, a, b)
+    } else if op == 0x45 {
+        let zero = value[a].low <= 0 && value[a].high >= 0
+        spanSet(int(value[a].low == 0 && value[a].high == 0), int(zero))
+    } else if op >= 0x67 && op <= 0x69 {
+        spanSet(0, 32)
+    } else if op >= 0x50 && op <= 0x66 {
+        spanSet(0, 1)
+    } else if op == 0x96 || op == 0x97 || op == 0xa4 || op == 0xa5 {
+        spanReal(op, a, b)
+    } else if op == CODE_BULK || op == CODE_BULK + 2 || op == 0xbb || op == 0xb7 {
+        // f64 holds every i32. An i32 may round up on its way to f32.
+        spanSet(value[a].low, value[a].high)
+    } else {
+        spanAny()
+    }
+}
+
+fn keepSpan(v: int) -> bool {
+    let low = max(value[v].low, spanLow)
+    let high = min(value[v].high, spanHigh)
+    if low > high {
+        return false
+    }
+    if low != value[v].low || high != value[v].high {
+        setRange(v, low, high)
+    }
+    return true
+}
+
+fn unaryValue(op: int) -> bool =
+    op == 0x45 || op >= 0x67 && op <= 0x69 || op == CODE_BULK || op == CODE_BULK + 2 ||
+    op == 0xb2 || op == 0xb7 || op == 0xbb
+
+fn operationValue(op: int, a: int, b: int) -> int {
+    if a == 0 || b == 0 && !unaryValue(op) {
+        return 0
+    }
+    let v = numberOf(op, a, b)
+    spanOf(op, a, b)
+    keepSpan(v)
+    return v
+}
+
+// Recompute a stored interval after its operands have been narrowed.
+fn sharpen(v: int, depth: int) {
+    let op = value[v].op
+    if depth == 0 || op == 0x41 || op >= V_FRESH {
+        return
+    }
+    sharpen(value[v].a, depth - 1)
+    if value[v].b != 0 {
+        sharpen(value[v].b, depth - 1)
+    }
+    spanOf(op, value[v].a, value[v].b)
+    keepSpan(v)
+}
+
+// Restrict v and push the result back through steps with one possible
+// inverse. False means that no execution can take this path.
+fn narrow(v: int, low: int, high: int, depth: int) -> bool {
+    if v == 0 {
+        return true
+    }
+    spanSet(low, high)
+    if !keepSpan(v) {
+        return false
+    }
+    if depth == 0 {
+        return true
+    }
+    let op = value[v].op
+    let a = value[v].a
+    let b = value[v].b
+    let lo = value[v].low
+    let hi = value[v].high
+    if op >= V_FRESH || op == 0x41 || b == 0 || !fixedValue(b) {
+        return true
+    }
+    let n = value[b].low
+    if op == 0x6a || op == 0x6b {
+        let shift = op == 0x6a ? -double(n) : double(n)
+        spanExact(double(lo) + shift, double(hi) + shift)
+        return narrow(a, spanLow, spanHigh, depth - 1)
+    }
+    if op == 0x71 && lo > 0 && value[a].low >= 0 {
+        return narrow(a, lo, HIGH, depth - 1)
+    }
+    if op == 0x6c && n > 0 {
+        let scale = double(n)
+        if double(value[a].low) * scale < -2147483648.0f64 ||
+            double(value[a].high) * scale > 2147483647.0f64 {
+            return true
+        }
+        return narrow(a, lo > 0 ? (lo - 1) / n + 1 : lo / n, hi < 0 ? (hi + 1) / n - 1 : hi / n,
+            depth - 1)
+    }
+    if op == 0x75 || op == 0x76 && value[a].low >= 0 {
+        let scale = double(1 << (n & 31))
+        if (n & 31) != 31 {
+            spanExact(double(lo) * scale, double(hi) * scale + scale - 1.0f64)
+            return narrow(a, spanLow, spanHigh, depth - 1)
+        }
+    }
+    if op == 0x6d && n > 0 && value[a].low >= 0 {
+        let scale = double(n)
+        spanExact(double(max(lo, 0)) * scale, double(hi) * scale + scale - 1.0f64)
+        return narrow(a, spanLow, spanHigh, depth - 1)
+    }
+    return true
+}
+
+fn narrowTest(op: int, a: int, b: int) -> bool {
+    let al = value[a].low
+    let ah = value[a].high
+    let bl = value[b].low
+    let bh = value[b].high
+    if op == 0x46 {
+        return narrow(a, bl, bh, 3) && narrow(b, al, ah, 3)
+    }
+    if op == 0x47 {
+        if bl == bh && al == bl {
+            return al != ah && narrow(a, al + 1, ah, 3)
+        }
+        if bl == bh && ah == bl {
+            return narrow(a, al, ah - 1, 3)
+        }
+        return al != ah || al != bl && al != bh || bl != bh && narrow(b,
+            al == bl ? bl + 1 : bl, al == bh ? bh - 1 : bh, 3)
+    }
+    let signed = (op & 1) == 0
+    // Write a > b as b < a. An unsigned bound below 2^31 also excludes
+    // every negative operand on its smaller side.
+    let swapped = op == 0x4a || op == 0x4b || op == 0x4e || op == 0x4f
+    let strict = int(op <= 0x4b)
+    let small = swapped ? b : a
+    let large = swapped ? a : b
+    if !signed && value[large].low < 0 {
+        return true
+    }
+    let top = value[large].high
+    if top - strict > top || !narrow(small, signed ? LOW : 0, top - strict, 3) {
+        return false
+    }
+    let least = value[small].low
+    return least + strict >= least && narrow(large, least + strict, HIGH, 3)
+}
+
+// Apply the outcome of a test to everything its value was made from.
+fn assume(v: int, outcome: bool, depth: int) -> bool {
+    if v == 0 {
+        return true
+    }
+    let op = value[v].op
+    let a = value[v].a
+    let b = value[v].b
+    if depth > 0 {
+        if op == 0x45 {
+            if !assume(a, !outcome, depth - 1) {
+                return false
+            }
+        } else if op >= 0x46 && op <= 0x4f {
+            if !narrowTest(outcome ? op : oppositeTest(op), a, b) {
+                return false
+            }
+        } else if op == 0x71 && outcome || op == 0x72 && !outcome {
+            if !assume(a, outcome, depth - 1) || !assume(b, outcome, depth - 1) {
+                return false
+            }
+        }
+    }
+    if !outcome {
+        return narrow(v, 0, 0, 2)
+    }
+    if value[v].low == 0 {
+        return value[v].high != 0 && narrow(v, 1, HIGH, 2)
+    }
+    return value[v].high != 0 || narrow(v, LOW, -1, 2)
+}
+
+// A selection takes each value under the matching outcome of its test.
+// This also covers minimum, maximum and absolute value.
+fn selectedValue(i: int, a: int, b: int, testValue: int) -> int {
+    let v = numberOf(V_FRESH, i, 0)
+    if a == 0 || b == 0 {
+        return v
+    }
+    let mark = trails
+    var low = HIGH
+    var high = LOW
+    if assume(testValue, true, 3) {
+        sharpen(a, 2)
+        low = value[a].low
+        high = value[a].high
+    }
+    rewind(mark)
+    if assume(testValue, false, 3) {
+        sharpen(b, 2)
+        low = min(low, value[b].low)
+        high = max(high, value[b].high)
+    }
+    rewind(mark)
+    if low <= high {
+        spanSet(low, high)
+        keepSpan(v)
+    }
+    return v
+}
+
+fn loadedValue(i: int, op: int) -> int {
+    let v = numberOf(V_FRESH, i, 0)
+    if op == 0x2d || op == 0x2f {
+        spanSet(0, op == 0x2d ? 255 : 65535)
+        keepSpan(v)
+    }
+    return v
+}
+
+fn trackedType(ty: int) -> bool = ty == INT || ty == BOOL || ty == REAL || ty == DOUBLE
+
+// Number the locals and globals this function reads. A callee may write
+// any global, but never a local.
+fn planSlots() -> bool {
+    slots = 0
+    slotEpoch += 1
+    countLocals()
+    for i in 0..locals {
+        slotOf[i] = -1
+        if localUses[i] != 0 && trackedType(localType[i]) {
+            slotOf[i] = slots
+            slots += 1
+        }
+    }
+    localSlots = slots
+    for i in 0..codeSize {
+        if code[i].op != 0x23 && code[i].op != 0x24 {
+            continue
+        }
+        let g = code[i].a
+        if g >= LOCAL_LIMIT || slots == LOCAL_LIMIT {
+            return false
+        }
+        if slotStamp[g] != slotEpoch {
+            slotStamp[g] = slotEpoch
+            globalSlot[g] = slots
+            slots += 1
+        }
+    }
+    return slots <= 1024
+}
+
+fn slotWritten(i: int) -> int {
+    let op = code[i].op
+    if op == CODE_SET || op == CODE_TEE {
+        return slotOf[code[i].a]
+    }
+    return op == 0x24 ? globalSlot[code[i].a] : -1
+}
+
+fn holdSlot(s: int) {
+    if heldCount == MEET_LIMIT {
+        broken = true
+        return
+    }
+    if slotStamp[s] == slotEpoch {
+        return
+    }
+    slotStamp[s] = slotEpoch
+    held[heldCount].slot = s
+    held[heldCount].low = HIGH
+    held[heldCount].high = LOW
+    held[heldCount].grown = 0
+    heldCount += 1
+}
+
+// The operand fields of a loop instruction are free. They hold its range
+// of written slots.
+fn planLoops() {
+    heldCount = 0
+    limits = 0
+    for i in 1..codeSize {
+        let op = code[i].op
+        if (op >= 0x46 && op <= 0x4f || op == CODE_SET) && code[i - 1].op == 0x41 &&
+            limits < limitValue.len {
+            limitValue[limits] = code[i - 1].a
+            limits += 1
+        }
+    }
+    for i in 0..codeSize {
+        if code[i].op != CODE_LOOP {
+            continue
+        }
+        slotEpoch += 1
+        code[i].a = heldCount
+        for j in i + 1..code[i].link {
+            let s = slotWritten(j)
+            if s >= 0 {
+                holdSlot(s)
+            } else if code[j].op == 0x10 {
+                for g in localSlots..slots {
+                    holdSlot(g)
+                }
+            }
+            if broken {
+                return
+            }
+        }
+        code[i].at = heldCount
+    }
+}
+
+fn frameOf(open: int) -> int {
+    var f = frames - 1
+    while frame[f].open != open {
+        f -= 1
+    }
+    return f
+}
+
+fn openFrame(i: int, height: int) {
+    if frames == FRAME_LIMIT || meets + slots > MEET_LIMIT {
+        broken = true
+        return
+    }
+    let f = frames
+    frame[f].open = i
+    frame[f].pile = height
+    frame[f].trail = trails
+    frame[f].values = values
+    frame[f].edges = 0
+    frame[f].result = 0
+    frame[f].low = HIGH
+    frame[f].high = LOW
+    frame[f].second = false
+    frame[f].join = meets
+    if code[i].op != CODE_LOOP {
+        meets += slots
+    }
+    frames += 1
+}
+
+// Record the state of one path that arrives at the end of a block.
+fn addEdge(f: int, result: int) {
+    let base = frame[f].join
+    let first = frame[f].edges == 0
+    allowance -= slots
+    for s in 0..slots {
+        let v = slotValue[s]
+        if first {
+            meet[base + s].id = v
+            meet[base + s].low = value[v].low
+            meet[base + s].high = value[v].high
+        } else {
+            if meet[base + s].id != v {
+                meet[base + s].id = 0
+            }
+            meet[base + s].low = min(meet[base + s].low, value[v].low)
+            meet[base + s].high = max(meet[base + s].high, value[v].high)
+        }
+    }
+    if first {
+        frame[f].result = result
+    } else if frame[f].result != result {
+        frame[f].result = 0
+    }
+    frame[f].low = min(frame[f].low, value[result].low)
+    frame[f].high = max(frame[f].high, value[result].high)
+    frame[f].edges += 1
+}
+
+fn addBack(open: int) {
+    for k in code[open].a..code[open].at {
+        let v = slotValue[held[k].slot]
+        held[k].backLow = min(held[k].backLow, value[v].low)
+        held[k].backHigh = max(held[k].backHigh, value[v].high)
+    }
+}
+
+fn addBranch(open: int, result: int) {
+    if code[open].op == CODE_LOOP {
+        addBack(open)
+    } else {
+        addEdge(frameOf(open), result)
+    }
+}
+
+fn joinEdges(f: int, z: int) {
+    leaveFacts(f)
+    reached = frame[f].edges != 0
+    if !reached {
+        return
+    }
+    let base = frame[f].join
+    for s in 0..slots {
+        let v = meet[base + s].id != 0 ? meet[base + s].id : numberOf(V_MEET, z, s)
+        if v != slotValue[s] {
+            setSlot(s, v)
+        }
+        spanSet(meet[base + s].low, meet[base + s].high)
+        keepSpan(v)
+    }
+}
+
+fn openLoop(i: int) {
+    for k in code[i].a..code[i].at {
+        let s = held[k].slot
+        let v = slotValue[s]
+        if proving {
+            if value[v].low < held[k].low || value[v].high > held[k].high {
+                broken = true
+                return
+            }
+        } else {
+            held[k].low = min(held[k].low, value[v].low)
+            held[k].high = max(held[k].high, value[v].high)
+        }
+        held[k].backLow = HIGH
+        held[k].backHigh = LOW
+    }
+    for k in code[i].a..code[i].at {
+        let s = held[k].slot
+        let v = numberOf(V_PHI, i, s)
+        setSlot(s, v)
+        spanSet(held[k].low, held[k].high)
+        if !keepSpan(v) {
+            broken = true
+        }
+    }
+}
+
+// The next constant the function compares with is a likely limit for a
+// cursor. Its neighbours cover strict tests and one step past the end.
+fn nextLimit(n: int, up: bool) -> int {
+    if n == HIGH || n == LOW {
+        return n
+    }
+    var best = up ? HIGH - 1 : LOW + 1
+    if up && n > best || !up && n < best {
+        best = n
+    }
+    for i in 0..limits {
+        let c = limitValue[i]
+        for d in -1..2 {
+            let m = c + d
+            if up && m >= n && m < best || !up && m <= n && m > best {
+                best = m
+            }
+        }
+    }
+    return best
+}
+
+// A loop has reached its end. False asks for another trial from its head.
+// The first growth of a limit is exact. Later ones move to a constant
+// from the function, and a limit that keeps growing is given up.
+fn settled(i: int) -> bool {
+    var stable = true
+    for k in code[i].a..code[i].at {
+        if held[k].backLow > held[k].backHigh {
+            continue
+        }
+        let down = held[k].backLow < held[k].low
+        let up = held[k].backHigh > held[k].high
+        if !down && !up {
+            continue
+        }
+        stable = false
+        if proving {
+            broken = true
+            return true
+        }
+        held[k].grown += 1
+        if down {
+            held[k].low = held[k].grown == 1 ? held[k].backLow :
+                held[k].grown > 5 ? LOW : nextLimit(held[k].backLow, false)
+        }
+        if up {
+            held[k].high = held[k].grown == 1 ? held[k].backHigh :
+                held[k].grown > 5 ? HIGH : nextLimit(held[k].backHigh, true)
+        }
+    }
+    return stable
+}
+
+fn callEffects() {
+    for s in localSlots..slots {
+        setSlot(s, numberOf(V_FRESH, codeCursor, s + 1))
+    }
+}
+
+// A displacement added to a proved nonnegative base moves into the access
+// itself. Neither the sum nor the scaled base may leave the i32 range.
+fn foldOffset(i: int, last: int) {
+    var z = last
+    var shift = 0
+    if code[z].op == 0x74 && code[z - 1].op == 0x41 && z >= 4 {
+        shift = code[z - 1].a & 31
+        z -= 2
+    }
+    if z < 2 || code[z].op != 0x6a && code[z].op != 0x6b || code[z - 1].op != 0x41 ||
+        code[z].first == z - 1 || shift > 3 {
+        return
+    }
+    let v = codeFlag[z]
+    if v <= 0 || value[v].op != code[z].op {
+        return
+    }
+    let n = code[z].op == 0x6a ? code[z - 1].a : -code[z - 1].a
+    let x = value[v].a
+    let limit = HIGH >> shift
+    if n < -65536 || n > 16777216 || value[x].low < 0 || value[x].high > limit ||
+        double(value[x].low) + double(n) < 0 || double(value[x].high) + double(n) > double(limit) {
+        return
+    }
+    let offset = double(code[i].a) + double(n) * double(1 << shift)
+    if offset < 0 || offset > 2147483647.0f64 {
+        return
+    }
+    codeFlag[z] = -1
+    codeFlag[z - 1] = -1
+    code[i].a = int(offset)
+    foldedOffsets += 1
+}
+
+fn numberResult(i: int, op: int, base: int) -> int {
+    let a = pops > 0 ? pile[base].value : 0
+    let b = pops > 1 ? pile[base + 1].value : 0
+    if op == CODE_GET {
+        let s = slotOf[code[i].a]
+        return s < 0 ? 0 : slotValue[s]
+    }
+    if op == 0x23 {
+        return slotValue[globalSlot[code[i].a]]
+    }
+    if op == 0x41 {
+        return literalNumber(code[i].a)
+    }
+    if op == CODE_TEE {
+        return a
+    }
+    if op == 0x1b {
+        return selectedValue(i, a, b, pile[base + 2].value)
+    }
+    if op >= 0x28 && op <= 0x35 {
+        return loadedValue(i, op)
+    }
+    if op == 0x43 || op == 0x44 {
+        return realConstant(i)
+    }
+    if unaryValue(op) {
+        return operationValue(op, a, 0)
+    }
+    if op >= 0x46 && op <= 0x4f || op >= 0x6a && op <= 0x76 ||
+        op == 0x96 || op == 0x97 || op == 0xa4 || op == 0xa5 {
+        return operationValue(op, a, b)
+    }
+    let v = numberOf(V_FRESH, i, 0)
+    if op >= 0x50 && op <= 0x66 {
+        spanSet(0, 1)
+        keepSpan(v)
+    }
+    return v
+}
+
+// Only the integer part of a literal matters. Reassemble it from its
+// encoded words without needing a 64-bit type.
+fn realConstant(i: int) -> int {
+    let v = numberOf(V_FRESH, i, 0)
+    let at = code[i].at + 1
+    let wide = code[i].op == 0x44
+    let p = wide ? at + 4 : at
+    let word = output[p] | output[p + 1] << 8 | output[p + 2] << 16 | output[p + 3] << 24
+    let exponent = wide ? (word >>> 20 & 2047) - 1023 : (word >>> 23 & 255) - 127
+    if exponent > 29 {
+        return v
+    }
+    var size = 0
+    if exponent >= 0 {
+        if wide {
+            let top = double(word & 0xfffff | 0x100000)
+            let rest = double(output[at + 3] << 16 | output[at + 2] << 8 | output[at + 1]) / 16777216.0f64
+            size = int((top + rest) / double(1048576 >> min(exponent, 20)) *
+                    (exponent > 20 ? double(1 << (exponent - 20)) : 1.0f64))
+        } else {
+            size = int(double(word & 0x7fffff | 0x800000) / 8388608.0f64 * double(1 << exponent))
+        }
+    }
+    spanSet(word < 0 ? -size : size, word < 0 ? -size : size)
+    keepSpan(v)
+    return v
+}
+
+fn clearFacts() {
+    valueStamp += 1
+    values = 1
+    value[0].op = V_FRESH
+    value[0].low = LOW
+    value[0].high = HIGH
+    trails = 0
+    meets = 0
+    frames = 0
+    for s in 0..slots {
+        slotValue[s] = numberOf(V_FRESH, -1, s)
+    }
+    trails = 0
+    // A declared local starts at zero. Parameters and globals may hold
+    // anything on entry.
+    let zero = literalNumber(0)
+    for i in parameterSlots(running)..locals {
+        if slotOf[i] >= 0 {
+            slotValue[slotOf[i]] = zero
+        }
+    }
+}
+
+// One walk over the body. Inner loops settle inside every trial of their
+// parent, and keep what they learned from the previous one.
+fn walkCode() {
+    clearFacts()
+    reached = true
+    var height = 0
+    var i = 0
+    while i < codeSize && !broken {
+        allowance -= 1
+        if allowance < 0 {
+            broken = true
+            return
+        }
+        codeCursor = i
+        let op = code[i].op
+        if op == CODE_ELSE || op == CODE_END {
+            if frames == 0 {
+                return
+            }
+            let f = frames - 1
+            let open = frame[f].open
+            let typed = int(code[open].b != 0x40)
+            let result = typed != 0 && reached ? pile[height - 1].value : 0
+            let start = frame[f].pile
+            height = start + typed
+            if op == CODE_ELSE {
+                if reached {
+                    addEdge(f, result)
+                }
+                leaveFacts(f)
+                reached = assume(frame[f].cond, false, 4)
+                frame[f].second = true
+                height = start
+                i += 1
+                continue
+            }
+            if code[open].op == CODE_LOOP {
+                if !settled(open) {
+                    leaveFacts(f)
+                    meets = frame[f].join
+                    let outer = f - 1
+                    if outer >= 0 && frame[outer].open == open - 1 &&
+                        code[open - 1].op == CODE_BLOCK {
+                        frame[outer].edges = 0
+                    }
+                    reached = true
+                    height = start
+                    openLoop(open)
+                    i = open + 1
+                    continue
+                }
+                frames -= 1
+                if typed != 0 {
+                    pile[start].value = result
+                    pile[start].first = open
+                    pile[start].last = i
+                }
+                i += 1
+                continue
+            }
+            if code[open].op == CODE_IF && !frame[f].second {
+                // Without a second arm the failed test arrives here too.
+                if reached {
+                    addEdge(f, 0)
+                }
+                leaveFacts(f)
+                reached = assume(frame[f].cond, false, 4)
+                if frame[f].edges != 0 {
+                    if reached {
+                        addEdge(f, 0)
+                    }
+                    joinEdges(f, i)
+                }
+            } else if frame[f].edges != 0 {
+                if reached {
+                    addEdge(f, result)
+                }
+                joinEdges(f, i)
+            }
+            if typed != 0 {
+                var merged = frame[f].edges == 0 ? result : frame[f].result
+                if merged == 0 {
+                    merged = numberOf(V_MEET, i, -1)
+                    if reached && frame[f].low <= frame[f].high {
+                        spanSet(frame[f].low, frame[f].high)
+                        keepSpan(merged)
+                    }
+                }
+                pile[start].value = merged
+                pile[start].first = code[i].first
+                pile[start].last = i
+            }
+            meets = frame[f].join
+            frames -= 1
+            i += 1
+            continue
+        }
+        if !reached {
+            // Skip a body no path can enter, up to the end of its block.
+            if op >= CODE_BLOCK && op <= CODE_IF {
+                let next = code[i].link
+                i = (code[next].op == CODE_ELSE ? code[next].link : next) + 1
+            } else {
+                i += 1
+            }
+            continue
+        }
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            if op == CODE_IF {
+                height -= 1
+            }
+            openFrame(i, height)
+            if broken {
+                return
+            }
+            if op == CODE_LOOP {
+                openLoop(i)
+            } else if op == CODE_IF {
+                let v = pile[height].value
+                sharpen(v, 4)
+                if proving {
+                    codeFlag[i] = int(v != 0 && value[v].low == 0 && value[v].high == 0)
+                }
+                frame[frames - 1].trail = trails
+                frame[frames - 1].cond = v
+                reached = assume(v, true, 4)
+            }
+            i += 1
+            continue
+        }
+        if op == 0 || op == 0x0f {
+            reached = false
+            i += 1
+            continue
+        }
+        if op == CODE_BR {
+            let open = code[i].a
+            addBranch(open, code[open].b != 0x40 && code[open].op != CODE_LOOP ?
+                pile[height - 1].value : 0)
+            reached = false
+            i += 1
+            continue
+        }
+        if op == CODE_BR_IF {
+            height -= 1
+            let v = pile[height].value
+            sharpen(v, 4)
+            let mark = trails
+            if assume(v, true, 4) {
+                addBranch(code[i].a, 0)
+            }
+            rewind(mark)
+            reached = assume(v, false, 4)
+            i += 1
+            continue
+        }
+        if !stackShape(i) || height < pops {
+            broken = true
+            return
+        }
+        let base = height - pops
+        if op == CODE_SET || op == CODE_TEE {
+            let s = slotOf[code[i].a]
+            if s >= 0 {
+                setSlot(s, pile[base].value != 0 ? pile[base].value : numberOf(V_FRESH, i, 0))
+            }
+        } else if op == 0x24 {
+            setSlot(globalSlot[code[i].a], pile[base].value != 0 ? pile[base].value :
+                numberOf(V_FRESH, i, 0))
+        } else if op == 0x10 {
+            callEffects()
+        }
+        if proving && foldedOffsets >= 0 && memoryOp(op) && pops > 0 {
+            foldOffset(i, pile[base].last)
+        }
+        if pushes != 0 {
+            let v = numberResult(i, op, base)
+            pile[base].value = v
+            pile[base].first = code[i].first
+            pile[base].last = i
+            codeFlag[i] = v
+        }
+        height = base + pushes
+        i += 1
+    }
+}

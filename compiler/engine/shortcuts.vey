@@ -1,0 +1,483 @@
+// A right operand of && or || that cannot trap, load or store may run
+// eagerly. Any other operand keeps its order and becomes a branch, so a
+// failed first test leaves the condition at once. Each check therefore
+// dominates the code it protects and no 0 or 1 is built only to be tested.
+const CHOICE_AND = 1
+const CHOICE_OR = 2
+const OPT_BRANCHLESS = 1 << 18
+const OPT_SPLIT_TEST = 1 << 19
+const EAGER_COST = 12
+
+state reshapes = 0
+state selections = 0
+
+fn eagerCost(op: int) -> int {
+    if op == CODE_GET || op == 0x23 || op == 0x41 || op == 0x43 || op == 0x44 {
+        return 0
+    }
+    if op == 0x6c {
+        return 2
+    }
+    let easy = op >= 0x45 && op <= 0x4f || op >= 0x5b && op <= 0x6b || op >= 0x71 && op <= 0x78 ||
+        op == 0x1b
+    return easy ? 1 : EAGER_COST + 1
+}
+
+fn eagerRange(lo: int, hi: int) -> int {
+    var cost = 0
+    for i in lo..hi {
+        cost += eagerCost(code[i].op)
+        if cost > EAGER_COST {
+            return cost
+        }
+    }
+    return cost
+}
+
+fn choiceKind(z: int) -> int {
+    if code[z].op != CODE_END {
+        return 0
+    }
+    let open = code[z].a
+    let other = code[open].link
+    if code[open].op != CODE_IF || code[open].b != 0x7f || code[open].labels != 0 ||
+        code[other].op != CODE_ELSE {
+        return 0
+    }
+    if z - other == 2 && code[other + 1].op == 0x41 && code[other + 1].a == 0 {
+        return CHOICE_AND
+    }
+    return other - open == 2 && code[open + 1].op == 0x41 && code[open + 1].a == 1 ? CHOICE_OR : 0
+}
+
+fn eagerChoice(z: int, kind: int) -> bool {
+    let open = code[z].a
+    let other = code[open].link
+    let lo = kind == CHOICE_AND ? open + 1 : other + 1
+    let hi = kind == CHOICE_AND ? other : z
+    return code[open - 1].plain && code[hi - 1].plain && code[hi - 1].first == lo &&
+        eagerRange(lo, hi) <= 5
+}
+
+fn splitTest(z: int, depth: int) -> bool {
+    if depth == 0 || z < 0 {
+        return false
+    }
+    if code[z].op == 0x45 {
+        return splitTest(z - 1, depth - 1)
+    }
+    let kind = choiceKind(z)
+    return kind != 0 && (!eagerChoice(z, kind) || splitTest(code[z].a - 1, depth - 1))
+}
+
+// Emit code[lo..hi], a complete condition, and branch when it is taken.
+fn placeTest(lo: int, hi: int, label: int, taken: bool, depth: int) {
+    let z = hi - 1
+    if code[z].op == 0x45 && z > lo {
+        placeTest(lo, z, label, !taken, depth)
+        return
+    }
+    let kind = splitTest(z, 32) && depth > 0 ? choiceKind(z) : 0
+    if kind != 0 {
+        let open = code[z].a
+        let other = code[open].link
+        let start = max(lo, code[z].first)
+        reshape(lo, start)
+        // A failed first operand decides && and a true one decides ||.
+        let decided = kind == CHOICE_OR
+        let first = kind == CHOICE_AND ? open + 1 : other + 1
+        let last = kind == CHOICE_AND ? other : z
+        if taken == decided {
+            placeTest(start, open, label, taken, depth - 1)
+            placeTest(first, last, label, taken, depth - 1)
+        } else {
+            let block = placeBlock(0x40)
+            placeTest(start, open, block, decided, depth - 1)
+            placeTest(first, last, label, taken, depth - 1)
+            place(CODE_END, 0, 0, 0)
+        }
+        return
+    }
+    reshape(lo, hi)
+    if !taken {
+        place(0x45, 0, 0, 0)
+    }
+    place(CODE_BR_IF, label, 0, 0)
+}
+
+fn placeSplit(lo: int, c: int) -> int {
+    reshapes += 1
+    if code[c].op == CODE_BR_IF {
+        placeTest(lo, c, code[c].a, true, 32)
+        return c + 1
+    }
+    let ty = code[c].b
+    let other = code[c].link
+    let outer = placeBlock(ty)
+    code[c].moved = -outer - 2
+    if code[other].op != CODE_ELSE {
+        placeTest(lo, c, outer, false, 32)
+        reshape(c + 1, other)
+        place(CODE_END, 0, 0, 0)
+        return other + 1
+    }
+    let z = code[other].link
+    let inner = placeBlock(0x40)
+    placeTest(lo, c, inner, false, 32)
+    reshape(c + 1, other)
+    place(CODE_BR, outer, 0, 0)
+    place(CODE_END, 0, 0, 0)
+    reshape(other + 1, z)
+    place(CODE_END, 0, 0, 0)
+    return z + 1
+}
+
+// Two tests of one local against constants form a single unsigned test.
+fn joinInterval(op: int) {
+    let p = drafted - 7
+    if p < 0 || draft[p].op != CODE_GET && draft[p].op != CODE_TEE ||
+        draft[p + 3].op != CODE_GET || draft[p].a != draft[p + 3].a ||
+        draft[p + 1].op != 0x41 || draft[p + 4].op != 0x41 {
+        return
+    }
+    let inside = op == 0x71
+    var low = 0
+    var high = 0
+    var found = 0
+    for i in 0..2 {
+        let relation = draft[p + 2 + i * 3].op
+        let kind = inside ? relation : oppositeTest(relation)
+        let n = draft[p + 1 + i * 3].a
+        if kind == 0x4e || kind == 0x4a && n < 2147483647 {
+            low = n + int(kind == 0x4a)
+            found |= 1
+        } else if kind == 0x4c || kind == 0x48 && n > -2147483648 {
+            high = n - int(kind == 0x48)
+            found |= 2
+        }
+    }
+    if found != 3 || low > high {
+        return
+    }
+    drafted = p + 1
+    if low != 0 {
+        place(0x41, low, 0, 0)
+        place(0x6b, 0, 0, 0)
+    }
+    place(0x41, high - low, 0, 0)
+    place(inside ? 0x4d : 0x4b, 0, 0, 0)
+}
+
+// An arm can become a selection when it is a row of assignments whose
+// values are cheap and cannot fail. A slot that is written before every
+// read and has no reader outside the arm needs no selection of its own.
+const ARM_LIMIT = 8
+field arm[ARM_LIMIT] { first: int, last: int, slot: int, scratch: bool }
+state arms = 0
+state armCost = 0
+
+fn privateSlot(slot: int, at: int, lo: int, hi: int) -> bool {
+    var reads = 0
+    for i in lo..hi {
+        if code[i].op == CODE_GET && code[i].a == slot {
+            if i < at {
+                return false
+            }
+            reads += 1
+        }
+    }
+    return reads == localUses[slot]
+}
+
+fn scanArm(lo: int, hi: int) -> bool {
+    var i = lo
+    var from = lo
+    if hi - lo > 64 {
+        return false
+    }
+    while i < hi {
+        let op = code[i].op
+        if op == CODE_SET {
+            // A value left by an earlier instruction may feed several
+            // stores. Only a complete assignment can be moved.
+            if arms == ARM_LIMIT || i == from || code[i].first != from {
+                return false
+            }
+            let slot = code[i].a
+            arm[arms].first = from
+            arm[arms].last = i
+            arm[arms].slot = slot
+            arm[arms].scratch = privateSlot(slot, i, lo, hi)
+            if !arm[arms].scratch {
+                if wasmType(localType[slot]) != 0x7f {
+                    return false
+                }
+                armCost += 1
+            }
+            arms += 1
+            from = i + 1
+        } else {
+            armCost += eagerCost(op)
+            if armCost > EAGER_COST {
+                return false
+            }
+        }
+        i += 1
+    }
+    return from == hi
+}
+
+fn placeRange(lo: int, hi: int) {
+    for i in lo..hi {
+        placeCopy(i)
+    }
+}
+
+fn placeArm(k: int, chosen: int, whenTrue: bool) {
+    let slot = arm[k].slot
+    if arm[k].scratch {
+        placeRange(arm[k].first, arm[k].last + 1)
+        return
+    }
+    if !whenTrue {
+        place(CODE_GET, slot, 0, 0)
+    }
+    placeRange(arm[k].first, arm[k].last)
+    if whenTrue {
+        place(CODE_GET, slot, 0, 0)
+    }
+    place(CODE_GET, chosen, 0, 0)
+    place(0x1b, 0, 0, 0)
+    place(CODE_SET, slot, 0, 0)
+}
+
+fn unitStep(k: int) -> bool {
+    let p = arm[k].first
+    return !arm[k].scratch && arm[k].last == p + 3 && code[p].op == CODE_GET &&
+        code[p].a == arm[k].slot && code[p + 1].op == 0x41 && code[p + 1].a == 1 &&
+        code[p + 2].op == 0x6a
+}
+
+// A chosen index that addresses the next load delays it until the test
+// has its own data. A predicted branch lets the load start early, which
+// matters when a loop follows its own selections through memory.
+fn feedsLoad(from: int, slot: int) -> bool {
+    for i in from..codeSize {
+        let op = code[i].op
+        if op == CODE_END && code[code[i].a].op == CODE_LOOP || op == CODE_SET && code[i].a == slot {
+            return false
+        }
+        if op >= 0x28 && op <= 0x35 {
+            for j in code[i].first..i {
+                if code[j].op == CODE_GET && code[j].a == slot {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+fn loadedTest(c: int) -> bool {
+    for i in code[c - 1].first..c {
+        if code[i].op >= 0x28 && code[i].op <= 0x35 {
+            return true
+        }
+    }
+    return false
+}
+
+// The condition is on the stack. Its value moves to a fresh local because
+// an assignment in the arm may overwrite an operand of the test.
+fn placeSelection(c: int, yesFrom: int, yesTo: int, noFrom: int, noTo: int) -> bool {
+    let plain = code[c - 1].plain
+    arms = 0
+    armCost = 0
+    if locals >= LOCAL_LIMIT - 8 || yesTo - yesFrom + noTo - noFrom == 0 ||
+        !scanArm(yesFrom, yesTo) {
+        return false
+    }
+    let split = arms
+    if !scanArm(noFrom, noTo) {
+        return false
+    }
+    if loadedTest(c) {
+        for k in 0..arms {
+            if !arm[k].scratch && feedsLoad(noTo + 1, arm[k].slot) {
+                return false
+            }
+        }
+    }
+    selections += 1
+    if arms == 1 && plain && unitStep(0) {
+        let slot = arm[0].slot
+        if split == 0 {
+            place(0x45, 0, 0, 0)
+        }
+        place(CODE_GET, slot, 0, 0)
+        place(0x6a, 0, 0, 0)
+        place(CODE_SET, slot, 0, 0)
+        return true
+    }
+    let chosen = allocate(INT)
+    localUses[chosen] = 0
+    place(CODE_SET, chosen, 0, 0)
+    if split == 1 && arms == 2 && arm[0].slot == arm[1].slot &&
+        !arm[0].scratch && !arm[1].scratch {
+        placeRange(arm[0].first, arm[0].last)
+        placeRange(arm[1].first, arm[1].last)
+        place(CODE_GET, chosen, 0, 0)
+        place(0x1b, 0, 0, 0)
+        place(CODE_SET, arm[0].slot, 0, 0)
+        return true
+    }
+    for k in 0..arms {
+        placeArm(k, chosen, k < split)
+    }
+    return true
+}
+
+fn selectValue(i: int) -> bool {
+    let other = code[i].link
+    if code[i].b != 0x7f || code[i].labels != 0 || code[other].op != CODE_ELSE ||
+        locals >= LOCAL_LIMIT - 8 {
+        return false
+    }
+    let z = code[other].link
+    if code[other - 1].first != i + 1 || code[z - 1].first != other + 1 ||
+        eagerRange(i + 1, other) + eagerRange(other + 1, z) > 4 {
+        return false
+    }
+    selections += 1
+    let chosen = allocate(INT)
+    localUses[chosen] = 0
+    place(CODE_SET, chosen, 0, 0)
+    placeRange(i + 1, other)
+    placeRange(other + 1, z)
+    place(CODE_GET, chosen, 0, 0)
+    place(0x1b, 0, 0, 0)
+    return true
+}
+
+fn reshape(lo: int, hi: int) {
+    var i = lo
+    while i < hi {
+        let c = code[i].owner
+        if c > i && c < hi {
+            code[i].owner = 0
+            i = placeSplit(i, c)
+            continue
+        }
+        let op = code[i].op
+        if op == CODE_IF {
+            let link = code[i].link
+            let z = code[link].op == CODE_ELSE ? code[link].link : link
+            let kind = code[i].b == 0x7f ? choiceKind(z) : 0
+            if kind != 0 && eagerChoice(z, kind) {
+                let first = kind == CHOICE_AND ? i + 1 : link + 1
+                let last = kind == CHOICE_AND ? link : z
+                reshape(first, last)
+                let join = kind == CHOICE_AND ? 0x71 : 0x72
+                place(join, 0, 0, 0)
+                joinInterval(join)
+                selections += 1
+                i = z + 1
+                continue
+            }
+            if code[i].b == 0x7f && selectValue(i) {
+                i = z + 1
+                continue
+            }
+            if code[i].b == 0x40 && code[i].labels == 0 && link == i + 2 &&
+                code[i + 1].op == CODE_BR && code[link].op == CODE_END {
+                place(CODE_BR_IF, code[i + 1].a, 0, 0)
+                i = z + 1
+                continue
+            }
+            if code[i].b == 0x40 && code[i].labels == 0 &&
+                placeSelection(i, i + 1, link, link == z ? z : link + 1, z) {
+                i = z + 1
+                continue
+            }
+        } else if op == CODE_BR_IF {
+            // A forward branch over the rest of its own block skips one arm.
+            let open = code[i].a
+            let z = code[open].link
+            if code[open].op == CODE_BLOCK && code[open].b == 0x40 && z > i &&
+                placeSelection(i, i + 1, i + 1, i + 1, z) {
+                i = z
+                continue
+            }
+        }
+        placeCopy(i)
+        i += 1
+    }
+}
+
+// Mark the outermost condition that starts at each instruction.
+fn markSplits() {
+    for c in 1..codeSize {
+        let op = code[c].op
+        if (op == CODE_BR_IF || op == CODE_IF) && code[c - 1].op >= CODE_END &&
+            splitTest(c - 1, 32) {
+            code[code[c].first].owner = c
+        }
+    }
+}
+
+// Test a loop at its foot. The first test moves in front of the loop and
+// a copy of it decides each repetition, so both forms run the same steps
+// in the same order. Only the closing branch may return to the head.
+const OPT_TURNED = 1 << 21
+const TURN_LIMIT = 24
+
+state turned = 0
+
+fn loopTest(i: int) -> int {
+    let z = code[i].link
+    if code[i].labels != 1 || code[i].b != 0x40 || code[z - 1].op != CODE_BR || code[z - 1].a != i {
+        return 0
+    }
+    var j = i + 1
+    while j < z && j - i <= TURN_LIMIT {
+        let op = code[j].op
+        if op == CODE_BR_IF {
+            return code[j].a < i ? j : 0
+        }
+        if op == CODE_LOOP || op == CODE_BR || op == 0 || op == 0x0f {
+            return 0
+        }
+        if op == CODE_BLOCK || op == CODE_IF {
+            let link = code[j].link
+            j = code[link].op == CODE_ELSE ? code[link].link : link
+        }
+        j += 1
+    }
+    return 0
+}
+
+fn turnRange(lo: int, hi: int) {
+    var i = lo
+    while i < hi {
+        let c = code[i].op == CODE_LOOP ? loopTest(i) : 0
+        if c == 0 || c - i > TURN_LIMIT {
+            placeCopy(i)
+            i += 1
+            continue
+        }
+        let z = code[i].link
+        let exit = code[c].a
+        turned += 1
+        turnRange(i + 1, c + 1)
+        placeCopy(i)
+        turnRange(c + 1, z - 1)
+        turnRange(i + 1, c)
+        place(0x45, 0, 0, 0)
+        place(CODE_BR_IF, i, 0, 0)
+        place(CODE_END, 0, 0, 0)
+        if code[z + 1].op != CODE_END || code[z + 1].a != exit {
+            place(CODE_BR, exit, 0, 0)
+        }
+        i = z + 1
+    }
+}

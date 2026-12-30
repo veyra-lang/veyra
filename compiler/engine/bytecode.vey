@@ -1,0 +1,579 @@
+// Decode one finished WebAssembly body into indexed instructions. Later
+// passes edit this list, never raw bytes. A label holds the index of the
+// instruction that opened its block. An operation outside the table below
+// keeps the original body.
+const CODE_LIMIT = 16_384
+const FRAME_LIMIT = 512
+const PILE_LIMIT = 2048
+const CODE_BLOCK = 2
+const CODE_LOOP = 3
+const CODE_IF = 4
+const CODE_ELSE = 5
+const CODE_END = 11
+const CODE_BR = 12
+const CODE_BR_IF = 13
+const CODE_GET = 32
+const CODE_SET = 33
+const CODE_TEE = 34
+const CODE_BULK = 256
+const CODE_SIMD = 512
+
+field code[CODE_LIMIT + 1] {
+    op: int, a: int, b: int, at: int, link: int, moved: int,
+    first: int, owner: int, labels: int, plain: bool
+}
+field draft[CODE_LIMIT + 1] { op: int, a: int, b: int, at: int }
+field frame[FRAME_LIMIT] {
+    open: int, pile: int, trail: int, values: int, join: int, edges: int,
+    result: int, low: int, high: int, cond: int, second: bool
+}
+
+// One entry for each value on the operand stack during a linear walk.
+field pile[PILE_LIMIT] { first: int, last: int, value: int, plain: bool }
+
+state codeSize = 0
+state codeCursor = 0
+state codeEnd = 0
+state drafted = 0
+state frames = 0
+state pops = 0
+state pushes = 0
+
+fn codeByte() -> int {
+    if codeCursor >= codeEnd {
+        codeCursor = codeEnd + 1
+        return 0
+    }
+    codeCursor += 1
+    return output[codeCursor - 1]
+}
+
+fn codeNumber(negative: bool) -> int {
+    var shift = 0
+    var value = 0
+    while shift < 35 {
+        let part = codeByte()
+        value |= (part & 127) << shift
+        shift += 7
+        if part < 128 {
+            if negative && shift < 32 && (part & 64) != 0 {
+                value |= -1 << shift
+            }
+            return value
+        }
+    }
+    codeCursor = codeEnd + 1
+    return 0
+}
+
+// Copied operations keep their encoded operands. Their length is stored
+// in b so the encoder can move the exact bytes.
+fn copiedBytes(op: int) -> int {
+    if op == 0x43 {
+        return 4
+    }
+    if op == 0x44 {
+        return 8
+    }
+    if op == CODE_SIMD + 12 || op == CODE_SIMD + 13 {
+        return 16
+    }
+    if op == CODE_BULK + 10 {
+        return 2
+    }
+    return op == CODE_BULK + 11 ? 1 : 0
+}
+
+fn memoryOp(op: int) -> bool =
+    op >= 0x28 && op <= 0x3e || op >= CODE_SIMD && op <= CODE_SIMD + 11 ||
+    op >= CODE_SIMD + 84 && op <= CODE_SIMD + 93
+
+fn laneOp(op: int) -> bool =
+    op >= CODE_SIMD + 21 && op <= CODE_SIMD + 34 || op >= CODE_SIMD + 84 && op <= CODE_SIMD + 91
+
+// Finish with one list entry past the final end so every range is half-open.
+fn decodeBody(start: int, end: int) -> bool {
+    codeCursor = start
+    codeEnd = end
+    codeSize = 0
+    frames = 0
+    while codeCursor < end {
+        if codeSize == CODE_LIMIT || frames == FRAME_LIMIT {
+            return false
+        }
+        let i = codeSize
+        codeSize += 1
+        let at = codeCursor
+        var op = codeByte()
+        if op == 0xfc {
+            op = CODE_BULK + codeNumber(false)
+        } else if op == 0xfd {
+            op = CODE_SIMD + codeNumber(false)
+        }
+        code[i].op = op
+        code[i].a = 0
+        code[i].b = 0
+        code[i].at = at
+        code[i].link = 0
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            code[i].b = codeByte()
+            frame[frames].open = i
+            frames += 1
+        } else if op == CODE_ELSE {
+            if frames == 0 {
+                return false
+            }
+            code[i].a = frame[frames - 1].open
+            code[frame[frames - 1].open].link = i
+            frame[frames - 1].open = i
+        } else if op == CODE_END {
+            if frames == 0 {
+                // The function's own end closes the list.
+                return codeCursor == end
+            }
+            frames -= 1
+            let open = frame[frames].open
+            code[open].link = i
+            code[i].a = code[open].op == CODE_ELSE ? code[open].a : open
+        } else if op == CODE_BR || op == CODE_BR_IF {
+            let depth = codeNumber(false)
+            if depth < 0 || depth >= frames {
+                return false
+            }
+            let open = frame[frames - 1 - depth].open
+            code[i].a = code[open].op == CODE_ELSE ? code[open].a : open
+        } else if op >= CODE_GET && op <= 0x24 || op == 0x10 {
+            code[i].a = codeNumber(false)
+        } else if op == 0x41 {
+            code[i].a = codeNumber(true)
+        } else if memoryOp(op) {
+            code[i].b = codeNumber(false)
+            code[i].a = codeNumber(false)
+            if laneOp(op) {
+                code[i].b |= codeByte() << 8
+            }
+        } else if laneOp(op) {
+            code[i].b = codeByte() << 8
+        } else {
+            let count = copiedBytes(op)
+            codeCursor += count
+            if count == 0 && !simpleOp(op) {
+                return false
+            }
+        }
+        if codeCursor > end {
+            return false
+        }
+        if copiedBytes(op) != 0 {
+            code[i].b = codeCursor - at
+        }
+    }
+    return false
+}
+
+fn simpleOp(op: int) -> bool =
+    op <= 1 || op == 0x0f || op == 0x1a || op == 0x1b || op >= 0x45 && op <= 0xc4 ||
+    op >= CODE_BULK && op <= CODE_BULK + 7 ||
+    op >= CODE_SIMD + 14 && op <= CODE_SIMD + 83 || op >= CODE_SIMD + 94 && op < CODE_SIMD + 256
+
+fn simdUnary(n: int) -> bool =
+    n <= 10 || n >= 15 && n <= 20 || n == 77 || n == 83 || n >= 92 && n <= 100 ||
+    n >= 103 && n <= 106 || n == 116 || n == 117 || n == 122 || n >= 124 && n <= 129 ||
+    n == 131 || n == 132 || n >= 135 && n <= 138 || n == 148 || n >= 160 && n <= 164 ||
+    n >= 167 && n <= 170 || n >= 192 && n <= 196 || n >= 199 && n <= 202 ||
+    n >= 224 && n <= 227 || n >= 236 && n <= 239 || n >= 248 && n <= 255
+
+fn stackUse(taken: int, given: int) -> bool {
+    pops = taken
+    pushes = given
+    return true
+}
+
+fn callShape(id: int) -> bool {
+    if id < imports {
+        return id < mathCount && stackUse(builtinArity(builtin(mathNames[id])), 1)
+    }
+    let q = id - imports
+    return q < functions && stackUse(parameterSlots(q), int(routine[q].result != VOID))
+}
+
+// Control instructions other than a conditional branch are handled by
+// the walker itself.
+fn stackShape(i: int) -> bool {
+    let op = code[i].op
+    if op >= CODE_SIMD {
+        let n = op - CODE_SIMD
+        if n == 11 || n >= 88 && n <= 91 {
+            return stackUse(2, 0)
+        }
+        if n == 12 {
+            return stackUse(0, 1)
+        }
+        if n == 82 {
+            return stackUse(3, 1)
+        }
+        if n >= 21 && n <= 34 {
+            let extract = n <= 22 || n == 24 || n == 25 || n == 27 || n == 29 || n == 31 || n == 33
+            return stackUse(extract ? 1 : 2, 1)
+        }
+        return stackUse(simdUnary(n) ? 1 : 2, 1)
+    }
+    if op >= CODE_BULK {
+        return op <= CODE_BULK + 7 ? stackUse(1, 1) : stackUse(3, 0)
+    }
+    if op == CODE_GET || op == 0x23 || op >= 0x41 && op <= 0x44 {
+        return stackUse(0, 1)
+    }
+    if op == CODE_SET || op == 0x24 || op == 0x1a || op == CODE_BR_IF {
+        return stackUse(1, 0)
+    }
+    if op == CODE_TEE || op >= 0x28 && op <= 0x35 || op == 0x45 || op == 0x50 {
+        return stackUse(1, 1)
+    }
+    if op >= 0x36 && op <= 0x3e {
+        return stackUse(2, 0)
+    }
+    if op == 0x1b {
+        return stackUse(3, 1)
+    }
+    if op == 0x10 {
+        return callShape(code[i].a)
+    }
+    if op == 1 {
+        return stackUse(0, 0)
+    }
+    if op >= 0x67 && op <= 0x69 || op >= 0x79 && op <= 0x7b ||
+        op >= 0x8b && op <= 0x91 || op >= 0x99 && op <= 0x9f || op >= 0xa7 && op <= 0xc4 {
+        return stackUse(1, 1)
+    }
+    return op >= 0x46 && op <= 0xa6 && stackUse(2, 1)
+}
+
+fn integerTest(op: int) -> bool = op >= 0x45 && op <= 0x66
+
+// The first instruction of each complete operand and whether the operand
+// is a canonical 0 or 1. Statements never lie inside such a range.
+fn measureCode() -> bool {
+    var height = 0
+    var alive = true
+    var depth = 0
+    frames = 0
+    for i in 0..codeSize {
+        let op = code[i].op
+        code[i].owner = 0
+        code[i].first = i
+        code[i].plain = false
+        code[i].labels = 0
+        if op == CODE_BR || op == CODE_BR_IF {
+            code[code[i].a].labels += 1
+        }
+        if op == CODE_END && frames == 0 {
+            return i == codeSize - 1
+        }
+        if op == CODE_ELSE || op == CODE_END {
+            if !alive && depth > 0 {
+                if op == CODE_END {
+                    depth -= 1
+                }
+                continue
+            }
+            let f = frames - 1
+            let open = frame[f].open
+            let arity = int(code[open].b != 0x40)
+            if alive && height != frame[f].pile + arity {
+                return false
+            }
+            let same = !alive || arity == 0 || pile[height - 1].plain
+            alive = true
+            height = frame[f].pile
+            if op == CODE_ELSE {
+                frame[f].result = int(same)
+                continue
+            }
+            frames -= 1
+            if arity != 0 {
+                pile[height].first = code[open].op == CODE_IF ? code[open].first : open
+                pile[height].plain = same && frame[f].result != 0
+                code[i].first = pile[height].first
+                code[i].plain = pile[height].plain
+                height += 1
+            }
+            continue
+        }
+        if !alive {
+            depth += int(op >= CODE_BLOCK && op <= CODE_IF)
+            continue
+        }
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            if op == CODE_IF {
+                if height == 0 {
+                    return false
+                }
+                height -= 1
+                code[i].first = pile[height].first
+            }
+            frame[frames].open = i
+            frame[frames].pile = height
+            frame[frames].result = 1
+            frames += 1
+            continue
+        }
+        if op == 0 || op == CODE_BR || op == 0x0f {
+            alive = false
+            depth = 0
+            continue
+        }
+        if !stackShape(i) || height < pops || height - pops + pushes >= PILE_LIMIT {
+            return false
+        }
+        let base = height - pops
+        let start = pops == 0 ? i : pile[base].first
+        var plain = integerTest(op)
+        if op == CODE_GET {
+            plain = localType[code[i].a] == BOOL
+        } else if op == 0x41 {
+            plain = (code[i].a & -2) == 0
+        } else if op == CODE_TEE {
+            plain = pile[base].plain
+        } else if op == 0x71 {
+            plain = pile[base].plain || pile[base + 1].plain
+        } else if op == 0x72 || op == 0x73 || op == 0x1b {
+            plain = pile[base].plain && pile[base + 1].plain
+        }
+        code[i].first = start
+        code[i].plain = plain && pushes == 1
+        height = base + pushes
+        if pushes != 0 {
+            pile[base].first = start
+            pile[base].plain = plain
+        }
+    }
+    return false
+}
+
+// Signed comparisons have even opcodes and unsigned ones odd opcodes.
+fn oppositeTest(op: int) -> int {
+    if op == 0x46 || op == 0x47 {
+        return 0x8d - op
+    }
+    if op >= 0x48 && op <= 0x4f {
+        return ((op & 1) == 0 ? 0x96 : 0x98) - op
+    }
+    return 0
+}
+
+fn place(op: int, a: int, b: int, at: int) {
+    if drafted >= CODE_LIMIT {
+        drafted = CODE_LIMIT + 1
+        return
+    }
+    // A stored local that is read straight back stays on the stack.
+    if op == CODE_GET && drafted > 0 && draft[drafted - 1].op == CODE_SET &&
+        draft[drafted - 1].a == a {
+        draft[drafted - 1].op = CODE_TEE
+        return
+    }
+    // The negation of an integer comparison is another comparison.
+    if op == 0x45 && drafted > 0 {
+        let other = oppositeTest(draft[drafted - 1].op)
+        if other != 0 {
+            draft[drafted - 1].op = other
+            return
+        }
+    }
+    draft[drafted].op = op
+    draft[drafted].a = (op == CODE_BR || op == CODE_BR_IF) && a >= 0 ? -code[a].moved - 2 : a
+    draft[drafted].b = b
+    draft[drafted].at = at
+    drafted += 1
+}
+
+// A copied branch names its old opener, whose newest copy is already in
+// the draft. Store the new index at once as -index - 2, so a range that is
+// placed twice keeps its labels apart.
+fn placeCopy(i: int) {
+    if code[i].op >= CODE_BLOCK && code[i].op <= CODE_IF {
+        code[i].moved = drafted
+    } else if code[i].op == CODE_TEE && localUses[code[i].a] == 0 {
+        return
+    }
+    place(code[i].op, code[i].a, code[i].b, code[i].at)
+}
+
+fn placeBlock(ty: int) -> int {
+    let at = drafted
+    place(CODE_BLOCK, 0, ty, 0)
+    return -at - 2
+}
+
+fn commitDraft() -> bool {
+    if drafted > CODE_LIMIT {
+        return false
+    }
+    for i in 0..drafted {
+        let op = draft[i].op
+        if op == CODE_BR || op == CODE_BR_IF {
+            draft[i].a = -draft[i].a - 2
+        }
+    }
+    frames = 0
+    codeSize = drafted
+    for i in 0..codeSize {
+        let op = draft[i].op
+        code[i].op = op
+        code[i].a = draft[i].a
+        code[i].b = draft[i].b
+        code[i].at = draft[i].at
+        code[i].link = 0
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            if frames == FRAME_LIMIT {
+                return false
+            }
+            frame[frames].open = i
+            frames += 1
+        } else if op == CODE_ELSE {
+            code[i].a = frame[frames - 1].open
+            code[frame[frames - 1].open].link = i
+            frame[frames - 1].open = i
+        } else if op == CODE_END && frames > 0 {
+            frames -= 1
+            let open = frame[frames].open
+            code[open].link = i
+            code[i].a = code[open].op == CODE_ELSE ? code[open].a : open
+        }
+    }
+    return frames == 0
+}
+
+// Scalar saturating conversion on x86 needs a rounding step, a second
+// conversion and a branch, and it waits for the old contents of its
+// register. One lane of the vector form has the same result for every
+// input, NaN and both limits included, and none of these costs.
+const OPT_LANE_CONVERSION = 1 << 29
+
+fn laneConversion(op: int) -> bool =
+    optimizeLevel > 1 && (op == CODE_BULK || op == CODE_BULK + 2)
+
+fn putLaneConversion(wide: bool) {
+    put(0xfd)
+    unsigned(wide ? 0x14 : 0x13)
+    put(0xfd)
+    unsigned(wide ? 0xfc : 0xf8)
+    put(0xfd)
+    unsigned(0x1b)
+    put(0)
+}
+
+fn encodeOne(i: int) {
+    let op = code[i].op
+    if copiedBytes(op) != 0 {
+        let start = code[i].at
+        for j in start..start + code[i].b {
+            put(output[j])
+        }
+        return
+    }
+    if op >= CODE_SIMD {
+        simdOp(op - CODE_SIMD)
+    } else if op >= CODE_BULK {
+        put(0xfc)
+        unsigned(op - CODE_BULK)
+    } else {
+        put(op)
+    }
+    if op >= CODE_BLOCK && op <= CODE_IF {
+        put(code[i].b)
+    } else if op >= CODE_GET && op <= 0x24 || op == 0x10 {
+        unsigned(code[i].a)
+    } else if op == 0x41 {
+        signed(code[i].a)
+    } else if memoryOp(op) {
+        unsigned(code[i].b & 255)
+        unsigned(code[i].a)
+    }
+    if laneOp(op) {
+        put(code[i].b >>> 8)
+    }
+}
+
+// Write the new body after the old one, whose bytes supply the copied
+// operands, then move it into place. Local slots without a remaining use
+// disappear from the declaration.
+fn encodeBody(start: int) {
+    let old = used
+    if old > outputRoom - 65536 {
+        return
+    }
+    packLocals()
+    frames = 0
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op == CODE_BR || op == CODE_BR_IF {
+            var depth = 0
+            while frame[frames - 1 - depth].open != code[i].a {
+                depth += 1
+            }
+            put(op)
+            unsigned(depth)
+            continue
+        }
+        if laneConversion(op) {
+            putLaneConversion(op != CODE_BULK)
+            continue
+        }
+        encodeOne(i)
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            frame[frames].open = i
+            frames += 1
+        } else if op == CODE_END && frames > 0 {
+            frames -= 1
+        }
+    }
+    if failure != 0 {
+        return
+    }
+    let count = used - old
+    for i in 0..count {
+        output[start + i] = output[old + i]
+    }
+    used = start + count
+}
+
+buffer localUses: int[LOCAL_LIMIT]
+
+fn countLocals() {
+    for i in 0..locals {
+        localUses[i] = 0
+    }
+    for i in 0..codeSize {
+        if code[i].op == CODE_GET {
+            localUses[code[i].a] += 1
+        }
+    }
+}
+
+fn packLocals() {
+    let first = parameterSlots(running)
+    countLocals()
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op == CODE_SET || op == CODE_TEE {
+            localUses[code[i].a] += 1
+        }
+    }
+    var next = first
+    for i in first..locals {
+        if localUses[i] != 0 {
+            localType[next] = localType[i]
+            localUses[i] = next
+            next += 1
+        }
+    }
+    locals = next
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op >= CODE_GET && op <= CODE_TEE && code[i].a >= first {
+            code[i].a = localUses[code[i].a]
+        }
+    }
+}

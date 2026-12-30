@@ -1,0 +1,167 @@
+// The last step before a WebAssembly function receives its local list.
+// Every earlier plan has already been committed, so this step sees each
+// loop in its final form. The original bytes stay in place until a
+// complete replacement exists. A budget, a trace or --no-opt skips it.
+const OPT_ACCESS_BASE = 1 << 20
+
+fn boundsTest(i: int) -> bool =
+    code[i].op == CODE_IF && code[i].b == 0x40 && code[code[i].link].op == CODE_END &&
+    code[code[i].link - 1].op == 0
+
+fn offsetSum(i: int) -> bool =
+    (code[i].op == 0x6a || code[i].op == 0x6b) && code[i - 1].op == 0x41 &&
+    (memoryOp(code[i + 1].op) || code[i + 1].op == 0x41 && code[i + 2].op == 0x74)
+
+fn candidates(checks: bool) -> int {
+    var count = 0
+    for i in 1..codeSize - 2 {
+        count += int(checks ? boundsTest(i) : offsetSum(i))
+    }
+    return count
+}
+
+fn proveBody() -> bool {
+    if !planSlots() {
+        return false
+    }
+    broken = false
+    proving = false
+    planLoops()
+    allowance = 200 * codeSize + 100_000
+    if !broken {
+        walkCode()
+    }
+    if broken {
+        return false
+    }
+    for i in 0..codeSize {
+        codeFlag[i] = 0
+    }
+    proving = true
+    foldedOffsets = 0
+    walkCode()
+    proving = false
+    return !broken
+}
+
+fn placeProved() -> bool {
+    drafted = 0
+    var i = 0
+    while i < codeSize {
+        let op = code[i].op
+        if op == CODE_IF && codeFlag[i] == 1 && boundsTest(i) {
+            // The test reads the index through a local. Keep that store,
+            // because the access itself reads the local again.
+            let p = drafted - 3
+            if p >= 0 && draft[p].op == CODE_TEE && draft[p + 2].op == code[i - 1].op &&
+                integerTest(draft[p + 2].op) && draft[p + 2].op <= 0x4f &&
+                (draft[p + 1].op == 0x41 || draft[p + 1].op == 0x23 || draft[p + 1].op == CODE_GET) {
+                draft[p].op = CODE_SET
+                drafted = p + 1
+            } else {
+                place(0x1a, 0, 0, 0)
+            }
+            provedChecks += 1
+            i = code[i].link + 1
+            continue
+        }
+        if codeFlag[i] != -1 || op < 0x41 {
+            placeCopy(i)
+        }
+        i += 1
+    }
+    if !commitDraft() {
+        return false
+    }
+    // Drop the copies of an index that no longer have a reader.
+    countLocals()
+    drafted = 0
+    for j in 0..codeSize {
+        placeCopy(j)
+    }
+    return commitDraft() && measureCode()
+}
+
+fn reshapeBody() -> bool {
+    countLocals()
+    markSplits()
+    drafted = 0
+    reshape(0, codeSize)
+    return commitDraft() && measureCode()
+}
+
+fn turnBody() -> bool {
+    turned = 0
+    if optimizeLevel < 2 {
+        return true
+    }
+    countLocals()
+    drafted = 0
+    turnRange(0, codeSize)
+    return turned == 0 || commitDraft() && measureCode()
+}
+
+fn polishBody(start: int) -> bool {
+    for j in 0..routine[running].arity {
+        let ty = param[routine[running].first + j].ty
+        localType[j] = ty < 0 ? INT : ty
+    }
+    for j in routine[running].arity..parameterSlots(running) {
+        localType[j] = INT
+    }
+    if !decodeBody(start, used) || !measureCode() {
+        return false
+    }
+    reshapes = 0
+    selections = 0
+    provedChecks = 0
+    var folded = 0
+    if !reshapeBody() || !turnBody() {
+        return false
+    }
+    if candidates(true) != 0 && proveBody() && !placeProved() {
+        return false
+    }
+    var chosen = selections
+    for round in 0..3 {
+        if round > 0 && selections == 0 {
+            break
+        }
+        selections = 0
+        if !reshapeBody() {
+            return false
+        }
+        chosen += selections
+    }
+    if candidates(false) != 0 && proveBody() {
+        folded = foldedOffsets
+        if !placeProved() {
+            return false
+        }
+    }
+    var lanes = 0
+    for i in 0..codeSize {
+        lanes += int(laneConversion(code[i].op))
+    }
+    if reshapes + chosen + provedChecks + folded + turned + lanes == 0 {
+        return false
+    }
+    encodeBody(start)
+    if reportOptimizations {
+        optKinds[running] |= (reshapes != 0 ? OPT_SPLIT_TEST : 0) |
+            (chosen != 0 ? OPT_BRANCHLESS : 0) | (provedChecks != 0 ? OPT_BOUNDS : 0) |
+            (folded != 0 ? OPT_ACCESS_BASE : 0) | (turned != 0 ? OPT_TURNED : 0) |
+            (lanes != 0 ? OPT_LANE_CONVERSION : 0)
+    }
+    return true
+}
+
+fn finishBody(start: int) {
+    if !scalarProofs() || planning || checkingKernel || traceActive || used <= start {
+        return
+    }
+    let count = locals
+    if !polishBody(start) {
+        locals = count
+    }
+}
