@@ -81,6 +81,28 @@ def diagnostics(c, driver, folder):
     ]:
         programs.append((records + "fn run(){" + body + "}", status, detail))
     programs.append((records+"pub fn leak()->int=a[0]", 8007, "whole record"))
+    helper = records + "fn id(p:P)->P=p "
+    programs += [
+        (records + "pub fn get(p:P)->int=p.x", 8007, "each member of P"),
+        (records + "pub fn get()->P=P(x:1,y:2)", 8007, "returns one scalar"),
+        (records + "fn get(p:mut P){}", 8007, "return the changed copy"),
+        (records + "fn get(p:P[])->int=1", 8007, "row index"),
+        (records + "fn get(p:P=1)->int=1", 8009, "no default"),
+        ("fn get(p:P)->int=p.x struct P{x:int}", 8007, "Declare P before"),
+        (records + "state p:P=1", 8007, "field with a single row"),
+        (helper + "fn run()->int=id(P(x:1,y:2))", 8007, "whole record"),
+        (helper + "fn run()->int=id(Q(x:1,y:2)).x", 8007, "type P"),
+        (helper + "fn run()->int=id(3).x", 8007, "type P"),
+        (helper + "fn run()->int=id(a[0]).z", 8006, "P has no member z"),
+        (helper + "fn run()->P=id(a[0]).x", 8007, "type P"),
+        (helper + "fn run()->P{}", 8010, "every path"),
+        (helper + "fn run()->P{return 1}", 8007, "type P"),
+        (helper + "fn run()->bool=a[0]==Q(x:1,y:2)", 8007, "type P"),
+        (helper + "fn run()->bool=a[0]<a[1]", 8007, "whole record"),
+        (helper + "fn run(){id(a[0]).x=3}", 8008, "mutable"),
+        (helper + "fn run(p:P){p=a[0]}", 8008, "mutable"),
+        (helper + "fn run()->P=id()", 8009, "parameter p"),
+    ]
     for program, status, message in programs:
         src = folder / "issue.vey"
         src.write_text(program)
@@ -173,6 +195,49 @@ def scalar_copies(c, driver, folder):
     c.vm["tracing"](s, 0)
 
 
+def record_calls(c, driver, folder):
+    fixture = ROOT / "tests/record-calls.vey"
+    source = fixture.read_text()
+    s = c.store
+    for level in (0, 1, 2):
+        meta = json.loads(c.build(source, level, target=4))
+        ensure(not meta["footprint"].get("scratch") and
+               [f["name"] for f in meta["functions"]] == ["main", "overrun"], meta)
+        vm = c.instance(c.build(source, level))
+        ensure(vm["main"](s, 4) == 1358, level)
+        for index in (-1, 17):
+            try:
+                vm["overrun"](s, index)
+            except wasm.Trap:
+                pass
+            else:
+                raise AssertionError(("Missing trap", index))
+    for args in ([], ["--scalar"], ["--no-opt"]):
+        tests = folder / "calls.wasm"
+        subprocess.run([driver, "test", fixture, "--wasm", *args, "-o", tests], check=True)
+        code = tests.read_bytes()
+        for case in json.loads(code.rsplit(b"\x05veyra", 1)[-1])["tests"]:
+            c.instance(code)[case["name"]](s)
+    debug = trace_build(c, [("record-calls.vey", source)], 2)
+    result, _, frames, faults = evaluate(c, debug, "main", [4])
+    ensure(not faults and result == 1358, faults)
+    ensure(any(values.get("m.n") == 9 and values.get("left") == 1
+               for _, values in frames), "The debugger lost a record parameter")
+    c.vm["tracing"](s, 0)
+    # A signature carries at most 1000 values. One more is refused.
+    rows = "struct W { " + ", ".join(f"x{i}: int" for i in range(100)) + " } "
+    fits = rows + "fn f(" + ", ".join(f"p{i}: W" for i in range(10)) + ")->int=p9.x99 " \
+        "fn w(n: int)->W=W(" + ",".join(f"x{i}: n+{i}" for i in range(100)) + ") " \
+        "pub fn main()->int=f(" + ",".join(f"w({i})" for i in range(10)) + ")"
+    ensure(c.instance(c.build(fits, 2))["main"](s) == 108, "Wide signature")
+    try:
+        c.build(fits.replace(")->int=p9", ", q: int)->int=p9"), 2)
+    except ValueError as exc:
+        ensure(exc.args[0] == 8002, exc)
+    else:
+        raise AssertionError("Accepted 1001 parameters")
+
+
 def native_records(driver, folder):
     fixture = ROOT / "tests/local-records.vey"
     cc = os.environ.get("CC", "cc")
@@ -220,6 +285,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=base) as temp:
         diagnostics(c, driver, Path(temp))
         scalar_copies(c, driver, Path(temp))
+        record_calls(c, driver, Path(temp))
         native_records(driver, Path(temp))
         multicode(c, driver, Path(temp))
     print("Record fields preserve native and Wasm bytes, metadata, graphics and computed layouts.")

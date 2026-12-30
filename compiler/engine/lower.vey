@@ -254,8 +254,8 @@ fn emitCall(q: int) -> int {
     let id = tree[q].y
     let n = routine[id].arity
     let first = routine[id].first
-    let lengths = parameterSlots(id) > n
-    let reorder = lengths || tree[q].z != 0
+    let lengths = parameterSlots(id) > valueSlots(id)
+    let reorder = lengths || takesRecord(id) || tree[q].z != 0
     var item = tree[q].x
     var count = 0
     while item != 0 && failure == 0 {
@@ -263,6 +263,12 @@ fn emitCall(q: int) -> int {
             prepareWindow(item)
         }
         if tree[item].tag == STORAGE_REF || tree[item].tag == SPAN_WINDOW {
+            item = tree[item].next
+            count += 1
+            continue
+        }
+        if aggregate(item) {
+            tree[item].temporary = borrowRecord(item)
             item = tree[item].next
             count += 1
             continue
@@ -314,6 +320,15 @@ fn emitCall(q: int) -> int {
             let arg = ordered[j]
             if param[first + j].ty < 0 {
                 spanPart(arg, false)
+            } else if param[first + j].ty >= RECORD_BASE {
+                for k in 0..slotWidth(param[first + j].ty) {
+                    if nativeCode {
+                        comma(k)
+                        reg(tree[arg].temporary + k)
+                    } else {
+                        localGet(tree[arg].temporary + k)
+                    }
+                }
             } else if arg != 0 {
                 if nativeCode {
                     reg(tree[arg].temporary)
@@ -419,6 +434,12 @@ fn emit(q: int) -> int {
     }
     if tag == CARRIED_CELL {
         return priorRead(q)
+    }
+    if tag == RECORD_PART {
+        return emitPart(q)
+    }
+    if tag == RECORD_SAME {
+        return emitSame(q)
     }
     if tag == LOAD {
         if reuseCellValue(q) {

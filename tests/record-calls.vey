@@ -1,0 +1,138 @@
+struct Mark { n: int, hot: bool, radius: real, price: double }
+struct Single { v: int }
+field flyers: Mark[17]
+state order = 0
+
+fn tap(code: int) -> int {
+    order = order * 10 + code
+    return code
+}
+
+fn mark(n: int, radius: real = 1.0) -> Mark =
+    Mark(n: n, hot: n > 3, radius: radius, price: double(n) * 0.5f64)
+
+fn grown(m: Mark, by: int = 1) -> Mark {
+    var next = m
+    next.n += by
+    next.radius *= 2.0
+    return next
+}
+
+fn total(m: Mark, scale: int = 1) -> int =
+    (m.n + int(m.hot) + int(m.radius) + int(m.price)) * scale
+
+fn older(a: Mark, b: Mark) -> Mark = a.n >= b.n ? a : b
+
+fn swapped(first: Mark, tag: int, second: Mark) -> Mark {
+    if tag == 0 {
+        return first
+    }
+    return Mark(n: second.n, hot: first.hot, radius: second.radius, price: first.price)
+}
+
+fn bump(s: Single) -> Single = Single(v: s.v + 1)
+
+fn climb(m: Mark, left: int) -> Mark {
+    if left == 0 {
+        return m
+    }
+    let deeper = climb(grown(m), left - 1)
+    return Mark(n: deeper.n * 2 + m.n, hot: m.hot, radius: deeper.radius, price: m.price)
+}
+
+fn named(kind: int) -> Mark = match kind {
+    0 => mark(10),
+    1 => flyers[tap(2)],
+    _ => mark(kind, 0.25),
+}
+
+fn sum(rows: Mark, buf: real[]) -> real {
+    var s = rows.radius
+    for i in 0..buf.len {
+        s += buf[i]
+    }
+    return s
+}
+
+buffer few: real[3]
+
+pub fn main(k: int = 4) -> int {
+    let a = mark(k)
+    let b = grown(a, by: 3) |> older(mark(6))
+    flyers[2] = climb(b, 3)
+    return total(flyers[2]) + total(older(a, b), scale: 100)
+}
+
+pub fn overrun(at: int) -> int = total(grown(flyers[at]))
+
+test "a record goes in and comes out by value" {
+    let a = mark(5, 3.0)
+    let b = grown(a)
+    assert a.n == 5 && a.radius == 3.0
+    assert b.n == 6 && b.radius == 6.0 && b.hot && b.price == 2.5f64
+    assert total(b) == 6 + 1 + 6 + 2
+    assert total(scale: 3, m: a) == 33
+}
+
+test "calls nest and chain" {
+    assert grown(grown(mark(1))).n == 3
+    assert (mark(1) |> grown() |> grown(by: 4) |> total()) == 6 + 0 + 4 + 0
+    assert swapped(mark(1), 1, grown(mark(9, 5.0))) ==
+        Mark(n: 10, hot: false, radius: 10.0, price: 0.5f64)
+    assert older(mark(2), older(mark(8), mark(4))).n == 8
+    assert bump(bump(Single(v: 40))).v == 42
+}
+
+test "arguments run once from left to right" {
+    order = 0
+    let r = swapped(second: mark(tap(1)), first: mark(tap(2)), tag: tap(3))
+    assert order == 123
+    assert r.n == 1 && r.price == 1.0f64
+    order = 0
+    assert named(tap(1)).n == 0
+    assert order == 12
+    order = 0
+    mark(tap(7))
+    assert order == 7
+}
+
+test "recursion keeps one record per frame" {
+    // 4, then 3 * 2 + ... on the way back out of three calls.
+    assert climb(mark(1), 3).n == ((4 * 2 + 3) * 2 + 2) * 2 + 1
+    assert climb(mark(1), 3).radius == 8.0
+    assert climb(mark(1), 0) == mark(1)
+    // 158 from the row plus 100 * 12 from the older of the two.
+    assert main() == 1358
+}
+
+test "records compare by member" {
+    assert mark(3) == mark(3)
+    assert mark(3) != mark(3, 2.0)
+    assert !(grown(mark(3)) == mark(3))
+    var zero = mark(0, 0.0)
+    zero.radius = -0.0
+    assert zero == mark(0, 0.0)
+    zero.radius = 0.0 / zero.radius
+    assert zero != zero
+}
+
+test "a result fills a row, a local or one member" {
+    flyers[tap(3)] = grown(mark(8))
+    assert flyers[3] == Mark(n: 9, hot: true, radius: 2.0, price: 4.0f64)
+    var m: Mark = named(0)
+    m = grown(m)
+    m = Mark(n: m.n, hot: false, radius: grown(m).radius, price: m.price)
+    assert m.n == 11 && m.radius == 4.0
+    assert (m.hot ? m : mark(77)).n == 77
+    each f in flyers {
+        f = grown(f, by: f.index)
+    }
+    assert flyers[3].n == 12 && flyers[16].n == 16
+}
+
+test "views and records share one signature" {
+    few[0] = 1.0
+    few[2] = 4.0
+    assert sum(mark(1, 0.5), few) == 5.5
+    assert sum(mark(1, 0.5), few[1..2]) == 0.5
+}

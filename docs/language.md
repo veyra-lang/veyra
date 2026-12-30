@@ -248,7 +248,38 @@ pub fn main() -> real {
 - The constructor takes each member exactly once by name. Expressions run in the order you write them. A second struct with the same members is a different type.
 - A row, an `each` binding or a local record can supply a value. A `let` snapshot is fixed. With `var`, write individual members or replace the value. The optional annotation in `let origin: Particle = sparks[i]` checks the type.
 - A whole-row assignment checks its destination once, then computes every member before replacing the row. A failed expression leaves the replacement unfinished without committing any of its member stores. Earlier effects, such as a function incrementing a counter, still apply. The operation has no cross-thread atomicity guarantee.
-- The compiler uses one scalar slot per member. For one coordinate, read `sparks[i].x` directly. Whole records are local values in serial code. Signatures and return values stay scalar apart from private buffer inputs. Use direct column access in a kernel. Constructors follow the 128-argument limit.
+- The compiler uses one scalar slot per member. For one coordinate, read `sparks[i].x` directly. Whole records are local values in serial code. Use direct column access in a kernel. Constructors follow the 128-argument limit.
+
+### Pass a record and return the next one
+
+A step function can take the current ball and return the next one. The caller decides which of them to keep.
+
+```veyra
+struct Ball { height: real, speed: real, bounces: int }
+
+fn fall(ball: Ball, dt: real) -> Ball {
+    let speed = ball.speed - 10.0 * dt
+    let height = ball.height + speed * dt
+    if height < 0.0 {
+        return Ball(height: 0.0, speed: -speed * 0.5, bounces: ball.bounces + 1)
+    }
+    return Ball(height: height, speed: speed, bounces: ball.bounces)
+}
+
+pub fn main() -> real {
+    let ball = Ball(height: 1.0, speed: 0.0, bounces: 0)
+    let later = ball |> fall(0.125) |> fall(0.125)
+    return ball.height - later.height
+}
+```
+
+This prints `0.46875`. The original ball stays at height `1.0`. [Run a longer fall with its tests](../examples/bounce.vey). It records every step and prints `0.15625`, the height of the second arc.
+
+- **By value.** A parameter is a read-only copy. To change it, start with `var next = ball` and return `next`. The function cannot reach the caller's variable or row.
+- **Where it fits.** Use a constructor, a local record, a field row, a call or a choice such as `a.height > b.height ? a : b` as an argument or after `return`. `match` can choose a record too. Read one member of a result with `fall(ball, 0.1).height`.
+- **Equality.** `==` and `!=` compare two records of the same type member by member. A NaN member makes them unequal, as it does for a single number.
+- **Cost.** A record travels as separate scalars. A call allocates no memory for it, and recursion is safe. One signature can carry at most 1,000 values in each direction.
+- **Private functions only.** An exported function, a kernel and a flow keep scalar signatures. For a host, take the members as parameters or publish a field row. Declare the `struct` above the first signature that names it. A record parameter has no default value.
 
 ## One function for several buffers
 

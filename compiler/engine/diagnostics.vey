@@ -76,6 +76,14 @@ const MOD_OUTSIDE = 71
 const MOD_PATH = 72
 const MOD_LOCAL = 73
 const MOD_DOT = 74
+const RECORD_PUBLIC = 75
+const RECORD_RESULT = 76
+const RECORD_MUT = 77
+const RECORD_VIEW = 78
+const RECORD_DEFAULT = 79
+const RECORD_WIDE = 80
+const RECORD_SCALAR = 81
+const RECORD_LATER = 82
 
 state issueToken = 0
 state issueReason = 0
@@ -482,7 +490,44 @@ fn describeIssue() {
         put(46)
     }
     else if issueReason == RECORD_CONTEXT {
-        append(writeText(output, used, "Use a whole record in a local binding or row assignment. Select a member for a scalar expression."))
+        append(writeText(output, used, "A whole record cannot be used here. Select a member for a scalar expression. You can also pass, return, copy or compare the record."))
+    }
+    else if issueReason == RECORD_PUBLIC {
+        append(writeText(output, used, "An exported function or kernel takes scalar parameters. Take each member of "))
+        issueName(issueExpected)
+        append(writeText(output, used, " as its own parameter and build the record inside, or remove pub."))
+    }
+    else if issueReason == RECORD_RESULT {
+        append(writeText(output, used, "An exported function returns one scalar. Return a member of "))
+        issueName(issueExpected)
+        append(writeText(output, used, ", store the record in a field row for the host, or remove pub."))
+    }
+    else if issueReason == RECORD_MUT {
+        append(writeText(output, used, "A record is passed by value. Take a plain "))
+        issueName(issueExpected)
+        append(writeText(output, used, " and return the changed copy."))
+    }
+    else if issueReason == RECORD_VIEW {
+        append(writeText(output, used, "Pass one "))
+        issueName(issueExpected)
+        append(writeText(output, used, " by value, or pass a row index and read the field inside. A view covers scalar elements only."))
+    }
+    else if issueReason == RECORD_DEFAULT {
+        append(writeText(output, used, "A record parameter has no default. Pass the value at each call."))
+    }
+    else if issueReason == RECORD_WIDE {
+        append(writeText(output, used, "Records count one value per member. A signature can carry at most "))
+        decimal(issueExpected)
+        append(writeText(output, used, " values. Pass a row index instead."))
+    }
+    else if issueReason == RECORD_SCALAR {
+        issueName(issueToken)
+        append(writeText(output, used, " is a record type. Use it for a field, a local value, a private parameter or a result. Keep one persistent record in a field with a single row."))
+    }
+    else if issueReason == RECORD_LATER {
+        append(writeText(output, used, "Declare "))
+        issueName(issueToken)
+        append(writeText(output, used, " before its first use in a signature or field."))
     }
     else if issueReason == RECORD_ASSIGN {
         append(writeText(output, used, "Assign a whole record to a mutable variable or a named field row using =."))

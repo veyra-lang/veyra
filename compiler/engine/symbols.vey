@@ -278,6 +278,16 @@ fn scalar(optionalVoid: bool) -> int {
     if n == 3 && (textAt(source, i, "u64") || textAt(source, i, "i64")) {
         return explainAt(TYPE, t, WIDE_COUNTER)
     }
+    if layoutKind(symbol[lookup(t)].kind) {
+        return explainAt(TYPE, t, RECORD_SCALAR)
+    }
+    // Fields and signatures are resolved in source order. Say so when the
+    // same module declares the type further down.
+    for later in t..sourceTokens {
+        if structTag(later) && same(t, later + 1) && moduleOf(t) == moduleOf(later) {
+            return explainAt(TYPE, t, RECORD_LATER)
+        }
+    }
     return explainAt(TYPE, t, UNSUPPORTED_SCALAR)
 }
 

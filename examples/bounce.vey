@@ -1,0 +1,41 @@
+struct Ball { height: real, speed: real, bounces: int }
+
+field history: Ball[120]
+
+// One step takes a ball and returns the next one. The caller keeps the old one.
+fn fall(ball: Ball, dt: real) -> Ball {
+    let speed = ball.speed - 10.0 * dt
+    let height = ball.height + speed * dt
+    if height < 0.0 {
+        return Ball(height: 0.0, speed: -speed * 0.5, bounces: ball.bounces + 1)
+    }
+    return Ball(height: height, speed: speed, bounces: ball.bounces)
+}
+
+fn higher(a: Ball, b: Ball) -> Ball = a.height >= b.height ? a : b
+
+pub fn main(steps: int = 12) -> real {
+    var ball = Ball(height: 1.0, speed: 0.0, bounces: 0)
+    var peak = ball
+    for i in 0..steps {
+        ball = fall(ball, 0.125)
+        history[i] = ball
+        if ball.bounces > 0 {
+            peak = peak.bounces == 0 ? ball : higher(peak, ball)
+        }
+    }
+    return peak.height
+}
+
+test "a prediction leaves the ball in place" {
+    let ball = Ball(height: 1.0, speed: 0.0, bounces: 0)
+    let later = ball |> fall(0.125) |> fall(0.125)
+    assert ball.height == 1.0
+    assert later.height == 0.53125 && later.speed == -2.5
+}
+
+test "the second arc is lower" {
+    assert main() == 0.15625
+    assert history[3] == Ball(height: 0.0, speed: 2.5, bounces: 1)
+    assert history[3] != history[4]
+}

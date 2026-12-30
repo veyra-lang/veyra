@@ -7,6 +7,7 @@ Build the command once with `make -j2 verify` from the repository root. Start a 
 | [First program](hello.vey) | Pass a smaller upper bound to the sum of squares. |
 | [Time and angles](turn.vey) | Change the angular speed, then predict the turn after half a second. |
 | [Water between ridges](tour/basin.vey) | Edit the list of heights. The second array follows its length. |
+| [A bouncing ball](bounce.vey) | Change how much speed a bounce keeps. The step function returns the next ball. |
 | [Large integers](factorial.vey) | Change the decimal digit budget and print the value with `--show product`. |
 | [Growing storage](grow.vey) | Reach a capacity limit without losing the previous data. |
 | [Replayable randomness](dice.vey) | Draw another card without changing the weather stream. |

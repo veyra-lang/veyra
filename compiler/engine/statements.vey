@@ -185,6 +185,10 @@ fn assignmentOrCall() {
             failAt(SYNTAX, tree[q].spot)
             return
         }
+        if aggregate(q) {
+            discardRecord(q)
+            return
+        }
         let tag = tree[q].tag
         if tag != CALL && tag != PLANNED && tag != DOT &&
             tag != MASK_COUNT && (tag < CAST_INT || tag > FRACT) &&
@@ -354,6 +358,10 @@ fn returnValue(empty: bool) {
     let ty = routine[running].result
     if empty != (ty == VOID) {
         fail(TYPE)
+        return
+    }
+    if ty >= RECORD_BASE {
+        returnRecord(ty - RECORD_BASE)
         return
     }
     let value = empty ? 0 : checkedExpression(ty)

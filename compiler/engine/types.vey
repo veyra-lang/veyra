@@ -121,6 +121,60 @@ fn binaryType(op: int, ty: int, t: int) -> int {
     return compare(op) ? BOOL : ty
 }
 
+fn checkArguments(q: int) {
+    let x = tree[q].x
+    let y = tree[q].y
+    var hasWriter = false
+    var item = x
+    while item != 0 && failure == 0 {
+        let p = routine[y].first + tree[item].argument
+        if param[p].ty < 0 {
+            hasWriter = hasWriter || spanWritable(param[p].ty)
+            spanArgument(item, param[p].ty)
+        } else if param[p].ty >= RECORD_BASE {
+            validateRecord(item, param[p].ty - RECORD_BASE)
+        } else {
+            checkValue(item, param[p].ty)
+        }
+        item = tree[item].next
+    }
+    if hasWriter && failure == 0 {
+        viewPairs(x, routine[y].first)
+    }
+}
+
+fn checkArms(q: int, ty: int) -> int {
+    let y = tree[q].y
+    let key = checkValue(tree[q].x, INTEGER)
+    var arm = y
+    while arm != 0 && failure == 0 {
+        let pattern = tree[arm].x
+        if pattern != 0 {
+            checkValue(pattern, key)
+            if !tree[pattern].folded {
+                return failAt(CONSTANT, tree[arm].spot)
+            }
+            let candidate = tree[pattern].value
+            var old = y
+            while old != arm {
+                let before = tree[tree[old].x].value
+                if before == candidate ||
+                    before != before && candidate != candidate {
+                    return failAt(DUPLICATE, tree[arm].spot)
+                }
+                old = tree[old].next
+            }
+        }
+        if ty >= RECORD_BASE {
+            validateRecord(tree[arm].y, ty - RECORD_BASE)
+        } else {
+            checkValue(tree[arm].y, ty)
+        }
+        arm = tree[arm].next
+    }
+    return ty
+}
+
 fn infer(q: int, want: int) -> int {
     let tag = tree[q].tag
     let t = tree[q].spot
@@ -132,7 +186,7 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if aggregate(q) {
-        return explainAt(TYPE, t, RECORD_CONTEXT)
+        return explainAt(TYPE, t, RECORD_CONTEXT, layoutOf(q))
     }
     if tag == SPAN_INDEX {
         checkValue(x, INT)
@@ -200,22 +254,18 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if tag == CALL {
-        var hasWriter = false
-        var item = x
-        while item != 0 && failure == 0 {
-            let p = routine[y].first + tree[item].argument
-            if param[p].ty < 0 {
-                hasWriter = hasWriter || spanWritable(param[p].ty)
-                spanArgument(item, param[p].ty)
-            } else {
-                checkValue(item, param[p].ty)
-            }
-            item = tree[item].next
-        }
-        if hasWriter && failure == 0 {
-            viewPairs(x, routine[y].first)
-        }
+        checkArguments(q)
         return ty
+    }
+    if tag == RECORD_PART {
+        validateRecord(x, 0)
+        return ty
+    }
+    if tag == RECORD_SAME {
+        let layout = layoutOf(aggregate(x) ? x : y)
+        validateRecord(x, layout)
+        validateRecord(y, layout)
+        return BOOL
     }
     if tag >= SEED && tag <= SHUFFLE {
         if tag == PICK || tag == SHUFFLE {
@@ -259,30 +309,7 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if tag == MATCH {
-        let key = checkValue(x, INTEGER)
-        var arm = y
-        while arm != 0 && failure == 0 {
-            let pattern = tree[arm].x
-            if pattern != 0 {
-                checkValue(pattern, key)
-                if !tree[pattern].folded {
-                    return failAt(CONSTANT, tree[arm].spot)
-                }
-                let candidate = tree[pattern].value
-                var old = y
-                while old != arm {
-                    let before = tree[tree[old].x].value
-                    if before == candidate ||
-                        before != before && candidate != candidate {
-                        return failAt(DUPLICATE, tree[arm].spot)
-                    }
-                    old = tree[old].next
-                }
-            }
-            checkValue(tree[arm].y, ty)
-            arm = tree[arm].next
-        }
-        return ty
+        return checkArms(q, ty)
     }
     if tag == CHOOSE {
         checkValue(x, BOOL)
