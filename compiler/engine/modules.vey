@@ -1,0 +1,185 @@
+// Named blocks use the existing scanner and source tokens. A host decides
+// which bytes to provide. No filesystem operation belongs to this layer.
+const MOD_ALIAS = 406
+const MOD_MAX = 256
+field moduleBlock[MOD_MAX + 1] { name: int, first: int, end: int }
+// Keep compiler-only counters out of the public scalar globals.
+field moduleScope[1] { count: int, reading: int }
+
+// Neither word is reserved. A call such as import(value) remains a call.
+fn moduleTag(t: int, boundary: bool = false) -> int {
+    if t < 1 || t >= sourceTokens || tok[t].kind != WORD || tokenLength(t) != 6 { return 0 }
+    if boundary && (t + 2 >= sourceTokens ||
+            tok[t + 1].kind != WORD || tok[t + 2].kind != 123) { return 0 }
+    let p = tok[t].start
+    if textAt(source, p, "module") { return 1 }
+    return textAt(source, p, "import") ? 2 : 0
+}
+
+// Module bodies are disjoint token intervals, sorted in source order.
+// Short functions, scratch planning, inlining and tests may all resolve a
+// token when the cursor is in a different function.
+fn moduleOf(t: int) -> int {
+    if moduleScope[0].count == 0 || t > sourceTokens || t < moduleBlock[1].first ||
+        t >= moduleBlock[moduleScope[0].count].end { return 0 }
+    var low = 1
+    var high = moduleScope[0].count
+    while low <= high {
+        let i = (low + high) >> 1
+        if t < moduleBlock[i].first { high = i - 1 }
+        else if t >= moduleBlock[i].end { low = i + 1 }
+        else { return i }
+    }
+    return 0
+}
+
+// An odd multiplier separates identical spellings in different modules.
+// Other spellings may collide as usual and are compared byte for byte.
+fn nameBucket(t: int, owner: int) -> int =
+    (tok[t].hash ^ (owner * 40503)) & (BUCKETS - 1)
+
+fn namedBucket(t: int) -> int =
+    moduleScope[0].count == 0 ? tok[t].hash & (BUCKETS - 1) : nameBucket(t, moduleOf(t))
+
+fn outsideScope(t: int) -> bool {
+    let own = moduleOf(t)
+    for i in 0..=moduleScope[0].count {
+        if i == own { continue }
+        var id = heads[nameBucket(t, i)]
+        while id != 0 {
+            if same(t, symbol[id].key) && moduleOf(symbol[id].key) == i { return true }
+            id = symbol[id].link
+        }
+    }
+    return false
+}
+
+fn findModule(key: int) -> int {
+    for i in 1..=moduleScope[0].count {
+        if same(key, moduleBlock[i].name) { return i }
+    }
+    return 0
+}
+
+fn aliasTarget(s: int) -> int =
+    symbol[s].kind == MOD_ALIAS ? symbol[s].home : s
+
+fn exportedMember(s: int) -> bool {
+    let key = symbol[s].key
+    let kind = symbol[s].kind
+    return (kind == FN || kind == STRUCT || kind == CONST) &&
+        key >= 3 && tok[key - 2].kind == PUB
+}
+
+fn memberInBlock(owner: int, key: int) -> int {
+    var s = heads[nameBucket(key, owner)]
+    while s != 0 {
+        let t = symbol[s].key
+        if same(key, t) && moduleOf(t) == owner {
+            if !exportedMember(s) {
+                return explainAt(UNKNOWN, key, MOD_PRIVATE, moduleBlock[owner].name)
+            }
+            return s
+        }
+        s = symbol[s].link
+    }
+    return explainAt(UNKNOWN, key, MOD_MEMBER, moduleBlock[owner].name)
+}
+
+fn importNames() {
+    cursor += 1
+    if peek() != WORD {
+        explainAt(SYNTAX, cursor, MOD_PATH)
+        return
+    }
+    let nameToken = name()
+    let owner = findModule(nameToken)
+    if owner == 0 {
+        explainAt(UNKNOWN, nameToken, MOD_MISSING)
+        return
+    }
+    if owner == moduleScope[0].reading {
+        explainAt(CONTROL, nameToken, MOD_SELF)
+        return
+    }
+    if !eat(123) || peek() == 125 {
+        explainAt(SYNTAX, cursor, MOD_LIST)
+        return
+    }
+    while failure == 0 {
+        let key = name()
+        if failure != 0 { return }
+        let target = memberInBlock(owner, key)
+        if failure != 0 { return }
+        var local = key
+        if peek() == WORD && tokenLength(cursor) == 2 &&
+            textAt(source, tok[cursor].start, "as") {
+            cursor += 1
+            local = name()
+        }
+        if failure != 0 { return }
+        if symbol[target].kind == STRUCT && scalarSpelling(local) {
+            explainAt(DUPLICATE, local, STRUCT_RESERVED)
+            return
+        }
+        if lookup(local) != 0 {
+            explainAt(DUPLICATE, local, MOD_DUPLICATE)
+            return
+        }
+        let slot = bind(local, MOD_ALIAS, symbol[target].ty, target, false)
+        if afActive == 1 && failure == 0 {
+            // An edit of the caller keeps the whole original import,
+            // whose dependency is the intact source module.
+            symbol[slot].width = nameToken
+            afBinding[key] = moduleBlock[owner].name
+        }
+        if !eat(44) || peek() == 125 { break }
+    }
+    if !eat(125) { explainAt(SYNTAX, cursor, MOD_LIST) }
+}
+
+fn moduleDeclaration() {
+    if moduleScope[0].reading != 0 {
+        explainAt(SYNTAX, cursor, MOD_NESTED)
+        return
+    }
+    cursor += 1
+    let key = name()
+    if findModule(key) != 0 {
+        explainAt(DUPLICATE, key, MOD_REDEFINED)
+        return
+    }
+    if moduleScope[0].count == MOD_MAX {
+        failAt(LIMIT, key)
+        return
+    }
+    if !eat(123) {
+        explainAt(SYNTAX, key, MOD_BRACES)
+        return
+    }
+    // Locate the exact enclosing brace before parsing. Blocks are not
+    // nested, so every token belongs to at most one such forward scan.
+    var depth = 1
+    var close = cursor
+    while close < sourceTokens && tok[close].kind != 0 {
+        let kind = tok[close].kind
+        depth += int(kind == 123) - int(kind == 125)
+        if depth == 0 { break }
+        close += 1
+    }
+    if depth != 0 {
+        explainAt(SYNTAX, key, MOD_BRACES)
+        return
+    }
+    moduleScope[0].count += 1
+    moduleScope[0].reading = moduleScope[0].count
+    moduleBlock[moduleScope[0].reading].name = key
+    moduleBlock[moduleScope[0].reading].first = cursor
+    moduleBlock[moduleScope[0].reading].end = close
+    declarations()
+    if failure == 0 && cursor != close {
+        explainAt(SYNTAX, key, MOD_BRACES)
+    }
+    moduleScope[0].reading = 0
+    if failure == 0 { cursor += 1 }
+}

@@ -1,0 +1,342 @@
+// The first two cases exercise a detached arm. Its test is replaced by
+// SIMD lanes, while inactive entries must stay untouched.
+buffer samples: int[67]
+buffer seen: int[67]
+buffer shortInput: int[7]
+buffer bytes: byte[67]
+field a[67] { value: int, other: int }
+field b[67] { value: int, other: int }
+state observed = 0
+
+pub fn groupedSum(seed: int) -> int {
+    var total = seed
+    var folded = 0
+    for i in 0..67 {
+        if samples[i] > 0 {
+            total += samples[i]
+            seen[i] = total
+            folded ^= total
+        }
+    }
+    observed = folded
+    return total
+}
+
+pub fn groupedUpdate(seed: int) -> int {
+    var total = seed
+    var folded = 0
+    for i in 0..67 {
+        if samples[i] > 0 {
+            samples[i] += seed
+            total += samples[i]
+            folded ^= total
+        }
+    }
+    observed = folded
+    return total
+}
+
+pub fn groupedOutput(seed: int) -> int {
+    var out = 0
+    var total = seed
+    for i in 0..67 {
+        if samples[i] > 0 {
+            seen[out] = samples[i]
+            out += 1
+            total += out
+        }
+    }
+    observed = out
+    return total
+}
+
+pub fn groupedReadback(seed: int) -> int {
+    var out = 0
+    var total = seed
+    for i in 0..67 {
+        if samples[i] != 0 {
+            seen[out] = samples[i]
+            total += seen[out]
+            out += 1
+        }
+    }
+    observed = out
+    return total
+}
+
+pub fn groupedOverlap(seed: int) -> int {
+    var out = seed & 15
+    var total = 0
+    for i in 0..67 {
+        if samples[i] >= 1 {
+            samples[out] = samples[i]
+            out = (out + 1) & 63
+            total += out
+        }
+    }
+    observed = out
+    return total
+}
+
+pub fn fromTest(seed: int) -> int {
+    let k = seed & 63
+    if samples[k] > seed {
+        seen[k] = samples[k] + seed
+    }
+    return seen[k]
+}
+
+pub fn fromRight(seed: int) -> int {
+    let k = seed & 63
+    if seed != samples[k] {
+        samples[k] += seed
+    }
+    return samples[k]
+}
+
+pub fn fromSecondColumn(seed: int) -> int {
+    let k = seed & 63
+    unless samples[k] == seen[k] {
+        observed = seen[k] ^ 3
+    }
+    return observed
+}
+
+pub fn testTwoUses(seed: int) -> int {
+    let k = seed & 63
+    if samples[k] != 0 {
+        samples[k] += samples[k] * samples[k]
+    }
+    return samples[k]
+}
+
+pub fn fromStore(seed: int) -> int {
+    let k = seed & 63
+    samples[k] = seed * seed
+    observed = samples[k]
+    return observed
+}
+
+pub fn chain(seed: int) -> int {
+    let k = seed & 63
+    samples[k] = seed * seed
+    samples[k] += samples[k] - 3
+    seen[k] = samples[k]
+    observed = seen[k]
+    return seen[k]
+}
+
+pub fn bindingUse(seed: int) -> int {
+    let k = seed & 63
+    seen[k] = seed - 11
+    let x = seen[k]
+    return x
+}
+
+pub fn returning(seed: int) -> int {
+    let k = seed & 63
+    samples[k] = seed * 31 + 1
+    return samples[k]
+}
+
+pub fn returnedTest(seed: int) -> int {
+    let i = seed & 63
+    if a[i].value != seed {
+        return a[i].value
+    }
+    return 17
+}
+
+pub fn storeAfterCall(seed: int) -> int {
+    let i = seed & 63
+    samples[i] = modify(i) + seed
+    observed += samples[i]
+    return observed
+}
+
+pub fn addressUse(seed: int) -> int {
+    let i = seed & 63
+    samples[i] = (seed - 7) & 63
+    seen[samples[i]] += 1
+    return seen[samples[i]]
+}
+
+pub fn whileFollow(seed: int) -> int {
+    var at = seed & 63
+    while at != samples[at] {
+        samples[at] = samples[samples[at]]
+        at = samples[at]
+        if at != seed {
+            break
+        }
+    }
+    return at
+}
+
+pub fn conditionElse(seed: int) -> int {
+    let i = seed & 63
+    if samples[i] == 0 {
+        seen[i] = samples[i] + 9
+    } else {
+        seen[i] = seed
+    }
+    return seen[i]
+}
+
+pub fn checkedStore(seed: int) -> int {
+    let i = seed & 127
+    samples[i] = seed - 1
+    observed += samples[i]
+    return observed
+}
+
+pub fn checkedTest(seed: int) -> int {
+    let i = seed & 127
+    if samples[i] != seed {
+        seen[i] = samples[i]
+    }
+    return observed
+}
+
+pub fn failAfterWrite(seed: int) -> int {
+    let i = seed & 63
+    samples[i] = seed
+    observed = samples[i] + shortInput[i]
+    return observed
+}
+
+pub fn earlyTrap(seed: int) -> int {
+    let i = seed & 63
+    samples[i] = seed
+    observed = shortInput[i] + samples[i]
+    return observed
+}
+
+pub fn trappedAddress(seed: int) -> int {
+    let k = seed & 63
+    if samples[k] != seed {
+        shortInput[k] = samples[k]
+    }
+    return observed
+}
+
+pub fn skip(seed: int) -> int {
+    let k = seed & 63
+    if k < 7 && shortInput[k] != seed {
+        observed = shortInput[k]
+    }
+    return observed
+}
+
+fn modify(i: int) -> int {
+    samples[i] += 19
+    return samples[i]
+}
+
+pub fn callFirst(seed: int) -> int {
+    let k = seed & 63
+    if samples[k] <= seed {
+        observed = modify(k) + samples[k]
+    }
+    return observed
+}
+
+pub fn callInAddress(seed: int) -> int {
+    let k = seed & 63
+    samples[k] = seed
+    seen[modify(k) & 63] = samples[k]
+    return observed
+}
+
+pub fn callInGuard(seed: int) -> int {
+    let k = seed & 63
+    if samples[k] < modify(k) {
+        observed += samples[k]
+    }
+    return observed
+}
+
+pub fn interveningCall(seed: int) -> int {
+    let i = seed & 63
+    samples[i] = seed
+    modify(i)
+    observed = samples[i]
+    return observed
+}
+
+pub fn otherField(seed: int) -> int {
+    let i = seed & 63
+    a[i].value = seed
+    observed = b[i].value
+    return observed
+}
+
+pub fn unneeded(seed: int) -> int {
+    let i = seed & 63
+    samples[i] = seed
+    seen[i] = 9
+    observed = samples[i]
+    return observed
+}
+
+pub fn sameSpelling(seed: int) -> int {
+    let i = seed & 63
+    if samples[i] >= seed {
+        let i = (seed + 1) & 63
+        observed = samples[i]
+    }
+    return observed
+}
+
+pub fn mutableIndex(seed: int) -> int {
+    var i = seed & 63
+    var j = (i + 1) & 63
+    seen[i] = seed
+    i, j = j, i
+    observed = seen[i]
+    return observed + j
+}
+
+pub fn narrowCell(seed: int) -> int {
+    let i = seed & 63
+    bytes[i] = seed
+    observed = bytes[i]
+    return observed
+}
+
+pub fn nested(seed: int) -> int {
+    let k = seed & 63
+    for pass in 0..5 {
+        for step in 0..3 {
+            if samples[k] != step {
+                seen[k] = samples[k]
+                samples[k] = step + pass
+            }
+        }
+    }
+    return seen[k]
+}
+
+fn localHelper(n: int) -> int {
+    scratch a1: int[67]
+    let i = n & 63
+    a1[i] += n
+    return a1[i]
+}
+
+pub fn localCells(seed: int) -> int {
+    scratch localValues: int[67]
+    let i = seed & 63
+    localValues[i] = seed * 3
+    let first = localValues[i]
+    let second = localHelper(seed)
+    return first + localValues[i] + second
+}
+
+pub fn localTrap(seed: int) -> int {
+    scratch localValues: int[67]
+    let i = seed & 63
+    observed = localValues[i]
+    localValues[i] = seed - 9
+    return localValues[i] + shortInput[i]
+}

@@ -1,0 +1,119 @@
+// One 60 Hz tick accepts one packed stick command. The courier steers,
+// coasts under drag, heats up and crosses the edges of a wrapping map.
+// There are no clocks or host callbacks inside the simulation.
+import ReplayMath { sin32, cos32, atan2_32, exp32, log32, canonicalBits }
+
+const STEP = 1.0 / 60.0
+const PI_R = 3.141592653589793
+const TURN = 2.0 * PI_R
+const WIDTH = 64.0
+const WORDS = 9
+const BLOCK = 10000
+
+state tick = 0
+state x = 0.0
+state y = 0.0
+state vx = 0.0
+state vy = 0.0
+state heading = 0.0
+state heat = 0.0
+state crossings = 0
+
+// Each block is scratch space for the host, never input to a later tick.
+buffer trace: int[BLOCK * WORDS]
+
+pub fn restart() {
+    tick = 0
+    x = 0.0
+    y = 0.0
+    vx = 0.0
+    vy = 0.0
+    heading = 0.0
+    heat = 0.0
+    crossings = 0
+}
+
+// Generate the same input tape on demand. A command lasts 45 ticks.
+// Bits 0..15 are unsigned stick bytes centered on 128. Bit 16 is the brake.
+pub fn commandAt(frame: int) -> int {
+    var bits = (frame / 45) * 0x9e3779b9 + 0x16b47a2d
+    bits ^= bits << 13
+    bits ^= bits >>> 17
+    bits ^= bits << 5
+    return bits & 0x1ffff
+}
+
+fn wrapHeading(angle: real) -> real {
+    if angle > PI_R { return angle - TURN }
+    if angle < -PI_R { return angle + TURN }
+    return angle
+}
+
+fn wrapPosition(position: real) -> real {
+    if abs(position) < WIDTH { return position }
+    crossings += 1
+    return position < 0.0 ? position + WIDTH * 2.0 : position - WIDTH * 2.0
+}
+
+pub fn steer(command: int) {
+    let horizontal = real((command & 255) - 128) / 128.0
+    let vertical = real(((command >>> 8) & 255) - 128) / 128.0
+    let brake = (command & 0x10000) != 0
+    let power = min(1.0, horizontal * horizontal + vertical * vertical)
+    if power > 0.01 {
+        let target = atan2_32(vertical, horizontal)
+        let turn = clamp(wrapHeading(target - heading), -0.07, 0.07)
+        heading = wrapHeading(heading + turn)
+    }
+    let push = 13.0 * power * STEP / (1.0 + heat * 0.05)
+    let drag = exp32(-STEP * (brake ? 2.25 : 0.42))
+    vx = (vx + push * cos32(heading)) * drag
+    vy = (vy + push * sin32(heading)) * drag
+    x = wrapPosition(x + vx * STEP)
+    y = wrapPosition(y + vy * STEP)
+    let targetHeat = log32(1.0 + vx * vx + vy * vy)
+    heat += (targetHeat - heat) * 0.025
+    tick += 1
+}
+
+pub fn record(count: int) -> int {
+    if count < 0 || count > BLOCK { return -1 }
+    for i in 0..count {
+        let command = commandAt(tick)
+        steer(command)
+        let base = i * WORDS
+        trace[base] = tick
+        trace[base + 1] = command
+        trace[base + 2] = canonicalBits(x)
+        trace[base + 3] = canonicalBits(y)
+        trace[base + 4] = canonicalBits(vx)
+        trace[base + 5] = canonicalBits(vy)
+        trace[base + 6] = canonicalBits(heading)
+        trace[base + 7] = canonicalBits(heat)
+        trace[base + 8] = crossings
+    }
+    return tick
+}
+
+pub fn main() -> int {
+    restart()
+    repeat 100 { record(BLOCK) }
+    return crossings
+}
+
+test "chunk boundaries do not change the controls or position" {
+    assert record(45) == 45
+    let previous = trace[44 * WORDS + 1]
+    assert record(1) == 46
+    assert trace[1] != previous
+    let before = trace[2]
+    restart()
+    assert record(46) == 46
+    assert trace[45 * WORDS + 2] == before
+}
+
+test "an oversized request consumes no input" {
+    assert record(BLOCK + 1) == -1
+    assert record(-1) == -1
+    assert record(0) == 0
+}

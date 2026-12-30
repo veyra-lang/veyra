@@ -32,8 +32,9 @@ static uint8_t *input, *output;
 static int usage(FILE *stream) {
     fputs("Veyra " VEYRA_VERSION " for Windows\n\n"
           "  veyra check FILE [--json]\n"
-          "  veyra inspect FILE [--native] [--tests] [-o API.json]\n"
-          "  veyra build FILE -o OUT [--metadata | --strip | --c | --module-c]\n"
+          "  veyra inspect FILE [--native [--prefix NAME] [--atomic --budget N]] [--tests] [-o API.json]\n"
+          "  veyra build FILE -o OUT [--metadata | --strip | --c]\n"
+          "  veyra build FILE --module-c [--prefix NAME] [--atomic --budget N] -o NAME.c\n"
           "  veyra build FILE --native --cc COMPILER.exe -o OUT.exe\n"
           "  veyra build FILE --lib --cc COMPILER.exe [--prefix NAME] -o NAME.a\n"
           "  veyra run FILE [FUNCTION] [ARGS...] --cc COMPILER.exe\n"
@@ -51,7 +52,7 @@ static int usage(FILE *stream) {
           "  --trace            Add debugger callbacks and source metadata to WebAssembly\n"
           "  --strip            Write bare WebAssembly (default)\n"
           "  --incremental DIR  Reuse one verified native object in a private directory\n"
-          "  --debug            Use -O0 -g and disable Veyra optimizations\n"
+          "  --debug            Use -O0 -g and map native code to Veyra lines\n"
           "  --size             Choose a small executable or scalar Wasm\n"
           "  --balanced         Compile native code with -O2\n"
           "  --release          Optimize native code for speed (-O3, default)\n"
@@ -207,6 +208,7 @@ int wmain(int argc, wchar_t **argv) {
     const wchar_t *entry = NULL, *prefix = NULL, *show = NULL, *values[129] = {0};
     int target = -1, native = 0, maximum = 268435456, level = 2, budget = test ? 10000000 : 0;
     int args = 0, tests = test, max_set = 0, budget_set = 0, lanes = 0, trace = 0;
+    int atomic_call = 0;
     for (int i = 2; i < argc; ++i) {
         const wchar_t *a = argv[i];
         if (!wcscmp(a, L"-o") && !dest && i + 1 < argc)
@@ -248,6 +250,8 @@ int wmain(int argc, wchar_t **argv) {
             target = PROGRAM;
         else if (!wcscmp(a, L"--module-c") && target < 0)
             target = MODULE;
+        else if (!wcscmp(a, L"--atomic") && !atomic_call)
+            atomic_call = 1;
         else if (!wcscmp(a, L"--metadata") && target < 0)
             target = METADATA;
         else if (!wcscmp(a, L"--strip") && target < 0)
@@ -302,8 +306,9 @@ int wmain(int argc, wchar_t **argv) {
         target = METADATA;
     if ((build && !dest) || (test && dest && target != METADATA && target != PROGRAM) ||
         (entry && (target != PROGRAM || tests)) || (cache && (!native || !*cache)) ||
-        (tests && (target == MODULE || target == LIBRARY)) ||
-        (prefix && (target != LIBRARY || !*prefix)) ||
+        (atomic_call && (!budget || tests || (target != MODULE && target != INSPECT_C))) ||
+        (tests && (target == MODULE || target == LIBRARY || prefix)) ||
+        (prefix && ((target != LIBRARY && target != MODULE && target != INSPECT_C) || !*prefix)) ||
         (show && (target != PROGRAM || tests || !*show)) ||
         (archiver && (target != LIBRARY || !*archiver)) || (tool && !native && target != LIBRARY))
         return usage(stderr);
@@ -352,12 +357,14 @@ int wmain(int argc, wchar_t **argv) {
     }
     if (dest && !safe_destination(destination))
         return 1;
-    if (vx_tracing(trace ? 2 : 0) || (trace && target != METADATA && target != INSPECT))
+    int lines = mode == 1 && (target == PROGRAM || target == MODULE);
+    if (vx_tracing(trace ? 2 : lines ? 3 : 0) ||
+        (trace && target != METADATA && target != INSPECT))
         return diagnostic(8020, 0, length);
-    int locations = target == METADATA || target == INSPECT;
+    int locations = lines || target == METADATA || target == INSPECT;
     for (int j = 0; locations && j < count; ++j) {
         const wchar_t *name = units[j].path;
-        if (!trace) {
+        if (!trace && !lines) {
             for (const wchar_t *c = name; *c; ++c)
                 if (*c == L'/' || *c == L'\\')
                     name = c + 1;
@@ -367,7 +374,8 @@ int wmain(int argc, wchar_t **argv) {
         if (bytes <= 1 || vx_traceUnit(bytes - 1, (int32_t)units[j].start))
             return diagnostic(8020, units[j].start, length);
     }
-    int32_t n = vx_compile((int32_t)length, target, maximum);
+    int32_t n = atomic_call ? vx_compileAtomic((int32_t)length, target, maximum)
+                            : vx_compile((int32_t)length, target, maximum);
     if (n < 0)
         return diagnostic(-n, (size_t)vx_errorOffset(), length);
     if (n == 0 || n > OUTPUT_SIZE) {

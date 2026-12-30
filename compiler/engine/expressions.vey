@@ -42,6 +42,9 @@ fn node(tag: int, spot: int, x: int, y: int, z: int, hint: int) -> int {
 fn literal(spot: int, hint: int, value: double) -> int {
     let q = node(NUM, spot, 0, 0, 0, hint)
     tree[q].value = value
+    if hasMeasures[0] {
+        nodeMeasure[q] = MEASURE_ONE
+    }
     return q
 }
 
@@ -144,7 +147,11 @@ fn number(t: int) -> int {
             value = value * 3.141592653589793f64 / 180
         }
     }
-    return literal(t, hint, value)
+    let result = literal(t, hint, value)
+    if i < end && (source[i] == 115 || source[i] == 109 || source[i] == 100) {
+        nodeMeasure[result] = source[i] == 100 ? MEASURE_ANGLE : MEASURE_TIME
+    }
+    return result
 }
 
 fn rank(op: int) -> int {
@@ -275,6 +282,9 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
         if s == 0 {
             return missingName(t, true)
         }
+        if symbol[s].kind == STRUCT && parens && input == 0 {
+            return constructor(t, s)
+        }
         if symbol[s].kind != FN {
             return explainAt(TYPE, site, CALL_REQUIRED)
         }
@@ -312,6 +322,11 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
                 }
             } else if named {
                 return fail(ARITY)
+            }
+            if intrinsic == 0 && arg < routine[id].arity &&
+                param[routine[id].first + arg].ty < 0 && peek() == WORD &&
+                sequenceKind(lookup(cursor)) {
+                return explainAt(TYPE, cursor, SPAN_SOURCE, spanElement(param[routine[id].first + arg].ty))
             }
             let item = expression(0)
             if failure != 0 {
@@ -398,6 +413,12 @@ fn reference(t: int) -> int {
     if (kind == BUFFER || kind == TENSOR) && peek() != 46 && peek() != 91 {
         return node(STORAGE_REF, t, s, 0, 0, VOID)
     }
+    if kind == RECORD_LOCAL {
+        return recordReference(t, s)
+    }
+    if kind == SPAN {
+        return spanReference(t, s)
+    }
     if kind == CURVE {
         return curveReference(t, s)
     }
@@ -424,12 +445,19 @@ fn reference(t: int) -> int {
     }
     let home = symbol[s].home
     if kind == CONST {
-        return literal(t, symbol[s].ty, symbol[s].value)
+        let q = literal(t, symbol[s].ty, symbol[s].value)
+        if hasMeasures[0] {
+            nodeMeasure[q] = nameMeasure[s]
+        }
+        return q
     }
     if kind == LOCAL || kind == STATE {
         return node(READ, t, s, 0, 0, symbol[s].ty)
     }
     if kind == ROW {
+        if peek() != 46 {
+            return recordRow(t, symbol[s].width, node(READ, t, s, 0, 0, INT))
+        }
         need(46)
         let key = name()
         let i = tok[key].start
@@ -453,12 +481,18 @@ fn reference(t: int) -> int {
     }
     need(91)
     let idx = expression(0)
+    if kind == BUFFER && eat(RANGE) {
+        return spanWindow(t, s, idx)
+    }
     if peek() == 44 {
         return fail(TYPE)
     }
     need(93)
     var col = home
     if kind == FIELD {
+        if peek() != 46 {
+            return recordRow(t, s, idx)
+        }
         need(46)
         col = member(s, name())
     }

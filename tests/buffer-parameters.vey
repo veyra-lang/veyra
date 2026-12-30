@@ -1,0 +1,163 @@
+// Private helpers accept matching buffers with different lengths.
+// Test code is compiled through both native and WebAssembly paths by
+// tests/host/buffer_parameters.py.
+buffer points = [3, 5, 8, 13, 21]
+buffer pair = [2, 4]
+buffer lights: real[] = [1.5, 2.0, -0.5]
+buffer fine: double[] = [2.125f64, 1.0f64, 0.125f64]
+buffer ready = [true, false, true]
+buffer raw: byte[] = [0, 255, 7, 128]
+state touches = 0
+
+fn totalOf(data: int[]) -> int {
+    var total = 0
+    for i in 0..data.len {
+        total += data[i]
+    }
+    return total
+}
+
+fn segment(data: int[], begin: int, end: int) -> int =
+    data[begin..end] |> totalOf()
+
+fn pickAt(data: int[], i: int) -> int = data[i]
+fn byteValue(data: byte[], i: int) -> int = data[i]
+fn selectFlag(data: bool[], i: int) -> bool = data[i]
+fn diff(data: double[]) -> double = data[0] - data[1]
+
+fn power(data: real[]) -> real {
+    var total = 0.0
+    for i in 0..data.len {
+        total += sqr(data[i])
+    }
+    return total
+}
+
+fn weighted(view: int[], other: int[], scale: int = 2) -> int =
+    totalOf(view) * scale + totalOf(other)
+
+fn layer(data: int[], depth: int) -> int {
+    if depth == 0 {
+        return totalOf(data)
+    }
+    return data[0] + layer(data[1..data.len], depth - 1)
+}
+
+fn temporary(source: int[]) -> int {
+    buffer work = [13, 17, 19, 23]
+    let before = totalOf(source)
+    work[0] += 1
+    return before + totalOf(source) + work[0]
+}
+
+fn forward(source: int[], depth: int) -> int {
+    if depth > 0 {
+        return forward(source, depth - 1)
+    }
+    return temporary(source)
+}
+
+pub fn caller(n: int) -> int {
+    buffer wave = [1, 2, 3, 4]
+    wave[2] = n
+    return forward(wave[1..4], 3) + wave[2]
+}
+
+fn touch(k: int) -> int {
+    touches = 10 * touches + k
+    return k
+}
+
+fn replace(value: int) -> int {
+    points[0] = value
+    return 0
+}
+
+fn observe(data: int[], i: int) -> int = data[i]
+
+fn live(data: int[]) -> int {
+    var sum = 0
+    for i in 0..data.len {
+        if i == 1 {
+            points[1] = 71
+        }
+        sum += data[i]
+    }
+    return sum
+}
+
+pub fn main() -> int = totalOf(points) + totalOf(pair)
+pub fn window(begin: int, end: int) -> int = segment(points, begin, end)
+pub fn sample(i: int) -> int = pickAt(points[2..4], i)
+pub fn firstByte(i: int) -> int = byteValue(raw[1..4], i)
+pub fn flag(i: int) -> bool = selectFlag(ready, i)
+pub fn watts() -> real = power(lights[1..3])
+pub fn fraction() -> double = diff(fine[1..3])
+pub fn recurse(n: int) -> int = layer(points, n)
+
+pub fn phase(end: int) -> int {
+    touches = 0
+    return weighted(points[touch(1)..touch(end)], pair, touch(3))
+}
+
+fn shortInput(a: int[], b: int[]) -> int {
+    var total = 0
+    for i in 0..a.len {
+        total += b[i]
+    }
+    return total
+}
+
+pub fn mismatch() -> int = shortInput(points, pair)
+
+fn shadow(a: int[]) -> int {
+    var sum = 0
+    for i in 0..a.len {
+        if i == 1 {
+            let i = a.len
+            sum += a[i]
+        }
+    }
+    return sum
+}
+
+pub fn shadowed() -> int = shadow(pair)
+
+test "different lengths, named arguments, forwarding, pipes and nested calls" {
+    assert main() == 56
+    assert (pair |> totalOf) == 6
+    assert weighted(points, pair) == 106
+    assert weighted(other: pair, view: pair, scale: 3) == 24
+    assert weighted(points, points[1..3]) == 113
+    assert segment(points[1..5], 1, 3) == 21
+    assert window(5, 5) == 0
+    assert window(2, 2) == 0
+    assert recurse(5) == 50
+    assert caller(50) == 176
+    assert caller(3) == 35
+    assert caller(50) == 176
+}
+
+test "packed byte, boolean and both float widths keep their representations" {
+    assert firstByte(0) == 255
+    assert firstByte(2) == 128
+    assert flag(0) && !flag(1)
+    assert watts() == 4.25
+    assert fraction() == 0.875f64
+}
+
+test "endpoint and named argument effects run exactly once in source order" {
+    assert phase(2) == 21
+    assert touches == 123
+    touches = 0
+    let x = weighted(other: points[touch(1)..touch(3)], scale: touch(2),
+        view: points[0..touch(4)])
+    assert touches == 1324
+    assert x == 71
+}
+
+test "a view is live, including calls inside arguments and loops" {
+    assert observe(points, replace(44)) == 44
+    assert live(points[0..2]) == 115
+    assert points[1] == 71
+}

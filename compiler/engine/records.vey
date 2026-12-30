@@ -1,0 +1,115 @@
+// "struct" is contextual. No value or function loses its old name.
+// A declaration stores a token cursor and member count on an ordinary
+// compile-time symbol. Only field instances allocate storage or host names.
+const STRUCT = 403
+
+fn structTag(t: int) -> bool =
+    t > 0 && t + 2 < total && tok[t].kind == WORD &&
+    tok[t + 1].kind == WORD && tok[t + 2].kind == 123 &&
+    tokenLength(t) == 6 && textAt(source, tok[t].start, "struct")
+
+fn scalarSpelling(t: int) -> bool {
+    let n = tokenLength(t)
+    let p = tok[t].start
+    return n == 3 && (textAt(source, p, "f32") || textAt(source, p, "f64") ||
+            textAt(source, p, "i32")) ||
+        n == 4 && (textAt(source, p, "byte") || textAt(source, p, "void"))
+}
+
+// Both spellings share one layout check. A member always consists of
+// name, colon and scalar type. Between members there is exactly one comma.
+// Comments, whitespace and line breaks do not occupy tokens.
+fn fieldLayout(key: int, count: int, verified: bool) -> int {
+    need(123)
+    let start = cursor
+    var width = 0
+    while failure == 0 && peek() != 125 {
+        let prop = name()
+        if width == COLUMN_LIMIT {
+            return failAt(LIMIT, prop)
+        }
+        if !verified {
+            if tokenLength(prop) == 5 && textAt(source, tok[prop].start, "index") {
+                return explainAt(DUPLICATE, prop, MEMBER_INDEX)
+            }
+            for i in 0..width {
+                if same(prop, start + i * 4) {
+                    return explainAt(DUPLICATE, prop, MEMBER_DUPLICATE)
+                }
+            }
+        }
+        need(58)
+        if peek() == WORD && tokenLength(cursor) == 4 &&
+            textAt(source, tok[cursor].start, "byte") {
+            return explainAt(TYPE, cursor, FIELD_BYTE)
+        }
+        let ty = scalar(false)
+        if count > 0 {
+            addColumn(prop, ty, count, false)
+        }
+        width += 1
+        if !eat(44) {
+            break
+        }
+    }
+    if width == 0 {
+        return explainAt(SYNTAX, key, MEMBER_EMPTY)
+    }
+    need(125)
+    return width
+}
+
+fn structDeclaration() {
+    cursor += 1
+    let key = name()
+    if scalarSpelling(key) {
+        explainAt(DUPLICATE, key, STRUCT_RESERVED)
+        return
+    }
+    let id = bind(key, STRUCT, VOID, cursor, false)
+    let width = fieldLayout(key, 0, false)
+    if failure == 0 {
+        symbol[id].width = width
+    }
+}
+
+fn structName() -> int {
+    let t = name()
+    let s = lookup(t)
+    if symbol[s].kind != STRUCT {
+        return explainAt(s == 0 ? UNKNOWN : TYPE, t, STRUCT_REQUIRED)
+    }
+    return s
+}
+
+fn declareField(key: int) {
+    let layout = eat(58) ? structName() : 0
+    need(91)
+    if peek() == 93 || peek() == RANGE {
+        explainAt(BOUNDS, key, FIELD_LENGTH)
+        return
+    }
+    let q = constantValue(INT)
+    let count = int(tree[q].value)
+    need(93)
+    if count <= 0 {
+        explainAt(BOUNDS, key, FIELD_LENGTH)
+        return
+    }
+    let s = bind(key, FIELD, INT, columns, false)
+    if failure != 0 {
+        return
+    }
+    let next = cursor
+    if layout != 0 {
+        cursor = symbol[layout].home
+    }
+    let width = fieldLayout(key, count, layout != 0)
+    if layout != 0 {
+        cursor = next
+    }
+    if failure == 0 {
+        symbol[s].width = width
+        symbol[s].value = double(layout)
+    }
+}

@@ -185,3 +185,74 @@ fn emitTableFold(start: int) {
         recordExtraOptimization(EXTRA_SMALL_TABLE)
     }
 }
+
+// The input columns and table are read-only during this range. A complete
+// key and total update are the only actions. Keep a nonempty scalar suffix
+// so the final, untruncated key remains visible after the loop.
+const MORE_TABLE_DIGITS = 1 << 18
+
+fn nativeTableFold(start: int) {
+    let finish = used
+    let radix = 1 << tableShift
+    append(writeText(output, used, "\n#if (defined(__aarch64__) && defined(__ARM_NEON) && defined(__AARCH64EL__) && \\\n"))
+    append(writeText(output, used, "(defined(__GNUC__) || defined(__clang__))) || (defined(__SSSE3__) && \\\n"))
+    append(writeText(output, used, "__has_builtin(__builtin_ia32_pshufb128) && __has_builtin(__builtin_ia32_psadbw128) && \\\n"))
+    append(writeText(output, used, "__has_builtin(__builtin_ia32_packssdw128) && __has_builtin(__builtin_ia32_packuswb128))\n"))
+    append(writeText(output, used, "{enum{RADIX="))
+    decimal(radix)
+    append(writeText(output, used, "};const I *digits=a"))
+    decimal(tableColumn)
+    append(writeText(output, used, ";U i=(U)"))
+    reg(guardCounter)
+    append(writeText(output, used, ",sum=(U)"))
+    reg(tableTotal)
+    append(writeText(output, used, ";\n"))
+    append(writeText(output, used, "typedef U V __attribute__((vector_size(16)));typedef uint8_t B __attribute__((vector_size(16)));\n"))
+    append(writeText(output, used, "B table={0};U invalid=0;for(U x=0;x<RADIX;++x){U value=(U)digits[x];invalid|=value;"))
+    append(writeText(output, used, "table[x]=(uint8_t)value;}\nif(invalid<128u){"))
+    append(writeText(output, used, "\n#if defined(__SSSE3__)\n"))
+    append(writeText(output, used, "typedef char Ch __attribute__((vector_size(16)));typedef I S __attribute__((vector_size(16)));"))
+    append(writeText(output, used, "typedef long long LL __attribute__((vector_size(16)));LL acc={0};\n#else\nV acc={0};\n#endif\n"))
+    append(writeText(output, used, "for(;i<"))
+    decimal(guardEnd - 16)
+    append(writeText(output, used, "u;i+=16){V keys[4];memcpy(keys,a"))
+    decimal(tableLeft)
+    append(writeText(output, used, "+i,64);"))
+    if tableOp != 0 {
+        append(writeText(output, used, "V extra[4];memcpy(extra,a"))
+        decimal(tableRight)
+        append(writeText(output, used, "+i,64);for(U j=0;j<4;++j)keys[j]"))
+        put(tableOp)
+        append(writeText(output, used, "=extra[j];"))
+    }
+    append(writeText(output, used, "V bits=(keys[0]|keys[1])|(keys[2]|keys[3]);\n"))
+    append(writeText(output, used, "#if defined(__SSE4_1__) && __has_builtin(__builtin_ia32_ptestz128)\n"))
+    append(writeText(output, used, "if(!__builtin_ia32_ptestz128((LL)bits,(LL)((V){0}-(U)(RADIX*RADIX))))break;\n"))
+    append(writeText(output, used, "#elif defined(__SSSE3__)\nif((bits[0]|bits[1]|bits[2]|bits[3])>=RADIX*RADIX)break;\n"))
+    append(writeText(output, used, "#else\nU top;__asm__(\"umaxv %s0,%1.4s\":\"=w\"(top):\"w\"(bits));if(top>=RADIX*RADIX)break;\n#endif\n"))
+    append(writeText(output, used, "\n#if defined(__SSSE3__)\n"))
+    append(writeText(output, used, "B code=(B)__builtin_ia32_packuswb128(__builtin_ia32_packssdw128((S)keys[0],(S)keys[1]),"))
+    append(writeText(output, used, "__builtin_ia32_packssdw128((S)keys[2],(S)keys[3]));\n"))
+    append(writeText(output, used, "B lo=(B)__builtin_ia32_pshufb128((Ch)table,(Ch)(code&(uint8_t)(RADIX-1)));"))
+    append(writeText(output, used, "B hi=(B)__builtin_ia32_pshufb128((Ch)table,(Ch)(code>>"))
+    decimal(tableShift)
+    append(writeText(output, used, "));acc+=__builtin_ia32_psadbw128((Ch)(lo+hi),(Ch){0});"))
+    append(writeText(output, used, "\n#else\nB ab,cd,code,lo,hi;B partial;"))
+    append(writeText(output, used, "__asm__(\"uzp1 %0.8h,%1.8h,%2.8h\":\"=w\"(ab):\"w\"(keys[0]),\"w\"(keys[1]));"))
+    append(writeText(output, used, "__asm__(\"uzp1 %0.8h,%1.8h,%2.8h\":\"=w\"(cd):\"w\"(keys[2]),\"w\"(keys[3]));"))
+    append(writeText(output, used, "__asm__(\"uzp1 %0.16b,%1.16b,%2.16b\":\"=w\"(code):\"w\"(ab),\"w\"(cd));"))
+    append(writeText(output, used, "__asm__(\"tbl %0.16b,{%1.16b},%2.16b\":\"=w\"(lo):\"w\"(table),\"w\"(code&(uint8_t)(RADIX-1)));"))
+    append(writeText(output, used, "__asm__(\"tbl %0.16b,{%1.16b},%2.16b\":\"=w\"(hi):\"w\"(table),\"w\"(code>>"))
+    decimal(tableShift)
+    append(writeText(output, used, "));__asm__(\"uaddlp %0.8h,%1.16b\":\"=w\"(partial):\"w\"(lo+hi));"))
+    append(writeText(output, used, "__asm__(\"uadalp %0.4s,%1.8h\":\"+w\"(acc):\"w\"(partial));\n#endif\n}"))
+    append(writeText(output, used, "\n#if defined(__SSSE3__)\nsum+=(U)(acc[0]+acc[1]);\n#else\nsum+=acc[0]+acc[1]+acc[2]+acc[3];\n#endif\n}"))
+    reg(guardCounter)
+    append(writeText(output, used, "=(I)i;"))
+    reg(tableTotal)
+    append(writeText(output, used, "=(I)sum;}\n#endif\n"))
+    cLoopPrefix(start, finish, MORE_TABLE_DIGITS)
+    if used > finish {
+        cellEmitted = true
+    }
+}

@@ -14,8 +14,13 @@ state guardActions = 0
 
 fn beginGuardRange(idx: int, first: int, end: int, inclusive: bool) {
     guardDepth = 0
-    if nativeCode || optimizeLevel < 2 || checkingKernel || planning ||
+    if optimizeLevel < 2 || checkingKernel || planning ||
         rangeBody || inclusive || first < 0 {
+        return
+    }
+    // Only the two digit lookups use this planner in native code.
+    if nativeCode && (!eventReady() || cellDisabled || traceActive || testBuild ||
+            scratchPlanning || afActive != 0 || end <= first || end - first < 96) {
         return
     }
     if end == UNKNOWN_BOUND {
@@ -30,9 +35,10 @@ fn beginGuardRange(idx: int, first: int, end: int, inclusive: bool) {
     tableKey = -1
     tableTotal = -1
     filterCount = 0
+    filterSaved = -1
     filterAlias = -1
     filterFirst = first
-    pairStage = 0
+    pairStage = nativeCode ? -1 : 0
     guardDepth = loopDepth
     guardCounter = idx
     guardEnd = end
@@ -43,7 +49,8 @@ fn beginGuardRange(idx: int, first: int, end: int, inclusive: bool) {
 }
 
 fn guardStatement(tag: int) {
-    if pairStage == 5 || guardPending || loopDepth != guardDepth ||
+    if (nativeCode && (tag != WORD || guardActions >= 2)) ||
+        pairStage == 5 || guardPending || loopDepth != guardDepth ||
         guardActions >= (filterCount > 0 ? 8 : 6) {
         guardDepth = 0
         return
@@ -80,7 +87,13 @@ fn guardAssignment(first: int, left: int, op: int, rhs: int) {
         return
     }
     tableAction(left, op, rhs)
-    filterWrite(left, op, rhs)
+    if nativeCode {
+        if tableKey < 0 || (guardActions == 1 && tableTotal < 0) {
+            guardDepth = 0
+        }
+    } else {
+        filterWrite(left, op, rhs)
+    }
     guardPending = false
     guardActions += 1
 }
@@ -106,7 +119,14 @@ fn finishGuardRange() {
     if active && tableTotal >= 0 && !guardPending && guardActions == 2 &&
         guardBranches == 0 && scalarProofs() && vectorDepth == 0 && seriesDepth == 0 &&
         locals < LOCAL_LIMIT - 16 && used <= outputRoom - 8192 {
-        emitTableFold(start)
+        if nativeCode {
+            nativeTableFold(start)
+        } else {
+            emitTableFold(start)
+        }
+        return
+    }
+    if nativeCode {
         return
     }
     if active && filterCount > 0 && !guardPending && guardActions >= 3 &&
@@ -183,6 +203,7 @@ state filterNesting = 0
 state filterArm = 0
 state filterEnd = 0
 state filterIndependent = false
+state filterSaved = -1
 
 fn filterAddress(i: int, q: int) -> bool {
     if keyCursor(q) {
@@ -284,6 +305,7 @@ fn emitFilteredRange(start: int) {
     let finish = used
     let before = locals
     let lanes = allocate(VECTOR_LOCAL)
+    let cells = filterIndependent && filterSaved >= 0 ? allocate(VECTOR_LOCAL) : -1
     let span = (guardEnd - filterFirst) & -4
     // Compute the original wrapping i32 address, then prove a nonwrapping
     // span by unsigned comparison. A failed test enters the original loop.
@@ -319,6 +341,10 @@ fn emitFilteredRange(start: int) {
         simdOp(0)
         put(2)
         unsigned(column[filterTest[i].col].offset)
+        if cells >= 0 {
+            put(0x22)
+            unsigned(cells)
+        }
         vectorConstant(filterTest[i].value)
         simdOp(vectorOpcode(filterTest[i].op))
         if i != 0 {
@@ -337,6 +363,14 @@ fn emitFilteredRange(start: int) {
             simdOp(27)
             put(lane)
             beginIf(0, VOID)
+            if cells >= 0 {
+                // This copy begins after the original test. Restore its
+                // checked integer before the first consumer in each lane.
+                localGet(cells)
+                simdOp(27)
+                put(lane)
+                localSet(filterSaved)
+            }
         }
         let low = filterIndependent ? filterArm : guardStart
         let high = filterIndependent ? filterEnd : guardStop

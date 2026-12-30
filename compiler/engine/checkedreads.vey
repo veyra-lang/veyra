@@ -62,7 +62,11 @@ fn guardValue(q: int) -> int {
     }
     proofBudget = 48
     rememberChecks = unconditionalValue(q)
+    if rememberChecks {
+        guardCellValue(q)
+    }
     let result = emit(q)
+    cellCapture = 0
     rememberChecks = false
     return result
 }
@@ -76,4 +80,139 @@ fn checkedRead(q: int, size: int) {
     }
     proofSpan(0, size - 1)
     cacheRange(symbol[tree[q].x].home)
+}
+
+// A checked comparison can offer either operand. A completed store offers
+// its final value. Keep the resolved column, index slot and code offset,
+// never the tree index after the next statement starts.
+const MORE_CELL_REUSE = 1 << 14
+field cellChoice[2] { col: int, slot: int, at: int }
+state cellCount = 0
+state cellCapture = 0
+state cellConsumer = -1
+state cellRegister = -1
+state cellSelected = -1
+state canReuseCell = false
+state cellEmitted = false
+state cellDisabled = false
+state cellFilterEdge = false
+
+fn eligibleCellWindow() -> bool =
+    !nativeCode && !cellDisabled && optimizeLevel >= 2 && scalarProofs() &&
+    !traceActive && !planning && !checkingKernel && !rangeBody &&
+    !scratchPlanning && !testBuild && afActive == 0 && shortDepth == 0
+
+fn openCellWindow(next: int) -> bool {
+    if next >= total {
+        return false
+    }
+    let kind = tok[next].kind
+    if kind != WORD && kind != LET && kind != VAR && kind != RETURN {
+        return false
+    }
+    cellConsumer = next
+    cellCount = 0
+    cellFilterEdge = false
+    return true
+}
+
+fn rememberCell(q: int) {
+    if cellCount < 2 && sweepCell(q) && sweepLocal(tree[q].x) {
+        cellChoice[cellCount].col = tree[q].y
+        cellChoice[cellCount].slot = symbol[tree[tree[q].x].x].home
+        cellChoice[cellCount].at = used
+        cellCount += 1
+    }
+}
+
+fn guardCellValue(q: int) {
+    if peek() == 123 && eligibleCellWindow() &&
+        (tree[tree[q].x].tag == LOAD || tree[tree[q].y].tag == LOAD) &&
+        openCellWindow(following(cursor + 1)) {
+        cellCapture = q
+        // A grouped filter may copy only the arm. It then owes that arm
+        // the actual input lane, independently of the comparison mask.
+        cellFilterEdge = guardDepth != 0 && filterCount > 0 &&
+            filterIndependent && guardBranches == 1
+    }
+}
+
+fn firstCellUse(first: int, left: int, right: int) -> bool {
+    if first != cellConsumer {
+        return false
+    }
+    cellConsumer = -1
+    if cellCount == 0 || !eligibleCellWindow() || vectorDepth != 0 ||
+        sweepDepth != 0 || countDepth != 0 || seriesDepth != 0 || fpDepth != 0 ||
+        lagDepth != 0 || (guardDepth != 0 && pairStage > 0) {
+        return false
+    }
+    // No call, mutable view or conditional operand may intervene.
+    let budget = proofBudget
+    proofBudget = 48
+    let safe = (left == 0 || unconditionalValue(left)) && unconditionalValue(right)
+    proofBudget = budget
+    cellSelected = -1
+    return safe
+}
+
+// Only an actual matching read justifies a local and a tee. Insert the
+// tee in the bounded, already emitted suffix, before the value is consumed.
+// The only intervening saved offsets belong to a branch or filter arm.
+fn commitCell(i: int) -> bool {
+    let at = cellChoice[i].at
+    let width = used - at
+    if width < 0 || width > 512 || used > outputRoom - 2048 ||
+        locals >= LOCAL_LIMIT - 8 || failure != 0 {
+        return false
+    }
+    if cellFilterEdge && (filterCount != 1 || filterTest[0].base >= 0 ||
+            filterTest[0].col != cellChoice[i].col || guardCounter != cellChoice[i].slot) {
+        return false
+    }
+    if cellRegister < 0 {
+        cellRegister = allocate(INT)
+        cellEmitted = true
+    }
+    let n = 1 + sizeOf(cellRegister)
+    for j in 0..width {
+        output[used + n - 1 - j] = output[used - 1 - j]
+    }
+    if mergeRoot != 0 && mergeMark >= at && mergeMark <= used {
+        mergeMark += n
+    }
+    if guardDepth != 0 && filterCount > 0 && filterArm >= at && filterArm <= used {
+        filterArm += n
+    }
+    used = at
+    put(0x22)
+    unsigned(cellRegister)
+    used += width
+    cellSelected = i
+    if cellFilterEdge {
+        filterSaved = cellRegister
+    }
+    recordExtendedOptimization(MORE_CELL_REUSE)
+    return true
+}
+
+fn reuseCellValue(q: int) -> bool {
+    if !canReuseCell || !sweepCell(q) || !sweepLocal(tree[q].x) {
+        return false
+    }
+    let slot = symbol[tree[tree[q].x].x].home
+    for i in 0..cellCount {
+        if cellChoice[i].col == tree[q].y && cellChoice[i].slot == slot &&
+            (cellSelected == i || (cellSelected < 0 && commitCell(i))) {
+            localGet(cellRegister)
+            return true
+        }
+    }
+    return false
+}
+
+fn storedCellValue(q: int) {
+    if eligibleCellWindow() && openCellWindow(following(cursor)) {
+        rememberCell(q)
+    }
 }

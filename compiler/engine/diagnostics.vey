@@ -36,6 +36,46 @@ const KEYWORD_AS_NAME = 31
 const FIELD_BYTE = 32
 const UNSUPPORTED_SCALAR = 33
 const WIDE_COUNTER = 34
+const SPAN_PUBLIC = 35
+const SPAN_FORMAT = 36
+const SPAN_SOURCE = 37
+const SPAN_ADDRESS = 38
+const SPAN_WRITE = 39
+const SPAN_NEGATIVE = 40
+const SPAN_BOUNDS = 41
+const SPAN_RETURN = 42
+const MEMBER_INDEX = 43
+const MEMBER_DUPLICATE = 44
+const MEMBER_EMPTY = 45
+const STRUCT_RESERVED = 46
+const STRUCT_REQUIRED = 47
+const STRUCT_MEMBER = 48
+const FIELD_LENGTH = 49
+const RECORD_LABEL = 50
+const RECORD_TWICE = 51
+const RECORD_MISSING = 52
+const RECORD_ANONYMOUS = 53
+const RECORD_EXPECTED = 54
+const RECORD_CONTEXT = 55
+const RECORD_ASSIGN = 56
+const SPAN_MUT_TYPE = 57
+const SPAN_ESCALATION = 58
+const SPAN_ALIAS = 59
+const SPAN_BINDING = 60
+const MOD_MISSING = 61
+const MOD_SELF = 62
+const MOD_BRACES = 63
+const MOD_NESTED = 64
+const MOD_REDEFINED = 65
+const MOD_MEMBER = 66
+const MOD_PRIVATE = 67
+const MOD_LIST = 68
+const MOD_DUPLICATE = 69
+const MOD_CONTENT = 70
+const MOD_OUTSIDE = 71
+const MOD_PATH = 72
+const MOD_LOCAL = 73
+const MOD_DOT = 74
 
 state issueToken = 0
 state issueReason = 0
@@ -164,16 +204,17 @@ fn nearestName(t: int, callable: bool, routineId: int = -1) -> int {
         if routineId >= 0 {
             key = param[routine[routineId].first + j].key
         } else {
-            if callable != (symbol[s].kind == FN) {
+            if callable != (symbol[aliasTarget(s)].kind == FN) {
                 continue
             }
             key = symbol[s].key
+            if moduleScope[0].count != 0 && moduleOf(t) != moduleOf(key) { continue }
         }
         if key == 0 || tok[key].start >= originalSize || tok[key].kind != WORD {
             continue
         }
         let distance = spellingDistance(n, readSpelling(key, false), best)
-        if distance < best && (routineId >= 0 || lookup(key) == s) {
+        if distance < best && (routineId >= 0 || lookup(key) == aliasTarget(s)) {
             found = key
             best = distance
             if best == 1 {
@@ -212,6 +253,15 @@ fn nearestName(t: int, callable: bool, routineId: int = -1) -> int {
 
 fn missingName(t: int, callable: bool, routineId: int = -1) -> int {
     if failure == 0 && t > 0 && t <= sourceTokens && tok[t].kind == WORD {
+        if routineId < 0 && moduleTag(t, true) == 2 {
+            return explainAt(SYNTAX, t, MOD_LOCAL)
+        }
+        if routineId < 0 && t < sourceTokens && tok[t + 1].kind == 46 && findModule(t) != 0 {
+            return explainAt(UNKNOWN, t, MOD_DOT)
+        }
+        if routineId < 0 && moduleScope[0].count != 0 && outsideScope(t) {
+            return explainAt(UNKNOWN, t, MOD_OUTSIDE)
+        }
         issueSuggestion = nearestName(t, callable, routineId)
         if routineId >= 0 {
             return explainAt(ARITY, t, PARAM_MISSING)
@@ -238,6 +288,10 @@ fn issueName(t: int) {
 }
 
 fn describeSuggestion() {
+    if issueReason == MEASURE_ERROR {
+        append(writeText(output, used, "Use compatible units. If you mean the raw seconds or radians, cast with real(x) or double(x)."))
+        return
+    }
     if issueSuggestion == 0 {
         return
     }
@@ -255,6 +309,14 @@ fn describeSuggestion() {
 }
 
 fn describeIssue() {
+    if issueReason == MEASURE_ERROR {
+        append(writeText(output, used, "Incompatible units. Expected "))
+        printMeasure(issueExpected)
+        append(writeText(output, used, ", got "))
+        printMeasure(issueActual)
+        put(46)
+        return
+    }
     if issueReason == NAME_MISSING || issueReason == PARAM_MISSING {
         if issueReason == NAME_MISSING {
             append(writeText(output, used, "Unknown name "))
@@ -265,9 +327,165 @@ fn describeIssue() {
         issueName(issueToken)
         put(46)
     }
+    else if issueReason == MOD_MISSING {
+        append(writeText(output, used, "Unknown module "))
+        issueName(issueToken)
+        append(writeText(output, used, ". Supply its source before the import."))
+    }
+    else if issueReason == MOD_SELF {
+        append(writeText(output, used, "A module cannot import itself. Use its declarations directly."))
+    }
+    else if issueReason == MOD_BRACES {
+        append(writeText(output, used, "Enclose the declarations of a module in matching braces."))
+    }
+    else if issueReason == MOD_NESTED {
+        append(writeText(output, used, "Declare each module at the top level."))
+    }
+    else if issueReason == MOD_REDEFINED {
+        append(writeText(output, used, "A module with this name is already present in the supplied sources."))
+    }
+    else if issueReason == MOD_MEMBER {
+        append(writeText(output, used, "Module "))
+        issueName(issueExpected)
+        append(writeText(output, used, " does not declare "))
+        issueName(issueToken)
+        put(46)
+    }
+    else if issueReason == MOD_PRIVATE {
+        issueName(issueToken)
+        append(writeText(output, used, " is private in module "))
+        issueName(issueExpected)
+        append(writeText(output, used, ". Import a public declaration from its original module."))
+    }
+    else if issueReason == MOD_LIST {
+        append(writeText(output, used, "List at least one name inside the import braces. Use name as alias to rename a binding."))
+    }
+    else if issueReason == MOD_DUPLICATE {
+        append(writeText(output, used, "This name is already bound here. Choose a different alias with as."))
+    }
+    else if issueReason == MOD_CONTENT {
+        append(writeText(output, used, "A module can declare functions, constants, structures, imports and tests. Put persistent data in the application and pass it to a function."))
+    }
+    else if issueReason == MOD_OUTSIDE {
+        issueName(issueToken)
+        append(writeText(output, used, " belongs to a different scope. Import a public declaration or pass a value explicitly."))
+    }
+    else if issueReason == MOD_PATH {
+        append(writeText(output, used, "Import a module by name. Supply source files explicitly before compiling."))
+    }
+    else if issueReason == MOD_LOCAL {
+        append(writeText(output, used, "Place an import at the top level or directly inside a named module."))
+    }
+    else if issueReason == MOD_DOT {
+        append(writeText(output, used, "Select a name with an import, then use its local spelling."))
+    }
     else if issueReason == KEYWORD_AS_NAME {
         issueName(issueToken)
         append(writeText(output, used, " is a keyword. Choose another name."))
+    }
+    else if issueReason == SPAN_PUBLIC {
+        append(writeText(output, used, "Only private functions can take a buffer parameter. Pass the buffer from a public wrapper."))
+    }
+    else if issueReason == SPAN_FORMAT {
+        append(writeText(output, used, "Use an unsized parameter such as values: real[]. Its length comes from the caller."))
+    }
+    else if issueReason == SPAN_SOURCE {
+        append(writeText(output, used, "Pass a fixed "))
+        if issueExpected == SPAN_BYTE {
+            append(writeText(output, used, "byte"))
+        } else {
+            printedType(-issueExpected)
+        }
+        append(writeText(output, used, " buffer or a matching buffer parameter."))
+    }
+    else if issueReason == SPAN_RETURN {
+        append(writeText(output, used, "A buffer cannot leave its call. Return one value and store it at the call site."))
+    }
+    else if issueReason == SPAN_ADDRESS {
+        append(writeText(output, used, "A buffer parameter stays in its call. Read an element or its .len, or pass it to another private function."))
+    }
+    else if issueReason == SPAN_WRITE {
+        append(writeText(output, used, "Buffer parameters are read-only by default. To change elements, use a mut buffer parameter."))
+    }
+    else if issueReason == SPAN_BINDING {
+        append(writeText(output, used, "Cannot replace a buffer parameter or its length. Write an indexed element instead."))
+    }
+    else if issueReason == SPAN_MUT_TYPE {
+        append(writeText(output, used, "Use mut before a buffer type such as mut int[]."))
+    }
+    else if issueReason == SPAN_ESCALATION {
+        append(writeText(output, used, "A read-only buffer cannot supply a mut parameter."))
+    }
+    else if issueReason == SPAN_ALIAS {
+        append(writeText(output, used, "A writable argument must be separate from "))
+        issueName(issueExpected)
+        append(writeText(output, used, ". Use different buffers or provably disjoint ranges."))
+    }
+    else if issueReason == SPAN_BOUNDS {
+        append(writeText(output, used, "A buffer range needs 0 <= start <= end <= length. The end is excluded."))
+    }
+    else if issueReason == SPAN_NEGATIVE {
+        append(writeText(output, used, "A buffer index must be zero or greater."))
+    }
+    else if issueReason == MEMBER_INDEX {
+        append(writeText(output, used, "The row index is already available as .index inside each. Choose a different member name."))
+    }
+    else if issueReason == MEMBER_DUPLICATE {
+        append(writeText(output, used, "Duplicate member "))
+        issueName(issueToken)
+        put(46)
+    }
+    else if issueReason == MEMBER_EMPTY {
+        append(writeText(output, used, "Declare at least one member with a scalar type."))
+    }
+    else if issueReason == STRUCT_RESERVED {
+        append(writeText(output, used, "Choose a struct name distinct from a storage type."))
+    }
+    else if issueReason == STRUCT_REQUIRED {
+        append(writeText(output, used, "Expected a struct type. Declare struct "))
+        issueName(issueToken)
+        append(writeText(output, used, " before the field."))
+    }
+    else if issueReason == STRUCT_MEMBER {
+        issueName(issueExpected)
+        append(writeText(output, used, " has no member "))
+        issueName(issueToken)
+        put(46)
+    }
+    else if issueReason == FIELD_LENGTH {
+        append(writeText(output, used, "A field needs a positive constant row count, as in field swarm: Particle[64]."))
+    }
+    else if issueReason == RECORD_LABEL {
+        append(writeText(output, used, "Name each member in the constructor, as in Point(x: 2, y: 3)."))
+    }
+    else if issueReason == RECORD_TWICE {
+        append(writeText(output, used, "Member supplied twice: "))
+        issueName(issueExpected)
+        put(46)
+    }
+    else if issueReason == RECORD_MISSING {
+        append(writeText(output, used, "Missing a value for member "))
+        issueName(issueExpected)
+        put(46)
+    }
+    else if issueReason == RECORD_ANONYMOUS {
+        append(writeText(output, used, "Read a member or declare a named struct before copying the whole row."))
+    }
+    else if issueReason == RECORD_EXPECTED {
+        append(writeText(output, used, "Expected a value of type "))
+        issueName(issueExpected)
+        let owner = moduleOf(issueExpected)
+        if owner != 0 {
+            append(writeText(output, used, " from module "))
+            issueName(moduleBlock[owner].name)
+        }
+        put(46)
+    }
+    else if issueReason == RECORD_CONTEXT {
+        append(writeText(output, used, "Use a whole record in a local binding or row assignment. Select a member for a scalar expression."))
+    }
+    else if issueReason == RECORD_ASSIGN {
+        append(writeText(output, used, "Assign a whole record to a mutable variable or a named field row using =."))
     }
     else if issueReason == FIELD_BYTE {
         append(writeText(output, used, "A field column takes int, bool, real or double. Use a separate byte buffer for packed data."))

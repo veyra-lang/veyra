@@ -9,6 +9,7 @@ buffer libraryPrefix: byte[128]
 buffer decimalName: byte[1024]
 
 state requestedPrefix = 0
+state hasPrefix = false
 state requestedShow = 0
 state shownValue = -1
 state libraryBuild = false
@@ -16,6 +17,7 @@ state libraryCut = 0
 
 pub fn choosePrefix(length: int) -> int {
     requestedPrefix = 0
+    hasPrefix = false
     if length < 0 || length > libraryPrefix.len {
         return -BAD_PREFIX
     }
@@ -30,6 +32,7 @@ pub fn choosePrefix(length: int) -> int {
         }
         libraryPrefix[i] = c
     }
+    hasPrefix = length > 0
     if length != 2 || !textAt(libraryPrefix, 0, "vy") {
         requestedPrefix = length
     }
@@ -104,6 +107,60 @@ fn prefixName() {
             put(libraryPrefix[j])
         }
     }
+}
+
+// Prefix the complete raw module surface. The vx_ and vy_ parts remain
+// distinct from the checked library interface and from each other.
+fn moduleNamespace() {
+    if hasPrefix && !libraryBuild {
+        prefixName()
+        put(95)
+    }
+}
+
+fn describeModuleSymbol(key: int, storage: bool) {
+    append(writeText(output, used, "{\"name\":"))
+    jsonName(key)
+    append(writeText(output, used, ",\"symbol\":\""))
+    cName(key)
+    append(writeText(output, used, "\",\"kind\":"))
+    if storage {
+        append(writeText(output, used, "\"buffer\"}"))
+    } else {
+        append(writeText(output, used, "\"function\"}"))
+    }
+}
+
+fn describeModule() {
+    append(writeText(output, used, ",\"moduleC\":{\"prefix\":\""))
+    if hasPrefix { prefixName() }
+    append(writeText(output, used, "\",\"state\":\"module-static\",\"checkedFailure\":\"process-exit\""))
+    if savedAtomicBudget > 0 { describeAtomic() }
+    append(writeText(output, used, ",\"columns\":\""))
+    moduleNamespace()
+    append(writeText(output, used, "vy_columns\",\"column\":\""))
+    moduleNamespace()
+    append(writeText(output, used, "vy_column\",\"globals\":\""))
+    moduleNamespace()
+    append(writeText(output, used, "vy_globals\",\"global\":\""))
+    moduleNamespace()
+    append(writeText(output, used, "vy_global\",\"exports\":["))
+    var count = 0
+    for s in 1..symbols + 1 {
+        if rawBuffer(s) {
+            comma(count)
+            describeModuleSymbol(symbol[s].key, true)
+            count += 1
+        }
+    }
+    for i in 0..functions {
+        if routine[i].exposed {
+            comma(count)
+            describeModuleSymbol(routine[i].key, false)
+            count += 1
+        }
+    }
+    append(writeText(output, used, "]}"))
 }
 
 fn libraryType() {

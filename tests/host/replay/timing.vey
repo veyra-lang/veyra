@@ -1,0 +1,32 @@
+// The loop, integer input generation and checksumming are timed too.
+// No host boundary per call except the built-ins in the Wasm control.
+import ReplayMath { sin32, cos32, atan2_32, exp32, log32 }
+
+pub fn ordinary(seed: int, n: int) -> int {
+    var total = 0
+    var word = seed
+    repeat n {
+        word = word * 1664525 + 1013904223
+        let a = real((word & 65535) - 32768) / 8192.0
+        let b = real((word >>> 16) - 32768) / 8192.0
+        total += floatBits(sin32(a))
+        total ^= floatBits(cos32(b))
+        total += floatBits(atan2_32(b, a))
+        total ^= floatBits(exp32(b))
+        total += floatBits(log32(1.0 + a * a))
+    }
+    return total
+}
+
+pub fn large(seed: int, n: int) -> int {
+    var total = 0
+    var word = seed
+    repeat n {
+        word = word * 1664525 + 1013904223
+        let exponent = 147 + ((word >>> 23) % 108)
+        let a = fromBits((word & 0x807fffff) | (exponent << 23))
+        total += floatBits(sin32(a))
+        total ^= floatBits(cos32(a))
+    }
+    return total
+}

@@ -79,6 +79,10 @@ fn vectorOpen(id: int, first: int, end: int) {
 }
 
 fn vectorStatement(tag: int) {
+    if vectorSpan() != 0 && tag != VAR && tag != LET && tag != WORD {
+        vectorDepth = 0
+        return
+    }
     if forwardSecond >= 0 || runPhase == 3 || rowUpdate || activePredicate != 0 || vCorrected || vAnchor >= 0 || bestIndex >= 0 || edgeSlot >= 0 || vectorDepth != loopDepth ||
         vPending || vBulk != 0 || vSteps == VECTOR_ACTIONS {
         vectorDepth = 0
@@ -342,7 +346,8 @@ fn vectorCell(col: int, pos: int, write: bool) -> int {
 
 fn vectorExpression(q: int) -> int {
     let ty = tree[q].ty
-    if q == 0 || (ty != INT && ty != BOOL) {
+    if q == 0 || (ty != INT && ty != BOOL) ||
+        (nativeCode && vExtent >= 0 && tree[q].action != 0) {
         return 0
     }
     let tag = tree[q].tag
@@ -383,8 +388,15 @@ fn vectorExpression(q: int) -> int {
         }
         return vectorNode(V_SLOT, prior, 0, 0)
     }
+    if tag == SPAN_INDEX {
+        if vectorSpan() == 0 || int(tree[q].value) != vectorSpan() || !vectorCounter(x) {
+            return 0
+        }
+        vLoads += 1
+        return vectorNode(SPAN_INDEX, 0, 0, 0)
+    }
     if tag == LOAD {
-        if tree[q].z != 0 || column[y].flex != 0 {
+        if vectorSpan() != 0 || tree[q].z != 0 || column[y].flex != 0 {
             return 0
         }
         if vCorrecting && y == vWrite {
@@ -515,7 +527,7 @@ fn vectorBulk(col: int, index: int, q: int) -> bool {
 }
 
 fn vectorAssignment(left: int, op: int, rhs: int) {
-    if !vPending || tree[left].action != 0 {
+    if !vPending || tree[left].action != 0 || vectorSpan() != 0 && tree[left].tag != READ {
         vectorDepth = 0
         return
     }

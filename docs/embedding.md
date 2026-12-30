@@ -130,7 +130,24 @@ The [host](../examples/host/link/pair.rs) prints `9 13`. Each counter has
 separate storage and a checked call. It also opens a second pair and
 checks that the new counters start at 3 and 20.
 
-If a build needs the C snapshots themselves, see [two small C wrappers](../examples/host/link/README.md#keep-portable-c-snapshots).
+### Link two portable C modules
+
+From the 0.3.0 source line, name each translation unit directly. After `make verify`, run these commands from the compiler repository root.
+
+```sh
+./build/veyra build examples/host/link/step_a.vey --module-c --prefix gain -o build/gain.c
+./build/veyra build examples/host/link/step_b.vey --module-c --prefix spend -o build/spend.c
+cc -std=c11 -O2 -ffp-contract=off -fno-math-errno build/gain.c build/spend.c examples/host/link/namespaced.c -lm -o build/counters
+./build/counters
+```
+
+The [C host](../examples/host/link/namespaced.c) prints `9 13`. The prefixed modules have distinct functions (`gain_vx_step` and `spend_vx_step`) and storage helpers. List their exported names with `./build/veyra inspect examples/host/link/step_a.vey --native --prefix gain`. Omitting `--prefix` keeps the existing public names.
+
+Each translation unit owns one set of static state. Use [instance libraries](../compiler/README.md#embed-a-native-library) when several players need independent copies of one program. To restore a rejected purchase inside one C module, see [guarded calls](../compiler/README.md#roll-back-a-purchase-in-a-c-module).
+
+### Existing projects with 0.2.x
+
+For those releases, see [two small C wrappers](../examples/host/link/README.md#keep-portable-c-snapshots).
 The 0.2.0 and 0.2.1 `--module-c` interfaces each export `vy_column`,
 `vy_columns`, `vy_global` and `vy_globals`, even for programs without any
 fields. A wrapper renames those four symbols within one translation unit.

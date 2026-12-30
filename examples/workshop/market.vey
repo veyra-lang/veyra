@@ -1,0 +1,23 @@
+// The cloth merchant sells bolts in lots. Coupons cannot make them free.
+module Market {
+    struct Quote { count: int, unitPrice: int }
+    fn clampCost(value: int) -> int = max(1, value)
+
+    pub const LOT_LIMIT = 12
+    pub fn cost(count: int, coupon: int = 0) -> int {
+        let q = Quote(count: clamp(count, 0, LOT_LIMIT), unitPrice: clampCost(4 - clamp(coupon, 0, 4)))
+        return q.count * q.unitPrice
+    }
+
+    pub fn take(stock: mut int[], item: int, count: int) -> bool {
+        if item < 0 || item >= stock.len || count < 1 || count > LOT_LIMIT { return false }
+        if stock[item] < count { return false }
+        stock[item] -= count
+        return true
+    }
+
+    test "a coupon cannot buy a free lot" {
+        assert cost(4, coupon: 12) == 4
+        assert clampCost(-2) == 1
+    }
+}

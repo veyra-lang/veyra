@@ -1,0 +1,36 @@
+// The game owns the wallet and the stock. Both libraries use their own
+// Quote and clampCost. Only this file decides what the host can call.
+import Market { cost as cloth, take, LOT_LIMIT }
+import Forge { cost as labour, Ticket as Receipt }
+
+state coins = 27
+buffer inventory = [3, 8]
+field logbook: Receipt[2]
+
+pub fn repair(item: int, damage: int) -> int {
+    if damage < 1 || damage > LOT_LIMIT * 4 { return -1 }
+    let bolts = (damage + 3) / 4
+    let price = cloth(bolts, coupon: 1) + labour(damage)
+    if price > coins { return -1 }
+    if !take(inventory, item, bolts) { return -1 }
+    logbook[item] = Receipt(bolts: bolts, total: price)
+    coins -= price
+    return coins
+}
+
+pub fn main() -> int = repair(0, 12)
+
+test "three bolts and six coins of labour" {
+    assert main() == 12
+    assert inventory[0] == 0
+    assert logbook[0].total == 15
+    assert repair(0, 1) == -1
+    assert coins == 12
+}
+
+test "invalid item or unaffordable order leaves everything in place" {
+    assert repair(-1, 4) == -1
+    assert repair(2, 4) == -1
+    assert repair(1, 48) == -1
+    assert coins == 27 && inventory[1] == 8
+}

@@ -71,10 +71,20 @@ test: verify
 # Normal builds only need a C11 toolchain. The extended suite also needs
 # Python, Wasmtime and a C++17 compiler. All inputs are local fixtures.
 audit: test
-	@for group in diagnostics library ten workspace debug scan_limits scan_tokens embedding linkage kernel flow grid population; do \
+	$(PYTHON) -B tests/host/locations.py --build-dir "$(BUILD)"
+	$(PYTHON) -B tests/host/measures.py --build-dir "$(BUILD)"
+	$(PYTHON) -B tests/host/replay.py --build-dir "$(BUILD)" --cc "$(CC)"
+	$(PYTHON) -B tests/host/atomic.py --build-dir "$(BUILD)" --cc "$(CC)"
+	@for group in diagnostics library ten workspace buffer_parameters records writable modules debug scan_limits scan_tokens embedding linkage kernel flow grid population; do \
 		$(PYTHON) -B tests/host/$$group.py --build-dir "$(BUILD)" || exit 1; \
 	done
 	$(PYTHON) -B tests/host/optimizer.py --build-dir "$(BUILD)" --native --atlas
+	$(PYTHON) -B tests/host/window.py --build-dir "$(BUILD)"
+	$(PYTHON) -B tests/host/forwarding.py --build-dir "$(BUILD)" --cc "$(CC)"
+	$(PYTHON) -B tests/host/boundary.py --build-dir "$(BUILD)" --cc "$(CC)"
+	$(PYTHON) -B tests/host/checked_bounds.py --build-dir "$(BUILD)" --cc "$(CC)"
+	$(PYTHON) -B tests/host/reverse.py --build-dir "$(BUILD)" --cc "$(CC)" --widths
+	$(PYTHON) -B tests/host/table_digits.py --build-dir "$(BUILD)" --cc "$(CC)"
 
 sanitize-grids: verify
 	$(PYTHON) -B tests/host/grid.py --build-dir "$(BUILD)" --cc "$(CC)" --sanitize

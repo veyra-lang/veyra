@@ -1,0 +1,156 @@
+buffer source = [7, 11, 13, 17, 19, 23]
+buffer target = [0; 6]
+buffer flags = [true, false, false, true]
+buffer raw: byte[] = [255, 0, 1, 2]
+buffer fine: double[] = [0.5f64, -1.0f64]
+buffer lamp = [0.125, 0.25, 0.375]
+state order = 0
+
+fn mut(x: int) -> int = x + 1
+
+fn add(dst: mut int[], data: int[], factor: int = 1) {
+    for i in 0..min(dst.len, data.len) {
+        dst[i] += data[i] * factor
+    }
+}
+
+fn swap(a: mut int[], b: mut int[]) {
+    for i in 0..min(a.len, b.len) {
+        let v = a[i]
+        a[i] = b[i]
+        b[i] = v
+    }
+}
+
+fn total(data: int[]) -> int {
+    var sum = 0
+    for value in data {
+        sum += value
+    }
+    return sum
+}
+
+fn writeAgain(dst: mut int[], other: int[], n: int) {
+    if n > 0 {
+        writeAgain(dst, other, n - 1)
+        return
+    }
+    add(data: other, dst: dst, factor: 2)
+}
+
+fn split(values: mut int[], cut: int) {
+    swap(values[0..cut], values[cut..values.len])
+}
+
+fn sibling(dst: mut int[]) {
+    buffer delta = [2, 4, 8, 16, 32, 64]
+    add(dst, delta)
+}
+
+fn flip(dst: mut bool[]) {
+    for i, v in dst {
+        dst[i] = !v
+    }
+}
+
+fn halve(dst: mut double[]) {
+    for i in 0..dst.len {
+        dst[i] /= 2.0f64
+    }
+}
+
+fn tint(dst: mut real[]) {
+    for i in 0..dst.len {
+        dst[i] *= 2.0
+    }
+}
+
+fn packed(dst: mut byte[], count: int) {
+    dst[0] += count
+    dst[1] -= count
+    dst[2] = count
+}
+
+fn point(i: int) -> int {
+    order = order * 10 + 1
+    return i
+}
+
+fn change(n: int) -> int {
+    order = order * 10 + 2
+    source[0] = 100
+    return n
+}
+
+fn update(dst: mut int[], i: int, n: int) {
+    dst[point(i)] += change(n)
+}
+
+fn divide(dst: mut int[], i: int, n: int) {
+    dst[i] /= n
+}
+
+pub fn roundTrip(cut: int) -> int {
+    split(source, cut)
+    return source[0]
+}
+
+pub fn edit(i: int, n: int) -> int {
+    order = 0
+    update(source, i, n)
+    return source[0]
+}
+
+pub fn ratio(i: int, n: int) -> int {
+    divide(source[1..4], i, n)
+    return source[1]
+}
+
+pub fn bytes(n: int) -> int {
+    packed(raw, n)
+    return raw[0] + 256 * raw[1] + 65536 * raw[2]
+}
+
+pub fn main() -> int {
+    buffer temp = [1, 2, 3, 4]
+    temp |> add(source[1..5])
+    sibling(temp)
+    writeAgain(target[0..4], temp, 2)
+    return total(target)
+}
+
+test "different arrays and a live local survive forwarding and recursion" {
+    assert main() == 200
+    assert target[0] == 28 && target[3] == 78
+    assert target[4] == 0
+    assert mut(2) == 3
+    assert source[0] == 7
+}
+
+test "empty, touching and split windows are valid" {
+    assert roundTrip(0) == 7
+    assert roundTrip(6) == 7
+    assert roundTrip(3) == 17
+    assert source[3] == 7
+    swap(source[0..1], source[2..3])
+    assert source[0] == 23
+    add(source[1..1], source)
+    assert source[1] == 19
+}
+
+test "packed and floating updates retain their element semantics" {
+    assert bytes(257) == 130816
+    assert raw[0] == 0 && raw[1] == 255 && raw[2] == 1
+    flags |> flip()
+    assert !flags[0] && flags[1]
+    halve(fine)
+    assert fine[0] == 0.25f64 && fine[1] == -0.5f64
+    tint(lamp[1..3])
+    assert lamp[0] == 0.125 && lamp[2] == 0.75
+}
+
+test "an update reads the old element before a call can change its owner" {
+    assert edit(0, 5) == 12
+    assert order == 12
+    assert ratio(0, 2) == 5
+}

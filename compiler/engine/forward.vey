@@ -286,3 +286,216 @@ fn forwardCode(start: int) {
         recordOptimization(OPT_SHORT)
     }
 }
+
+// Preserve scalar evaluation for a recurrence that the fixed vector plan
+// cannot cover. Both backends see the same checked, single-store tree.
+// Keep the original bounds check and every write of the destination.
+const CARRIED_CELL = 958
+buffer priorReads: int[16]
+state priorCount = 0
+state priorIndex = 0
+state priorColumn = 0
+state priorStride = 0
+state priorBase = 0
+state priorOffset = 0
+state priorSlot = 0
+state priorReady = -1
+state priorWork = 0
+state linearStride = 0
+state linearOffset = 0
+state linearBase = 0
+
+// Express a subscript as a*i+b with an optional signed local base.
+// The only statement is a fixed-column store, so that base cannot change.
+// Equality is modulo 2^32, including negative strides and wrapped offsets.
+fn priorAddress(q: int) -> bool {
+    if priorWork <= 0 || q == 0 || tree[q].ty != INT || tree[q].action != 0 {
+        return false
+    }
+    priorWork -= 1
+    let op = tree[q].tag
+    if tree[q].folded {
+        linearStride = 0
+        linearOffset = int(tree[q].value)
+        linearBase = 0
+        return true
+    }
+    if sweepLocal(q) {
+        let slot = symbol[tree[q].x].home
+        linearStride = int(slot == priorIndex)
+        linearBase = slot == priorIndex ? 0 : slot + 1
+        linearOffset = 0
+        return true
+    }
+    if op != 43 && op != 45 && op != 42 {
+        return false
+    }
+    if !priorAddress(tree[q].x) {
+        return false
+    }
+    let a = linearStride
+    let b = linearOffset
+    let base = linearBase
+    if !priorAddress(tree[q].y) || (base != 0 && linearBase != 0) {
+        return false
+    }
+    if op == 42 {
+        if base != 0 || linearBase != 0 || (a != 0 && linearStride != 0) {
+            return false
+        }
+        linearStride = a * linearOffset + linearStride * b
+        linearOffset *= b
+    } else {
+        linearBase = op == 43 ? base + linearBase : base - linearBase
+        linearStride = op == 43 ? a + linearStride : a - linearStride
+        linearOffset = op == 43 ? b + linearOffset : b - linearOffset
+    }
+    return true
+}
+
+// Only scalar operators and fixed-column reads are admissible. A call
+// anywhere in this tree, including a subscript or an untaken arm, could
+// write through an alias or move storage. Leave such loops untouched.
+fn priorTree(q: int, badSeed: bool) -> bool {
+    if q == 0 || priorWork <= 0 || tree[q].action != 0 {
+        return false
+    }
+    priorWork -= 1
+    let op = tree[q].tag
+    let x = tree[q].x
+    if tree[q].folded || op == READ {
+        return true
+    }
+    if op == LOAD {
+        let col = tree[q].y
+        if tree[q].z != 0 || column[col].flex != 0 {
+            return false
+        }
+        if col == priorColumn && priorAddress(x) &&
+            linearBase == priorBase && linearStride == priorStride &&
+            linearOffset == priorOffset {
+            // An unconditional invalid seed leaves no second iteration.
+            // A skipped arm can still seed a later iteration by storing.
+            if badSeed || priorCount == priorReads.len {
+                return false
+            }
+            priorReads[priorCount] = q
+            priorCount += 1
+            return true
+        }
+        return priorTree(x, badSeed)
+    }
+    if op == CHOOSE || op == CLAMP {
+        let strict = op == CLAMP && badSeed
+        return priorTree(x, badSeed) && priorTree(tree[q].y, strict) &&
+            priorTree(tree[q].z, strict)
+    }
+    if op == NEG || op == POS || op == 126 || op == 33 ||
+        (op >= CAST_INT && op <= ABS) || (op >= SQR && op <= FROM_BITS) {
+        return priorTree(x, badSeed)
+    }
+    return (vectorReduction(op) || compare(op) || op == SHL || op == SHR ||
+        op == USHR || op == LAND || op == LOR || op == 47 || op == 37) &&
+        priorTree(x, badSeed) && priorTree(tree[q].y, badSeed && op != LAND && op != LOR)
+}
+
+fn priorPlan(first: int, left: int, right: int) -> bool {
+    if loopDepth == 0 || first != optLoop[loopDepth - 1].head ||
+        !scalarProofs() || traceActive || nativeLines || checkingKernel ||
+        rangeBody || planning || scratchPlanning || shortDepth != 0 ||
+        afActive != 0 || fpDepth != 0 || lagDepth != 0 || sweepDepth != 0 ||
+        tree[left].z != 0 || tree[left].action != 0 ||
+        cursor >= total || tok[following(cursor)].kind != 125 ||
+        locals > LOCAL_LIMIT - 128 || used > outputRoom - 8192 {
+        return false
+    }
+    let depth = loopDepth - 1
+    priorColumn = tree[left].y
+    let ty = column[priorColumn].ty
+    if column[priorColumn].flex != 0 || ty == BOOL ||
+        (!nativeCode && vectorDepth == loopDepth && !vPending && forwardPlan()) {
+        return false
+    }
+    priorIndex = optLoop[depth].induction
+    priorWork = 128
+    if !priorAddress(tree[left].x) || linearStride == 0 {
+        return false
+    }
+    priorBase = linearBase
+    priorStride = linearStride
+    priorOffset = linearOffset - priorStride
+    priorCount = 0
+    let origin = optLoop[depth].origin
+    let seed = priorStride * origin + priorOffset
+    let known = priorBase == 0 && origin != UNKNOWN_BOUND
+    let safe = seed >= 0 && seed < column[priorColumn].count
+    if !priorTree(right, known && !safe) || priorCount == 0 {
+        return false
+    }
+    vectorDepth = 0
+    guardDepth = 0
+    seriesDepth = 0
+    let start = optLoop[depth].mark
+    let header = used
+    priorSlot = allocate(ty)
+    if known && safe {
+        // Both limits have already been evaluated. Do not touch memory
+        // on an empty trip, even when the seed is statically in bounds.
+        priorReady = -1
+        let live = binary(optLoop[depth].closed ? LE : 60, INT,
+            readLocal(priorIndex), readLocal(priorIndex + 1))
+        beginIf(live, VOID)
+        let at = intValue(seed)
+        if !nativeCode {
+            wasmAddress(priorColumn, true)
+        }
+        writeLocal(priorSlot, loadCell(priorColumn, at))
+        endIf()
+    } else {
+        // The first read may trap or be skipped. Keep it at the exact
+        // expression site until a successful iteration supplies the value.
+        priorReady = allocate(BOOL)
+        writeLocal(priorReady, intValue(0))
+    }
+    cLoopPrefix(start, header, MORE_FORWARD)
+    for i in 0..priorCount {
+        tree[priorReads[i]].tag = CARRIED_CELL
+    }
+    return true
+}
+
+fn priorRead(q: int) -> int {
+    if priorReady < 0 {
+        return readLocal(priorSlot)
+    }
+    let ty = tree[q].ty
+    let result = nativeCode ? allocate(ty) : 0
+    beginIf(readLocal(priorReady), ty)
+    let carried = readLocal(priorSlot)
+    if nativeCode {
+        writeLocal(result, carried)
+    }
+    otherwise()
+    let original = loadCell(priorColumn, addressOf(q))
+    if nativeCode {
+        writeLocal(result, original)
+    }
+    endIf()
+    return result
+}
+
+fn priorStore(value: int) -> int {
+    // A byte load observes only the low eight bits of the stored value.
+    let saved = column[priorColumn].shift == 0 ?
+        binary(38, INT, value, intValue(255)) : value
+    if nativeCode {
+        writeLocal(priorSlot, saved)
+    } else {
+        put(0x22)
+        unsigned(priorSlot)
+    }
+    if priorReady >= 0 {
+        writeLocal(priorReady, intValue(1))
+    }
+    return saved
+}

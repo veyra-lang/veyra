@@ -179,6 +179,10 @@ fn vectorValue(id: int) {
     let tag = vTerm[id].op
     let x = vTerm[id].x
     let y = vTerm[id].y
+    if tag == SPAN_INDEX {
+        readSpanGroup()
+        return
+    }
     if tag == V_ACTIVE {
         localGet(activeMask)
         return
@@ -369,7 +373,7 @@ fn vectorResult(i: int) {
 fn vectorInputs(id: int, live: int) {
     let tag = vTerm[id].op
     let x = vTerm[id].x
-    if tag == V_ACTIVE || tag == NUM || tag == V_INDEX ||
+    if tag == SPAN_INDEX || tag == V_ACTIVE || tag == NUM || tag == V_INDEX ||
         tag == READ || tag == LOAD || tag == V_REPEAT {
         return
     }
@@ -562,7 +566,9 @@ fn vectorFinish() {
     }
     let start = optLoop[loopDepth - 1].mark
     if nativeCode {
-        if !gridCode(start) {
+        if vExtent >= 0 {
+            nativeBoundary(start)
+        } else if !gridCode(start) {
             nativeSelection(start)
         }
         return

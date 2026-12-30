@@ -10,7 +10,10 @@ field optLoop[DEPTH_LIMIT] {
     high: int,
     mark: int,
     head: int,
-    input: int
+    input: int,
+    induction: int,
+    origin: int,
+    closed: bool
 }
 field optCache[64] { slot: int, epoch: int, flow: int, low: int, high: int }
 
@@ -23,7 +26,9 @@ state proofBudget = 0
 fn scalarProofs() -> bool =
     optimizeLevel > 0 && meterBudget == 0 && !checkingTrial && failure == 0
 
-fn optimizerStart() {
+// Whole-row updates preserve statement order. Close speculative loop
+// plans without resetting short-range expansion or earlier proof reports.
+fn stopLoopPlans() {
     fpDepth = 0
     repeatHeader = 0
     repeatPhase = 0
@@ -33,13 +38,13 @@ fn optimizerStart() {
     clipDepth = 0
     lagDepth = 0
     lagFrame = -1
-    if reportOptimizations {
-        optKinds[running] = 0
-        optKindsHigh[running] = 0
-        optKindsExtra[running] = 0
-    }
     guardDepth = 0
     rememberChecks = false
+    cellConsumer = -1
+    cellCapture = 0
+    cellCount = 0
+    cellSelected = -1
+    canReuseCell = false
     vectorDepth = 0
     countDepth = 0
     sweepDepth = 0
@@ -48,6 +53,17 @@ fn optimizerStart() {
     shiftNext = -1
     shiftWhile = -1
     rangeFactDepth = 0
+    cursorChecks = 0
+}
+
+fn optimizerStart() {
+    stopLoopPlans()
+    cellRegister = -1
+    if reportOptimizations {
+        optKinds[running] = 0
+        optKindsHigh[running] = 0
+        optKindsExtra[running] = 0
+    }
     shortDepth = 0
     shortBudget = 1024
     optFlow = 1
@@ -300,6 +316,9 @@ fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
     beginGuardRange(idx, first, end, inclusive)
     beginSeries(idx, inclusive, first, end)
     optLoop[loopDepth - 1].head = following(cursor + 1)
+    optLoop[loopDepth - 1].induction = idx
+    optLoop[loopDepth - 1].origin = first
+    optLoop[loopDepth - 1].closed = inclusive
     lagRange(idx, first, end, inclusive)
     if nativeCode {
         eventRange(idx, first, end, inclusive)
@@ -377,7 +396,9 @@ fn recordExtraOptimization(kind: int) {
 }
 
 fn describeExtraOptimization(kind: int) {
-    if kind == EXTRA_WINDOW {
+    if kind == EXTRA_BOUNDARY_EXTREMA {
+        append(writeText(output, used, "native-boundary-extrema"))
+    } else if kind == EXTRA_WINDOW {
         append(writeText(output, used, "native-affine-neighbours"))
     } else if kind == EXTRA_PREFIX {
         append(writeText(output, used, "native-modular-prefix"))
@@ -407,7 +428,13 @@ fn describeExtraOptimization(kind: int) {
 }
 
 fn describeExtendedOptimization(kind: int) {
-    if kind == MORE_DIRECT_CALL {
+    if kind == MORE_TABLE_DIGITS {
+        append(writeText(output, used, "native-table-digits"))
+    }
+    else if kind == MORE_REVERSE {
+        append(writeText(output, used, "native-reverse-groups"))
+    }
+    else if kind == MORE_DIRECT_CALL {
         append(writeText(output, used, "native-direct-entry"))
     }
     else if kind == MORE_GROUPED_KEYS {
@@ -439,6 +466,9 @@ fn describeExtendedOptimization(kind: int) {
     }
     else if kind == MORE_STORE_SELECT {
         append(writeText(output, used, "conditional-select"))
+    }
+    else if kind == MORE_CELL_REUSE {
+        append(writeText(output, used, "cell-reuse"))
     }
     else if kind == MORE_CLIPPED_COUNTER {
         append(writeText(output, used, "clipped-counter"))

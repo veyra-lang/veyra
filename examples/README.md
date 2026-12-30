@@ -5,6 +5,7 @@ Build the command once with `make -j2 verify` from the repository root. Start a 
 | Example | What to change |
 | --- | --- |
 | [First program](hello.vey) | Pass a smaller upper bound to the sum of squares. |
+| [Time and angles](turn.vey) | Change the angular speed, then predict the turn after half a second. |
 | [Water between ridges](tour/basin.vey) | Edit the list of heights. The second array follows its length. |
 | [Large integers](factorial.vey) | Change the decimal digit budget and print the value with `--show product`. |
 | [Growing storage](grow.vey) | Reach a capacity limit without losing the previous data. |
@@ -15,6 +16,7 @@ Build the command once with `make -j2 verify` from the repository root. Start a 
 | [Causal attention](attention.vey) | Change the last token and study which earlier outputs can change. |
 | [Packed decoder](ledger/transformer.vey) | Use [shape.vey](ledger/shape.vey) before the model. Weights must be supplied by a host. |
 | [Compute graph](flow.vey) | Run on one and four CPU threads. Inspect the GPU program with `inspect`. |
+| [Million-tick courier](replay/courier.vey) | Use [ReplayMath](../docs/replay.md) with `--with library/replay.vey`. Change one steering command and find the first different tick. |
 | [Recorded motion](ten/replay.vey) | Find the missed gate and replay the extra input. |
 | [Voxel crater](ten/quarry.vey) | Change the radius and inspect the count of removed cells. |
 | [Density field](arch.vey) | Change the brushes that shape the surface. |

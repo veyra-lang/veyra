@@ -1,0 +1,264 @@
+// A local record is a group of typed scalar slots. A whole-row read
+// snapshots one checked index. A write stages every component before
+// touching its destination. No address or public record ABI is needed.
+const RECORD_LOCAL = 404
+const RECORD_SLOT = 405
+const RECORD_ROW = 444
+const RECORD_COPY = 445
+const RECORD_FORM = 446
+
+fn aggregate(q: int) -> bool =
+    tree[q].tag == RECORD_ROW || tree[q].tag == RECORD_COPY || tree[q].tag == RECORD_FORM
+
+// All declarations went through fieldLayout. Each member is a name, a
+// colon and one scalar, followed by a comma unless it is the last one.
+fn memberKey(layout: int, n: int) -> int = symbol[layout].home + 1 + 4 * n
+
+fn propertyType(layout: int, n: int) -> int {
+    let saved = cursor
+    cursor = memberKey(layout, n) + 2
+    let ty = scalar(false)
+    cursor = saved
+    return ty
+}
+
+fn memberNumber(layout: int, prop: int) -> int {
+    for i in 0..symbol[layout].width {
+        if same(prop, memberKey(layout, i)) {
+            return i
+        }
+    }
+    return explainAt(UNKNOWN, prop, STRUCT_MEMBER, symbol[layout].key)
+}
+
+fn constructor(t: int, layout: int) -> int {
+    let width = symbol[layout].width
+    if width > ARITY_LIMIT {
+        return failAt(LIMIT, t)
+    }
+    var first = 0
+    var last = 0
+    while failure == 0 && peek() != 41 {
+        if peek() != WORD || tok[cursor + 1].kind != 58 {
+            return explainAt(ARITY, cursor, RECORD_LABEL)
+        }
+        let prop = name()
+        need(58)
+        let slot = memberNumber(layout, prop)
+        let value = expression(0)
+        if failure != 0 {
+            return 0
+        }
+        tree[value].argument = slot
+        if first == 0 {
+            first = value
+        } else {
+            tree[last].next = value
+        }
+        last = value
+        if !eat(44) {
+            break
+        }
+    }
+    need(41)
+    // Nested calls have finished parsing before we reuse the label table.
+    for j in 0..width {
+        ordered[j] = 0
+    }
+    var item = first
+    while item != 0 {
+        let n = tree[item].argument
+        if ordered[n] != 0 {
+            return explainAt(ARITY, tree[item].spot, RECORD_TWICE, memberKey(layout, n))
+        }
+        ordered[n] = item
+        item = tree[item].next
+    }
+    for j in 0..width {
+        if ordered[j] == 0 {
+            return explainAt(ARITY, t, RECORD_MISSING, memberKey(layout, j))
+        }
+    }
+    return node(RECORD_FORM, t, first, 0, layout, VOID)
+}
+
+fn recordReference(t: int, s: int) -> int {
+    let layout = symbol[s].home
+    if !eat(46) {
+        return node(RECORD_COPY, t, s, 0, layout, VOID)
+    }
+    let at = name()
+    let slot = s + 1 + memberNumber(layout, at)
+    if failure != 0 {
+        return 0
+    }
+    return node(READ, at, slot, 0, 0, symbol[slot].ty)
+}
+
+fn recordRow(t: int, owner: int, index: int) -> int {
+    let layout = int(symbol[owner].value)
+    if layout <= 0 {
+        return explainAt(TYPE, t, RECORD_ANONYMOUS)
+    }
+    return node(RECORD_ROW, t, index, owner, layout, VOID)
+}
+
+fn validateRecord(q: int, required: int) {
+    if !aggregate(q) {
+        explainAt(TYPE, tree[q].spot, RECORD_EXPECTED, symbol[required].key)
+        return
+    }
+    let layout = tree[q].z
+    if required != 0 && layout != required {
+        explainAt(TYPE, tree[q].spot, RECORD_EXPECTED, symbol[required].key)
+        return
+    }
+    if tree[q].tag == RECORD_ROW {
+        checkIndex(tree[q].x, column[symbol[tree[q].y].home].count)
+    }
+    if tree[q].tag == RECORD_FORM {
+        var item = tree[q].x
+        while item != 0 && failure == 0 {
+            checkValue(item, propertyType(layout, tree[item].argument))
+            item = tree[item].next
+        }
+    }
+}
+
+fn capturedIndex(q: int) -> int {
+    let col = symbol[tree[q].y].home
+    let idx = checkedIndex(tree[q].x, column[col].count, col)
+    if nativeCode {
+        return idx
+    }
+    let slot = allocate(INT)
+    localSet(slot)
+    return slot
+}
+
+fn stageRecord(q: int) -> int {
+    let layout = tree[q].z
+    let width = symbol[layout].width
+    if locals > LOCAL_LIMIT - width {
+        return failAt(LIMIT, tree[q].spot)
+    }
+    let first = locals
+    for i in 0..width {
+        allocate(propertyType(layout, i))
+    }
+    if checkingTrial || failure != 0 {
+        return first
+    }
+    if tree[q].tag == RECORD_FORM {
+        var item = tree[q].x
+        while item != 0 && failure == 0 {
+            writeLocal(first + tree[item].argument, emit(item))
+            item = tree[item].next
+        }
+    } else if tree[q].tag == RECORD_COPY {
+        for j in 0..width {
+            writeLocal(first + j, readLocal(symbol[tree[q].x + 1 + j].home))
+        }
+    } else {
+        let idx = capturedIndex(q)
+        for j in 0..width {
+            let col = symbol[tree[q].y].home + j
+            if !nativeCode {
+                localGet(idx)
+                wasmAddress(col, true)
+            }
+            writeLocal(first + j, loadCell(col, idx))
+        }
+    }
+    return first
+}
+
+// The scope contains one public spelling followed by private scalar slots.
+// Slots are resolved via the owner, never inserted into the name hash table.
+// Their owner link is used for debugger display and scope exit.
+fn recordBinding(key: int, layout: int, q: int, mutable: bool) {
+    if checkingKernel {
+        failAt(GPU_VALUE, key)
+        return
+    }
+    validateRecord(q, layout)
+    if failure != 0 {
+        return
+    }
+    let owner = tree[q].z
+    let width = symbol[owner].width
+    if symbols + 1 + width >= NAME_LIMIT {
+        failAt(LIMIT, key)
+        return
+    }
+    stopLoopPlans()
+    forgetFlow()
+    let first = stageRecord(q)
+    let id = bind(key, RECORD_LOCAL, VOID, owner, mutable)
+    if failure != 0 {
+        return
+    }
+    symbol[id].width = width
+    for i in 0..width {
+        symbols += 1
+        symbol[symbols].kind = RECORD_SLOT
+        symbol[symbols].key = key
+        symbol[symbols].home = first + i
+        symbol[symbols].link = id
+        symbol[symbols].ty = localType[first + i]
+        symbol[symbols].width = memberKey(owner, i)
+        symbol[symbols].mutable = mutable
+        if hasMeasures[0] {
+            // These private slots bypass bind(). Never inherit a fact
+            // from a previous function, statement or compiler invocation.
+            nameMeasure[symbols] = 0
+            if !mutable && tree[q].tag == RECORD_COPY {
+                nameMeasure[symbols] = nameMeasure[tree[q].x + 1 + i]
+            }
+        }
+    }
+    if hasMeasures[0] && !mutable && tree[q].tag == RECORD_FORM {
+        var item = tree[q].x
+        while item != 0 {
+            nameMeasure[id + 1 + tree[item].argument] = nodeMeasure[item]
+            item = tree[item].next
+        }
+    }
+}
+
+fn recordWrite(q: int, op: int) {
+    if checkingKernel || op != 61 || tree[q].tag == RECORD_FORM ||
+        tree[q].tag == RECORD_COPY && !symbol[tree[q].x].mutable {
+        explainAt(IMMUTABLE, tree[q].spot, RECORD_ASSIGN)
+        return
+    }
+    let rhs = expression(0)
+    if failure != 0 {
+        return
+    }
+    validateRecord(q, 0)
+    validateRecord(rhs, tree[q].z)
+    if failure != 0 || checkingTrial {
+        return
+    }
+    stopLoopPlans()
+    forgetFlow()
+    let row = tree[q].tag == RECORD_ROW
+    let idx = row ? capturedIndex(q) : 0
+    let first = stageRecord(rhs)
+    if failure != 0 {
+        return
+    }
+    for i in 0..symbol[tree[q].z].width {
+        if row {
+            let col = symbol[tree[q].y].home + i
+            if !nativeCode {
+                localGet(idx)
+                wasmAddress(col, true)
+            }
+            storeCell(col, idx, readLocal(first + i))
+        } else {
+            writeLocal(symbol[tree[q].x + 1 + i].home, readLocal(first + i))
+        }
+    }
+}

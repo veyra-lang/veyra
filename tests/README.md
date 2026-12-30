@@ -12,12 +12,21 @@ The native host checks use Python 3 and a C/C++ toolchain. The WebAssembly check
 
 ```sh
 python3 -B tests/host/library.py
+python3 -B tests/host/buffer_parameters.py
+python3 -B tests/host/records.py
+python3 -B tests/host/replay.py
+python3 -B tests/host/writable.py
 python3 -B tests/host/ten.py
 python3 -B tests/host/population.py
+python3 -B tests/host/measures.py
 python3 -B tests/host/optimizer.py --native --atlas
 python3 -B tests/host/flow.py
 python3 -B tests/host/debug.py
 python3 -B tests/host/kernel.py
 ```
 
+The [unit checks](host/measures.py) exercise arithmetic, control flow, time curves, diagnostics and the compiler reused across all eight output targets. To compare accepted output bytes with an older compiler, add `--reference /path/to/old/veyra.wasm`.
+
 The [Atlas corpus](atlas/) compares returned values and memory across compilation modes. It checks correctness only. The [portable compiler guide](../compiler/README.md#windows) covers the Windows host.
+
+The [replay check](host/replay.py) compares a million inputs and all state words in C and WebAssembly. See [ReplayMath](../docs/replay.md) for the optional browser and numerical accuracy checks.

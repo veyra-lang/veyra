@@ -1,0 +1,359 @@
+// A descending write may read the same row or a row at or below it.
+// Snapshot all values in one group before the first write. This handles
+// every overlap distance, including zero, without assuming disjointness.
+const MORE_REVERSE = 1 << 15
+const DOWN_GAP = 951
+const DOWN_OFFSET = 952
+const DOWN_AT = 953
+const DOWN_INDEX = 954
+
+fn reverseReady() -> bool =
+    nativeCode && optimizeLevel == 2 && !cellDisabled && scalarProofs() &&
+    !checkingKernel && !planning && !traceActive && !testBuild &&
+    !rangeBody && !scratchPlanning && shortDepth == 0 && afActive == 0
+
+// The ordinary planner takes priority. If it has no static interval, the
+// native path can check the endpoints and distances at loop entry instead.
+fn reverseHeader(q: int) {
+    if !reverseReady() || tree[q].folded || tree[q].action != 0 {
+        return
+    }
+    let op = tree[q].tag
+    if op != GE && op != LE && op != 60 && op != 62 {
+        return
+    }
+    let swapped = op == LE || op == 60
+    let at = swapped ? tree[q].y : tree[q].x
+    let bound = swapped ? tree[q].x : tree[q].y
+    if !sweepLocal(at) || !symbol[tree[at].x].mutable ||
+        tree[bound].ty != INT || tree[bound].action != 0 {
+        return
+    }
+    let strict = op == 60 || op == 62
+    downLimit = -1
+    if tree[bound].folded {
+        downLower = int(tree[bound].value)
+        if downLower < -int(strict) || downLower == 2147483647 {
+            return
+        }
+    } else if sweepLocal(bound) && tree[bound].x != tree[at].x {
+        downLimit = symbol[tree[bound].x].home
+    } else {
+        return
+    }
+    sweepDepth = loopDepth + 1
+    sweepSteps = 0
+    sweepPending = false
+    sweepKey = tree[at].x
+    sweepSlot = symbol[sweepKey].home
+    sweepMode = MORE_REVERSE
+    // Terms start at one. Item zero is private to the pending header.
+    downTerm[0].op = int(strict)
+}
+
+fn reverseDisjoint(col: int) -> bool {
+    if column[col].offset < 0 || column[sweepColumn].offset < 0 {
+        return false
+    }
+    let first = double(column[col].offset)
+    let target = double(column[sweepColumn].offset)
+    return first + double(column[col].count) * 4 <= target ||
+        target + double(column[sweepColumn].count) * 4 <= first
+}
+
+fn reverseRead(index: int, col: int) -> int {
+    if column[col].ty != INT || (col != sweepColumn && !reverseDisjoint(col)) {
+        return 0
+    }
+    if bitRead(index, sweepKey) {
+        return downNode(DOWN_CURRENT, col, 0)
+    }
+    if col != sweepColumn && sweepLocal(index) {
+        return downNode(DOWN_FIXED, col, symbol[tree[index].x].home)
+    }
+    if col != sweepColumn && eventLiteral(index) && tree[index].action == 0 {
+        return downNode(DOWN_AT, col, int(tree[index].value))
+    }
+    let op = tree[index].tag
+    if tree[index].action != 0 || (op != 45 && op != 43) {
+        return 0
+    }
+    let swap = op == 43 && bitRead(tree[index].y, sweepKey)
+    let at = swap ? tree[index].y : tree[index].x
+    let gap = swap ? tree[index].x : tree[index].y
+    if !bitRead(at, sweepKey) {
+        return 0
+    }
+    if op == 45 && sweepLocal(gap) && tree[gap].x != sweepKey {
+        downShifted = true
+        return downNode(DOWN_GAP, col, symbol[tree[gap].x].home)
+    }
+    if eventLiteral(gap) && tree[gap].action == 0 {
+        let amount = op == 45 ? int(tree[gap].value) : -int(tree[gap].value)
+        if amount >= 0 && amount <= column[sweepColumn].count - 4 &&
+            (downLimit >= 0 || amount <= downLower + downTerm[0].op) {
+            downShifted = true
+            return downNode(DOWN_OFFSET, col, amount)
+        }
+    }
+    return 0
+}
+
+// Exact integer loads, wrapping arithmetic, bitwise operations and signed
+// extrema only. No call, mutation, condition, division or trap can be
+// moved ahead of another lane. Every array access gets an endpoint guard.
+fn reverseValue(q: int) -> int {
+    if tree[q].ty != INT || tree[q].action != 0 || downTerms == 23 {
+        return 0
+    }
+    if tree[q].folded {
+        return downNode(NUM, int(tree[q].value), 0)
+    }
+    let x = tree[q].x
+    let y = tree[q].y
+    if sweepLocal(q) {
+        return downNode(x == sweepKey ? DOWN_INDEX : READ, symbol[x].home, 0)
+    }
+    if sweepCell(q) {
+        return reverseRead(x, y)
+    }
+    let op = tree[q].tag
+    if !vectorReduction(op) {
+        return 0
+    }
+    let a = reverseValue(x)
+    let b = reverseValue(y)
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return downNode(op, a, b)
+}
+
+// Preserve exactly the ordinary native planner's alignment decision.
+// Its range and load checks must succeed independently of the new guard.
+// Only a static descending plan can request these initial scalar rows.
+fn reversePeel(op: int, rhs: int) -> bool {
+    if sweepMode != 0 || ((sweepLow + 1) & 3) == 0 || sweepLow != sweepHigh ||
+        sweepLow - downUpper < 31 || sweepHigh >= column[sweepColumn].count {
+        return false
+    }
+    let old = downExpr(rhs)
+    let keep = old != 0 && downShifted && downTerms + (op == 61 ? 0 : 2) <= 6
+    downTerms = 0
+    downShifted = false
+    return keep
+}
+
+fn reverseStore(left: int, op: int, rhs: int) -> bool {
+    if !reverseReady() || !sweepCell(left) || !bitRead(tree[left].x, sweepKey) ||
+        column[tree[left].y].ty != INT || (op != 61 && !vectorReduction(op - UPDATE)) {
+        return false
+    }
+    sweepColumn = tree[left].y
+    // Do not install an unreachable group for a provably short store.
+    if column[sweepColumn].count < 4 || (downLimit < 0 &&
+            downLower + downTerm[0].op > column[sweepColumn].count - 4) {
+        return false
+    }
+    downTerm[0].x = int(reversePeel(op, rhs))
+    downRoot = reverseValue(rhs)
+    if downRoot == 0 || !downShifted {
+        return false
+    }
+    if op != 61 {
+        let item = downNode(DOWN_CURRENT, sweepColumn, 0)
+        downRoot = downNode(op - UPDATE, item, downRoot)
+    }
+    return downRoot != 0
+}
+
+fn reverseOperand(i: int) {
+    if downTerm[i].op == DOWN_OFFSET || downTerm[i].op == DOWN_AT {
+        decimal(downTerm[i].y)
+    } else {
+        reg(downTerm[i].y)
+    }
+}
+
+fn reverseTests() {
+    append(writeText(output, used, "U lo=(U)"))
+    if downLimit < 0 {
+        decimal(downLower)
+    } else {
+        reg(downLimit)
+    }
+    if downTerm[0].op != 0 {
+        append(writeText(output, used, "+1u"))
+    }
+    append(writeText(output, used, ",hi=(U)"))
+    reg(sweepSlot)
+    append(writeText(output, used, ";if(hi<"))
+    decimal(column[sweepColumn].count)
+    append(writeText(output, used, "u&&lo<=hi"))
+    for i in 1..=downTerms {
+        let op = downTerm[i].op
+        let col = downTerm[i].x
+        if op == DOWN_CURRENT && col != sweepColumn {
+            append(writeText(output, used, "&&hi<"))
+            decimal(column[col].count)
+            put(117)
+        } else if op == DOWN_GAP || op == DOWN_OFFSET {
+            append(writeText(output, used, "&&(U)"))
+            reverseOperand(i)
+            append(writeText(output, used, "<=lo"))
+            if col != sweepColumn {
+                append(writeText(output, used, "&&hi-(U)"))
+                reverseOperand(i)
+                put(60)
+                decimal(column[col].count)
+                put(117)
+            }
+        } else if op == DOWN_FIXED || op == DOWN_AT {
+            append(writeText(output, used, "&&(U)"))
+            reverseOperand(i)
+            put(60)
+            decimal(column[col].count)
+            put(117)
+        }
+    }
+    append(writeText(output, used, "){\n"))
+}
+
+fn reverseScalar(i: int) {
+    let op = downTerm[i].op
+    let x = downTerm[i].x
+    let y = downTerm[i].y
+    append(writeText(output, used, "I "))
+    cvName(i)
+    put(61)
+    if op == NUM {
+        decimal(x)
+    } else if op == READ {
+        reg(x)
+    } else if op == DOWN_INDEX {
+        append(writeText(output, used, "(I)(base+j)"))
+    } else if op == DOWN_CURRENT || op == DOWN_GAP || op == DOWN_OFFSET ||
+        op == DOWN_FIXED || op == DOWN_AT {
+        put(97)
+        decimal(x)
+        put(91)
+        if op == DOWN_FIXED || op == DOWN_AT {
+            reverseOperand(i)
+        } else {
+            append(writeText(output, used, "base+j"))
+            if op != DOWN_CURRENT {
+                append(writeText(output, used, "-(U)"))
+                reverseOperand(i)
+            }
+        }
+        put(93)
+    } else if op == MIN || op == MAX {
+        if op == MIN {
+            append(writeText(output, used, "low("))
+        } else {
+            append(writeText(output, used, "high("))
+        }
+        cvName(x)
+        put(44)
+        cvName(y)
+        put(41)
+    } else {
+        append(writeText(output, used, "(I)((U)"))
+        cvName(x)
+        put(op)
+        append(writeText(output, used, "(U)"))
+        cvName(y)
+        put(41)
+    }
+    put(59)
+}
+
+// An existing peeled plan uses the loop bound as its only displacement.
+// Temporarily use its original encoding while emitting the scalar path.
+fn reverseFallback() -> int {
+    let first = optLoop[loopDepth - 1].mark
+    if downTerm[0].x == 0 {
+        return first
+    }
+    for i in 1..=downTerms {
+        if downTerm[i].op == DOWN_GAP || downTerm[i].op == DOWN_OFFSET {
+            downTerm[i].op = DOWN_PRIOR
+        }
+    }
+    used = first
+    repeat ((sweepLow + 1) & 3) {
+        downSingle()
+    }
+    let point = used
+    append(writeText(output, used, "for(;;){"))
+    leaveIf(binary(60, INT, readLocal(sweepSlot), downFloor()))
+    downSingle()
+    put(125)
+    recordOptimization(OPT_BOUNDS)
+    for i in 1..=downTerms {
+        if downTerm[i].op == DOWN_PRIOR {
+            downTerm[i].op = downLimit < 0 ? DOWN_OFFSET : DOWN_GAP
+        }
+    }
+    return point
+}
+
+// A wider group snapshots four vectors before its first store. Keep a
+// separate single-vector group so short loops and tails still use it.
+fn reverseGroup(wide: bool) {
+    if wide {
+        append(writeText(output, used, "\n#if defined(__AVX512F__)\n{enum{W=4*L};"))
+        append(writeText(output, used, "while(base>=lo+W){base-=W;I staged[W];for(U j=0;j<W;++j){\n"))
+    } else {
+        append(writeText(output, used, "while(base>=lo+L){base-=L;I staged[L];for(U j=0;j<L;++j){\n"))
+    }
+    for i in 1..=downTerms {
+        reverseScalar(i)
+    }
+    append(writeText(output, used, "staged[j]="))
+    cvName(downRoot)
+    append(writeText(output, used, ";}memcpy(a"))
+    decimal(sweepColumn)
+    append(writeText(output, used, "+base,staged,sizeof staged);}"))
+    if wide {
+        append(writeText(output, used, "}\n#endif\n"))
+    }
+}
+
+fn finishReverse() {
+    if sweepSteps != 2 || !reverseReady() {
+        return
+    }
+    let start = reverseFallback()
+    if failure != 0 || used > outputRoom - 4096 {
+        return
+    }
+    let scalarEnd = used
+    append(writeText(output, used, "\n#if defined(__AVX2__)\n{enum{L=16};\n"))
+    reverseTests()
+    // Form the group address at pointer width. A wrapping 32-bit lane
+    // expression could force the backend to gather each element.
+    append(writeText(output, used, "size_t base=(size_t)hi+1;"))
+    reverseGroup(true)
+    reverseGroup(false)
+    // The guard covers the suffix too. Keep its scalar operations in
+    // descending order and carry the exact final cursor out of the block.
+    // At most L - 1 rows remain. A second vectorized loop would reissue
+    // runtime alias checks for that short, already guarded interval.
+    append(writeText(output, used, "\n#if defined(__clang__)\n#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)\n#endif\n"))
+    append(writeText(output, used, "while(base>lo){--base;U j=0;\n"))
+    for i in 1..=downTerms {
+        reverseScalar(i)
+    }
+    put(97)
+    decimal(sweepColumn)
+    append(writeText(output, used, "[base]="))
+    cvName(downRoot)
+    append(writeText(output, used, ";}"))
+    reg(sweepSlot)
+    append(writeText(output, used, "=(I)lo-1;}}\n#endif\n"))
+    cLoopPrefix(start, scalarEnd, MORE_REVERSE)
+    if used > scalarEnd {
+        cellEmitted = true
+    }
+}

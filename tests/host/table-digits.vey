@@ -1,0 +1,336 @@
+// The digit weights are supplied by the caller and can change on each call.
+buffer a: int[1287]
+buffer b: int[1287]
+buffer palette: int[65]
+buffer auxiliary: int[27]
+state stamp = 0
+
+fn observe(v: int) -> int {
+    stamp += 1
+    return v
+}
+
+pub fn weights(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 1..1287 {
+        word = a[i]
+        total += palette[word >> 4] + palette[word & 15]
+    }
+    stamp = word
+    return total
+}
+
+pub fn pairEnergy(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1281 {
+        word = a[i] ^ b[i]
+        total += palette[word & 15] + palette[word >>> 4]
+    }
+    stamp = word
+    return total
+}
+
+pub fn interleaved(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 7..1272 {
+        word = a[i] + b[i]
+        total += palette[word & 7] + palette[word >> 3]
+    }
+    stamp = word
+    return total
+}
+
+pub fn bands(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 3..1044 {
+        word = a[i] | b[i]
+        total += palette[word >>> 2] + palette[word & 3]
+    }
+    stamp = word
+    return total
+}
+
+pub fn codes(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 4..1092 {
+        word = a[i] & b[i]
+        total += palette[word & 1] + palette[word >> 1]
+    }
+    stamp = word
+    return total
+}
+
+pub fn contrast(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 1..1233 {
+        word = a[i] - b[i]
+        total += palette[word & 15] + palette[word >>> 4]
+    }
+    stamp = word
+    return total
+}
+
+pub fn twoBits(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 5..1277 {
+        word = b[i]
+        total += palette[word >> 1] + palette[word & 1]
+    }
+    stamp = word
+    return total
+}
+
+pub fn legalPrefix(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 31..1068 {
+        word = a[i]
+        total += palette[word & 15] + palette[word >>> 4]
+    }
+    stamp = word
+    return total
+}
+
+pub fn summedOffset(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 37..1206 {
+        word = b[i] + a[i]
+        total += palette[word & 15] + palette[word >> 36]
+    }
+    stamp = word
+    return total
+}
+
+pub fn preserveWord(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1279 {
+        word = a[i] ^ b[i]
+        total += palette[word >>> 36] + palette[word & 15]
+    }
+    stamp = word
+    return total
+}
+
+// These loops require the ordered path.
+
+pub fn wrongMask(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[word & 14] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn mixedTables(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[word & 15] + auxiliary[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn otherSlot(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[seed & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn writeKey(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        word += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn callThrough(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = observe(a[i])
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn hiddenUpdate(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[word & 15] + observe(palette[word >> 4])
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn stateUpdate(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        stamp += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn positionShift(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i + 1]
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn oneExtra(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[word & 15] + palette[word >> 4]
+        auxiliary[word & 7] = total
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn branchFirst(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        if (a[i] & 1) == 0 { continue }
+        word = a[i]
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn perIteration(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        let copy = a[i]
+        word = copy
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn dynamicEnd(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..(seed & 1279) {
+        word = a[i]
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn inputLimit(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1288 {
+        word = a[i]
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn tooShort(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..91 {
+        word = a[i]
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn wideDigits(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[word & 31] + palette[word >> 5]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn changedTable(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        palette[i & 15] ^= seed
+        total += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn shortTable(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += auxiliary[word & 31] + auxiliary[word >> 5]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn alternateCost(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        total += palette[word & 15] - palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}
+
+pub fn fieldWrite(seed: int) -> int {
+    var total = seed
+    var word = -1
+    for i in 0..1219 {
+        word = a[i]
+        auxiliary[word & 15] += palette[word & 15] + palette[word >> 4]
+    }
+    stamp ^= word
+    return total
+}

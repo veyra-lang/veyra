@@ -58,6 +58,21 @@ The driver checks destination paths against inputs and writes through a staging 
 
 Repeat the command to test reuse. The cache holds one local object in a private directory you control. The host checks the preprocessed source, compiler headers, build settings and cached bytes. It always relinks. A changed input can cause a whole-object rebuild. The preprocessing cost can outweigh the saving on a small application. Use a separate trusted cache per project.
 
+## Stop on a Veyra source line
+
+Build the example from the repository root and ask LLDB to stop inside its loop.
+
+```sh
+./build/veyra build examples/hello.vey --native --debug -o build/hello
+lldb --batch -o 'breakpoint set --file hello.vey --line 5' -o 'run 10' -o bt build/hello
+```
+
+The breakpoint lands on `total += sqr(i)`. A debugger sees the original file and one-based line for functions and statements. Local names and columns come from the generated C. A line with no executable instructions may resolve to the next instruction. For Veyra names and UTF-16 columns, use the WebAssembly debugger.
+
+The same flag adds C11 `#line` directives to `--c` and `--module-c`. File names keep the spelling supplied to the driver, including paths passed with `--with`. Compile the emitted C from the same directory with debug information enabled. Use absolute source paths if you plan to move the C file. Debug output can reveal these names. A normal build and `--no-opt` alone omit the directives. The existing `--trace` option still selects WebAssembly only.
+
+On macOS, keep `build/hello.dSYM` beside `build/hello`. The driver runs `dsymutil` before releasing its temporary object. A temporary `run --debug` or `test --debug` leaves no symbol bundle. Use `test --debug --json` to see the file and local line of a test in a multi-file program. The debug object cache compares the original C and working directory as well as preprocessed code, so moving a statement invalidates its old line table.
+
 ## Embed a native library
 
 [Pass a 64-bit revision through Rust and WebAssembly](../docs/embedding.md) with checked calls and byte-packed storage.
@@ -111,7 +126,58 @@ Use `totals_buffer(program, "point.x", &bytes)` to borrow a column and `totals_g
 
 The default prefix is `vy`. A custom prefix starts with an ASCII letter and uses up to 128 ASCII letters or digits, with optional single underscores between segments. Two separate headers with distinct prefixes can coexist in C or C++. The host stages both files and retains the previous header until archive replacement succeeds. A normal failed second rename triggers rollback. Separate file names cannot guarantee one atomic filesystem transaction across a crash.
 
+A [named field layout](../docs/language.md#one-layout-for-several-fields) is a source-level declaration. The compiler checks its members and instantiates the same typed columns as an inline field. The host sees the field names, column names, element counts and storage offsets. It does not need to reconstruct an array of C structs. [The record tests](../tests/host/records.py) compare generated code, metadata and shaders for both forms.
+
+A [local record](../docs/language.md#keep-an-earlier-position) lives in scalar slots. Loads evaluate one row index and read each column once. Replacement stages all member expressions before the first destination store. The trace lists qualified locals such as `next.x`. A whole-record operation ends speculative loop transformations in that loop. Keep hot kernels on direct column accesses. Whole-record assignment provides no locks or rollback of earlier calls.
+
+Private [buffer parameters](../docs/language.md#one-function-for-several-buffers) take a native typed pointer or a Wasm byte offset and a hidden element count. Public signatures stay scalar. No separate buffer appears in the manifest. The same local storage reservation covers all nested readers. The C pointer is const unless a private parameter requests [indexed writes](../docs/language.md#change-a-buffer-through-a-helper). Calls are synchronous. A read may observe a change through a module-level name, so native code never assumes exclusive access.
+
+A value loop over a fixed buffer or a buffer parameter reads the current element before its body. The compiler can apply the same integer reduction rules to `for value in samples` and `for i, value in samples`. A counted loop over `0..samples.len` can omit the bounds check for `samples[i]` when `i` is exactly that loop's immutable index. Access through a second parameter still needs its own check. The default Wasm profile also considers straight-line integer reductions over one such input. It handles full groups using SIMD and includes the tail. Calls, writes to the source, branches and floating-point reductions stay on the ordered path. Inspect [the checked program](../tests/buffer-parameters.vey) for `proved-bounds` and `i32x4-dynamic-range`.
+
 `--module-c` is the single-instance interface used to bootstrap the compiler. Its `vx_` functions use static storage and a failed runtime check exits the program. `vy_columns()`, `vy_globals()`, `vy_column(id)` and `vy_global(id)` follow the array and global order in the native inspection report. Out-of-range indices return null pointers. For recoverable errors in a host application, use `--lib`. See [how to link two programs](../examples/host/link/) for a checked Rust host and separate C wrappers.
+
+## Name a portable C module
+
+With `--module-c`, `--prefix gain` changes `vx_step` to `gain_vx_step` and `vy_column` to `gain_vy_column`. `inspect --native --prefix gain` prints the corresponding host symbols. Use the same prefix at inspection and build time. The [linking example](../docs/embedding.md#link-two-portable-c-modules) calls two identically named entries from one C program.
+
+## Roll back a purchase in a C module
+
+An ordinary `--module-c` export exits on a failed check. A checked `--lib` call reports an error but keeps earlier writes. For a single-owner module that must restore the balance and the bag together, use `--module-c --atomic` with a positive work budget. This is a C host interface. The source language and existing calls keep their semantics.
+
+```sh
+build/veyra build examples/host/atomic/shop.vey --module-c --prefix shop --atomic --budget 2000 -o build/shop.c
+build/veyra inspect examples/host/atomic/shop.vey --native --prefix shop --atomic --budget 2000
+cc -std=c11 -O2 -ffp-contract=off -fno-math-errno build/shop.c examples/host/atomic/main.c -lm -o build/purchase
+build/purchase
+```
+
+The [shop](../examples/host/atomic/shop.vey) starts with 100 coins and one empty slot. It subtracts 50 coins before pushing an item. The [C host](../examples/host/atomic/main.c) first declines an order, then accepts it, then tries to buy another item. The last call hits a full bag.
+
+```text
+status -1, coins 100, items 0
+status 0, coins 50, items 1
+status 5, coins 50, items 1
+```
+
+`shop_vy_atomic_bytes()` returns the number of bytes needed to save the current state. `shop_vy_atomic(limit, body, context)` checks that limit before invoking `int body(void *context)`. Return exactly 1 to commit or 0 to reject. Convert numeric result codes explicitly, for example `return shop_vx_pay(price) == 0;`. The host must check the **outer status** before publishing a receipt.
+
+| Outer status | Result |
+| --- | --- |
+| 0 | Committed |
+| −1 | Rejected by the body, state restored |
+| −2 | Missing body or invalid return value. Invalid votes roll back. |
+| −3 | Nested call on the same module. The nested body did not run. |
+| −4 | Snapshot exceeds the byte limit or invalid collection bookkeeping |
+| −5 | Snapshot allocation failed before the body ran |
+| Positive | Checked module trap, state restored. Codes include 1 for bounds, 2 for integer division, 3 for fuel, 5 for assertions and collection failures, and 9 for excessive call depth. |
+
+The budget is fresh for each guarded call. Fuel consumed by a failed call stays consumed. Read state through the existing accessors or start another guarded call after exhausting the budget. A raw export called outside this boundary can still exit the process.
+
+The snapshot includes all scalar state, fixed columns and currently reserved collection bytes. It excludes local scratch space, the native stack and the execution counter. The snapshot limit applies to this copy. Use the compiler's `--max-bytes` to limit declared guest storage. Growth can move a collection even when its logical capacity is restored. Reacquire borrowed pointers after any attempt. The implementation clears newly reserved bytes on rollback and may retain the larger physical allocation.
+
+Keep one owner and serialize all access. Use a short synchronous C callback that invokes only this module and decides whether to commit. A checked trap uses `longjmp` and skips the rest of the callback. Do not cross C++ or foreign cleanup frames, lock resources, nest modules or jump out of the callback. The boundary cannot undo host writes, file or network operations, signals, process termination or hardware faults. Use a database transaction for durable updates.
+
+The `moduleC.atomic` section names both additional symbols and records the work budget. Omitting `--prefix` yields `vy_atomic` and `vy_atomic_bytes`. Embedding tools can request this mode for one build with the additive compiler export `compileAtomic(length, target, maximum)`, using target 2 or 5. The ordinary `compile` entry keeps its original signature and never inherits an earlier atomic request.
 
 ## GPU kernels and row ranges
 
@@ -147,6 +213,8 @@ Target 7 reports the exports and storage of the stripped module. It omits runtim
 
 For C targets, copy the code and any header out before calling `copyManifest()`. This optional operation writes the JSON for the completed build into the same output buffer. Read that JSON before another operation. The library version lists exact public symbols and any row-range wrappers. A library reuses the embedded description. For C code without embedded shaders, this request regenerates only the shader bodies needed for the report.
 
+Calling `configure` prepares the next compilation. It leaves the completed build's control globals and budget intact for `copyManifest()`. Keep the input and prefix unchanged until you have copied the report. A failed build discards the previous report and resets earlier source diagnostics.
+
 ### Source diagnostics
 
 On a failed build, keep the low-level status returned by `compile`. Read `errorOffset()` for the zero-based UTF-8 byte position and `errorWidth()` for the token's width in UTF-16 code units. The first line and column are both 1. Treat a carriage return followed by a line feed as one line break.
@@ -168,6 +236,8 @@ An optimized Wasm module can identify an invalid operation without debugger call
 For raw exports, clear each available global to zero before a call. After a trap, a positive number selects the record at that number minus one. Leave other traps unclassified when every global stays zero. The package's `vm.call` handles this automatically. A stripped module omits these globals and metadata tables.
 
 ### Debugging and replay
+
+For native source locations, select `tracing(3)` with target 1 or 2 and register the ordered files with `traceUnit`. This mode disables optional optimization and adds no debugger imports. Reset with `tracing(0)` before compiling a different target.
 
 `tracing(1)` enables `debug.step`, `debug.value` and `debug.trap`. `tracing(2)` adds `debug.frame` for resumable recordings. Use target 3 or 4. Both modes disable optional optimization. Calling `tracing` again clears the file table. If you have multiple files, copy each UTF-8 file name into the output buffer and call `traceUnit(nameBytes, startByte)` for each file in order. The first start is zero. Starts are byte positions in the combined source. With no file registrations the source name is `<source>`.
 
@@ -191,6 +261,7 @@ build-windows.cmd
 build\veyra.exe check examples\hello.vey
 for %I in (clang.exe) do set "VEYRA_CC=%~$PATH:I"
 build\veyra.exe run examples\hello.vey main 10 --cc "%VEYRA_CC%"
+build\veyra.exe build examples\hello.vey --native --debug --cc "%VEYRA_CC%" -o build\hello.exe
 build\veyra.exe build examples\hello.vey --lib --cc "%VEYRA_CC%" -o totals.a
 ```
 
@@ -243,6 +314,54 @@ Run `build/veyra inspect tests/host/optimizer/grids.vey --native` and look at th
 
 These transformations preserve 32-bit wrapping. The native backend emits a checked scalar path for unsupported toolchains and incomplete groups. Execution metering keeps its original charge order. The [grid checker](../tests/host/grid.py) compares error codes, answers, two live globals and every byte of both arrays over 512 inputs per function. It also checks rejected cases and tails.
 
+### Descending integer updates
+
+`native-reverse-groups` identifies a checked C11 prefix for targets with AVX2 enabled. Other targets retain the ordinary native lowering, including any established alignment step. For example, each update of a delay line reads an earlier sample.
+
+```veyra
+buffer samples: int[96]
+
+pub fn echo(delay: int) -> int {
+    var p = samples.len - 1
+    while p >= delay {
+        samples[p] += samples[p - delay]
+        p -= 1
+    }
+    return p
+}
+```
+
+Start at the last element. For a nonnegative delay, neither the current element nor an earlier one has yet been replaced. The compiler can read an entire group, calculate new values with the original 32-bit wrapping rules, then commit that group once. Groups move towards the beginning of the array. Even a delay shorter than the group is safe. With AVX-512F enabled, a full group contains 64 results. An additional 16-result group handles shorter spans. Targets with AVX2 alone keep the 16-result group. The largest temporary holds 256 bytes.
+
+The pass checks the direction, fixed integer storage, pure operations, single write and step of one. Entry guards check all endpoints and dynamic distances. If a guard fails, the original checked loop still executes, including any writes before a trap. After a successful guard, the prefix also finishes the remaining rows in descending order. These rows use the same endpoint proof as the groups. On a target without AVX2, the preprocessor removes this prefix. Calls, a read of a future result, a writable view, a second store, branches, tracing and execution budgets retain the ordinary path. The marker reports a guarded plan. An individual invocation can take the scalar path, and the C toolchain decides which machine instructions to use.
+
+[The reverse-loop tests](../tests/host/optimizer/reverse.vey) include both eligible and ordered-only cases. Compare all stored bytes and the cursor after partial completion with `python3 -B tests/host/reverse.py --build-dir build --widths`.
+
+### Runtime digit tables
+
+A small lookup table can assign two separate costs to the digits of a packed sample. Here each sample stores two 4-bit channels.
+
+```veyra
+buffer samples: int[512]
+buffer cost: int[16]
+
+pub fn bill(initial: int) -> int {
+    var total = initial
+    var word = 0
+    for i in 0..samples.len {
+        word = samples[i]
+        total += cost[word & 15] + cost[word >>> 4]
+    }
+    return total
+}
+```
+
+The native inspector reports `native-table-digits` for an eligible loop. The compiler checks a fixed input range of at least 96 entries, two local assignments, matching 1- to 4-bit digit widths and one unmodified table. An input may come from one column or a wrapping sum, difference or bitwise combination of two columns. The implementation always reads the current table contents. On little-endian AArch64 with NEON or an x86 target with the required SSSE3 builtins, it can look up 16 samples together.
+
+Before narrowing, all required table entries must be between 0 and 127 and every combined key in a group must fit in two digits. A failed check starts the original ordered code at the first unprocessed sample. A key outside this compact range can still be valid for a larger table. The original upper index check decides whether it traps. A final scalar suffix publishes the full outgoing key. Partial writes, wrapping and trap order are preserved. Other toolchains use the ordinary loop.
+
+Run `python3 -B tests/host/table_digits.py --build-dir build` for [independent tables and invalidation cases](../tests/host/table-digits.vey). The test checks return values, input storage, global state, error messages and execution budgets.
+
 ## Independent checks
 
 Run `make audit` for the portable host suites, or `make audit PYTHON=/path/to/python` to select an environment with Wasmtime. With a C compiler and runtime that support AddressSanitizer and UndefinedBehaviorSanitizer, use `make sanitize-grids` for additional memory checks.
@@ -255,6 +374,7 @@ python3 -B tests/host/library.py --build-dir build
 python3 -B tests/host/ten.py --build-dir build
 python3 -B tests/host/kernel.py --build-dir build
 python3 -B tests/host/debug.py --build-dir build
+python3 -B tests/host/locations.py --build-dir build
 python3 -B tests/host/workspace.py --build-dir build
 python3 -B tests/host/grid.py --build-dir build
 python3 -B tests/host/flow.py --build-dir build

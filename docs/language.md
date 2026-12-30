@@ -35,6 +35,99 @@ The first command prints `385`. The next one uses your argument and prints `14`.
 - `round` chooses the nearest integer, breaking ties toward the even integer. For example, `round(2.5)` produces `2.0` and `round(-1.5)` produces `-2.0`. Use the same rule for packet encoding on every host.
 - A `field` groups `int`, `bool`, `real` and `double` columns. For eight-bit data, use a separate `buffer data: byte[16]`. The [host guide](embedding.md) covers byte views and exact 64-bit revisions.
 
+## Keep time and angles apart
+
+A timer starts at `500ms`. A dial points at `90deg`. Adding those two values is a mistake. The compiler points to the `+` in `500ms + 90deg` and reports the expected and actual units. To turn the dial over time, multiply by an angular speed.
+
+```veyra
+pub fn main() -> real {
+    let speed = 180deg / 1s
+    let elapsed = 250ms + 250ms
+    let angle = speed * elapsed
+    return angle / 1deg
+}
+```
+
+Run `./build/veyra run examples/turn.vey` to see `90`. Dividing by `1deg` expresses a result in degrees. Dividing by `1ms` expresses a time in milliseconds. Use `real(500ms)` to get the plain value `0.5` in seconds, or `real(90deg)` to get approximately `1.5707964` in radians. A cast with `real(x)` or `double(x)` deliberately removes the unit from its result. The ordinary rules for rounding and converting numbers still apply. The compiler checks the inside of a cast first, so `real(500ms + 90deg)` still fails.
+
+### What the compiler can check
+
+* `s` and `ms` mean time. `deg` means angle. These suffixes keep their original floating-point representation. The checks run at compile time. Exported functions and memory layouts are unchanged.
+* `const` and `let` keep known units. This includes each named member of an immutable record constructor and a copy of that record. A sign, `abs`, rounding or `fract` preserves them. Products and quotients combine units. `sqr` doubles the powers. `sqrt` halves even powers. The compiler tracks each power from −7 to 7, with no attempt to infer fractional or larger powers.
+* Addition, subtraction, comparison, `min`, `max`, `clamp`, the endpoints of `mix`, both alternatives of a choice, and a `match` require compatible known units. A plain number can stand for a quantity in the unit of its neighbour, so `max(0, 20ms)` works. A ratio such as `250ms / 1s` also works as a plain number.
+* `sin`, `cos` and `tan` accept angles or plain radians. `atan2` requires compatible arguments. Marked arguments give a marked angle. The fraction in `mix` and the inputs of `asin`, `acos`, `atan`, `sat` and `smooth` take plain numbers. Writing `smooth(elapsed / 1s)` makes the time scale explicit.
+* A curve uses seconds for the time axis. Keyframe values with explicit units agree with one another. A curve with angle values returns an angle from `.at(t)` and an angular speed from `.velocity(t)`. A marked time axis gives `.duration` and `.period` a time unit.
+
+### Where a unit stops
+
+This is a check on expressions with explicit evidence. Function parameters and ordinary function results, mutable variables, persistent state, buffer reads, mutable records and snapshots of field rows have no declared units. A plain `real` parameter might hold an angular speed. The compiler therefore leaves `rate * 1s` unmarked when `rate` is unknown. Untracked operations and powers outside the supported range also drop the fact. Untagged trigonometric calculations do not introduce new annotations. The checker cannot establish that an external caller supplied a time in seconds. Name that expectation in the function and document it for the caller.
+
+## Share game rules without sharing every name
+
+The cloth merchant and the sailmaker both use a private type called `Quote` and a private helper called `clampCost`. They also both offer a function called `cost`. Choose a local name for each price at the call site.
+
+```veyra
+module Market {
+    fn clampCost(x: int) -> int = max(1, x)
+    pub fn cost(count: int) -> int = count * clampCost(3)
+}
+
+module Forge {
+    fn clampCost(x: int) -> int = clamp(x, 3, 18)
+    pub fn cost(damage: int) -> int = clampCost(damage / 2)
+}
+
+import Market { cost as cloth }
+import Forge { cost as labour }
+
+pub fn main() -> int = cloth(3) + labour(12)
+
+test "three bolts and one repair" {
+    assert main() == 15
+}
+```
+
+The [complete workshop](../examples/workshop/repair.vey) also checks inventory and charges a wallet. It starts with 27 coins. Three bolts cost 9 and labour costs 6, so the first repair leaves 12.
+
+```sh
+cd examples/workshop
+../../build/veyra check repair.vey --with market.vey --with forge.vey
+../../build/veyra run repair.vey --with market.vey --with forge.vey
+../../build/veyra test repair.vey --with market.vey --with forge.vey
+../../build/veyra build repair.vey --with market.vey --with forge.vey -o repair.wasm
+```
+
+### What can cross a boundary
+
+| Write inside a module | Who can use it |
+| --- | --- |
+| `fn`, `struct` or `const` | Only code in the same block, including its tests |
+| `pub fn`, `pub struct` or `pub const` | Other code that imports the name explicitly |
+| `import Market { cost as cloth }` | The importing scope only. Call `cloth(...)` there. Other modules import from the original owner. |
+| `test` | The normal test runner. A release checks the test body and omits the test entry. |
+
+Only a top-level `pub fn` outside named modules publishes an application entry point. A module API never creates host imports or wrappers. A module can pass a checked read-only or writable buffer to another module's function. The [merchant](../examples/workshop/market.vey) takes `stock: mut int[]`. The [game](../examples/workshop/repair.vey) owns the backing array, chooses the range and records the result. The ordinary bounds, lifetime, mutation and overlap checks still apply.
+
+Keep persistent data, kernels and library extensions at the application level. The host can inspect that storage. Inside named modules use parameters, local buffers, local record values and constants. Two separate structure declarations remain distinct types even when each has the same spelling and members. A renamed import still denotes the original type.
+
+### Files and order
+
+- A name identifies an explicit block. Supply the modules before their importers with `--with`, or place the blocks in the same file. One block per module name. Imports cannot form a cycle and blocks cannot nest. A compilation accepts up to 256 named blocks.
+- Imports select declarations. They never search directories, run initialization code, fetch a package or inspect a process environment. A WebAssembly host sends the same source bytes in dependency order. Separate units with a newline, a semicolon and another newline. The compiler retains original token offsets. Use the existing `traceUnit` registrations for per-file test metadata and debugging.
+- Existing files without named blocks still form one application scope. Put each independent library in its own block for privacy. This is a source visibility rule. Anyone with the source, debugger access or direct memory access can inspect implementation details.
+- `--with` supplies source files in both 0.2.1 and 0.3.0. With 0.3.0, place a library inside a named module to give its private helpers their own scope. Supplying two old files with top-level declarations still puts them in the same scope.
+- Use `as` to resolve conflicting names. Place imports before the declarations that use them. If two modules need each other, move their common rules into an earlier module.
+
+### Small, checkable changes
+
+From the same directory, ask the native editing tools for a self-contained copy of the repair calculation and its nearest application test.
+
+```sh
+../../build/veyra focus repair.vey repair --with market.vey --with forge.vey --module
+```
+
+The focused copy keeps each required module intact except for its own tests. The full patch check runs the library tests as well. Focus and patch target application functions. They do not select a private helper in a named block by its unqualified name.
+
 ## Data and memory
 
 ```veyra
@@ -61,6 +154,146 @@ A constant list gives a buffer its type and size. `[value; count]` repeats one v
 Fixed buffers and fields have known storage costs. A `field` stores records in parallel columns. `each` walks rows. A counted list or text with a capacity has a fixed limit. A growable collection reserves space on demand up to a declared ceiling. Use `tryPush` or `tryAppend` to handle a full collection explicitly. [Run both kinds of storage](../examples/grow.vey).
 
 A [big integer](../examples/factorial.vey) has a decimal digit budget. Use a suffix `n` to keep a large integer literal exact, including digits beyond machine precision. `./build/veyra run examples/factorial.vey 25 --show product` prints the full number.
+
+### Change a buffer through a helper
+
+Use `mut` on a private buffer parameter to change selected elements. The caller chooses the interval. The helper uses ordinary indices relative to that interval.
+
+```veyra
+buffer signs: real[] = [1.0, 0.75, 0.25, 0.5]
+buffer lamps: real[] = [0.5, 0.25]
+
+fn dim(lights: mut real[], gain: real) {
+    for i, current in lights {
+        lights[i] = sat(current * gain)
+    }
+}
+
+pub fn main() -> real {
+    dim(signs[1..3], 0.5)
+    dim(lamps, 0.25)
+    return signs[1] + lamps[0]
+}
+```
+
+[Run the light strip example](../examples/dim.vey). It returns `0.5`. The two outside lights of `signs` keep their earlier values. A read-only helper can accept this same interval without gaining permission to change it.
+
+- Write individual elements with `=` or a compound update such as `+=`. A parameter's identity and length stay fixed. A read-only argument cannot supply a writer. A writable view can supply a writer or a reader.
+- A writer's range must be separate from every other buffer argument in the same call. Two named buffers, non-overlapping constant ranges and opposite sides of one immutable cut are supported. For example, `swap(a[0..cut], a[cut..a.len])` is valid for an immutable integer `cut`. The two lengths can differ. The helper must decide how many elements to use.
+- The check is conservative. Two unrelated runtime indices do not establish separation. Nor does a new read of a mutable variable, even if it happens to contain the same value. A module-level name may refer to an incoming argument. Pass both buffers into the outer function to establish their separation there.
+- The compiler checks the destination index before running the expression on the right. A compound operation also reads the original element before the right side runs. Earlier effects and stores remain visible if a later operation traps.
+- These permissions describe the arguments of a synchronous call. The owner of a global buffer can still access that buffer by name. Keep a single writer per program instance. No lock, cross-thread exclusion or rollback is provided.
+
+## One layout for several fields
+
+A spark and an ember both have a position and a velocity. Define their common shape once. Give each pool its own row count.
+
+```veyra
+struct Particle {
+    x: real, y: real,
+    vx: real, vy: real,
+}
+
+field sparks: Particle[4096]
+field embers: Particle[64]
+
+kernel fn drift(dt: real) {
+    each p in sparks {
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+    }
+}
+
+pub fn main() -> real {
+    sparks[3].x = 10.0
+    sparks[3].vx = 8.0
+    drift(0.25)
+    embers[0].x = sparks[3].x
+    embers[0].vx = -1.0
+    return embers[0].x
+}
+```
+
+[Run the particle example](../examples/particles.vey). It returns `12.0`. The two pools share a layout. Changing an ember's velocity leaves the corresponding spark untouched.
+
+- Declare `struct` before its first field. A type definition alone uses no program memory. Each field still allocates one contiguous column per member, in declaration order. The ordinary `row.x` and `sparks[i].x` accesses keep the same checks.
+- Members use `int`, `bool`, `real` or `double`. Use a separate byte buffer for packed data. The name `index` belongs to the current row in an `each` loop.
+- Give every field a positive compile-time count. You can use a constant expression such as `Particle[2 * N]`. Use the original inline form for a one-off layout.
+- A host receives columns such as `sparks.x` and `embers.x` with their original offsets. A named layout adds no host argument, pointer, type tag or runtime lookup.
+
+### Keep an earlier position
+
+Take a local snapshot before moving a particle. Change a second copy, then save the earlier position for the trail.
+
+```veyra
+struct Particle { x: real, y: real, vx: real, vy: real }
+
+field sparks: Particle[4096]
+field trail: Particle[32]
+
+pub fn main() -> real {
+    sparks[3] = Particle(x: 10.0, y: 1.0, vx: 8.0, vy: 2.0)
+    let before = sparks[3]
+    var next = before
+    next.x += next.vx * 0.25
+    next.y += next.vy * 0.25
+    sparks[3] = next
+    trail[0] = before
+    return next.x
+}
+```
+
+[Run the trail and its test](../examples/particle-trail.vey). The spark ends at `(12, 1.5)`. The trail keeps `(10, 1)`.
+
+- The constructor takes each member exactly once by name. Expressions run in the order you write them. A second struct with the same members is a different type.
+- A row, an `each` binding or a local record can supply a value. A `let` snapshot is fixed. With `var`, write individual members or replace the value. The optional annotation in `let origin: Particle = sparks[i]` checks the type.
+- A whole-row assignment checks its destination once, then computes every member before replacing the row. A failed expression leaves the replacement unfinished without committing any of its member stores. Earlier effects, such as a function incrementing a counter, still apply. The operation has no cross-thread atomicity guarantee.
+- The compiler uses one scalar slot per member. For one coordinate, read `sparks[i].x` directly. Whole records are local values in serial code. Signatures and return values stay scalar apart from private buffer inputs. Use direct column access in a kernel. Constructors follow the 128-argument limit.
+
+## One function for several buffers
+
+A sound meter reads samples from two tracks. The tracks have different lengths. Give the helper a parameter of type `real[]` and it can read either one. Pass `lead[1..4]` to meter just the middle three samples. The first element inside the helper is then `lead[1]`.
+
+```veyra
+buffer lead: real[] = [0.0, 0.5, -0.25, 0.75, 0.0]
+buffer bass: real[] = [0.25, -0.5]
+
+fn energy(samples: real[]) -> real {
+    var total = 0.0
+    for value in samples {
+        total += sqr(value)
+    }
+    return total
+}
+
+pub fn main() -> real {
+    buffer pulse: real[] = [0.5, 0.0, -0.5]
+    return energy(lead[1..4]) + energy(bass) + energy(pulse)
+}
+```
+
+[Run the example with its assertions](../examples/buffer-parameters.vey). It prints `1.6875`. Change `1..4` to `1..3` and run the program again. The result falls by `0.5625`, the square of the sample you left out.
+
+Buffer parameters are available from the 0.3.0 source line. On 0.2.1, `byte` is a storage type and all function parameters are scalars. That compiler reports V8007 for `fn first(b: byte[])`. Run `veyra --version` to check which command your shell selected. A 0.2.1 project can keep a module buffer and pass an index and length to its helper.
+
+```veyra
+buffer labels: byte[] = [1, 2]
+
+fn first(b: byte[]) -> int = int(b[0])
+
+pub fn main() -> int = first(labels)
+```
+
+This returns `1`. The top-level entry takes no arguments. The helper borrows a range only for the duration of a call. Export a scalar entry that accepts a checked offset and length if another language needs to select the range.
+
+- Pass a fixed module buffer, a local buffer, or an earlier buffer parameter. The call carries its position and length. It allocates no new element storage.
+- Use `int[]`, `real[]`, `double[]`, `bool[]` or `byte[]`. Match the declared storage. A byte reads as an integer from 0 to 255, yet a `byte[]` cannot be passed to an `int[]` parameter.
+- Use `for value in a` to read each element. Write `for i, value in a` when you also need its zero-based position. Both forms work on a named buffer or a buffer parameter. For a window, position zero is its first element. Both bindings are immutable. Each iteration reads its element once on entry, so changing the owner can change future elements while the current value stays put.
+- Use `a.len` and `a[i]` inside the helper. Forwarding `a[start..end]` to another helper is allowed, including an empty range. Both endpoints are required. They run once in source order. The bounds are `0 <= start <= end <= a.len`. Invalid constants fail compilation when the length is known. A dynamic error traps before the next argument runs.
+- By default, the parameter is read-only and live. Two read-only arguments can refer to overlapping elements. If a function updates the original module buffer by name, later reads see those writes. Keep the owner unchanged if a calculation needs stable input.
+- A buffer parameter can only be used during a call. It cannot be returned, assigned to another variable, or stored in program state. The helper is private. A public wrapper can accept scalar indices and select a range inside the program. Kernels, flows and growable collections keep their own interfaces.
+
+For example, `energy(lead[2..2])` returns zero. Reading element zero of that empty interval would trap. In a traced WebAssembly build the debugger shows the parameter's length and the invalid index.
 
 ## Local arrays and persistent arrays
 
@@ -141,7 +374,7 @@ The run counts 906 occupied cells and 11 repeated hits. It combines the two coun
 ### Lifetime rules
 
 - Declare local arrays at the start of a function or test, before executable statements. Give each a positive constant length. A call always starts with the declared initial state, even after an earlier call returned early or trapped.
-- A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. You can return one element. You cannot return the buffer or borrow it from another function.
+- A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. Return an element or pass the buffer to a private helper. The buffer itself cannot outlive this call.
 - `byte`, `int`, `bool`, `real` and `double` are supported. For example, `buffer hit = [false; 4]` works in either position. Lists of literal values, explicit element types and repeated constants follow the same rules in both scopes. Runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
 - The compiler builds a conservative call graph, including helpers and pipelines. A direct or indirect cycle that can re-enter an owner is rejected. Recursion without an owned temporary is permitted. A helper called through that recursion still reserves its own space alongside its active callers.
 - The compiler keeps distinct storage for byte, integer/Boolean, real and double elements. For each family it reserves the longest simultaneously active chain, including the owner’s local buffers. The temporary figure sums these family peaks. It can exceed the largest sum along one mixed-type path. This preserves typed native access without unsafe pointer casts.

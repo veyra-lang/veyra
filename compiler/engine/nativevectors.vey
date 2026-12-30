@@ -387,3 +387,180 @@ fn nativePopulation(start: int) -> bool {
     recordOptimization(OPT_POPULATION | OPT_STRIPES)
     return true
 }
+
+// Dynamic integer extremum stored at the exclusive bound. Reuse the
+// checked vector plan, but emit ordinary C11. A local reduction lets the
+// target compiler choose its vector width, scalar tail and alignment.
+const EXTRA_BOUNDARY_EXTREMA = 1 << 30
+
+fn cellCLoad(col: int) {
+    put(97)
+    decimal(col)
+    put(91)
+    reg(vExtent)
+    put(93)
+}
+
+fn cellCColumn(col: int) -> bool {
+    if col < 0 || col >= columns || column[col].ty != INT ||
+        column[col].shift != 2 || column[col].flex != 0 || column[col].offset < 0 {
+        return false
+    }
+    if col == vAnchor {
+        return true
+    }
+    let base = double(column[col].offset)
+    let target = double(column[vAnchor].offset)
+    return base + double(column[col].count) * 4.0f64 <= target ||
+        target + double(column[vAnchor].count) * 4.0f64 <= base
+}
+
+// Only total expressions may move out of a guarded statement. Column
+// addresses are checked for the entire proven range. In the output column
+// only an earlier element can be read, never the loop-carried location.
+fn cellCCheck(id: int) -> bool {
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    let z = vTerm[id].z
+    if op == NUM || op == V_INDEX {
+        return true
+    }
+    if op == READ {
+        return x >= 0 && x < vIndex && y == INT
+    }
+    if op == LOAD {
+        return cellCColumn(x) && (x != vAnchor || y <= 0) &&
+            double(vFirst) + double(y) >= 0.0f64 &&
+            double(vEnd) + double(y) <= double(column[x].count)
+    }
+    if op == V_REPEAT {
+        return cellCColumn(x) && x != vAnchor && y >= 0 && y < column[x].count
+    }
+    if op == V_AFFINE {
+        return cellCColumn(x) && x != vAnchor && z == 0 && y > 0 && y < id &&
+            vTerm[y].op == READ && vTerm[y].x == vBound && vEnd < column[x].count
+    }
+    if x <= 0 || x >= id || y <= 0 || y >= id {
+        return false
+    }
+    if op == CHOOSE {
+        return compare(vTerm[x].op) && z > 0 && z < id &&
+            !compare(vTerm[y].op) && !compare(vTerm[z].op)
+    }
+    return !compare(vTerm[x].op) && !compare(vTerm[y].op) && (compare(op) ||
+            op == MIN || op == MAX || op == 43 || op == 45 || op == 42 ||
+            op == 38 || op == 124 || op == 94)
+}
+
+fn cellCValue(id: int) {
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    append(writeText(output, used, "I "))
+    cvName(id)
+    put(61)
+    if op == NUM {
+        decimal(x)
+    } else if op == READ || op == V_INDEX {
+        reg(op == READ ? x : vIndex)
+    } else if op == V_AFFINE {
+        put(97)
+        decimal(x)
+        put(91)
+        cvName(y)
+        put(93)
+    } else if op == LOAD || op == V_REPEAT {
+        put(97)
+        decimal(x)
+        put(91)
+        if op == LOAD {
+            reg(vIndex)
+            put(43)
+        }
+        decimal(y)
+        put(93)
+    } else if op == CHOOSE {
+        cvName(x)
+        put(63)
+        cvName(y)
+        put(58)
+        cvName(vTerm[id].z)
+    } else if compare(op) {
+        cvName(x)
+        eventRelation(op)
+        cvName(y)
+    } else if op == MIN || op == MAX {
+        if op == MIN {
+            append(writeText(output, used, "low("))
+        } else {
+            append(writeText(output, used, "high("))
+        }
+        cvName(x)
+        put(44)
+        cvName(y)
+        put(41)
+    } else {
+        append(writeText(output, used, "(I)((U)"))
+        cvName(x)
+        put(op)
+        append(writeText(output, used, "(U)"))
+        cvName(y)
+        put(41)
+    }
+    put(59)
+    newline()
+}
+
+fn nativeBoundary(start: int) {
+    if !eventReady() || traceActive || vBound < 0 || vBound >= vIndex ||
+        vExtent != vIndex + 1 || vAnchor < 0 || !cellCColumn(vAnchor) ||
+        vFirst < 0 || vEnd >= column[vAnchor].count || vTerms > 48 ||
+        vBulk != 0 || warmEnd >= 0 || forwardSecond >= 0 || rowUpdate ||
+        bestIndex >= 0 || scoreGuards != 0 || activePredicate != 0 ||
+        runPhase != 0 || historyRead != 0 || edgeSlot >= 0 || toggleSlot >= 0 ||
+        vCorrecting || vCorrected || !safeBoundary() || !vectorSafe() || prefixSlot >= 0 {
+        return
+    }
+    let root = vStep[0].root
+    let op = vStep[0].reduce
+    if vStep[0].dest != LOCAL_LIMIT + 8 || vStep[0].exchange ||
+        (op != MIN && op != MAX) || root <= 0 || root > vTerms ||
+        compare(vTerm[root].op) {
+        return
+    }
+    for i in 1..=vTerms {
+        if !cellCCheck(i) {
+            return
+        }
+    }
+    let scalarEnd = used
+    append(writeText(output, used, "if("))
+    reg(vIndex)
+    put(60)
+    reg(vExtent)
+    append(writeText(output, used, "){I fold="))
+    cellCLoad(vAnchor)
+    append(writeText(output, used, ";for(;"))
+    reg(vIndex)
+    put(60)
+    reg(vExtent)
+    append(writeText(output, used, ";++"))
+    reg(vIndex)
+    append(writeText(output, used, "){\n"))
+    for i in 1..=vTerms {
+        cellCValue(i)
+    }
+    if op == MIN {
+        append(writeText(output, used, "fold=low(fold,"))
+    } else {
+        append(writeText(output, used, "fold=high(fold,"))
+    }
+    cvName(root)
+    append(writeText(output, used, ");}\n"))
+    cellCLoad(vAnchor)
+    append(writeText(output, used, "=fold;}\n"))
+    if fpReplace(start, scalarEnd, locals, true) {
+        recordExtraOptimization(EXTRA_BOUNDARY_EXTREMA)
+    }
+}

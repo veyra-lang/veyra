@@ -107,6 +107,17 @@ def evaluate(compiler, code, name, args, stop=0):
 def callbacks(compiler):
     raw = build(compiler, FILES, 0)
     ensure(not wasm.Module(compiler.engine, raw).imports, "Debug switched on by default")
+    for target in (1, 2):
+        mapped = build(compiler, FILES, 3, target=target)
+        ensure(b"#line " in mapped and all(name.encode() in mapped for name, _ in FILES),
+               "Native line table omitted a source unit")
+        ensure(b"#line " not in build(compiler, FILES, 0, target=target),
+               "Native lines leaked into release")
+    ensure(build(compiler, FILES, 0) == raw, "Native debugging changed a later Wasm build")
+    vm, store = compiler.vm, compiler.store
+    ensure(vm["tracing"](store, 3) == 0 and vm["compile"](store, 0, 3, 1 << 28) == -8020,
+           "A native debug mode was accepted for a Wasm target")
+    ensure(vm["tracing"](store, 4) == -8020, "An unknown tracing mode was accepted")
     for mode in (1, 2):
         binary = build(compiler, FILES, mode, 5000)
         metadata = json.loads(build(compiler, FILES, mode, 5000, target=4))
@@ -156,6 +167,10 @@ def fixture(driver, path, compiler):
     for name, src in FILES + [("test.vey", TESTS)]:
         (path / name).write_bytes(src.encode())
     for name, args, expected in (
+        ("mapped.c", ["build", *ARGS[:-3], "--debug", "--c"],
+         build(compiler, FILES, 3, target=1)),
+        ("mapped-module.c", ["build", *ARGS[:-3], "--debug", "--module-c"],
+         build(compiler, FILES, 3, target=2)),
         ("program.wasm", ["build", *ARGS], build(compiler, FILES, 2, 5000)),
         ("program.json", ["inspect", *ARGS], build(compiler, FILES, 2, 5000, target=4)),
         ("test.wasm", ["test", "test.vey", "--wasm", "--trace"],

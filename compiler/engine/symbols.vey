@@ -282,13 +282,13 @@ fn scalar(optionalVoid: bool) -> int {
 }
 
 fn lookup(t: int) -> int {
-    var s = heads[tok[t].hash & (BUCKETS - 1)]
+    var s = heads[namedBucket(t)]
     while s != 0 {
-        if same(t, symbol[s].key) {
+        if same(t, symbol[s].key) && (moduleScope[0].count == 0 || moduleOf(t) == moduleOf(symbol[s].key)) {
             if afActive == 1 && t > 0 && t <= sourceTokens {
-                afBinding[t] = symbol[s].key
+                afBinding[t] = symbol[s].kind == MOD_ALIAS ? symbol[s].width : symbol[s].key
             }
-            return s
+            return moduleScope[0].count == 0 ? s : aliasTarget(s)
         }
         s = symbol[s].link
     }
@@ -305,7 +305,7 @@ fn reservedBinding(t: int, kind: int) -> bool {
             size >= 5 && (textAt(source, i, "_seq_") || textAt(source, i, "_rnd_"))) {
         return true
     }
-    if kind == LOCAL || kind == ROW || kind == BIG || kind == CURVE ||
+    if kind == LOCAL || kind == ROW || kind == SPAN || kind == RECORD_LOCAL || kind == BIG || kind == CURVE ||
         kind >= TEXT && kind <= LIST {
         return false
     }
@@ -362,7 +362,7 @@ fn bind(t: int, kind: int, ty: int, home: int, mutable: bool) -> int {
         return failAt(LIMIT, t)
     }
     symbols += 1
-    let bucket = tok[t].hash & (BUCKETS - 1)
+    let bucket = namedBucket(t)
     symbol[symbols].link = heads[bucket]
     heads[bucket] = symbols
     symbol[symbols].key = t
@@ -371,6 +371,9 @@ fn bind(t: int, kind: int, ty: int, home: int, mutable: bool) -> int {
     symbol[symbols].home = home
     symbol[symbols].mutable = mutable
     symbol[symbols].width = 0
+    if hasMeasures[0] {
+        nameMeasure[symbols] = 0
+    }
     return symbols
 }
 
@@ -378,8 +381,10 @@ fn bind(t: int, kind: int, ty: int, home: int, mutable: bool) -> int {
 // touches only the buckets that were actually populated in its last build.
 fn unwind(mark: int) {
     while symbols > mark {
-        let t = symbol[symbols].key
-        heads[tok[t].hash & (BUCKETS - 1)] = symbol[symbols].link
+        if symbol[symbols].kind != RECORD_SLOT {
+            let t = symbol[symbols].key
+            heads[namedBucket(t)] = symbol[symbols].link
+        }
         symbols -= 1
     }
 }
@@ -403,6 +408,10 @@ fn member(s: int, key: int) -> int {
         if same(column[j].key, key) {
             return j
         }
+    }
+    if symbol[s].kind == FIELD && symbol[s].value > 0 {
+        let owner = int(symbol[s].value)
+        return explainAt(UNKNOWN, key, STRUCT_MEMBER, symbol[owner].key)
     }
     return failAt(UNKNOWN, key)
 }

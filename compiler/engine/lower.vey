@@ -196,7 +196,8 @@ fn beginIf(condition: int, ty: int) {
     if nativeCode {
         append(writeText(output, used, "if("))
         reg(condition)
-        append(writeText(output, used, "){\n"))
+        append(writeText(output, used, "){"))
+        cLayoutBreak()
     } else {
         put(4)
         put(wasmType(ty))
@@ -205,7 +206,8 @@ fn beginIf(condition: int, ty: int) {
 
 fn otherwise() {
     if nativeCode {
-        append(writeText(output, used, "}else{\n"))
+        append(writeText(output, used, "}else{"))
+        cLayoutBreak()
     }
     else {
         put(5)
@@ -214,7 +216,8 @@ fn otherwise() {
 
 fn endIf() {
     if nativeCode {
-        append(writeText(output, used, "}\n"))
+        put(125)
+        cLayoutBreak()
     }
     else {
         put(0x0b)
@@ -251,10 +254,19 @@ fn emitCall(q: int) -> int {
     let id = tree[q].y
     let n = routine[id].arity
     let first = routine[id].first
-    let reorder = tree[q].z != 0
+    let lengths = parameterSlots(id) > n
+    let reorder = lengths || tree[q].z != 0
     var item = tree[q].x
     var count = 0
     while item != 0 && failure == 0 {
+        if tree[item].tag == SPAN_WINDOW {
+            prepareWindow(item)
+        }
+        if tree[item].tag == STORAGE_REF || tree[item].tag == SPAN_WINDOW {
+            item = tree[item].next
+            count += 1
+            continue
+        }
         let value = emit(item)
         if nativeCode {
             tree[item].temporary = value
@@ -300,7 +312,9 @@ fn emitCall(q: int) -> int {
                 put(44)
             }
             let arg = ordered[j]
-            if arg != 0 {
+            if param[first + j].ty < 0 {
+                spanPart(arg, false)
+            } else if arg != 0 {
                 if nativeCode {
                     reg(tree[arg].temporary)
                 }
@@ -313,6 +327,16 @@ fn emitCall(q: int) -> int {
                 }
                 else {
                     wasmLiteral(param[first + j].ty, param[first + j].value)
+                }
+            }
+        }
+        if lengths {
+            for j in 0..n {
+                if param[first + j].ty < 0 {
+                    if nativeCode {
+                        put(44)
+                    }
+                    spanPart(ordered[j], true)
                 }
             }
         }
@@ -390,8 +414,21 @@ fn emit(q: int) -> int {
     if tag == MASK_BIT {
         return readBit(q)
     }
+    if tag == SPAN_INDEX || tag == SPAN_LENGTH {
+        return spanRead(q)
+    }
+    if tag == CARRIED_CELL {
+        return priorRead(q)
+    }
     if tag == LOAD {
-        return loadCell(y, addressOf(q))
+        if reuseCellValue(q) {
+            return 0
+        }
+        let value = loadCell(y, addressOf(q))
+        if cellCapture != 0 && (q == tree[cellCapture].x || q == tree[cellCapture].y) {
+            rememberCell(q)
+        }
+        return value
     }
     if tag == CALL {
         return emitCall(q)

@@ -32,8 +32,9 @@ static int json;
 static void usage(FILE *stream) {
     fputs("Veyra " VEYRA_VERSION "\n\n"
           "  veyra check FILE [--json]\n"
-          "  veyra inspect FILE [--native] [--tests] [-o API.json]\n"
-          "  veyra build FILE -o OUT [--native | --c | --module-c | --metadata]\n"
+          "  veyra inspect FILE [--native [--prefix NAME] [--atomic --budget N]] [--tests] [-o API.json]\n"
+          "  veyra build FILE -o OUT [--native | --c | --metadata]\n"
+          "  veyra build FILE --module-c [--prefix NAME] [--atomic --budget N] -o NAME.c\n"
           "  veyra build FILE --lib [--prefix NAME] -o NAME.a\n"
           "  veyra run FILE [FUNCTION] [ARGS...]\n"
           "  veyra test FILE [--json | --wasm -o TESTS.wasm]\n"
@@ -52,7 +53,7 @@ static void usage(FILE *stream) {
           "  --trace            Add debugger callbacks and source metadata to WebAssembly\n"
           "  --strip            Write bare WebAssembly (default)\n"
           "  --incremental DIR  Cache one native object and link it on each run\n"
-          "  --debug            Use -O0 -g and disable Veyra optimizations\n"
+          "  --debug            Use -O0 -g and map native code to Veyra lines\n"
           "  --size             Choose a small executable or scalar Wasm\n"
           "  --release          Optimize native code for speed (-O3, default)\n\n"
           "Use - to read standard input. Example: veyra run game.vey main 3\n",
@@ -167,6 +168,9 @@ static int temporary(const char *path, char **name) {
 }
 
 #include "object-cache.h"
+#ifdef __APPLE__
+#include "host/debug-apple.h"
+#endif
 
 /* Cache paths and the destination must describe different entries even
    on the first build, before either one exists. Compare parent directory
@@ -227,7 +231,7 @@ static int distinct_cache(const char *path, const char *dir) {
 /* Some linkers embed the final component of the output path. Keep file
    names fixed inside a private, unpredictable directory on the destination
    volume. Compilation never opens the current executable for writing. */
-static int publish_native(const char *path, size_t n, const char *cache) {
+static int publish_native(const char *path, size_t n, const char *cache, int keep) {
     const char *slash = strrchr(path, '/');
     size_t parent = slash ? (size_t)(slash - path) + 1 : 0;
     if (!path[parent]) {
@@ -238,6 +242,7 @@ static int publish_native(const char *path, size_t n, const char *cache) {
         return 1;
     size_t size = parent + sizeof("./.veyrac.XXXXXX/program");
     char *dir = malloc(size), *src = malloc(size), *program = malloc(size);
+    char *symbols = NULL;
     int ok = 0;
     if (!dir || !src || !program) {
         perror("malloc");
@@ -253,6 +258,18 @@ static int publish_native(const char *path, size_t n, const char *cache) {
     }
     snprintf(src, size, "%s/unit.c", dir);
     snprintf(program, size, "%s/program", dir);
+#ifdef __APPLE__
+    if (keep && !strcmp(vy_cc_debug, "-g")) {
+        symbols = malloc(size);
+        if (!symbols) {
+            perror("malloc");
+            goto cleanup;
+        }
+        snprintf(symbols, size, "%s/symbols", dir);
+    }
+#else
+    (void)keep;
+#endif
     int fd = open(src, O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
         perror(path);
@@ -263,7 +280,7 @@ static int publish_native(const char *path, size_t n, const char *cache) {
         perror(path);
         goto cleanup;
     }
-    if (!compile_native(src, program, cache, n))
+    if (!compile_native(src, program, cache, n, symbols))
         goto cleanup;
     struct stat produced;
     if (lstat(program, &produced) || !S_ISREG(produced.st_mode) || produced.st_nlink != 1 ||
@@ -273,13 +290,25 @@ static int publish_native(const char *path, size_t n, const char *cache) {
     }
     if (!safe_destination(path))
         goto cleanup;
-    if (chmod(program, 0700) || rename(program, path)) {
+    int status = chmod(program, 0700);
+#ifdef __APPLE__
+    if (!status && symbols)
+        status = install_symbols(symbols, path + parent, program, path);
+    else
+#endif
+    if (!status)
+        status = rename(program, path);
+    if (status) {
         perror(path);
         goto cleanup;
     }
     ok = 1;
 cleanup:
     unlink(src);
+    if (symbols) {
+        unlink(symbols);
+        free(symbols);
+    }
     if (!ok)
         unlink(program);
     if (rmdir(dir))
@@ -293,7 +322,7 @@ done:
 
 static int publish(const char *path, size_t n, int native, const char *cache) {
     if (native)
-        return publish_native(path, n, cache);
+        return publish_native(path, n, cache, 1);
     char *file = NULL;
     int fd = temporary(path, &file);
     if (fd < 0)
@@ -337,7 +366,7 @@ static int execute(size_t bytes, const char *cache, char **args, int argc) {
         goto done;
     }
     snprintf(program, size, "%s/app", dir);
-    if (!publish_native(program, bytes, cache)) {
+    if (!publish_native(program, bytes, cache, 0)) {
         command[0] = program;
         for (int j = 0; j < argc; ++j)
             command[j + 1] = args[j];
@@ -426,6 +455,7 @@ static int cli(int argc, char **argv) {
     const char *prefix = NULL, *show = NULL;
     int tests = test, args = 0, max_set = 0, budget_set = 0, mode = 0;
     char *values[129];
+    int atomic_call = 0;
     for (int i = 2; i < argc; ++i) {
         const char *a = argv[i];
         if (!strcmp(a, "-o") && !dest && i + 1 < argc)
@@ -461,6 +491,8 @@ static int cli(int argc, char **argv) {
             target = PROGRAM;
         else if (!strcmp(a, "--module-c") && target < 0)
             target = MODULE;
+        else if (!strcmp(a, "--atomic") && !atomic_call)
+            atomic_call = 1;
         else if (!strcmp(a, "--metadata") && target < 0)
             target = METADATA;
         else if (!strcmp(a, "--strip") && target < 0)
@@ -519,8 +551,10 @@ static int cli(int argc, char **argv) {
         target = METADATA;
     if ((build && !dest) || (test && dest && target != METADATA && target != PROGRAM) ||
         (entry && (target != PROGRAM || tests)) || (cache && (!native || !*cache)) ||
-        (tests && (target == MODULE || target == LIBRARY)) ||
-        (prefix && (target != LIBRARY || !*prefix || strlen(prefix) > 128)) ||
+        (atomic_call && (!budget || tests || (target != MODULE && target != INSPECT_C))) ||
+        (tests && (target == MODULE || target == LIBRARY || prefix)) ||
+        (prefix && ((target != LIBRARY && target != MODULE && target != INSPECT_C) || !*prefix ||
+                    strlen(prefix) > 128)) ||
         (show && (target != PROGRAM || tests || !*show || strlen(show) > 1024)))
         goto invalid;
     if (target < 0)
@@ -564,12 +598,14 @@ static int cli(int argc, char **argv) {
         return 1;
     if (status < 0)
         return diagnostic(8002, length, length);
-    if (vx_tracing(trace ? 2 : 0) || (trace && target != METADATA && target != INSPECT))
+    int lines = mode == 1 && (target == PROGRAM || target == MODULE);
+    if (vx_tracing(trace ? 2 : lines ? 3 : 0) ||
+        (trace && target != METADATA && target != INSPECT))
         return diagnostic(8020, 0, length);
-    int locations = target == METADATA || target == INSPECT;
+    int locations = lines || target == METADATA || target == INSPECT;
     for (int j = 0; locations && j < count; ++j) {
         const char *name = units[j].path;
-        if (!trace) {
+        if (!trace && !lines) {
             const char *last = strrchr(name, '/');
             if (last)
                 name = last + 1;
@@ -581,7 +617,8 @@ static int cli(int argc, char **argv) {
         if (vx_traceUnit((int32_t)bytes, (int32_t)units[j].start))
             return diagnostic(8020, units[j].start, length);
     }
-    int32_t n = vx_compile((int32_t)length, target, maximum);
+    int32_t n = atomic_call ? vx_compileAtomic((int32_t)length, target, maximum)
+                            : vx_compile((int32_t)length, target, maximum);
     if (n < 0)
         return diagnostic(-n, (size_t)vx_errorOffset(), length);
     if (n == 0 || n > OUTPUT_SIZE) {

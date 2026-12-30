@@ -1,6 +1,6 @@
-// Debugging is an opt-in WebAssembly capability. Hosts select either
-// pause-on-step or resumable frame recording. Every selection clears all
-// previous file registrations, even after a rejected source or option.
+// Debugging is opt-in. Hosts can choose WebAssembly step or frame hooks,
+// or C source lines. Every selection clears previous file registrations,
+// even after a rejected source or option.
 const TRACE_OPTION = 8020
 const TRACE_NAMES = 65536
 const TRACE_MAX_FILES = 256
@@ -12,6 +12,7 @@ buffer traceNames: byte[TRACE_NAMES]
 buffer traceLines: byte[(SOURCE_LIMIT + 7) >> 3]
 
 state traceMode = 0
+state nativeLines = false
 state traceFiles = 0
 state traceBytes = 0
 state traceActive = false
@@ -25,6 +26,11 @@ pub fn tracing(mode: int) -> int {
     traceFiles = 0
     traceBytes = 0
     traceMode = 0
+    // Mode 3 shares the source-unit table but emits no WebAssembly callbacks.
+    nativeLines = mode == 3
+    if nativeLines {
+        return 0
+    }
     if mode < 0 || mode > 2 {
         return -TRACE_OPTION
     }
@@ -92,7 +98,11 @@ fn traceOptions(length: int, target: int) -> bool {
     traceExtraFile = false
     traceSites = 0
     mathCount = 0
-    if target != 3 && target != 4 {
+    if nativeLines {
+        if target != 1 && target != 2 {
+            return false
+        }
+    } else if target != 3 && target != 4 {
         return traceMode == 0
     }
     if traceFiles == 0 {

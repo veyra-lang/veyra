@@ -1,0 +1,37 @@
+// "struct" stays a regular identifier outside a type declaration.
+const N = 5
+fn struct(v: int) -> int = v + 3
+struct Marker {
+    x: f32, enabled: bool,
+    z: f64, seen: i32,
+}
+field track: Marker[N]
+field eye: Marker[2 * N]
+field other[1] { value: int }
+
+fn record(v: int) -> int = struct(v) * 2
+
+pub fn main() -> int {
+    track[0].seen = record(2)
+    each mark in track {
+        mark.x = real(mark.index)
+        mark.enabled = mark.index % 2 == 0
+        mark.z = double(mark.x) + 0.125f64
+    }
+    eye[3].x = -2.0
+    return track[0].seen
+}
+
+test "named fields can mix with anonymous fields" {
+    assert main() == 10
+    assert track.len == 5 && eye.len == 10
+    assert track[4].enabled && !track[3].enabled
+    assert track[3].z == 3.125f64
+    assert track[3].x == 3.0 && eye[3].x == -2.0
+    assert other[0].value == 0
+}
+
+test "an earlier function name can be shadowed in a block" {
+    let struct = 19
+    assert struct == 19
+}

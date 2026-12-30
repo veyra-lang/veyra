@@ -1,5 +1,5 @@
-// C11 output. Only validated identifier bytes and numeric data may cross
-// from source into C. Local names are numeric, independent of source spelling.
+// C11 output. Local names are numeric, independent of source spelling.
+// Debug file names are validated UTF-8 and quoted as C string literals.
 fn append(end: int) {
     if end < 0 || end > outputRoom {
         fail(LIMIT)
@@ -10,6 +10,62 @@ fn append(end: int) {
 
 fn newline() {
     put(10)
+}
+
+// Keep generated guards, branches and increments on their source line.
+// A cosmetic C newline would put an extra breakpoint on the next statement.
+fn cLayoutBreak() {
+    if !nativeLines {
+        newline()
+    }
+}
+
+// -2 disables directives during validation and normal code generation.
+// -1 forces the first directive to name its file. Adjacent statements in
+// the same file only need a line number even with a long source path.
+state cFile = -2
+
+fn cLineAt(t: int) {
+    if cFile == -2 || !nativeCode || failure != 0 {
+        return
+    }
+    var file = traceFiles
+    var line = 1
+    if t > 0 && t < sourceTokens && tok[t].start < originalSize {
+        tracePosition(t)
+        file = traceSource
+        line = siteLine
+    }
+    append(writeText(output, used, "\n#line "))
+    decimal(line)
+    if cFile != file {
+        cFile = file
+        put(32)
+        if file == traceFiles || traceFile[file].length == 0 {
+            traceFileName(file)
+        } else {
+            put(34)
+            let first = traceFile[file].name
+            for j in first..first + traceFile[file].length {
+                let c = traceNames[j]
+                if c < 32 || c == 127 {
+                    // Fixed-width octal cannot absorb a following digit.
+                    put(92)
+                    put(48 + (c >> 6))
+                    put(48 + ((c >> 3) & 7))
+                    put(48 + (c & 7))
+                } else {
+                    // Escape question marks too, to rule out C11 trigraphs.
+                    if c == 34 || c == 92 || c == 63 {
+                        put(92)
+                    }
+                    put(c)
+                }
+            }
+            put(34)
+        }
+    }
+    newline()
 }
 
 fn decimal(n: int) {
@@ -93,11 +149,15 @@ fn cLiteral(ty: int, value: double) {
 }
 
 fn cName(key: int) {
+    moduleNamespace()
     append(writeText(output, used, "vx_"))
     cIdentifier(key)
 }
 
 fn cSignature(id: int, exposed: bool, definition: bool = false) {
+    if definition && nativeLines {
+        cLineAt(routine[id].key)
+    }
     if callGraph && definition {
         markFunction(id)
     }
@@ -127,8 +187,17 @@ fn cSignature(id: int, exposed: bool, definition: bool = false) {
         if j != 0 || libraryBuild {
             put(44)
         }
-        cType(param[routine[id].first + j].ty)
-        put(32)
+        let ty = param[routine[id].first + j].ty
+        if ty < 0 {
+            spanPointer(ty)
+        } else {
+            cType(ty)
+            put(32)
+        }
+        reg(j)
+    }
+    for j in routine[id].arity..parameterSlots(id) {
+        append(writeText(output, used, ",I "))
         reg(j)
     }
     put(41)
@@ -158,6 +227,7 @@ fn cRoundName(ty: int) {
 }
 
 fn cHeader() {
+    savedAtomicBudget = atomicModule ? meterBudget : 0
     append(writeText(output, used, "#include <stdint.h>\n#include <stdlib.h>\n#include <stdio.h>\n#include <string.h>\n#include <errno.h>\n#include <math.h>\n"))
     append(writeText(output, used, "typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;\n"))
     append(writeText(output, used, "_Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,\"Unsupported numeric representation\");\n"))
@@ -170,6 +240,9 @@ fn cHeader() {
     }
     else if nativeSites {
         programTraps()
+    }
+    else if atomicModule {
+        atomicHeader()
     }
     else {
         append(writeText(output, used, "static _Noreturn void stop(int n){fprintf(stderr,\"Veyra trap %d\\n\",n);exit(1);}\n"))
@@ -268,9 +341,13 @@ fn cStaticStorage() {
 // Index by manifest order. Dynamic columns are looked up on every call
 // because a successful reserve can move a previously allocated buffer.
 fn cStorageAPI() {
-    append(writeText(output, used, "size_t vy_columns(void){return "))
+    append(writeText(output, used, "size_t "))
+    moduleNamespace()
+    append(writeText(output, used, "vy_columns(void){return "))
     decimal(columns)
-    append(writeText(output, used, ";}\nvoid *vy_column(int32_t id){"))
+    append(writeText(output, used, ";}\nvoid *"))
+    moduleNamespace()
+    append(writeText(output, used, "vy_column(int32_t id){"))
     cPresetCall()
     append(writeText(output, used, "switch(id){\n"))
     for i in 0..columns {
@@ -280,9 +357,13 @@ fn cStorageAPI() {
         decimal(i)
         append(writeText(output, used, ";\n"))
     }
-    append(writeText(output, used, "default:return NULL;}}\nsize_t vy_globals(void){return "))
+    append(writeText(output, used, "default:return NULL;}}\nsize_t "))
+    moduleNamespace()
+    append(writeText(output, used, "vy_globals(void){return "))
     decimal(states + int(meterBudget > 0))
-    append(writeText(output, used, ";}\nvoid *vy_global(int32_t id){switch(id){\n"))
+    append(writeText(output, used, ";}\nvoid *"))
+    moduleNamespace()
+    append(writeText(output, used, "vy_global(int32_t id){switch(id){\n"))
     for i in 0..states {
         append(writeText(output, used, "case "))
         decimal(i)
@@ -298,11 +379,16 @@ fn cStorageAPI() {
     append(writeText(output, used, "default:return NULL;}}\n"))
 }
 
+fn rawBuffer(s: int) -> bool =
+    symbol[s].kind == BUFFER || symbol[s].kind == MASK || symbol[s].kind == TENSOR
+
 fn cModule() {
+    if atomicModule {
+        atomicBoundary()
+    }
     cStorageAPI()
     for s in 1..symbols + 1 {
-        if symbol[s].kind == BUFFER || symbol[s].kind == MASK ||
-            symbol[s].kind == TENSOR {
+        if rawBuffer(s) {
             let col = symbol[s].home
             if column[col].shift == 0 {
                 append(writeText(output, used, "uint8_t"))

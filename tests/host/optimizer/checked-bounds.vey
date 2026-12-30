@@ -1,0 +1,132 @@
+// Read-only sums over unrelated spatial and signal-processing windows.
+// The host sets all channel bits, including both zeros and several NaNs.
+buffer x: double[363]
+buffer y: double[363]
+buffer saved: double[363]
+state horizon = 0
+
+pub fn exposure(seed: int) -> double {
+    var total = x[360]
+    for i in 5..346 {
+        total += max(0.0, x[i] - y[i])
+    }
+    return total
+}
+
+pub fn limiter(seed: int) -> double {
+    var total = y[361]
+    for i in 11..340 {
+        total += min(abs(x[i]), 0.75)
+    }
+    return total
+}
+
+pub fn pulse(seed: int) -> double {
+    var total = y[360]
+    for i in 1..347 {
+        total += abs(clamp(x[i] * 1.75, -0.8125, 0.3125))
+    }
+    return total
+}
+
+pub fn tone(seed: int) -> double {
+    var total = y[360]
+    for i in 2..330 {
+        total += sat((x[i] + y[i]) * 0.125)
+    }
+    return total
+}
+
+pub fn negativeZero(seed: int) -> double {
+    var total = x[360]
+    for i in 1..353 {
+        total += max(x[i], -0.0f64)
+    }
+    return total
+}
+
+pub fn positiveZero(seed: int) -> double {
+    var total = x[360]
+    for i in 1..353 {
+        total += max(x[i], 0.0f64)
+    }
+    return total
+}
+
+pub fn floorZero(seed: int) -> double {
+    var total = x[360]
+    for i in 1..353 {
+        total += max(-0.0f64, min(-0.0f64, x[i]))
+    }
+    return total
+}
+
+pub fn ceilingZero(seed: int) -> double {
+    var total = x[360]
+    for i in 1..353 {
+        total += max(-0.0f64, min(0.0f64, x[i]))
+    }
+    return total
+}
+
+pub fn grain(seed: int) -> double {
+    var total = y[362]
+    for i in 12..350 {
+        total += max(0.0009765625, abs(x[i] * y[i]))
+    }
+    return total
+}
+
+pub fn carried(seed: int) -> double {
+    var total = x[360]
+    var last = 0.0f64
+    for i in 12..350 {
+        last = max(x[i], 0.0)
+        total += last
+    }
+    saved[2] = last
+    return total
+}
+
+pub fn written(seed: int) -> double {
+    var total = x[360]
+    for i in 12..350 {
+        saved[i] = max(x[i], 0.0)
+        total += saved[i]
+    }
+    return total
+}
+
+pub fn guarded(seed: int) -> double {
+    var total = x[360]
+    for i in 2..333 {
+        if y[i] > 0.0 {
+            total += max(0.0, x[i])
+        }
+    }
+    return total
+}
+
+pub fn unknownBound(seed: int) -> double {
+    var total = x[360]
+    for i in 3..350 {
+        total += min(abs(x[i]), abs(y[i]))
+    }
+    return total
+}
+
+pub fn cutoff(seed: int) -> double {
+    var total = x[360]
+    for i in 2..128 {
+        total += max(x[i], 0.0)
+    }
+    return total
+}
+
+pub fn moving(seed: int) -> double {
+    var total = x[360]
+    for i in 2..346 {
+        total += max(x[i + seed], 0.0)
+    }
+    return total
+}

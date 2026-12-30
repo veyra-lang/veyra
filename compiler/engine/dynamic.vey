@@ -10,7 +10,9 @@ state vNegativeEnd = false
 state vAnchor = -1
 
 fn openDynamic(idx: int, first: int, end: int, dynamicEnd: bool) {
-    if nativeCode || optimizeLevel < 2 || first < 0 || checkingKernel ||
+    if (nativeCode && (!dynamicEnd || !eventReady() || traceActive ||
+                capturedBound[(idx + 1) & 1].input < 0)) ||
+        optimizeLevel < 2 || first < 0 || checkingKernel ||
         rangeBody || end - first < 16 {
         return
     }
@@ -41,10 +43,15 @@ fn boundaryReduction(left: int, op: int, rhs: int) -> bool {
     if op == 61 {
         action = tree[rhs].tag
         let prior = tree[rhs].x
-        if !vectorReduction(action) || !boundaryCell(prior) || tree[prior].y != col {
+        term = tree[rhs].y
+        if nativeCode && (action == MIN || action == MAX) &&
+            boundaryCell(term) && tree[term].y == col {
+            // The native emitter accepts only total, independent terms.
+            // Either operand order of an integer extremum is then safe.
+            term = prior
+        } else if !vectorReduction(action) || !boundaryCell(prior) || tree[prior].y != col {
             return false
         }
-        term = tree[rhs].y
     }
     if !vectorReduction(action) {
         return false

@@ -65,12 +65,21 @@ cc -std=c11 -O2 -ffp-contract=off -S build/score.c -o build/score.s
 ./build/veyra build score.vey --strip -o build/score.wasm
 ```
 
+### Reusing the preceding store
+
+In a range such as `for i in 1..n { path[i] = min(path[i-1]+1, cost[i]) }`, the value stored on one iteration supplies the next read. The scalar C and Wasm emitters can keep that value in a local even when `n` is unknown. Every destination is still checked as needed and written in order. A byte store keeps only its low eight bits.
+
+The proof compares resolved columns and induction slots. It handles constant strides in either direction and a common local offset. If the first subscript might fail, the original read stays inside its expression until a store succeeds. Empty ranges and skipped conditional arms cannot introduce a new trap.
+
+This scalar path requires a single store to fixed storage. Calls, mutable views and additional statements can change what the next iteration reads. The compiler declines this path when it cannot rule those effects out. Other loop plans have their own checks. Use `veyra inspect` and `veyra inspect --native` to look for `forward-stores`. The [differential checks](../tests/host/forwarding.py) compare both targets with optimizations disabled, including memory after a fault.
+
 ## Design choices
 
 | Question | Current decision | Cost to check | How to check it |
 | --- | --- | --- | --- |
 | How can a function call a later one? | Record signatures and token ranges first | Braced functions must be traversed to find their end | Time the declarations phase on many small functions and large bodies. |
 | How much space does parsing use? | Reuse indexed arrays for the compiler’s tokens and expressions | A small source still needs an instance. A very large one can exceed a limit. | Inspect the [workspace regression tests](../tests/host/workspace.py) and the memory of the compiler separately from the result. |
+| How can a helper read part of a track? | Pass a typed buffer parameter and a half-open interval. | Indexing checks the current length. A reader sees later writes through the original name. | Try the [two tracks](../examples/buffer-parameters.vey) and [boundary tests](../tests/host/buffer_parameters.py). |
 | What does a local array cost? | Determine its lifetime from its scope. Reuse disjoint call storage. | Initialization costs work on every entry. Recursive owners and shared parallel access are restricted. | Inspect [the arena example](../examples/scratch.vey) and run [the local array tests](../tests/local-buffers.vey). |
 | How fast is a browser edit? | Emit Wasm bytes directly. Keep the compiler alive in the worker. | Module validation, host data transfer and drawing still cost time. | Measure opening a fresh session separately from edits in the running session. |
 | How fast is a native build? | Generate C11 and reuse the platform toolchain. | A cold build must run an external compiler and linker. | Time the entire build and C generation independently. Repeat with and without a populated object cache. |

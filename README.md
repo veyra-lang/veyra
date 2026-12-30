@@ -1,12 +1,26 @@
 # The Veyra programming language
 
-**Veyra is a high-performance, AI-native language for games, simulations, local machine learning and data processing.** Write a typed program once. Build a native executable, a C library or a WebAssembly module. Eligible parallel kernels also produce WebGPU shaders.
+**Veyra is a high-performance programming language for games, simulations and data processing.** Compile a typed program to a native executable or a C library. WebAssembly support comes built in. Eligible parallel kernels also produce WebGPU shaders.
 
 [Releases](releases/) · [Learn the language](docs/language.md) · [Game engine](https://github.com/veyra-lang/engine) · [How the compiler works](docs/compiler.md) · [Architecture and timings](docs/architecture.md) · [Build options](compiler/) · [Examples](examples/) · [Performance tests](tests/atlas/) · [Contribute](CONTRIBUTING.md)
 
 The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.vey), [optimizer](compiler/engine/optimizer.vey) and [code generators](compiler/engine/) are written in Veyra. A C11 toolchain builds the [first compiler](compiler/boot/). Veyra then compiles itself.
 
-**Compiler source in 0.2.1** · **89.9% Veyra** · **10.1% C** · [How to verify](#source-and-community)
+**Compiler source in 0.3.0** · **90.3% Veyra** · **9.7% C** · [How to verify](#source-and-community)
+
+## Build from this branch
+
+This checkout targets [0.3.0](releases/0.3.0.md). Prebuilt 0.2.1 commands and packages still use the earlier language. Run `veyra --version` to see which compiler you are using.
+
+| What you want to do | Start here |
+| --- | --- |
+| Share one function across several buffers | [Pass a range and iterate over its values](examples/buffer-parameters.vey) |
+| Track many particles without copying an entire row on each update | [Named records and column storage](examples/particles.vey) |
+| Combine files that both define `cost` | [Import the workshop modules](examples/workshop/repair.vey) |
+| Find a calculation that mixes a time with an angle | [Units checked during compilation](docs/language.md#keep-time-and-angles-apart) |
+| Reverse an incomplete purchase | [Guard one C module call](compiler/README.md#roll-back-a-purchase-in-a-c-module) |
+| Check a recorded input stream across devices | [Compare a million steps](docs/replay.md) |
+| Stop at a source line in a native debugger | [Build with debug information](compiler/README.md#stop-on-a-veyra-source-line) |
 
 ## Try it
 
@@ -62,6 +76,7 @@ The native program prints the brightness of the final lamp, about `0.12544`. The
 
 | Need | Use | Check |
 | --- | --- | --- |
+| Repeating a simulation | [ReplayMath](docs/replay.md) and a fixed input tape | Compare state after every tick on the target runtimes |
 | A small browser game | Stripped WebAssembly | Module bytes, linear memory and time to first frame |
 | Frequent edits in a level editor | A compiler instance in a worker | First compile, repeated edits and memory per worker |
 | A parallel simulation | A field, kernels and an ordered flow | Scalar and parallel outputs, dispatch overhead and frame time |
@@ -88,19 +103,19 @@ See the [engine comparison](https://veyra-lang.github.io/engine/compare/) for mo
 
 ## Source and community
 
-The [0.2.1 compiler](https://github.com/veyra-lang/veyra/tree/v0.2.1/compiler) has 1,109,801 bytes of implementation source. Run `make sources` to count the files in your checkout.
+The [compiler in this checkout](compiler/) has 1,228,540 bytes of implementation source. Run `make sources` to count the files in your checkout.
 
 | Source under `compiler/` | Files | Bytes | Share |
 | --- | ---: | ---: | ---: |
-| Veyra · language implementation and code generation | 118 | 997,704 | 89.9% |
-| C · command-line hosts, runtime and bootstrap tools | 13 | 112,097 | 10.1% |
+| Veyra · language implementation and code generation | 126 | 1,108,953 | 90.3% |
+| C · command-line hosts, runtime and bootstrap tools | 14 | 119,587 | 9.7% |
 
 The count includes `.vey`, `.c` and `.h` files. It lists the [generated C translation](compiler/boot/seed.c) separately so the compiler is counted once. The standard library, examples and tests sit outside `compiler/`.
 
-[GitHub Linguist](https://github.com/github-linguist/linguist/blob/main/lib/linguist/languages.yml) currently omits `.vey` files from the repository language bar. The Python files belong to the [host test suite](tests/host/). Building and running the compiler requires no Python installation.
+[GitHub Linguist](https://github.com/github-linguist/linguist/blob/main/lib/linguist/languages.yml) currently omits `.vey` files from the repository language bar. Python runs the [host test suite](tests/host/) and checks the portable math constants. Building and running the compiler requires no Python installation.
 
 - [compiler/engine](compiler/engine/) holds the language implementation, optimizers and code generators. [compiler/boot](compiler/boot/) contains the starting compiler in C. The [native driver](compiler/driver.c) handles files and calls the system toolchain.
-- [library](library/) contains the Veyra sources embedded in the compiler. [tests](tests/) covers language behaviour, errors, interoperability and numerical correctness.
+- [library](library/) contains embedded Veyra sources and optional source modules. [tests](tests/) covers language behaviour, errors, interoperability and numerical correctness.
 - [Veyra Engine](https://github.com/veyra-lang/engine) contains the game runtime, renderer, Studio and replay tools. [Edit an island](https://veyra-lang.github.io/engine/) or [inspect a jump](https://veyra-lang.github.io/engine/guide/agents.html#jump-window).
 - [Veyra Labs](https://github.com/veyra-lang/labs) maintains the site, interactive demos, integrations and comparative benchmarks. [Try Veyra in a browser](https://veyra-lang.github.io/veyra/).
 

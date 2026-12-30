@@ -1,0 +1,150 @@
+// Optional checked boundary for single-owner C modules. All private
+// helpers are local to the translation unit. Normal modules emit none.
+state atomicModule = false
+state savedAtomicBudget = 0
+
+// The caller chooses this mode for one compile, including any limit
+// retry. Store the emitted budget separately for copyManifest().
+pub fn compileAtomic(length: int, target: int, maximum: int) -> int {
+    atomicModule = true
+    let size = compile(length, target, maximum)
+    atomicModule = false
+    return size
+}
+
+fn atomicHeader() {
+    append(writeText(output, used, "#include <setjmp.h>\n"))
+    append(writeText(output, used, "static jmp_buf vy_jump;\nstatic int vy_active,vy_reason;\n"))
+    append(writeText(output, used, "static _Noreturn void stop(int n){\n"))
+    append(writeText(output, used, "if(vy_active){vy_reason=n;longjmp(vy_jump,1);}\n"))
+    append(writeText(output, used, "fprintf(stderr,\"Veyra trap %d\\n\",n);exit(1);}\n"))
+}
+
+fn describeAtomic() {
+    append(writeText(output, used, ",\"atomic\":{\"call\":\""))
+    moduleNamespace()
+    append(writeText(output, used, "vy_atomic\",\"bytes\":\""))
+    moduleNamespace()
+    append(writeText(output, used, "vy_atomic_bytes\",\"budget\":"))
+    decimal(savedAtomicBudget)
+    append(writeText(output, used, ",\"commitVote\":1,\"rejectionStatus\":-1}"))
+}
+
+fn atomicRoom(j: int) {
+    put(103)
+    decimal(symbol[sequence[flexible[j]].room].home)
+}
+
+fn atomicSizes() {
+    var fixed = 0
+    var words = 0
+    for i in 0..columns {
+        if column[i].flex == 0 {
+            fixed += column[i].count << column[i].shift
+        }
+    }
+    for i in 0..states {
+        words += symbol[globals[i]].ty == DOUBLE ? 8 : 4
+    }
+    append(writeText(output, used, "size_t "))
+    moduleNamespace()
+    append(writeText(output, used, "vy_atomic_bytes(void){size_t n=(size_t)"))
+    decimal(fixed)
+    append(writeText(output, used, "+(size_t)"))
+    decimal(words)
+    append(writeText(output, used, ";\n"))
+    for j in 0..dynamicCount {
+        let id = flexible[j]
+        let col = sequence[id].col
+        append(writeText(output, used, "if((U)"))
+        atomicRoom(j)
+        put(62)
+        decimal(sequence[id].limit)
+        append(writeText(output, used, "||("))
+        atomicRoom(j)
+        append(writeText(output, used, "&&!a"))
+        decimal(col)
+        append(writeText(output, used, "))return SIZE_MAX;\n{size_t part=(size_t)"))
+        atomicRoom(j)
+        append(writeText(output, used, "*sizeof(*a"))
+        decimal(col)
+        append(writeText(output, used, ");if(part>SIZE_MAX-n)return SIZE_MAX;n+=part;}\n"))
+    }
+    append(writeText(output, used, "return n;}\n"))
+}
+
+fn atomicStorage() {
+    append(writeText(output, used, "static unsigned char *vy_move(unsigned char *p,void *cell,size_t n,int restore){\n"))
+    append(writeText(output, used, "if(!n)return p;if(restore)memcpy(cell,p,n);else memcpy(p,cell,n);return p+n;}\n"))
+    append(writeText(output, used, "static void vy_snapshot(unsigned char *p,int restore){\n"))
+    for j in 0..dynamicCount {
+        append(writeText(output, used, "I prior"))
+        decimal(j)
+        put(61)
+        atomicRoom(j)
+        append(writeText(output, used, ";\n"))
+    }
+    // Restore lengths, heads and capacities before using them to address
+    // any bytes. Fuel and recursive call depth are never game state.
+    for i in 0..states {
+        append(writeText(output, used, "p=vy_move(p,&g"))
+        decimal(i)
+        append(writeText(output, used, ",sizeof g"))
+        decimal(i)
+        append(writeText(output, used, ",restore);\n"))
+    }
+    for i in 0..columns {
+        if column[i].flex == 0 {
+            append(writeText(output, used, "p=vy_move(p,a"))
+            decimal(i)
+            append(writeText(output, used, ",sizeof a"))
+            decimal(i)
+            append(writeText(output, used, ",restore);\n"))
+        }
+    }
+    for j in 0..dynamicCount {
+        let col = sequence[flexible[j]].col
+        // Reserve can relocate the pointer. The allocation never shrinks
+        // during a call. Restore through the new pointer without realloc.
+        append(writeText(output, used, "{size_t stride=sizeof(*a"))
+        decimal(col)
+        append(writeText(output, used, "),count=(size_t)"))
+        atomicRoom(j)
+        append(writeText(output, used, ";if(restore&&(size_t)prior"))
+        decimal(j)
+        append(writeText(output, used, ">count){if(!count){free(a"))
+        decimal(col)
+        append(writeText(output, used, ");a"))
+        decimal(col)
+        append(writeText(output, used, "=NULL;}else memset(a"))
+        decimal(col)
+        append(writeText(output, used, "+count,0,((size_t)prior"))
+        decimal(j)
+        append(writeText(output, used, "-count)*stride);}p=vy_move(p,a"))
+        decimal(col)
+        append(writeText(output, used, ",count*stride,restore);}\n"))
+    }
+    append(writeText(output, used, "}\n"))
+}
+
+fn atomicBoundary() {
+    atomicSizes()
+    atomicStorage()
+    // The allocation and cleanup live outside the setjmp frame. No local
+    // changed between setjmp and longjmp is read along the recovery path.
+    append(writeText(output, used, "static int vy_attempt(int (*body)(void *),void *user){\n"))
+    append(writeText(output, used, "if(setjmp(vy_jump))return vy_reason;\n"))
+    append(writeText(output, used, "int vote=body(user);return vote==1?0:vote==0?-1:-2;}\nint "))
+    moduleNamespace()
+    append(writeText(output, used, "vy_atomic(size_t limit,int (*body)(void *),void *user){\n"))
+    append(writeText(output, used, "if(!body)return -2;if(vy_active)return -3;\nsize_t n="))
+    moduleNamespace()
+    append(writeText(output, used, "vy_atomic_bytes();if(n==SIZE_MAX||n>limit)return -4;\n"))
+    append(writeText(output, used, "unsigned char *copy=n?malloc(n):NULL;if(n&&!copy)return -5;\n"))
+    cPresetCall()
+    append(writeText(output, used, "vy_snapshot(copy,0);vy_fuel="))
+    decimal(meterBudget)
+    append(writeText(output, used, ";vy_depth=0;vy_active=1;\n"))
+    append(writeText(output, used, "int status=vy_attempt(body,user);vy_active=0;vy_depth=0;\n"))
+    append(writeText(output, used, "if(status)vy_snapshot(copy,1);free(copy);return status;}\n"))
+}

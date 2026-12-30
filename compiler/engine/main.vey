@@ -2,6 +2,8 @@
 // builds. A failed configuration leaves the previous one untouched.
 state optimizeLevel = 2
 state requestedLevel = 2
+state requestedBudget = 0
+state requestedTests = false
 state meterBudget = 0
 state testBuild = false
 state inspectBuild = false
@@ -11,8 +13,8 @@ pub fn configure(level: int, budget: int, tests: bool) -> int {
         return -TARGET
     }
     requestedLevel = level
-    meterBudget = budget
-    testBuild = tests
+    requestedBudget = budget
+    requestedTests = tests
     return 0
 }
 
@@ -24,10 +26,31 @@ pub fn configure(level: int, budget: int, tests: bool) -> int {
 // target 6 writes a stateful C library and header split by headerOffset().
 // target 7 keeps a detachable manifest for the exact stripped Wasm build.
 pub fn compile(length: int, target: int, maximum: int) -> int {
+    // Keep the finished build's control globals intact for copyManifest()
+    // while the host prepares the configuration for its next job.
+    meterBudget = requestedBudget
+    testBuild = requestedTests
+    cellDisabled = false
+    cellEmitted = false
+    let size = compilePass(length, target, maximum)
+    // An extra Wasm local, changed encoding or a native cell prefix must
+    // not reduce source capacity. Retry the immutable input once without
+    // either optional cell rewrite if it exhausts a compiler limit.
+    if size == -LIMIT && cellEmitted {
+        cellDisabled = true
+        return compilePass(length, target, maximum)
+    }
+    return size
+}
+
+fn compilePass(length: int, target: int, maximum: int) -> int {
     resetIssue()
+    hasMeasures[0] = false
     resetFaults()
     failure = 0
     location = 0
+    libraryCut = 0
+    nativeSaved = 0
     isolatedTrial = isolateNext
     isolateNext = -1
     if isolatedTrial >= 0 && (!testBuild || target != 3) {
@@ -35,13 +58,12 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     }
     unwind(0)
     libraryBuild = target == 6
-    libraryCut = 0
-    nativeSaved = 0
     callGraph = false
     scratchSyntax = false
     scratchPlanning = false
     scratchPeak = 0
     nativeSites = libraryBuild
+    cFile = -2
     executableBuild = target == 1 && !testBuild
     shownValue = -1
     resetCompute(target)
@@ -88,6 +110,8 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     dynamicCount = 0
     staticBytes = 0
     sourceTokens = 0
+    moduleScope[0].count = 0
+    moduleScope[0].reading = 0
     curves = 0
     charts = 0
     chartSyntax = false
@@ -111,14 +135,16 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     if target < 0 || target > 7 {
         return -TARGET
     }
-    if libraryBuild && testBuild || requestedPrefix != 0 && !libraryBuild ||
+    if atomicModule && (testBuild || meterBudget <= 0 || target != 2 && target != 5) ||
+        libraryBuild && testBuild ||
+        hasPrefix && (testBuild || !libraryBuild && target != 2 && target != 5) ||
         requestedShow != 0 && (target != 1 || testBuild) {
         return -BAD_NATIVE
     }
     if !traceOptions(length, target) {
         return -TRACE_OPTION
     }
-    optimizeLevel = traceMode == 0 ? requestedLevel : 0
+    optimizeLevel = traceMode == 0 && !nativeLines ? requestedLevel : 0
     if workerCount > 1 && !poolProgram {
         return -8019
     }
@@ -210,7 +236,10 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
     var mark = 0
     if nativeCode {
         nativeSites = libraryBuild || needsProgramSites()
-        if nativeSites {
+        if nativeLines {
+            prepareLocations()
+            cFile = -1
+        } else if nativeSites {
             planSites()
         }
         cHeader()
@@ -235,6 +264,10 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
         if callGraph {
             frameCharge(i)
         }
+    }
+    if nativeLines {
+        cLineAt(0)
+        cFile = -2
     }
     if callGraph {
         finishCalls()

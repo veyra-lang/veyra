@@ -1,0 +1,209 @@
+// Optional source module for binary32 state. See docs/replay.md.
+// Rounded binary64 intermediates, no host transcendental functions.
+// tools/replay-coefficients.py reproduces the constants and kernels.
+module ReplayMath {
+    const HALF_PI = 1.5707963267948966f64
+    const TWO_OVER_PI = 0.6366197723675814f64
+    const PIO2_HEAD = 1.570796325802803f64
+    const PIO2_TAIL = 9.920935796805404e-10f64
+    const TAN_EIGHTH = 0.41421356237309503f64
+    const LN2 = 0.6931471805599453f64
+    const LOG2_E = 1.4426950408889634f64
+    const SQRT_TWO = 1.4142135623730951f64
+
+    fn limb(i: int) -> int = match i {
+        0 => 0xa2f983,
+        1 => 0x6e4e44,
+        2 => 0x1529fc,
+        3 => 0x2757d1,
+        4 => 0xf534dd,
+        5 => 0xc0db62,
+        6 => 0x95993c,
+        7 => 0x439041,
+        8 => 0xfe5163,
+        _ => 0,
+    }
+
+    fn polySin(t: double) -> double {
+        var p = 1.5894736651849094e-10f64
+        p = p * t - 2.5050716974102745e-08f64
+        p = p * t + 2.755731337640013e-06f64
+        p = p * t - 0.000198412698286503f64
+        p = p * t + 0.008333333333320363f64
+        p = p * t - 0.16666666666666616f64
+        p = p * t + 1.0f64
+        return p
+    }
+
+    fn polyCos(t: double) -> double {
+        var p = 2.0630454379662294e-09f64
+        p = p * t - 2.755523388484742e-07f64
+        p = p * t + 2.4801578538562985e-05f64
+        p = p * t - 0.0013888888869978658f64
+        p = p * t + 0.041666666666472306f64
+        p = p * t - 0.4999999999999925f64
+        p = p * t + 1.0f64
+        return p
+    }
+
+    fn polyAtan(t: double) -> double {
+        var p = 0.021135373157693246f64
+        p = p * t - 0.04348052215716462f64
+        p = p * t + 0.056883492268090106f64
+        p = p * t - 0.06640233930429408f64
+        p = p * t + 0.07689953496306857f64
+        p = p * t - 0.09090773074808414f64
+        p = p * t + 0.11111106180455946f64
+        p = p * t - 0.14285714180976467f64
+        p = p * t + 0.1999999999885511f64
+        p = p * t - 0.3333333333332844f64
+        p = p * t + 1.0f64
+        return p
+    }
+
+    fn polyExp(t: double) -> double {
+        var p = 2.5110037605963777e-08f64
+        p = p * t + 2.763263963904103e-07f64
+        p = p * t + 2.755724091857897e-06f64
+        p = p * t + 2.4801485482328494e-05f64
+        p = p * t + 0.00019841269890047113f64
+        p = p * t + 0.0013888888952314775f64
+        p = p * t + 0.008333333333319601f64
+        p = p * t + 0.0416666666664881f64
+        p = p * t + 0.1666666666666668f64
+        p = p * t + 0.5000000000000019f64
+        p = p * t + 1.0f64
+        p = p * t + 1.0f64
+        return p
+    }
+
+    fn polyLog(t: double) -> double {
+        var p = 0.07404855180327638f64
+        p = p * t + 0.07656264074182095f64
+        p = p * t + 0.09091815840114664f64
+        p = p * t + 0.11111098528363024f64
+        p = p * t + 0.1428571438032084f64
+        p = p * t + 0.1999999999965117f64
+        p = p * t + 0.33333333333333826f64
+        p = p * t + 1.0f64
+        return p
+    }
+
+    const INF = 0x7f800000
+    const QNAN = 0x7fc00000
+    const MAG = 0x7fffffff
+
+    // Serialize the result before passing it through a host Number. Both
+    // zeros and infinities retain their signs. No other state is affected.
+    pub fn canonicalBits(x: real) -> int {
+        let bits = floatBits(x)
+        return (bits & MAG) > INF ? QNAN : bits
+    }
+
+    fn wave(x: real, offset: int) -> real {
+        let bits = floatBits(x)
+        let mag = bits & MAG
+        if mag >= INF { return fromBits(QNAN) }
+        if mag == 0 { return offset == 0 ? x : 1.0 }
+        let a = double(abs(x))
+        var angle = a
+        var quadrant = offset
+        if a >= 1048576.0f64 {
+            // x = M * 2^e with 24-bit M and -3 <= e <= 104. Ignore only
+            // products divisible by four. Each retained product has at
+            // most 48 significant bits, so it is exact in binary64.
+            let e = (mag >>> 23) - 150
+            let skip = max(0, e - 2) / 24
+            let h = e - 24 * skip
+            var weight = double(fromBits((mag & 0x7fffff) | ((h + 126) << 23)))
+            var fraction = 0.0f64
+            for i in 0..5 {
+                let piece = weight * double(limb(skip + i))
+                let whole = round(piece)
+                fraction += piece - whole
+                let carry = round(fraction)
+                fraction -= carry
+                quadrant += int(whole - 4.0f64 * round(whole * 0.25f64)) + int(carry)
+                weight *= 5.9604644775390625e-8f64
+            }
+            angle = fraction * HALF_PI
+        } else if a > HALF_PI * 0.5f64 {
+            // The product with the 27-bit head is exact in this range.
+            let turns = round(a * TWO_OVER_PI)
+            angle = (a - turns * PIO2_HEAD) - turns * PIO2_TAIL
+            quadrant += int(turns)
+        }
+        let t = angle * angle
+        let value = (quadrant & 1) == 0 ? angle * polySin(t) : polyCos(t)
+        let negative = ((quadrant & 2) != 0) != (bits < 0 && offset == 0)
+        return real(negative ? -value : value)
+    }
+
+    pub fn sin32(radians: real) -> real = wave(radians, 0)
+    pub fn cos32(radians: real) -> real = wave(radians, 1)
+
+    // The sign tests must distinguish -0 from +0 on both axes.
+    pub fn atan2_32(y: real, x: real) -> real {
+        let u = floatBits(x)
+        let v = floatBits(y)
+        let a = u & MAG
+        let b = v & MAG
+        if a > INF || b > INF { return fromBits(QNAN) }
+        var angle = 0.0f64
+        if b != 0 {
+            if a == b {
+                angle = HALF_PI * 0.5f64
+            } else if a == 0 || b == INF {
+                angle = HALF_PI
+            } else if a != INF {
+                let ax = double(abs(x))
+                let ay = double(abs(y))
+                let ratio = a > b ? ay / ax : ax / ay
+                let rotate = ratio > TAN_EIGHTH
+                let w = rotate ? (ratio - 1.0f64) / (ratio + 1.0f64) : ratio
+                angle = w * polyAtan(w * w)
+                if rotate { angle += HALF_PI * 0.5f64 }
+                if b > a { angle = HALF_PI - angle }
+            }
+        }
+        if u < 0 { angle = 2.0f64 * HALF_PI - angle }
+        return real(v < 0 ? -angle : angle)
+    }
+
+    pub fn exp32(x: real) -> real {
+        if (floatBits(x) & MAG) > INF { return fromBits(QNAN) }
+        // First binary32 arguments rounding to +infinity and to zero.
+        if x >= fromBits(0x42b17218) { return fromBits(INF) }
+        if x <= fromBits(0xc2cff1b5) { return 0.0 }
+        let d = double(x)
+        let n = round(d * LOG2_E)
+        let t = d - n * LN2
+        // Split the power so neither factor is itself subnormal or infinite.
+        let first = clamp(int(n), -126, 127)
+        let a = double(fromBits((first + 127) << 23))
+        let b = double(fromBits((int(n) - first + 127) << 23))
+        return real(polyExp(t) * a * b)
+    }
+
+    pub fn log32(x: real) -> real {
+        var bits = floatBits(x)
+        if (bits & MAG) == 0 { return fromBits(0xff800000) }
+        if bits < 0 || bits > INF { return fromBits(QNAN) }
+        if bits == INF { return x }
+        var adjust = 0
+        if bits < 0x00800000 {
+            bits = floatBits(x * 16777216.0)
+            adjust = -24
+        }
+        var n = (bits >>> 23) - 127 + adjust
+        var m = double(fromBits((bits & 0x7fffff) | 0x3f800000))
+        if m > SQRT_TWO {
+            m *= 0.5f64
+            n += 1
+        }
+        // Centering around one keeps |t| <= 3 - 2*sqrt(2) and avoids
+        // cancellation between the exponent and mantissa near log(1).
+        let t = (m - 1.0f64) / (m + 1.0f64)
+        return real(double(n) * LN2 + (2.0f64 * t) * polyLog(t * t))
+    }
+}

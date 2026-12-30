@@ -1,0 +1,17 @@
+// The sailmaker quotes labour by the damaged area, capped per repair.
+module Forge {
+    struct Quote { damage: int, rush: bool }
+    fn clampCost(value: int) -> int = clamp(value, 3, 18)
+
+    pub struct Ticket { bolts: int, total: int }
+    pub fn cost(damage: int, rush: bool = false) -> int {
+        let q = Quote(damage: clamp(damage, 0, 48), rush: rush)
+        if q.damage == 0 { return 0 }
+        return clampCost((q.damage + 1) / 2 + (q.rush ? 4 : 0))
+    }
+
+    test "even a rush job respects the labour cap" {
+        assert cost(48, rush: true) == 18
+        assert clampCost(-2) == 3
+    }
+}

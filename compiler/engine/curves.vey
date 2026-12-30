@@ -76,9 +76,20 @@ fn curveEase(t: int) -> int {
     return failAt(TYPE, t)
 }
 
-fn curveConstant() -> real {
+fn curveConstant(timestamp: bool) -> real {
     let spot = cursor
     let q = constantValue(REAL)
+    if hasMeasures[0] && failure == 0 {
+        let u = nodeMeasure[q]
+        if timestamp {
+            requireMeasure(q, MEASURE_TIME)
+            if u == MEASURE_TIME {
+                curveTimeMeasure[curves] = u
+            }
+        } else {
+            curveValueMeasure[curves] = sameMeasure(curveValueMeasure[curves], u, spot)
+        }
+    }
     let value = real(tree[q].value)
     if value - value != 0.0 {
         failAt(NUMBER, spot)
@@ -94,6 +105,8 @@ fn curveDeclaration() {
         return
     }
     bind(key, CURVE, VOID, curves, false)
+    curveTimeMeasure[curves] = 0
+    curveValueMeasure[curves] = 0
     let mode = peek() == 123 ? ONCE : curveMode(name())
     need(123)
     let first = keys
@@ -103,9 +116,9 @@ fn curveDeclaration() {
             return
         }
         let at = cursor
-        let time = curveConstant()
+        let time = curveConstant(true)
         need(58)
-        let value = curveConstant()
+        let value = curveConstant(false)
         let tag = peek() == WORD ? name() : 0
         let ease = curveEase(tag)
         if failure != 0 {
@@ -194,11 +207,13 @@ fn curveReference(t: int, s: int, input: int = 0) -> int {
     if n == 4 && textAt(source, i, "keys") {
         return literal(t, INT, double(motion[id].count))
     }
-    if n == 8 && textAt(source, i, "duration") {
-        return literal(t, REAL, double(motion[id].duration))
-    }
-    if n == 6 && textAt(source, i, "period") {
-        return literal(t, REAL, double(motion[id].period))
+    if n == 8 && textAt(source, i, "duration") || n == 6 && textAt(source, i, "period") {
+        let length = n == 8 ? motion[id].duration : motion[id].period
+        let q = literal(t, REAL, double(length))
+        if hasMeasures[0] && curveTimeMeasure[id] != 0 {
+            nodeMeasure[q] = curveTimeMeasure[id]
+        }
+        return q
     }
     let speed = n == 8 && textAt(source, i, "velocity")
     if !speed && !(n == 2 && textAt(source, i, "at")) {

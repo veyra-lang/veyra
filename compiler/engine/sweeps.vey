@@ -208,6 +208,23 @@ fn sweepAssignment(left: int, op: int, rhs: int) {
         return
     }
     if sweepSteps == 1 {
+        if nativeCode && (sweepMode == 0 || sweepMode == MORE_REVERSE) {
+            downTerms = 0
+            downShifted = false
+            if sweepMode == 0 {
+                downTerm[0].op = 0
+            }
+            if reverseStore(left, op, rhs) {
+                sweepMode = MORE_REVERSE
+                return
+            }
+            if sweepMode == MORE_REVERSE {
+                sweepDepth = 0
+                return
+            }
+            downTerms = 0
+            downShifted = false
+        }
         if !sweepCell(left) || !bitRead(tree[left].x, sweepKey) ||
             sweepHigh >= column[tree[left].y].count {
             sweepDepth = 0
@@ -367,6 +384,10 @@ fn finishSweep() {
     sweepDepth = 0
     if !active || sweepPending || sweepSteps == 0 || failure != 0 ||
         locals > LOCAL_LIMIT - 128 || used > outputRoom - 8192 {
+        return
+    }
+    if sweepMode == MORE_REVERSE {
+        finishReverse()
         return
     }
     if sweepMode == EXTRA_DESCENT {

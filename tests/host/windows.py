@@ -220,6 +220,8 @@ def build(options, folder):
               file="Σ 42.wasm", ref="invoice.wasm")
     for title, args in (
         ("multiple units", ["build", "order.vey", "--with", "rates.vey"]),
+        ("debug C names", ["build", "π 42.vey", "--with", "names.vey", "--debug", "--c"]),
+        ("debug C module", ["build", "π 42.vey", "--with", "names.vey", "--debug", "--module-c"]),
         ("chart metadata", ["build", "views.vey", "--metadata"]),
         ("stripped charts", ["build", "plain.vey", "--strip"]),
         ("multilingual names", ["build", "names.vey", "--metadata"]),
@@ -325,6 +327,8 @@ def build(options, folder):
     zig, llvm = Runner("zig"), Runner("clang")
     for native in (zig, llvm):
         native.probe("run default", ["run", "invoice.vey"], stdout="56")
+        native.probe("source debug", ["run", "π 42.vey", "--with", "names.vey", "--debug"],
+                     stdout="56")
         native.probe("run inputs", ["run", "invoice.vey", "5"], stdout="70")
         native.probe("run negative", ["run", "invoice.vey", "-3"], stdout="-42")
         native.probe("run Unicode entry", ["run", "names.vey", "δTotal"], stdout="11")

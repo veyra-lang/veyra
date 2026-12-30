@@ -1,6 +1,7 @@
 """Link independent snapshots with and without state on a POSIX host."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -69,6 +70,56 @@ def verify(compiler, cc, rust, work):
         require("vx_step" in names, names)
     call(cc, *flags, "empty.c", "same_a.o", "same_b.o", "-lm", "-o", "same", expected="failure")
     host("states", "step_a_unit.c", "step_b_unit.c", "step_host.c", answer="9 13")
+
+    def named(stem, prefix, label):
+        source = stem + ".vey"
+        path = label + ".c"
+        call(compiler, "build", source, "--prefix", prefix, "--module-c", "-o", path)
+        meta = json.loads(call(compiler, "inspect", source, "--native", "--prefix", prefix).stdout)
+        contract = meta["moduleC"]
+        require(contract["prefix"] == prefix and contract["state"] == "module-static" and
+                contract["checkedFailure"] == "process-exit", "Raw ABI " + prefix)
+        bindings = {contract[k[3:]] for k in STORAGE}
+        require(bindings == {prefix + "_" + k for k in STORAGE}, "Storage exports")
+        names = {row["symbol"] for row in contract["exports"]}
+        require(len(names) == len(contract["exports"]), "Duplicate export")
+        require(symbols(label, path) == bindings | names, "Inspect/link mismatch " + prefix)
+        return {row["name"]: row for row in contract["exports"]}
+
+    for tag, prefix in (("a", "gain"), ("b", "spend")):
+        values = named("step_" + tag, prefix, prefix)
+        require(values["step"]["symbol"] == prefix + "_vx_step", values)
+        require(values["step"]["kind"] == "function", values)
+    for level in ("-O0", "-O3"):
+        host("prefixed", level, "gain.c", "spend.c", "namespaced.c", answer="9 13")
+    untouched = json.loads(call(compiler, "inspect", "grid.vey", "--native").stdout)
+    require("moduleC" not in untouched, "Unrequested module metadata")
+    raw = named("grid", "ld_rules", "ld_rules")
+    require(raw["quantize"]["symbol"] == "ld_rules_vx_quantize", raw)
+    # A default library prefix can still explicitly namespace a raw module.
+    raw = named("grid", "vy", "vy_grid")
+    require(raw["quantize"]["symbol"] == "vy_vx_quantize", raw)
+    raw = named("offset", "x" * 128, "long")
+    require(raw["offset"]["symbol"] == "x" * 128 + "_vx_offset", raw)
+    (work / "unicode.vey").write_text(
+        "buffer bytes: byte[8]\npub fn café(x: int) -> int = x + bytes[1]\n"
+        "pub fn u__caps(x: int) -> int = x + 1\n", encoding="utf-8")
+    raw = named("unicode", "unit_7", "vectors")
+    require(raw["bytes"]["kind"] == "buffer" and raw["bytes"]["symbol"] == "unit_7_vx_bytes", raw)
+    for name in ("café", "u__caps"):
+        require(raw[name]["symbol"].startswith("unit_7_vx_u__"), raw)
+
+    for name in ("_one", "two_", "one__two", "3rd", "r-1", "abc;main", "é", "a" * 129, ""):
+        call(compiler, "build", "grid.vey", "--module-c", "--prefix", name, "-o", "bad.c",
+             expected="failure")
+        require(not (work / "bad.c").exists(), "Invalid name wrote a module")
+    for args in (["--wasm"], ["--native"], ["--c"], ["--module-c", "--tests"]):
+        call(compiler, "build", "grid.vey", *args, "--prefix", "unit", "-o", "bad",
+             expected="failure")
+        require(not (work / "bad").exists(), "Invalid mode wrote a file")
+    call(compiler, "inspect", "grid.vey", "--prefix", "unit", expected="failure")
+    call(compiler, "inspect", "grid.vey", "--native", "--tests", "--prefix", "unit",
+         expected="failure")
 
     for stem, prefix in (("grid", "grid"), ("offset", "offset"), ("quotient", "safe")):
         call(compiler, "build", stem + ".vey", "--lib", "--prefix", prefix, "-o", stem + ".a")

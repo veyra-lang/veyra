@@ -1,0 +1,67 @@
+import ReplayMath { sin32, cos32, atan2_32, exp32, log32, canonicalBits }
+
+test "signed axes and both origins" {
+    let nz = fromBits(0x80000000)
+    assert floatBits(sin32(nz)) == 0x80000000
+    assert cos32(nz) == 1.0
+    assert floatBits(atan2_32(nz, 0.0)) == 0x80000000
+    assert floatBits(atan2_32(0.0, nz)) == 0x40490fdb
+    assert floatBits(atan2_32(nz, nz)) == 0xc0490fdb
+    assert floatBits(atan2_32(1.0, nz)) == 0x3fc90fdb
+    assert floatBits(atan2_32(-1.0, nz)) == 0xbfc90fdb
+    assert floatBits(atan2_32(0.0, 0.0)) == 0
+}
+
+test "all four quadrants at infinity" {
+    let inf = fromBits(0x7f800000)
+    assert floatBits(atan2_32(inf, inf)) == 0x3f490fdb
+    assert floatBits(atan2_32(-inf, inf)) == 0xbf490fdb
+    assert floatBits(atan2_32(inf, -inf)) == 0x4016cbe4
+    assert floatBits(atan2_32(-inf, -inf)) == 0xc016cbe4
+    assert floatBits(atan2_32(-1.0, inf)) == 0x80000000
+    assert floatBits(atan2_32(-1.0, -inf)) == 0xc0490fdb
+    assert floatBits(sin32(inf)) == 0x7fc00000
+    assert floatBits(cos32(-inf)) == 0x7fc00000
+}
+
+test "quiet and signaling NaNs serialize identically" {
+    let a = fromBits(0xffc00042)
+    let b = fromBits(0x7f800001)
+    assert canonicalBits(a) == 0x7fc00000
+    assert canonicalBits(b) == 0x7fc00000
+    assert canonicalBits(fromBits(0x80000000)) == 0x80000000
+    assert canonicalBits(fromBits(0xff800000)) == 0xff800000
+    assert floatBits(sin32(b)) == 0x7fc00000
+    assert floatBits(cos32(a)) == 0x7fc00000
+    assert floatBits(atan2_32(1.0, b)) == 0x7fc00000
+    assert floatBits(atan2_32(a, 1.0)) == 0x7fc00000
+    assert floatBits(log32(b)) == 0x7fc00000
+    assert floatBits(exp32(a)) == 0x7fc00000
+}
+
+test "least positive value, rounding transitions and domain" {
+    let tiny = fromBits(1)
+    assert floatBits(sin32(tiny)) == 1
+    assert floatBits(log32(tiny)) == 0xc2ce8ed0
+    assert floatBits(log32(0.0)) == 0xff800000
+    assert floatBits(log32(fromBits(0x80000000))) == 0xff800000
+    assert floatBits(log32(-tiny)) == 0x7fc00000
+    assert floatBits(log32(-1.0)) == 0x7fc00000
+    assert floatBits(log32(1.0)) == 0
+    assert floatBits(exp32(fromBits(0xc2cff1b4))) == 1
+    assert floatBits(exp32(fromBits(0xc2cff1b5))) == 0
+    assert floatBits(exp32(fromBits(0x42b17218))) == 0x7f800000
+    assert floatBits(exp32(fromBits(0x42b17217))) == 0x7f7fff84
+    assert floatBits(exp32(fromBits(0xff800000))) == 0
+    assert floatBits(log32(fromBits(0x7f800000))) == 0x7f800000
+    assert exp32(0.0) == 1.0
+}
+
+test "large rotations still retain a quadrant" {
+    let biggest = fromBits(0x7f7fffff)
+    assert floatBits(sin32(biggest)) == 0xbf0599b3
+    assert floatBits(cos32(biggest)) == 0x3f5a5f96
+    assert floatBits(sin32(-biggest)) == 0x3f0599b3
+    assert floatBits(cos32(-biggest)) == 0x3f5a5f96
+    assert floatBits(atan2_32(1.0, 1.0)) == 0x3f490fdb
+}

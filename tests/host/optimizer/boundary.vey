@@ -1,0 +1,422 @@
+buffer releaseAt: int[193]
+buffer startAt: int[193]
+buffer returnAt: int[193]
+buffer scores: int[193]
+buffer trial: int[193]
+buffer marks: byte[193]
+buffer tight: int[7]
+state touched = 0
+
+pub fn scheduling(seed: int) -> int {
+    var best = seed
+    for end in 0..193 {
+        scores[end] = returnAt[end]
+        for prior in 0..end {
+            if releaseAt[prior] <= startAt[end] {
+                scores[end] = max(scores[end], scores[prior] + returnAt[end])
+            }
+        }
+        best = max(best, scores[end])
+    }
+    return best
+}
+
+pub fn routeCost(seed: int) -> int {
+    for node in 1..177 {
+        trial[node] = seed | 255
+        for parent in 0..node {
+            if startAt[parent] != startAt[node] {
+                trial[node] = min(trial[node], trial[parent] + returnAt[parent] * seed)
+            }
+        }
+    }
+    return trial[176]
+}
+
+pub fn lag(seed: int) -> int {
+    for end in 3..191 {
+        for j in 3..end {
+            unless startAt[end] < releaseAt[j - 2] {
+                trial[end] = max(trial[end], trial[j - 3] - seed)
+            }
+        }
+    }
+    return trial[190]
+}
+
+pub fn dynamic(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        if startAt[i] > seed {
+            scores[stop] = min(scores[stop], returnAt[i] + seed)
+        }
+    }
+    return scores[stop]
+}
+
+pub fn unconditional(seed: int) -> int {
+    for end in 7..183 {
+        for sample in 5..end {
+            scores[end] = min(scores[end], scores[sample] ^ startAt[sample + 2])
+        }
+    }
+    return scores[182] + seed
+}
+
+pub fn maybeEmpty(seed: int) -> int {
+    let end = (seed & 127) - 17
+    for i in 3..end {
+        if releaseAt[i] <= 0 {
+            scores[end] = max(scores[end], scores[i] * seed)
+        }
+    }
+    return seed
+}
+
+pub fn wrongDirection(seed: int) -> int {
+    for end in 2..191 {
+        for prior in 1..end {
+            scores[end] = max(scores[end], scores[prior + 1] + seed)
+        }
+    }
+    return scores[190]
+}
+
+pub fn embeddedRead(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            if scores[end] <= releaseAt[prior] {
+                scores[end] = min(scores[end], trial[prior] + seed)
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn alternateDestination(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            if returnAt[prior] > 0 {
+                scores[end] = max(scores[end], scores[prior] + 1)
+            } else {
+                trial[end] = min(trial[end], trial[prior] - seed)
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn extraStore(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            trial[prior] = scores[end]
+            scores[end] = max(scores[end], scores[prior] + seed)
+        }
+    }
+    return trial[188]
+}
+
+pub fn earlyExit(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            if prior == 3 {
+                break
+            }
+            scores[end] = max(scores[end], scores[prior] + seed)
+        }
+    }
+    return scores[192]
+}
+
+pub fn noRead(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            if prior < 7 {
+                scores[end] = min(scores[end], tight[prior] + seed)
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn readTrap(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            if prior == 0 || prior == 8 {
+                scores[end] = max(scores[end], tight[prior] + seed)
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn partialTrap(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            scores[end] = min(scores[end], releaseAt[prior] / (prior - 5))
+        }
+    }
+    return scores[192] + seed
+}
+
+fn feedback(k: int) -> int {
+    touched += 1
+    scores[k] = scores[k] + 13
+    return touched
+}
+
+pub fn callTrap(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            scores[end] = max(scores[end], feedback(prior) - seed)
+        }
+    }
+    return touched
+}
+
+pub fn branchBreak(seed: int) -> int {
+    for end in 1..193 {
+        for prior in 0..end {
+            if (prior & 3) == 1 {
+                continue
+            }
+            scores[end] = max(scores[end], scores[prior] + seed)
+        }
+    }
+    return scores[192]
+}
+
+pub fn narrow(seed: int) -> int {
+    for end in 0..193 {
+        for prior in 0..end {
+            if marks[end] == 3 {
+                marks[end] = max(marks[end], marks[prior] + seed)
+            }
+        }
+    }
+    return marks[192]
+}
+
+pub fn priorMutable(seed: int) -> int {
+    for end in 0..193 {
+        var next = end
+        for prior in 0..next {
+            next = (prior + 1) & 127
+            scores[next] = min(scores[next], scores[prior] - seed)
+        }
+    }
+    return scores[192]
+}
+
+// Commuted candidates use ordinary signed ordering after 32-bit wrapping.
+pub fn rebate(seed: int) -> int {
+    for tick in 2..193 {
+        for j in 2..tick {
+            if releaseAt[j] < startAt[tick] {
+                scores[tick] = max((trial[j] * seed) + scores[j - 2], scores[tick])
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn cheapest(seed: int) -> int {
+    let end = seed & 127
+    for step in 0..end {
+        if startAt[step] >= releaseAt[end] {
+            scores[end] = min((scores[step] & seed) - trial[5], scores[end])
+        }
+    }
+    return scores[end]
+}
+
+pub fn variableStart(seed: int) -> int {
+    let first = seed & 31
+    for end in 0..193 {
+        for step in first..end {
+            scores[end] = max(scores[end], scores[step] | (step + seed))
+        }
+    }
+    return scores[192]
+}
+
+pub fn nestedTest(seed: int) -> int {
+    for end in 1..193 {
+        for step in 0..end {
+            if releaseAt[step] >= seed {
+                unless trial[step] != startAt[end] {
+                    scores[end] = max(scores[end], seed * scores[step])
+                }
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn closest(seed: int) -> int {
+    let stop = seed & 127
+    for step in 0..stop {
+        scores[stop] = min(scores[stop], max(trial[step] - seed, seed - trial[step]))
+    }
+    return scores[stop]
+}
+
+pub fn sameCellTwice(seed: int) -> int {
+    for last in 1..193 {
+        for step in 0..last {
+            scores[last] = max(scores[last] + scores[step], scores[last])
+        }
+    }
+    return scores[192] + seed
+}
+
+pub fn reverseSelfGuard(seed: int) -> int {
+    for last in 1..193 {
+        for step in 0..last {
+            if scores[last] > trial[step] {
+                scores[last] = min(trial[step] - seed, scores[last])
+            }
+        }
+    }
+    return scores[192]
+}
+
+pub fn maskedStart(seed: int) -> int {
+    let first = (seed & 31) - 7
+    let last = seed & 127
+    for step in first..last {
+        if step >= 0 {
+            scores[last] = max(scores[last], scores[step] + seed)
+        }
+    }
+    return scores[last]
+}
+
+pub fn inverted(seed: int) -> int {
+    let end = (seed & 127) - 100
+    for step in 1..end {
+        scores[end] = min(scores[end], scores[step])
+    }
+    return 17
+}
+
+pub fn includeEnd(seed: int) -> int {
+    let end = seed & 127
+    for step in 0..=end {
+        scores[end] = max(scores[end], scores[step] + seed)
+    }
+    return scores[end]
+}
+
+pub fn doubleWrite(seed: int) -> int {
+    let last = seed & 127
+    for step in 0..last {
+        scores[last] = min(scores[last], trial[step] + seed)
+        scores[last] = max(scores[last], startAt[step])
+    }
+    return scores[last]
+}
+
+pub fn observed(seed: int) -> int {
+    for end in 0..127 {
+        for step in 0..end {
+            touched += scores[end]
+            scores[end] = min(scores[end], trial[step] + seed)
+        }
+    }
+    return touched
+}
+
+pub fn scratchWork(seed: int) -> int {
+    scratch localScores: int[193]
+    for end in 0..193 {
+        localScores[end] = seed
+        for prior in 0..end {
+            localScores[end] = max(localScores[end], localScores[prior] + trial[prior])
+        }
+    }
+    return localScores[192]
+}
+
+pub fn maskedTrap(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        if i < 7 {
+            scores[stop] = min(scores[stop], tight[i] + 2147483647)
+        }
+    }
+    return scores[stop]
+}
+
+pub fn trapOrder(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        scores[stop] = min(scores[stop], trial[i] + tight[i])
+    }
+    return scores[stop]
+}
+
+pub fn destinationTrap(seed: int) -> int {
+    let stop = seed & 255
+    for i in 0..stop {
+        if i == 2 {
+            scores[stop] = min(scores[stop], trial[i] - seed)
+        }
+    }
+    return 0
+}
+
+pub fn remainderTrap(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        scores[stop] = min(scores[stop], startAt[i] % (i - 7))
+    }
+    return scores[stop]
+}
+
+pub fn divideOverflow(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        if i <= 5 {
+            scores[stop] = max(scores[stop], -2147483648 / (i - 6))
+        }
+    }
+    return scores[stop]
+}
+
+pub fn reachableCall(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        if feedback(i) > 0 {
+            scores[stop] = min(trial[i] + seed, scores[stop])
+        }
+    }
+    return touched
+}
+
+pub fn escapedState(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        if trial[i] < seed {
+            scores[stop] = min(scores[stop], scores[i] - seed)
+        }
+        touched = scores[stop]
+    }
+    return touched
+}
+
+pub fn overlapAtConstant(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        scores[stop] = max(scores[stop], trial[i] + scores[64])
+    }
+    return scores[stop]
+}
+
+pub fn staleRead(seed: int) -> int {
+    let stop = seed & 127
+    for i in 0..stop {
+        scores[stop] = min(scores[stop], trial[i] - scores[stop - 0])
+    }
+    return scores[stop]
+}

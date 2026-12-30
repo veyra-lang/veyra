@@ -157,9 +157,13 @@ fn wasmHeader() -> int {
         mathTypes()
         for i in 0..functions {
             put(0x60)
-            unsigned(routine[i].arity)
+            let slots = parameterSlots(i)
+            unsigned(slots)
             for j in 0..routine[i].arity {
                 put(wasmType(param[routine[i].first + j].ty))
+            }
+            for j in routine[i].arity..slots {
+                put(0x7f)
             }
             let result = routine[i].result
             put(int(result != VOID))
@@ -180,7 +184,9 @@ fn wasmHeader() -> int {
         }
         patch(fns)
     }
-    if storageSize > 0 {
+    // A module may contain an unused private reader and no storage.
+    // Its load instructions still require memory zero to exist.
+    if storageSize > 0 || needsSpanMemory() {
         let mem = section(5, 1)
         let pages = (storageSize + 65535) >>> 16
         put(1)
@@ -257,7 +263,7 @@ fn wasmFinish(mark: int) {
         put(0)
     }
     put(0x0b)
-    let first = routine[running].arity
+    let first = parameterSlots(running)
     var groups = 0
     var prefix = 0
     var i = first

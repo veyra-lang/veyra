@@ -13,6 +13,25 @@ do
     fi
 done
 "$compiler" check examples/ledger/transformer.vey --with examples/ledger/shape.vey
+# Both libraries declare cost, clampCost and Quote independently.
+shop=examples/workshop
+"$compiler" check "$shop/repair.vey" --with "$shop/market.vey" --with "$shop/forge.vey"
+"$compiler" test "$shop/repair.vey" --with "$shop/market.vey" --with "$shop/forge.vey"
+checked=$((checked+1))
+suites=$((suites+1))
+# ReplayMath is optional. Its named block must be supplied explicitly.
+for file in examples/replay/courier.vey tests/host/replay/edges.vey
+do
+    "$compiler" check "$file" --with library/replay.vey
+    "$compiler" test "$file" --with library/replay.vey
+    checked=$((checked+1))
+    suites=$((suites+1))
+done
+test "$("$compiler" run examples/replay/courier.vey --with library/replay.vey)" = 731
+# The atomic C module is opt-in. The ordinary interface still exits on a trap.
+"$compiler" build examples/host/atomic/shop.vey --module-c --prefix shop --atomic --budget 2000 -o "$1/shop.c"
+"${CC:-cc}" -std=c11 -O2 -ffp-contract=off -fno-math-errno "$1/shop.c" examples/host/atomic/main.c -lm -o "$1/purchase"
+"$1/purchase"
 "$compiler" build examples/flow.vey --native --threads 4 -o "$1/threaded"
 "$compiler" build examples/flow.vey --metadata -o "$1/flow.wasm"
 "$compiler" build examples/flow.vey --scalar --strip -o "$1/flow-scalar.wasm"

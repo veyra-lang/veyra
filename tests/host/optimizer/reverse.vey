@@ -1,0 +1,228 @@
+// Delayed samples, reverse stencils and bit masks. The high, low and
+// delay inputs vary independently. Several cases intentionally trap.
+buffer frame: int[137]
+buffer tint: int[137]
+buffer narrow: int[79]
+buffer packed: byte[137]
+field rows[137] { light: int, gain: int }
+state hits = 0
+
+pub fn echo(key: int) -> int {
+    var p = key & 255
+    let lo = (key >>> 8) & 255
+    let lag = (key >>> 16) & 255
+    while p >= lo {
+        frame[p] = frame[p] + frame[p - lag] * 29
+        p -= 1
+    }
+    return p
+}
+
+pub fn erosion(key: int) -> int {
+    let gap = (key >>> 16) & 255
+    var p = key & 255
+    let level = (key >>> 8) & 255
+    while level <= p {
+        frame[p] = min(frame[p - gap], max(tint[p], frame[p] - 3))
+        p = p - 1
+    }
+    return p
+}
+
+pub fn stamp(key: int) -> int {
+    var p = key & 255
+    while p > 0 {
+        tint[p] ^= (frame[p - 1] | tint[p - 1]) & (p * 37)
+        p -= 1
+    }
+    return p
+}
+
+pub fn stencil(key: int) -> int {
+    let bias = (key >>> 8) & 255
+    var p = key & 255
+    while 4 < p {
+        rows[p].light = (rows[p + -5].light + rows[p - 2].light) * rows[bias].gain
+        p -= 1
+    }
+    return p
+}
+
+pub fn trail(key: int) -> int {
+    let delay = (key >>> 16) & 255
+    var p = key & 255
+    while p >= delay {
+        frame[p] = (narrow[p - delay] - frame[p - delay]) ^ tint[2]
+        p -= 1
+    }
+    return p
+}
+
+pub fn fade(key: int) -> int {
+    var p = 136
+    let distance = 1 + (key & 63)
+    while p >= distance {
+        frame[p] = min(frame[p] ^ key, frame[p - distance] * -17 + tint[distance])
+        p -= 1
+    }
+    return p
+}
+
+pub fn zeroGap(key: int) -> int {
+    var p = 136
+    let distance = key & 127
+    while p >= distance {
+        tint[p] += tint[p - distance]
+        p = p - 1
+    }
+    return p
+}
+
+pub fn signedDistance(key: int) -> int {
+    var p = 100
+    while p >= 19 {
+        frame[p] += frame[p - key]
+        p -= 1
+    }
+    return p
+}
+
+pub fn strictEdge(key: int) -> int {
+    var p = 136
+    while p > key {
+        frame[p] -= frame[p - 0] ^ -2147483648
+        p -= 1
+    }
+    return p
+}
+
+pub fn firstRead(key: int) -> int {
+    var p = key
+    while p >= 2 {
+        rows[p].gain = rows[p - 1].gain + rows[p - 2].light
+        p -= 1
+    }
+    return p
+}
+
+pub fn staticThreshold(key: int) -> int {
+    var p = 125
+    while p >= 13 {
+        frame[p] = max((-7 + p) * key, tint[p] | frame[p - 13])
+        p -= 1
+    }
+    return p
+}
+
+// The following loops must keep ordered scalar execution.
+pub fn future(key: int) -> int {
+    var p = 129
+    while p >= 1 {
+        frame[p] = frame[p + 1] ^ frame[p - 1]
+        p -= 1
+    }
+    return frame[key & 63]
+}
+
+pub fn fixedAlias(key: int) -> int {
+    let fixed = key & 127
+    var p = 135
+    while p >= 3 {
+        frame[p] = frame[p - 3] + frame[fixed]
+        p -= 1
+    }
+    return p
+}
+
+fn touch(k: int) -> int {
+    hits += 1
+    frame[k] += hits
+    return frame[k]
+}
+
+pub fn effects(key: int) -> int {
+    var p = 131
+    while p >= 2 {
+        frame[p] = frame[p - 1] + touch(key & 63)
+        p -= 1
+    }
+    return hits
+}
+
+pub fn stray(key: int) -> int {
+    var p = key & 127
+    while p >= 2 {
+        frame[p] = frame[p - 1] ^ tint[p]
+        tint[p] = key
+        p -= 1
+    }
+    return p
+}
+
+pub fn hiddenTest(key: int) -> int {
+    var p = key & 127
+    while p >= 2 {
+        frame[p] = p == 3 ? tint[p] : frame[p - 4]
+        p -= 1
+    }
+    return p
+}
+
+pub fn checkedDivide(key: int) -> int {
+    var p = 136
+    while p >= 2 {
+        frame[p] = frame[p - 2] / (p - (key & 127))
+        p -= 1
+    }
+    return p
+}
+
+pub fn stopped(key: int) -> int {
+    var p = 136
+    while p >= 1 {
+        frame[p] |= frame[p - 1]
+        if p == (key & 127) {
+            break
+        }
+        p -= 1
+    }
+    return p
+}
+
+pub fn twoAtOnce(key: int) -> int {
+    var p = key & 127
+    while p >= 3 {
+        frame[p] = frame[p - 3] * 19
+        p -= 2
+    }
+    return p
+}
+
+pub fn packedSamples(key: int) -> int {
+    var p = 136
+    while p >= 1 {
+        packed[p] = packed[p - 1] + key
+        p -= 1
+    }
+    return p
+}
+
+pub fn tiny(key: int) -> int {
+    var p = key & 127
+    while p >= 134 {
+        frame[p] = frame[p - 1]
+        p -= 1
+    }
+    return p
+}
+
+pub fn movingFloor(key: int) -> int {
+    var p = 130
+    var edge = key & 31
+    while p >= edge {
+        frame[p] = frame[p - edge]
+        edge += 1
+        p -= 1
+    }
+    return p
+}

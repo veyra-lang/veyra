@@ -19,8 +19,8 @@ static pid_t cc_start(const char *const argv[]) {
     pid_t pid = fork();
     if (pid < 0) { perror("fork"); return -1; }
     if (pid == 0) {
-        execvp("cc", (char *const *)argv);
-        perror("cc");
+        execvp(argv[0], (char *const *)argv);
+        perror(argv[0]);
         _exit(127);
     }
     return pid;
@@ -144,7 +144,48 @@ static int intermediate(const char *out, const char *suffix, char **name) {
     return fd;
 }
 
-static int cached_native(const char *src, const char *out, const char *dir, uint64_t source) {
+/* -E -P strips line directives. In a debug object their exact bytes are
+   observable, even if the machine instructions would be identical. */
+static Block object_input(const char *path, size_t n) {
+    Block unit = cache_read(path);
+    if (!unit.count || strcmp(vy_cc_debug, "-g")) return unit;
+    char cwd[4096];
+    if (!getcwd(cwd, sizeof(cwd))) {
+        free(unit.bytes);
+        return (Block){0};
+    }
+    /* A relative #line file is resolved in the compilation directory. */
+    uint64_t lengths[] = {n, strlen(cwd)};
+    size_t count = unit.count + n + lengths[1] + sizeof(lengths);
+    uint8_t *data = count <= CACHE_CAP ? realloc(unit.bytes, count) : NULL;
+    if (!data) {
+        free(unit.bytes);
+        return (Block){0};
+    }
+    memcpy(data + unit.count, output, n);
+    memcpy(data + unit.count + n, cwd, lengths[1]);
+    memcpy(data + count - sizeof(lengths), lengths, sizeof(lengths));
+    return (Block){data, count};
+}
+
+static int finish_native(const char *object, const char *out, const char *symbols) {
+    const char *link[] = {"cc", object, "-o", out, "-lm", vy_threaded ? "-pthread" : NULL, NULL};
+    if (!cc_job(link)) return 0;
+#ifdef __APPLE__
+    /* Resolve the debug map while its only object still exists. */
+    if (symbols) {
+        const char *make[] = {"dsymutil", "--flat", "-o", symbols, out, NULL};
+        return cc_job(make);
+    }
+#else
+    (void)symbols;
+#endif
+    return 1;
+}
+
+static int cached_native(const char *src, const char *out, const char *dir, size_t n,
+                         const char *symbols) {
+    uint64_t source = object_checksum((Block){output, n});
     if (mkdir(dir, 0700) && errno != EEXIST) { perror(dir); return 0; }
     struct stat s;
     if (lstat(dir, &s) || !S_ISDIR(s.st_mode) || s.st_uid != geteuid() || (s.st_mode & 0022)) {
@@ -171,7 +212,7 @@ static int cached_native(const char *src, const char *out, const char *dir, uint
     int hit = 0;
     if (likely_hit(cache, source)) {
         if (!cc_job(preprocess)) { close(fd); goto done; }
-        unit = cache_read(expanded);
+        unit = object_input(expanded, n);
         hit = restore_object(cache, unit, fd);
         if (close(fd)) goto done;
         if (!hit && !cc_job(compile)) goto done;
@@ -183,10 +224,9 @@ static int cached_native(const char *src, const char *out, const char *dir, uint
         int ready = cc_job(preprocess);
         int compiled = cc_wait(compiler);
         if (!ready || !compiled) goto done;
-        unit = cache_read(expanded);
+        unit = object_input(expanded, n);
     }
-    const char *link[] = {"cc", object, "-o", out, "-lm", vy_threaded ? "-pthread" : NULL, NULL};
-    result = cc_job(link);
+    result = finish_native(object, out, symbols);
     if (result && !hit) save_object(cache, unit, object, source);
     if (result) fputs(hit ? "veyrac: reused object.\n" : "veyrac: rebuilt object.\n", stderr);
 done:
@@ -199,8 +239,24 @@ done:
     return result;
 }
 
-static int compile_native(const char *src, const char *out, const char *cache, size_t n) {
-    if (cache) return cached_native(src, out, cache, object_checksum((Block){output, n}));
+static int compile_native(const char *src, const char *out, const char *cache, size_t n,
+                          const char *symbols) {
+    if (cache) return cached_native(src, out, cache, n, symbols);
+#ifdef __APPLE__
+    /* Passing a source directly to Apple's linker driver would create a
+       second, implicit program.dSYM tree inside the staging directory. */
+    if (!strcmp(vy_cc_debug, "-g")) {
+        char *object = NULL;
+        int fd = intermediate(out, ".o", &object);
+        if (fd < 0) { free(object); return 0; }
+        const char *compile[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", "-c",
+                                 src, "-o", object, vy_threaded ? "-pthread" : NULL, NULL};
+        int ok = !close(fd) && cc_job(compile) && finish_native(object, out, symbols);
+        unlink(object);
+        free(object);
+        return ok;
+    }
+#endif
     const char *program[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", src, "-o", out, "-lm", vy_threaded ? "-pthread" : NULL, NULL};
     return cc_job(program);
 }

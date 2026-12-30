@@ -1,0 +1,104 @@
+struct Mark { n: int, hot: bool, radius: real, price: double }
+field flyers: Mark[17]
+field trail: Mark[3]
+state order = 0
+
+fn tap(code: int) -> int {
+    order = order * 10 + code
+    return code
+}
+
+fn write(index: int, value: int) {
+    order = 0
+    flyers[tap(index)] = Mark(
+        price: double(tap(3)),
+        hot: tap(2) == 2,
+        radius: real(tap(4)),
+        n: tap(value),
+    )
+}
+
+pub fn sample(i: int) -> int {
+    let point = flyers[i]
+    return point.n + int(point.hot) + int(point.radius) + int(point.price)
+}
+
+pub fn trapValue(index: int, divisor: int) {
+    order = 0
+    flyers[index] = Mark(n: tap(9), hot: false, radius: 5.0, price: double(10 / divisor))
+}
+
+pub fn copy(from: int, to: int) {
+    order = 0
+    flyers[tap(to)] = flyers[tap(from)]
+}
+
+pub fn loop() -> int {
+    var total = 0
+    each f in flyers {
+        let saved = f
+        var now = saved
+        now.n = f.index + 1
+        f = now
+        total += saved.n
+    }
+    return total
+}
+
+pub fn main() -> int {
+    write(1, 5)
+    let base: Mark = flyers[tap(1)]
+    var moved = base
+    moved.n += 7
+    moved.hot = !moved.hot
+    moved.radius *= 3.0
+    moved.price += 1.0f64
+    flyers[1] = moved
+    trail[0] = base
+    return moved.n + base.n
+}
+
+test "named constructors evaluate each expression once and preserve declaration order in storage" {
+    write(1, 5)
+    assert order == 13245
+    assert flyers[1].n == 5 && flyers[1].hot
+    assert flyers[1].radius == 4.0 && flyers[1].price == 3.0f64
+    assert sample(1) == 13
+    copy(1, 2)
+    assert order == 21
+    assert sample(2) == 13
+    copy(2, 2)
+    assert order == 22
+    assert sample(2) == 13
+}
+
+test "a snapshot outlives updates to the source row and a copied local" {
+    assert main() == 17
+    assert order == 132451
+    assert flyers[1].n == 12 && !flyers[1].hot
+    assert flyers[1].radius == 12.0
+    assert flyers[1].price == 4.0f64
+    assert trail[0].n == 5 && trail[0].hot
+    assert trail[0].price == 3.0f64
+}
+
+test "replacement stages every member before overwriting a source" {
+    var a = Mark(n: 2, hot: true, radius: 3.0, price: 4.0f64)
+    a = Mark(n: int(a.price), hot: !a.hot, radius: a.radius, price: double(a.n))
+    assert a.n == 4 && !a.hot && a.price == 2.0f64
+    if a.n == 4 {
+        let a = Mark(price: 0.0f64, hot: true, radius: 1.0, n: 111)
+        assert a.n == 111
+    }
+    assert a.n == 4
+    trail[0] = a
+    trail[0] = Mark(n: int(trail[0].price), hot: true, radius: 0.0, price: double(trail[0].n))
+    assert trail[0].n == 2 && trail[0].price == 4.0f64
+}
+
+test "the current each row is distinct from its local snapshot" {
+    assert loop() == 0
+    assert flyers[16].n == 17
+    assert loop() == 153
+    assert flyers[0].n == 1
+}

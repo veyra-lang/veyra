@@ -214,7 +214,8 @@ fn emitTrial(id: int) {
     let mark = nativeCode ? 0 : reserve()
     if nativeCode {
         cSignature(id, false, true)
-        append(writeText(output, used, "{\n"))
+        put(123)
+        cLayoutBreak()
     }
     debit()
     if traceActive {
@@ -270,7 +271,11 @@ fn countAssertion(t: int) {
     if planning || checkingTrial || tok[t].start >= originalSize {
         return
     }
-    let line = trialLine(t)
+    var line = trialLine(t)
+    if nativeLines {
+        tracePosition(t)
+        line = siteLine
+    }
     if nativeCode {
         append(writeText(output, used, "++vt_checks;vt_line="))
         decimal(line)
@@ -310,7 +315,7 @@ fn trialTitle(id: int) {
 fn trialProperties(id: int) {
     append(writeText(output, used, ",\"name\":"))
     jsonName(routine[trialBase + id].key)
-    if !nativeCode && reportOptimizations {
+    if nativeLines || !nativeCode && reportOptimizations {
         tracePosition(trialInfo[id].title - 1)
         append(writeText(output, used, ",\"file\":"))
         traceFileName(traceSource)
@@ -452,7 +457,12 @@ fn cTrials() {
             return
         }
         put(44)
-        decimal(trialInfo[j].line)
+        if nativeLines {
+            tracePosition(trialInfo[j].title - 1)
+            decimal(siteLine)
+        } else {
+            decimal(trialInfo[j].line)
+        }
         put(44)
         decimal(trialInfo[j].arity)
         append(writeText(output, used, ",f"))

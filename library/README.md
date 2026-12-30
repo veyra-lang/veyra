@@ -1,4 +1,10 @@
-# Embedded Veyra library
+# Veyra library
+
+## Optional modules
+
+Pass [replay.vey](replay.vey) with `--with library/replay.vey` to opt into binary32 [replay math](../docs/replay.md). Its functions use arithmetic in Veyra and have no host math imports.
+
+## Embedded operations
 
 These files implement operations expanded by the compiler. The [source assembler](../compiler/boot/prepare.c) includes their text in the compiler, so a deployed program needs no library search path.
 

@@ -1,0 +1,184 @@
+// Optional static facts for the existing seconds, milliseconds and degree
+// literals. No value type, function signature or runtime representation
+// depends on these facts. Zero means unknown. A plain number can take the
+// unit of an additive neighbour and acts as a scale in a product.
+// Module state names are exported. Keep this compiler-only flag in a
+// private cell so the WebAssembly export surface stays exactly the same.
+buffer hasMeasures: bool[1]
+buffer nodeMeasure: byte[TREE_LIMIT]
+buffer nameMeasure: byte[NAME_LIMIT]
+buffer curveTimeMeasure: byte[2048]
+buffer curveValueMeasure: byte[2048]
+
+const MEASURE_ERROR = 2810
+const MEASURE_ONE = 113
+const MEASURE_TIME = MEASURE_ONE + 15
+const MEASURE_ANGLE = MEASURE_ONE + 1
+
+// One byte holds 1 + (time + 7) * 15 + angle + 7. Drop the fact on
+// overflow rather than letting an angle carry into the time exponent.
+fn timePower(u: int) -> int = (u - 1) / 15 - 7
+fn anglePower(u: int) -> int = (u - 1) % 15 - 7
+
+fn measuredProduct(a: int, b: int, divide: bool) -> int {
+    if a == 0 || b == 0 {
+        return 0
+    }
+    let sign = divide ? -1 : 1
+    let time = timePower(a) + sign * timePower(b)
+    let angle = anglePower(a) + sign * anglePower(b)
+    if abs(time) > 7 || abs(angle) > 7 {
+        return 0
+    }
+    return MEASURE_ONE + time * 15 + angle
+}
+
+fn printPower(v: int) {
+    if v != 1 {
+        put(94)
+        if v < 0 {
+            put(45)
+        }
+        decimal(abs(v))
+    }
+}
+
+fn printMeasure(u: int) {
+    if u == MEASURE_ONE {
+        append(writeText(output, used, "a plain number"))
+    } else if u == MEASURE_TIME {
+        append(writeText(output, used, "time (s or ms)"))
+    } else if u == MEASURE_ANGLE {
+        append(writeText(output, used, "angle (deg)"))
+    } else {
+        let t = timePower(u)
+        let a = anglePower(u)
+        if t != 0 {
+            put(115)
+            printPower(t)
+        }
+        if a != 0 {
+            if t != 0 {
+                put(32)
+            }
+            append(writeText(output, used, "rad"))
+            printPower(a)
+        }
+    }
+}
+
+fn sameMeasure(a: int, b: int, t: int) -> int {
+    if a == b {
+        return a
+    }
+    if a == MEASURE_ONE {
+        return b
+    }
+    if b == MEASURE_ONE {
+        return a
+    }
+    if a == 0 || b == 0 {
+        return a + b
+    }
+    return explainAt(TYPE, t, MEASURE_ERROR, a, b)
+}
+
+fn requireMeasure(operand: int, expected: int) {
+    let actual = nodeMeasure[operand]
+    if actual != 0 && actual != MEASURE_ONE && actual != expected {
+        explainAt(TYPE, tree[operand].spot, MEASURE_ERROR, expected, actual)
+    }
+}
+
+// Called after the ordinary scalar checker has validated all children.
+// A node may contain a symbol, a column, a function ID or a token instead
+// of a child index. Only read the operands of an explicitly supported tag.
+fn expressionMeasure(q: int) -> int {
+    let op = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    let z = tree[q].z
+    let t = tree[q].spot
+    if op == NUM {
+        return nodeMeasure[q]
+    }
+    if op == READ {
+        return nameMeasure[x]
+    }
+    if op >= CAST_INT && op <= CAST_DOUBLE {
+        return MEASURE_ONE
+    }
+    if op == NEG || op == POS || op == ABS || op >= FLOOR && op <= ROUND || op == FRACT {
+        return nodeMeasure[x]
+    }
+    if op == 43 || op == 45 || op == MIN || op == MAX {
+        return sameMeasure(nodeMeasure[x], nodeMeasure[y], t)
+    }
+    if compare(op) {
+        sameMeasure(nodeMeasure[x], nodeMeasure[y], t)
+        return 0
+    }
+    if op == 42 || op == 47 {
+        return measuredProduct(nodeMeasure[x], nodeMeasure[y], op == 47)
+    }
+    if op == SQR {
+        return measuredProduct(nodeMeasure[x], nodeMeasure[x], false)
+    }
+    if op == SQRT {
+        let u = nodeMeasure[x]
+        if u != 0 && timePower(u) % 2 == 0 && anglePower(u) % 2 == 0 {
+            return MEASURE_ONE + (u - MEASURE_ONE) / 2
+        }
+        return 0
+    }
+    if op == CLAMP || op == MIX {
+        let u = sameMeasure(nodeMeasure[x], nodeMeasure[y], t)
+        if op == CLAMP {
+            return sameMeasure(u, nodeMeasure[z], t)
+        }
+        requireMeasure(z, MEASURE_ONE)
+        return u
+    }
+    if op == SIN || op == COS || op == TAN {
+        requireMeasure(x, MEASURE_ANGLE)
+        return MEASURE_ONE
+    }
+    if op == ATAN2 {
+        let u = sameMeasure(nodeMeasure[x], nodeMeasure[y], t)
+        return u == 0 || u == MEASURE_ONE ? MEASURE_ONE : MEASURE_ANGLE
+    }
+    // Never invent a unit from an unmarked inverse-trig expression. An
+    // unrelated suffixed literal must not change its type or validity.
+    if op == ASIN || op == ACOS || op == ATAN || op == SMOOTH || op == SAT {
+        requireMeasure(x, MEASURE_ONE)
+        return MEASURE_ONE
+    }
+    if op == CALL && routine[y].motion != 0 {
+        requireMeasure(x, MEASURE_TIME)
+        let motionCode = routine[y].motion - 1
+        let u = curveValueMeasure[motionCode / 2]
+        if motionCode % 2 == 0 || u == 0 || u == MEASURE_ONE {
+            return u
+        }
+        return measuredProduct(u, MEASURE_TIME, true)
+    }
+    if op == CHOOSE {
+        return sameMeasure(nodeMeasure[y], nodeMeasure[z], tree[z].spot)
+    }
+    if op == MATCH {
+        var result = 0
+        var arm = y
+        while arm != 0 && failure == 0 {
+            let pattern = tree[arm].x
+            let value = tree[arm].y
+            if pattern != 0 {
+                sameMeasure(nodeMeasure[x], nodeMeasure[pattern], tree[pattern].spot)
+            }
+            result = arm == y ? nodeMeasure[value] :
+            sameMeasure(result, nodeMeasure[value], tree[value].spot)
+            arm = tree[arm].next
+        }
+        return result
+    }
+    return 0
+}

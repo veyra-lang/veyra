@@ -39,6 +39,9 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     if openWhile {
         let parentVector = vectorDepth
         beginSweep(q, token)
+        if nativeCode && sweepDepth == 0 {
+            reverseHeader(q)
+        }
         scanPrefix(q)
         loopOpen()
         beginBitCount(q, parentVector)
@@ -49,15 +52,37 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     if vectorDepth != 0 && want == BOOL {
         vectorCondition(q)
     }
-    return want == BOOL ? guardValue(q) : emit(q)
+    if want == BOOL {
+        return guardValue(q)
+    }
+    canReuseCell = firstCellUse(token, 0, q)
+    let result = emit(q)
+    canReuseCell = false
+    return result
 }
 
 fn binding(mutable: bool) {
     let key = name()
-    let want = eat(58) ? scalar(false) : INTEGER
+    var layout = 0
+    var want = INTEGER
+    if eat(58) {
+        if peek() == WORD && symbol[lookup(cursor)].kind == STRUCT {
+            layout = structName()
+        } else {
+            want = scalar(false)
+        }
+    }
     nodes = 0
     let q = expressionAfterEqual()
+    if failure != 0 {
+        return
+    }
+    if layout != 0 || aggregate(q) && want == INTEGER {
+        recordBinding(key, layout, q, mutable)
+        return
+    }
     let ty = checkValue(q, want)
+    let measure = hasMeasures[0] && !mutable ? nodeMeasure[q] : 0
     let id = allocate(ty)
     if checkingKernel && failure == 0 {
         shaderBinding(key, q)
@@ -75,9 +100,14 @@ fn binding(mutable: bool) {
         fpAction(id, 0, 61, q)
     }
     optimizerBinding(id, q)
+    canReuseCell = firstCellUse(key - 1, 0, q)
     let value = emit(q)
+    canReuseCell = false
     writeLocal(id, value)
-    bind(key, LOCAL, ty, id, mutable)
+    let s = bind(key, LOCAL, ty, id, mutable)
+    if measure != 0 && s != 0 {
+        nameMeasure[s] = measure
+    }
 }
 
 fn expressionAfterEqual() -> int {
@@ -170,6 +200,20 @@ fn assignmentOrCall() {
         return
     }
     cursor += 1
+    if aggregate(q) {
+        recordWrite(q, op)
+        return
+    }
+    if tree[q].tag == SPAN_INDEX && symbol[int(tree[q].value)].mutable {
+        updateView(q, op, operator)
+        return
+    }
+    if tree[q].tag == SPAN_INDEX || tree[q].tag == SPAN_LENGTH ||
+        tree[q].tag == STORAGE_REF && symbol[tree[q].x].kind == SPAN {
+        explainAt(IMMUTABLE, tree[q].spot,
+            tree[q].tag == SPAN_INDEX ? SPAN_WRITE : SPAN_BINDING)
+        return
+    }
     if tree[q].action < 0 {
         explainAt(IMMUTABLE, tree[q].spot, CANNOT_CHANGE)
         return
@@ -248,23 +292,46 @@ fn assignmentOrCall() {
     }
     let merge = mergeRoot > 0 && mergeAssignment(first, q, op, rhs)
     let cell = tree[q].tag == LOAD
+    canReuseCell = !merge && firstCellUse(first, q, rhs)
+    let carried = cell && !merge && !canReuseCell && priorPlan(first, q, rhs)
     let idx = cell ? addressOf(q) : 0
     var prev = 0
     if op != 61 {
         if cell {
-            if !nativeCode {
-                duplicate(INT)
+            if !reuseCellValue(q) {
+                if !nativeCode {
+                    duplicate(INT)
+                }
+                prev = loadCell(tree[q].y, idx)
             }
-            prev = loadCell(tree[q].y, idx)
         } else {
             prev = readSymbol(tree[q].x)
         }
     }
     let mark = used
     var value = emit(rhs)
+    canReuseCell = false
     if merge {
         rememberMerge(mark)
     }
+    value = updatedValue(op, operator, rhs, ty, prev, value)
+    if cell {
+        if !merge {
+            storedCellValue(q)
+        }
+        if carried {
+            value = priorStore(value)
+        }
+        storeCell(tree[q].y, idx, value)
+    }
+    else {
+        writeSymbol(tree[q].x, value)
+        optimizerAssignment(q, op, rhs)
+    }
+}
+
+fn updatedValue(op: int, operator: int, rhs: int, ty: int, prev: int, input: int) -> int {
+    var value = input
     if op != 61 {
         if traceActive && ty == INT && (op - UPDATE == 47 || op - UPDATE == 37) {
             traceDivision(operator, op - UPDATE)
@@ -276,13 +343,7 @@ fn assignmentOrCall() {
             value = binary(op - UPDATE, ty, prev, value)
         }
     }
-    if cell {
-        storeCell(tree[q].y, idx, value)
-    }
-    else {
-        writeSymbol(tree[q].x, value)
-        optimizerAssignment(q, op, rhs)
-    }
+    return value
 }
 
 fn returnValue(empty: bool) {
@@ -354,6 +415,9 @@ fn branch(tag: int) -> bool {
             vectorElse()
         }
         otherwise()
+        if nativeLines && peek() == IF {
+            cLineAt(cursor)
+        }
         if traceActive && peek() == IF {
             traceStep(cursor, IF)
         }
@@ -380,7 +444,8 @@ fn branch(tag: int) -> bool {
 fn loopOpen() {
     optimizerOpen()
     if nativeCode {
-        append(writeText(output, used, "for(;;){\n"))
+        append(writeText(output, used, "for(;;){"))
+        cLayoutBreak()
     }
     else {
         put(2)
@@ -399,7 +464,8 @@ fn leaveIf(condition: int) {
     if nativeCode {
         append(writeText(output, used, "if("))
         reg(condition)
-        append(writeText(output, used, ")break;\n"))
+        append(writeText(output, used, ")break;"))
+        cLayoutBreak()
     } else {
         put(0x0d)
         put(1)
@@ -428,7 +494,8 @@ fn loopBody() {
     if nativeCode {
         append(writeText(output, used, "}next"))
         decimal(loops[loopDepth - 1].label)
-        append(writeText(output, used, ":;\n"))
+        append(writeText(output, used, ":;"))
+        cLayoutBreak()
     } else {
         put(0x0b)
     }
@@ -439,7 +506,8 @@ fn loopClose() {
         if cursorChecks > 0 {
             finishCursorChecks()
         }
-        append(writeText(output, used, "}\n"))
+        put(125)
+        cLayoutBreak()
     }
     else {
         put(0x0c)
@@ -533,7 +601,7 @@ fn loop(tag: int) {
             key = name()
             if tag == FOR && eat(44) {
                 scope = mark
-                terrainIteration(key)
+                terrainIteration(key, idx, end)
                 unwind(mark)
                 scope = oldScope
                 nesting -= 1
@@ -545,9 +613,13 @@ fn loop(tag: int) {
                 tok[cursor + 1].kind == 46 &&
                 cursor + 3 <= total && tok[cursor + 3].kind == 123) {
             let s = dirtyMask(lookup(name()))
-            if sequenceKind(s) {
+            if sequenceKind(s) || fixedSource(s) && peek() == 123 {
                 scope = mark
-                sequenceIteration(symbol[s].home, 0, key)
+                if sequenceKind(s) {
+                    sequenceIteration(symbol[s].home, 0, key)
+                } else {
+                    bufferIteration(s, 0, key, idx, end)
+                }
                 unwind(mark)
                 scope = oldScope
                 nesting -= 1
@@ -564,6 +636,7 @@ fn loop(tag: int) {
             nesting -= 1
             return
         }
+        var witness = 0
         var firstValue = 0
         var endValue = 0
         if tag == FOR {
@@ -588,7 +661,11 @@ fn loop(tag: int) {
             }
             writeLocal(end, emitLiteral(INT, double(endValue)))
         } else {
+            let startToken = cursor
             endValue = rangeBound(end)
+            if tag == FOR && !rangeBody && failure == 0 {
+                witness = spanWitness(startToken, firstValue, inclusive)
+            }
         }
         if rangeBody && loopDepth == 0 {
             guardRange(idx, end)
@@ -604,10 +681,13 @@ fn loop(tag: int) {
         }
         if key != 0 {
             let s = bind(key, rows == 0 ? LOCAL : ROW, INT, idx, false)
-            symbol[s].width = rows
+            symbol[s].width = rows == 0 ? witness : rows
         }
         loopOpen()
         optimizerRange(idx, firstValue, endValue, inclusive)
+        if witness != 0 {
+            openSpanRange(idx, witness)
+        }
         fpOpen(idx, firstValue, endValue, inclusive, tag == EACH)
         let atEnd = binary(inclusive ? 62 : GE, INT, readLocal(idx), readLocal(end))
         leaveIf(atEnd)
@@ -625,6 +705,12 @@ fn loop(tag: int) {
 }
 
 fn statement() -> bool {
+    if nativeLines {
+        cLineAt(cursor)
+    }
+    if cellConsumer >= 0 && cellConsumer != cursor {
+        cellConsumer = -1
+    }
     if currentFlow >= 0 {
         if traceActive {
             traceStep(cursor, TRACE_CALL)
@@ -722,9 +808,12 @@ fn block() -> bool {
         }
         let finished = statement()
         if nativeCode {
-            newline()
+            cLayoutBreak()
         }
         leaves = leaves || finished
+    }
+    if nativeLines {
+        cLineAt(cursor - 1)
     }
     return leaves
 }
@@ -748,22 +837,16 @@ fn functionBody(id: int) {
     optimizerStart()
     cursor = routine[id].body
     scope = symbols
-    locals = routine[id].arity
+    locals = parameterSlots(id)
     let mark = nativeCode ? 0 : reserve()
     if nativeCode {
         cSignature(id, false, true)
-        append(writeText(output, used, "{\n"))
+        put(123)
+        cLayoutBreak()
     }
     nativeMayTrap = false
     let bodyStart = used
-    for j in 0..routine[id].arity {
-        let p = routine[id].first + j
-        bind(param[p].key, LOCAL, param[p].ty, j, false)
-        if param[p].ty == BOOL {
-            let value = unary(33, BOOL, BOOL, readLocal(j))
-            writeLocal(j, unary(33, BOOL, BOOL, value))
-        }
-    }
+    bindParameters(id, true)
     debit()
     if routine[id].motion != 0 {
         emitCurve(routine[id].motion)
@@ -779,6 +862,9 @@ fn functionBody(id: int) {
         cursor = routine[id].end
     }
     else if routine[id].short {
+        if nativeLines {
+            cLineAt(cursor)
+        }
         if traceActive {
             traceStep(routine[id].key - 1, RETURN)
         }

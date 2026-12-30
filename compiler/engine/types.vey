@@ -131,6 +131,22 @@ fn infer(q: int, want: int) -> int {
     if tag == PLANNED {
         return ty
     }
+    if aggregate(q) {
+        return explainAt(TYPE, t, RECORD_CONTEXT)
+    }
+    if tag == SPAN_INDEX {
+        checkValue(x, INT)
+        if tree[x].folded && tree[x].value < 0 {
+            return explainAt(BOUNDS, tree[x].spot, SPAN_NEGATIVE)
+        }
+        return ty
+    }
+    if tag == SPAN_LENGTH {
+        return INT
+    }
+    if tag == SPAN_WINDOW || tag == STORAGE_REF && symbol[x].kind == SPAN {
+        return explainAt(TYPE, t, SPAN_ADDRESS)
+    }
     if tag == BIG_REF || tag == BIG_LITERAL ||
         tag == STORAGE_REF || tag == TEXT_LITERAL {
         return failAt(TYPE, t)
@@ -184,11 +200,20 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if tag == CALL {
+        var hasWriter = false
         var item = x
         while item != 0 && failure == 0 {
             let p = routine[y].first + tree[item].argument
-            checkValue(item, param[p].ty)
+            if param[p].ty < 0 {
+                hasWriter = hasWriter || spanWritable(param[p].ty)
+                spanArgument(item, param[p].ty)
+            } else {
+                checkValue(item, param[p].ty)
+            }
             item = tree[item].next
+        }
+        if hasWriter && failure == 0 {
+            viewPairs(x, routine[y].first)
         }
         return ty
     }
@@ -329,6 +354,9 @@ fn validate(q: int, want: int, discard: bool) -> int {
         return explainAt(TYPE, tree[q].spot, TYPE_MISMATCH, want, ty)
     }
     tree[q].ty = ty
+    if hasMeasures[0] && failure == 0 {
+        nodeMeasure[q] = expressionMeasure(q)
+    }
     return ty
 }
 

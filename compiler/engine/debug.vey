@@ -43,7 +43,14 @@ fn traceScope() {
     }
     for s in traceBase + 1..=symbols {
         let kind = symbol[s].kind
-        if kind != LOCAL && kind != ROW {
+        if kind == RECORD_SLOT {
+            if lookup(symbol[s].key) == symbol[s].link {
+                traceVars[traceVisible] = s
+                traceVisible += 1
+            }
+            continue
+        }
+        if kind != LOCAL && kind != ROW && kind != SPAN {
             continue
         }
         let t = symbol[s].key
@@ -77,11 +84,18 @@ fn describeVariable(s: int) {
     else {
         printName(key)
     }
+    if symbol[s].kind == RECORD_SLOT {
+        put(46)
+        printName(symbol[s].width)
+    }
+    if symbol[s].kind == SPAN {
+        append(writeText(output, used, ".len"))
+    }
     if symbol[s].kind == ROW {
         append(writeText(output, used, ".index"))
     }
     append(writeText(output, used, "\","))
-    jsonType(symbol[s].ty)
+    jsonType(symbol[s].kind == SPAN ? INT : symbol[s].ty)
     put(93)
 }
 
@@ -243,7 +257,11 @@ fn traceVariable(s: int) {
         traceNumber(traceSampleSlot, INT)
     }
     else {
-        traceNumber(symbol[s].home, symbol[s].ty)
+        if symbol[s].kind == SPAN {
+            traceNumber(symbol[s].width, INT)
+        } else {
+            traceNumber(symbol[s].home, symbol[s].ty)
+        }
     }
 }
 

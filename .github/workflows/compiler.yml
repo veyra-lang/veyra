@@ -28,7 +28,9 @@ jobs:
 
       - name: Rebuild both targets twice and run native tests
         if: runner.os == 'macOS'
-        run: make -j2 test CC=clang
+        run: |
+          make -j2 test CC=clang
+          python3 -B tests/host/replay.py --native-only --cc clang
 
       - name: Compare Wasm, native and reference results
         if: runner.os == 'Linux'
@@ -65,6 +67,12 @@ jobs:
           for %%I in (clang.exe) do set "TOOL=%%~$PATH:I"
           call build-windows.cmd || exit /b 1
           build\veyra.exe test tests\population.vey --cc "%TOOL%" || exit /b 1
+          build\veyra.exe test tests\host\replay\edges.vey --with library\replay.vey --cc "%TOOL%" || exit /b 1
+          build\veyra.exe test examples\replay\courier.vey --with library\replay.vey --cc "%TOOL%" || exit /b 1
+          python -B tests\host\replay.py --native-only --cc "%TOOL%" || exit /b 1
+          build\veyra.exe build examples\host\atomic\shop.vey --module-c --prefix shop --atomic --budget 2000 -o build\shop.c || exit /b 1
+          clang.exe -std=c11 -O2 -ffp-contract=off -fno-math-errno build\shop.c examples\host\atomic\main.c -lm -o build\purchase.exe || exit /b 1
+          build\purchase.exe || exit /b 1
           build\veyra.exe build examples\ten\quarry.vey --native --cc "%TOOL%" -o build\quarry.exe || exit /b 1
           build\quarry.exe > build\quarry.txt || exit /b 1
           findstr /x "153" build\quarry.txt >nul || exit /b 1

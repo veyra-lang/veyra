@@ -71,6 +71,53 @@ fn fpRoundedClose(dest: int, index: int, first: int) {
     append(writeText(output, used, "s;\n#endif\n}\n#endif\n"))
 }
 
+// A checked, read-only sum has one observable result. A NaN in any lane
+// reaches the group accumulator and forces scalar replay before commit.
+// On SSE2 a literal operand therefore needs only one comparison per lane.
+// Leave NaNs on the variable side. For equal zeros, pick the literal only
+// when it has the preferred sign (negative for min, positive for max).
+fn fpRoundedBound(i: int) -> bool {
+    let op = fpTerm[i].op
+    if fpSteps != 1 || (op != MIN && op != MAX) {
+        return false
+    }
+    let a = fpTerm[i].x
+    let b = fpTerm[i].y
+    let literal = fpTerm[a].op == NUM ? a : b
+    let source = literal == a ? b : a
+    if fpTerm[literal].op != NUM || fpTerm[literal].value != fpTerm[literal].value {
+        return false
+    }
+    splitDouble(fpTerm[literal].value)
+    let equal = (highBits < 0) == (op == MIN)
+    // The native IEEE builtin already lowers ordinary literals well.
+    // Keep that path unless equal operands may have different zero signs.
+    append(writeText(output, used, "#if defined(__SSE2__)"))
+    if fpTerm[literal].value != 0.0f64 {
+        append(writeText(output, used, " && !(__has_builtin(__builtin_elementwise_minimum) && __has_builtin(__builtin_elementwise_maximum))"))
+    }
+    newline()
+    fpDeclare(i)
+    append(writeText(output, used, ";for(I l=0;l<L;l++)"))
+    fpReg(i)
+    append(writeText(output, used, "[l]="))
+    fpReg(source)
+    append(writeText(output, used, "[l]"))
+    put(op == MIN ? 62 : 60)
+    if equal {
+        put(61)
+    }
+    fpReg(literal)
+    append(writeText(output, used, "[l]?"))
+    fpReg(literal)
+    append(writeText(output, used, "[l]:"))
+    fpReg(source)
+    append(writeText(output, used, "[l];\n#else\n"))
+    fpNativeTerm(i)
+    append(writeText(output, used, "#endif\n"))
+    return true
+}
+
 fn fpRoundedNative(limit: int) {
     let last = fpSteps - 1
     let dest = fpStep[last].slot
@@ -86,7 +133,11 @@ fn fpRoundedNative(limit: int) {
     put(44)
     reg(fpIndex)
     append(writeText(output, used, "+=2){\n"))
-    trajNativeRange(1, fpTerms + 1)
+    for i in 1..=fpTerms {
+        if !fpTerm[i].fixed && !fpRoundedBound(i) {
+            fpNativeTerm(i)
+        }
+    }
     for i in 0..last {
         let slot = fpStep[i].slot
         if slot < fpIndex && fpLast(slot) == i {

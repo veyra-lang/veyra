@@ -1,0 +1,30 @@
+struct Particle {
+    x: real, y: real,
+    vx: real, vy: real,
+}
+
+field sparks: Particle[4096]
+field embers: Particle[64]
+
+kernel fn drift(dt: real) {
+    each p in sparks {
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+    }
+}
+
+pub fn main() -> real {
+    sparks[3].x = 10.0
+    sparks[3].vx = 8.0
+    drift(0.25)
+    embers[0].x = sparks[3].x
+    embers[0].vx = -1.0
+    return embers[0].x
+}
+
+test "two pools share a layout and own separate positions" {
+    assert main() == 12.0
+    assert sparks.len == 4096 && embers.len == 64
+    assert sparks[3].vx == 8.0
+    assert embers[0].vx == -1.0
+}

@@ -1,0 +1,513 @@
+// A private helper may take a live view. Readers are the default.
+// A negative parameter type means an element of the corresponding scalar
+// type. Packed bytes have their own storage kind and read as zero-extended int.
+// No declaration of a view adds a persistent or scratch column to the program.
+const SPAN = 402
+const SPAN_INDEX = 441
+const SPAN_LENGTH = 442
+const SPAN_WINDOW = 443
+const SPAN_BYTE = -5
+const WRITE_OFFSET = 8
+
+fn spanWritable(ty: int) -> bool = ty < -WRITE_OFFSET
+
+fn spanElement(ty: int) -> int = spanWritable(ty) ? ty + WRITE_OFFSET : ty
+
+fn parameterType(exposed: bool, key: int) -> int {
+    // Contextual in the parameter type only. An existing name mut keeps
+    // working in all other positions.
+    let write = peek() == WORD && tokenLength(cursor) == 3 &&
+        textAt(source, tok[cursor].start, "mut") && tok[cursor + 1].kind == WORD
+    if write {
+        cursor += 1
+    }
+    let packed = peek() == WORD && tokenLength(cursor) == 4 &&
+        textAt(source, tok[cursor].start, "byte") && tok[cursor + 1].kind == 91
+    let ty = packed ? INT : scalar(false)
+    if packed {
+        cursor += 1
+    }
+    if !eat(91) {
+        return write ? explainAt(TYPE, key, SPAN_MUT_TYPE) : ty
+    }
+    if exposed {
+        return explainAt(TYPE, key, SPAN_PUBLIC)
+    }
+    if !eat(93) || peek() == 61 {
+        return explainAt(TYPE, key, SPAN_FORMAT)
+    }
+    return (packed ? SPAN_BYTE : -ty) - (write ? WRITE_OFFSET : 0)
+}
+
+// Keep source argument ordinals unchanged for labels, defaults and pipes.
+// The hidden lengths follow the ordinary parameters in declaration order.
+fn parameterSlots(id: int) -> int {
+    let count = routine[id].arity
+    if routine[id].exposed {
+        return count
+    }
+    var n = count
+    for i in 0..count {
+        n += int(param[routine[id].first + i].ty < 0)
+    }
+    return n
+}
+
+fn needsSpanMemory() -> bool {
+    for p in 0..parameters {
+        if param[p].ty < 0 {
+            return true
+        }
+    }
+    return false
+}
+
+fn spanShift(s: int) -> int {
+    if symbol[s].kind != SPAN {
+        return column[symbol[s].home].shift
+    }
+    let ty = symbol[s].ty
+    return ty == SPAN_BYTE ? 0 : ty == -DOUBLE ? 3 : 2
+}
+
+fn bindParameters(id: int, normalize: bool) {
+    var length = routine[id].arity
+    for i in 0..routine[id].arity {
+        let p = routine[id].first + i
+        let ty = param[p].ty
+        if ty < 0 {
+            let s = bind(param[p].key, SPAN, spanElement(ty), i, spanWritable(ty))
+            if failure != 0 {
+                return
+            }
+            symbol[s].width = length
+            length += 1
+        } else {
+            bind(param[p].key, LOCAL, ty, i, false)
+            if normalize && ty == BOOL {
+                let value = unary(33, BOOL, BOOL, readLocal(i))
+                writeLocal(i, unary(33, BOOL, BOOL, value))
+            }
+        }
+    }
+}
+
+fn spanReference(t: int, s: int) -> int {
+    var item = 0
+    if eat(46) {
+        let prop = name()
+        if tokenLength(prop) != 3 || !textAt(source, tok[prop].start, "len") {
+            return failAt(UNKNOWN, prop)
+        }
+        item = node(SPAN_LENGTH, t, 0, 0, 0, INT)
+    } else if eat(91) {
+        let index = expression(0)
+        if eat(RANGE) {
+            return spanWindow(t, s, index)
+        }
+        need(93)
+        let ty = symbol[s].ty
+        item = node(SPAN_INDEX, t, index, 0, 0, ty == SPAN_BYTE ? INT : -ty)
+    } else {
+        return node(STORAGE_REF, t, s, 0, 0, VOID)
+    }
+    if failure == 0 {
+        // Keep the lexical binding apart from expression dependencies.
+        tree[item].value = double(s)
+        tree[item].action = -1
+    }
+    return item
+}
+
+// A subrange can only be used as an argument. Keep the two endpoint
+// expressions until lowering so nested calls still run in source order.
+fn spanWindow(t: int, s: int, low: int) -> int {
+    let high = expression(0)
+    need(93)
+    let item = node(SPAN_WINDOW, t, low, high, 0, VOID)
+    if failure == 0 {
+        tree[item].value = double(s)
+        tree[item].action = -1
+    }
+    return item
+}
+
+fn spanSource(item: int) -> int =
+    tree[item].tag == SPAN_WINDOW ? int(tree[item].value) : tree[item].x
+
+fn checkWindow(item: int, s: int) {
+    if tree[item].tag != SPAN_WINDOW {
+        return
+    }
+    let low = tree[item].x
+    let high = tree[item].y
+    checkValue(low, INT)
+    checkValue(high, INT)
+    if failure != 0 {
+        return
+    }
+    let fixed = symbol[s].kind == BUFFER
+    let length = fixed ? column[symbol[s].home].count : 2147418112
+    if tree[low].folded && (tree[low].value < 0 ||
+            tree[low].value > double(length)) {
+        explainAt(BOUNDS, tree[low].spot, SPAN_BOUNDS)
+    }
+    if tree[high].folded && (tree[high].value < 0 ||
+            tree[high].value > double(length) || tree[low].folded &&
+            tree[low].value > tree[high].value) {
+        explainAt(BOUNDS, tree[high].spot, SPAN_BOUNDS)
+    }
+}
+
+fn fixedSource(s: int) -> bool =
+    symbol[s].kind == SPAN || symbol[s].kind == BUFFER && symbol[s].width == 1 &&
+    column[symbol[s].home].flex == 0
+
+fn sourceStorage(s: int) -> int {
+    if symbol[s].kind == SPAN {
+        return symbol[s].ty
+    }
+    let col = symbol[s].home
+    return column[col].shift == 0 ? SPAN_BYTE : -column[col].ty
+}
+
+fn spanArgument(item: int, ty: int) {
+    if tree[item].tag == STORAGE_REF || tree[item].tag == SPAN_WINDOW {
+        let s = spanSource(item)
+        if fixedSource(s) && sourceStorage(s) == spanElement(ty) {
+            if spanWritable(ty) && symbol[s].kind == SPAN && !symbol[s].mutable {
+                explainAt(IMMUTABLE, tree[item].spot, SPAN_ESCALATION)
+                return
+            }
+            checkWindow(item, s)
+            return
+        }
+    }
+    explainAt(TYPE, tree[item].spot, SPAN_SOURCE, spanElement(ty))
+}
+
+// A private C parameter uses the actual element type. Aliases may observe
+// writes through other names, so this pointer must never be declared restrict.
+fn spanPointer(kind: int) {
+    let ty = spanElement(kind)
+    if !spanWritable(kind) {
+        append(writeText(output, used, "const "))
+    }
+    if ty == SPAN_BYTE {
+        append(writeText(output, used, "uint8_t"))
+    } else {
+        cType(-ty)
+    }
+    append(writeText(output, used, " *"))
+}
+
+fn spanOrigin(s: int, length: bool) {
+    let col = symbol[s].home
+    if symbol[s].kind == SPAN {
+        let id = length ? symbol[s].width : col
+        if nativeCode {
+            reg(id)
+        } else {
+            localGet(id)
+        }
+    } else if nativeCode {
+        if length {
+            decimal(column[col].count)
+        } else {
+            put(97)
+            decimal(col)
+        }
+    } else {
+        intLiteral(length ? column[col].count : column[col].offset)
+    }
+}
+
+// The lower and upper endpoints are evaluated once, before the next
+// source argument. Check 0 <= low <= high <= length with unsigned compares.
+// Never form a C pointer before the check. The one-past pointer is valid
+// for an empty suffix and cannot be dereferenced by a checked element read.
+fn windowEndpoint(q: int) -> int {
+    let slot = allocate(INT)
+    writeLocal(slot, emit(q))
+    tree[q].temporary = slot
+    return slot
+}
+
+// Window endpoints allow equality. Element reads require a strict upper
+// bound and arrive on the Wasm operand stack. In both cases the trace and
+// the access reuse the same value. Neither reevaluates an index expression.
+fn spanCheck(s: int, t: int, value: int, upper: int, endpoint: bool = true) {
+    if nativeCode {
+        nativeMayTrap = true
+        append(writeText(output, used, "if((U)"))
+        reg(value)
+        put(62)
+        if !endpoint {
+            put(61)
+        }
+        append(writeText(output, used, "(U)"))
+        if upper >= 0 {
+            reg(upper)
+        } else {
+            spanOrigin(s, true)
+        }
+        put(41)
+        if libraryBuild {
+            libraryTrap(1, t)
+        } else {
+            append(writeText(output, used, "stop(1);"))
+        }
+        return
+    }
+    if endpoint {
+        localGet(value)
+    } else {
+        put(0x22)
+        unsigned(value)
+    }
+    if upper >= 0 {
+        localGet(upper)
+    } else {
+        spanOrigin(s, true)
+    }
+    put(endpoint ? 0x4b : 0x4f)
+    put(4)
+    put(0x40)
+    if traceActive {
+        let id = traceSite(t, 3001, -2 - s)
+        traceValues(traceVisible)
+        intLiteral(id)
+        traceNumber(value, INT)
+        if upper >= 0 {
+            traceNumber(upper, INT)
+        } else {
+            spanOrigin(s, true)
+            put(0xb7)
+        }
+        debugHook(2)
+    }
+    put(0)
+    put(0x0b)
+    if !endpoint {
+        localGet(value)
+    }
+}
+
+fn prepareWindow(item: int) {
+    let s = spanSource(item)
+    let x = tree[item].x
+    let y = tree[item].y
+    let low = windowEndpoint(x)
+    let high = windowEndpoint(y)
+    if symbol[s].kind != BUFFER || !tree[y].folded {
+        spanCheck(s, tree[y].spot, high, -1)
+    }
+    if !tree[x].folded || !tree[y].folded && tree[x].value != 0 {
+        spanCheck(s, tree[x].spot, low, high)
+    }
+}
+
+fn spanPart(item: int, length: bool) {
+    let s = spanSource(item)
+    if tree[item].tag != SPAN_WINDOW {
+        spanOrigin(s, length)
+        return
+    }
+    let low = tree[tree[item].x].temporary
+    let high = tree[tree[item].y].temporary
+    if nativeCode {
+        if length {
+            reg(high)
+            put(45)
+        } else {
+            spanOrigin(s, false)
+            put(43)
+        }
+        reg(low)
+    } else if length {
+        localGet(high)
+        localGet(low)
+        put(0x6b)
+    } else {
+        spanOrigin(s, false)
+        localGet(low)
+        let shift = spanShift(s)
+        if shift != 0 {
+            intLiteral(shift)
+            put(0x74)
+        }
+        put(0x6a)
+    }
+}
+
+// Witness the exact immutable index of a half-open range over this parameter.
+// The source binding, not its spelling or the runtime length, identifies it.
+// Never infer that two different inputs have the same size.
+fn spanWitness(at: int, start: int, inclusive: bool) -> int {
+    if !scalarProofs() || inclusive || start != 0 ||
+        cursor != at + 3 || tok[at].kind != WORD || tok[at + 1].kind != 46 ||
+        tokenLength(at + 2) != 3 || !textAt(source, tok[at + 2].start, "len") {
+        return 0
+    }
+    let s = lookup(at)
+    return symbol[s].kind == SPAN ? -s : 0
+}
+
+fn spanRead(q: int) -> int {
+    let s = int(tree[q].value)
+    let length = symbol[s].width
+    if tree[q].tag == SPAN_LENGTH {
+        return readLocal(length)
+    }
+    return spanCell(s, tree[q].ty, spanIndex(q, s))
+}
+
+fn spanIndex(q: int, s: int) -> int {
+    let x = tree[q].x
+    let checked = tree[x].tag == READ && symbol[tree[x].x].kind == LOCAL &&
+        symbol[tree[x].x].width == -s
+    if checked {
+        recordOptimization(OPT_BOUNDS)
+    }
+    let idx = emit(x)
+    if !checked {
+        spanCheck(s, tree[x].spot, nativeCode ? idx : allocate(INT), -1, false)
+    }
+    return idx
+}
+
+fn spanCell(s: int, ty: int, idx: int) -> int {
+    let base = symbol[s].home
+    if symbol[s].kind == BUFFER {
+        if !nativeCode {
+            wasmAddress(base, true)
+        }
+        return loadCell(base, idx)
+    }
+    if nativeCode {
+        let value = allocate(ty)
+        assign(value)
+        if ty == BOOL {
+            append(writeText(output, used, "!!"))
+        }
+        reg(base)
+        put(91)
+        reg(idx)
+        append(writeText(output, used, "];"))
+        return value
+    }
+    spanWasmAddress(s)
+    spanWasmAccess(s, ty, false)
+    return 0
+}
+
+fn spanWasmAddress(s: int) {
+    let shift = spanShift(s)
+    if shift != 0 {
+        intLiteral(shift)
+        put(0x74)
+    }
+    localGet(symbol[s].home)
+    put(0x6a)
+}
+
+fn spanWasmAccess(s: int, ty: int, write: bool) {
+    let shift = spanShift(s)
+    if write {
+        put(shift == 0 ? 0x3a : ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+    } else {
+        put(shift == 0 ? 0x2d : ty == DOUBLE ? 0x2b : ty == REAL ? 0x2a : 0x28)
+    }
+    put(shift)
+    put(0)
+    if !write && ty == BOOL {
+        put(0x45)
+        put(0x45)
+    }
+}
+
+// Feed a witnessed half-open span to the ordinary dynamic Wasm vector loop.
+// Only reads from this parameter at the exact induction variable qualify.
+// Any write, call, branch or second source can alias the input and must keep
+// the scalar loop. Only the existing integer and boolean operations apply.
+// vBound holds a dynamic local slot, -1 for no bound, or a lexical span
+// encoded below -1. The ordinary vector prologue always resets it.
+fn vectorSpan() -> int = vBound < -1 ? -1 - vBound : 0
+
+fn openSpanRange(index: int, witness: int) {
+    if witness >= 0 || nativeCode || optimizeLevel < 2 || !scalarProofs() ||
+        checkingKernel || rangeBody {
+        return
+    }
+    let ty = sourceStorage(-witness)
+    if ty != -INT && ty != -BOOL && ty != SPAN_BYTE {
+        return
+    }
+    vectorOpen(index, 0, 2147418112 >> spanShift(-witness))
+    vBound = witness - 1
+    vExtent = index + 1
+    vNegativeEnd = false
+}
+
+fn readSpanGroup() {
+    let s = vectorSpan()
+    let ty = sourceStorage(s)
+    spanOrigin(s, false)
+    localGet(vIndex)
+    if ty != SPAN_BYTE {
+        intLiteral(2)
+        put(0x74)
+    }
+    put(0x6a)
+    if ty == SPAN_BYTE {
+        // Load exactly four bytes before widening the unsigned lanes.
+        simdOp(92)
+        put(0)
+        unsigned(4 * vBlock)
+        simdOp(137)
+        simdOp(169)
+    } else {
+        simdOp(0)
+        put(2)
+        unsigned(16 * vBlock)
+        if ty == -BOOL {
+            vectorConstant(0)
+            simdOp(56)
+        }
+    }
+}
+
+// Both forms bind a fresh immutable scalar at the top of each iteration.
+// Snapshot the extent once. Read each value once, after the loop test, so
+// a later iteration observes any intervening write through the owner.
+fn bufferIteration(s: int, indexKey: int, item: int, idx: int, end: int) {
+    writeLocal(idx, intValue(0))
+    let fixed = symbol[s].kind == BUFFER
+    let size = fixed ? intValue(column[symbol[s].home].count) : readLocal(symbol[s].width)
+    writeLocal(end, size)
+    if indexKey != 0 {
+        let nameId = bind(indexKey, LOCAL, INT, idx, false)
+        if !fixed && failure == 0 {
+            symbol[nameId].width = -s
+        }
+    }
+    loopOpen()
+    openSpanRange(idx, -s)
+    leaveIf(binary(GE, INT, readLocal(idx), readLocal(end)))
+    let kind = sourceStorage(s)
+    let ty = kind == SPAN_BYTE ? INT : -kind
+    var slot = spanCell(s, ty, readLocal(idx))
+    if !nativeCode {
+        slot = allocate(ty)
+        localSet(slot)
+    }
+    bind(item, LOCAL, ty, slot, false)
+    if vectorDepth != 0 {
+        vectorStatement(LET)
+        vLoads += 1
+        vectorAppend(slot, vectorNode(SPAN_INDEX, 0, 0, 0), 0)
+    }
+    loopBody()
+    incrementWord(idx)
+    loopClose()
+}

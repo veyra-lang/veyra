@@ -92,6 +92,34 @@ fn afNamed(t: int) -> bool {
     return true
 }
 
+// A named block and its imports are atomic dependencies of an application
+// edit. A standalone focus includes just the caller's selected witness.
+// Keep library tests in the full patch checks, outside this small replay.
+fn afModuleText(i: int, emit: bool) -> int {
+    var start = afPart[i].start
+    let finish = afPart[i].end
+    var cost = 0
+    var lo = 0
+    var hi = trials
+    while lo < hi {
+        let middle = (lo + hi) >> 1
+        if trialInfo[middle].title < afPart[i].first { lo = middle + 1 }
+        else { hi = middle }
+    }
+    while lo < trials && trialInfo[lo].title < afPart[i].after {
+        let before = tok[trialInfo[lo].title - 1].start
+        if emit {
+            afWrite(start, before)
+            put(32)
+        }
+        cost += before - start + 1
+        start = tokenEnd(trialInfo[lo].end - 1)
+        lo += 1
+    }
+    if emit { afWrite(start, finish) }
+    return cost + finish - start
+}
+
 fn afRecord(first: int, after: int) {
     if first < 1 || after > sourceTokens {
         return
@@ -129,7 +157,7 @@ fn afRecord(first: int, after: int) {
     afDeclaration[i].localFile = start >= afMain
     afDeclaration[i].exported = word != first || flowTag(word)
     afDeclaration[i].variable = role == 0 && tok[word].kind != CONST
-    afDeclaration[i].fullCost = end - start + 2
+    afDeclaration[i].fullCost = moduleTag(first) == 1 ? afModuleText(i, false) + 2 : end - start + 2
     afDeclaration[i].shortCost = role == 2 ? tokenEnd(key) - start + 5 : 0
     afSeen[i] = -1
     afDeclaration[i].nameMatch = 0
@@ -392,7 +420,8 @@ fn afPrompt() {
         let start = afPart[i].start
         let key = afPart[i].key
         if part == 2 {
-            afWrite(start, afPart[i].end)
+            if moduleTag(afPart[i].first) == 1 { afModuleText(i, true) }
+            else { afWrite(start, afPart[i].end) }
         } else {
             append(writeText(output, used, "// "))
             if afPart[i].callSite > 0 {

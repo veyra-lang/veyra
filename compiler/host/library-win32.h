@@ -377,7 +377,7 @@ static int publish(DWORD bytes, int target, const wchar_t *tool, const wchar_t *
     }
     if (library && !create_file(header, output + cut, bytes - (DWORD)cut))
         goto cleanup;
-    if (!(cache ? cached_job(cache) : cc_job(COMPILE)))
+    if (!(cache ? cached_job(cache, mode == 1 && !library ? bytes : 0) : cc_job(COMPILE)))
         goto cleanup;
     if (library) {
         if (ar_job() && install_library())

@@ -88,7 +88,7 @@ static int collides(HANDLE dir, const wchar_t *cache_file) {
     return conflict;
 }
 
-static int cached_job(const wchar_t *requested) {
+static int cached_job(const wchar_t *requested, DWORD debug_bytes) {
     static Path dir, file;
     DWORD n = GetFullPathNameW(requested, PATH_CAP, dir, NULL);
     if (!n || n >= PATH_CAP)
@@ -115,6 +115,28 @@ static int cached_job(const wchar_t *requested) {
     if (!cc_job(PREPROCESS))
         goto done;
     prep = read_block(expanded);
+    /* Preprocessing with -P removes the debug locations. Compare the
+       complete emitted C, including #line, before reusing its object. */
+    if (debug_bytes && prep.length) {
+        static Path cwd;
+        DWORD chars = GetCurrentDirectoryW(PATH_CAP, cwd);
+        if (!chars || chars >= PATH_CAP) {
+            ok = cc_job(COMPILE);
+            goto done;
+        }
+        DWORD lengths[] = {debug_bytes, (DWORD)(chars * sizeof(wchar_t))};
+        DWORD length = prep.length + debug_bytes + lengths[1] + sizeof(lengths);
+        uint8_t *bytes = length <= CACHE_CAP ? realloc(prep.bytes, length) : NULL;
+        if (!bytes) {
+            ok = cc_job(COMPILE);
+            goto done;
+        }
+        memcpy(bytes + prep.length, output, debug_bytes);
+        memcpy(bytes + prep.length + debug_bytes, cwd, lengths[1]);
+        memcpy(bytes + length - sizeof(lengths), lengths, sizeof(lengths));
+        prep.bytes = bytes;
+        prep.length = length;
+    }
     WIN32_FILE_ATTRIBUTE_DATA attr;
     if (!prep.length || !GetFileAttributesExW(compiler, GetFileExInfoStandard, &attr)) {
         ok = cc_job(COMPILE);

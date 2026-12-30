@@ -24,6 +24,10 @@ cc -std=c11 library_host.c grid.a offset.a -lm -o library_pair
 ./library_pair
 ```
 
+## Use a prefix with portable C
+
+For 0.3.0, run the [two-module example](../../../docs/embedding.md#link-two-portable-c-modules). The [C host](namespaced.c) calls both `step` functions and also verifies that their storage helpers use separate addresses.
+
 ## Keep portable C snapshots
 
 The direct `--module-c` interface has static storage. A failed runtime check can exit the process. Veyra 0.2.0 and 0.2.1 accept `--prefix` only with `--lib`. Their default module interface exports the same four storage helpers even when a program declares no buffers or globals.

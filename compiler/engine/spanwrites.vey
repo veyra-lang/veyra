@@ -1,0 +1,113 @@
+// Two views of one owner are disjoint if the high endpoint of one
+// cannot exceed the low endpoint of the other. Only folded constants,
+// identical immutable scalar bindings and lengths survive other argument
+// evaluations. In particular two reads of a global are not a witness.
+fn equalEdge(x: int, y: int) -> bool {
+    if tree[x].folded && tree[y].folded {
+        return tree[x].value == tree[y].value
+    }
+    if tree[x].tag == SPAN_LENGTH && tree[y].tag == SPAN_LENGTH {
+        return tree[x].value == tree[y].value
+    }
+    if tree[x].tag == READ && tree[y].tag == READ && tree[x].x == tree[y].x {
+        let s = tree[x].x
+        return symbol[s].kind == LOCAL && !symbol[s].mutable
+    }
+    return false
+}
+
+fn precedingEdge(x: int, y: int) -> bool =
+    tree[x].folded && tree[y].folded && tree[x].value <= tree[y].value || equalEdge(x, y)
+
+fn emptySpan(item: int) -> bool =
+    tree[item].tag == SPAN_WINDOW && equalEdge(tree[item].x, tree[item].y)
+
+fn disjointViews(first: int, second: int) -> bool {
+    let a = spanSource(first)
+    let b = spanSource(second)
+    if emptySpan(first) || emptySpan(second) || sourceStorage(a) != sourceStorage(b) {
+        return true
+    }
+    if a == b {
+        return tree[first].tag == SPAN_WINDOW && tree[second].tag == SPAN_WINDOW &&
+            (precedingEdge(tree[first].y, tree[second].x) ||
+                precedingEdge(tree[second].y, tree[first].x))
+    }
+    let localA = symbol[a].kind == BUFFER
+    let localB = symbol[b].kind == BUFFER
+    if localA && localB {
+        return symbol[a].home != symbol[b].home
+    }
+    if !localA && !localB {
+        // At least one incoming parameter has write permission. All its
+        // callers proved separation. A private entry has no external caller.
+        return true
+    }
+    // A caller can pass a module buffer by another name. Only a temporary
+    // owned by this frame is known to be outside all incoming ranges.
+    let col = localA ? symbol[a].home : symbol[b].home
+    return col >= columns
+}
+
+// Each pair is checked exactly once. Never infer unique ownership of
+// the underlying module name. Its accesses keep ordinary statement order.
+fn viewPairs(first: int, base: int) {
+    var item = first
+    while item != 0 && failure == 0 {
+        let ty = param[base + tree[item].argument].ty
+        if ty < 0 {
+            var other = first
+            while other != item {
+                let prior = param[base + tree[other].argument].ty
+                if prior < 0 && (spanWritable(ty) || spanWritable(prior)) &&
+                    !disjointViews(other, item) {
+                    explainAt(TYPE, tree[item].spot, SPAN_ALIAS, tree[other].spot)
+                    return
+                }
+                other = tree[other].next
+            }
+        }
+        item = tree[item].next
+    }
+}
+
+// Capture and check the index before evaluating the RHS. A compound
+// assignment also reads the original element here, exactly once.
+fn updateView(q: int, op: int, operator: int) {
+    let ty = checkValue(q, INTEGER)
+    let rhs = expression(0)
+    checkValue(rhs, ty)
+    if op != 61 {
+        binaryType(op - UPDATE, ty, tree[q].spot)
+    }
+    if failure != 0 || checkingTrial {
+        return
+    }
+    stopLoopPlans()
+    forgetFlow()
+    let s = int(tree[q].value)
+    let idx = spanIndex(q, s)
+    if !nativeCode {
+        spanWasmAddress(s)
+    }
+    var prev = 0
+    if op != 61 {
+        if nativeCode {
+            prev = spanCell(s, ty, idx)
+        } else {
+            duplicate(INT)
+            spanWasmAccess(s, ty, false)
+        }
+    }
+    let value = updatedValue(op, operator, rhs, ty, prev, emit(rhs))
+    if nativeCode {
+        reg(symbol[s].home)
+        put(91)
+        reg(idx)
+        append(writeText(output, used, "]="))
+        reg(value)
+        put(59)
+    } else {
+        spanWasmAccess(s, ty, true)
+    }
+}

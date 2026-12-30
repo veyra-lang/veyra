@@ -1,0 +1,136 @@
+buffer score = [3, 5, 8, 13, 21]
+buffer pair = [2, 4]
+buffer raw: byte[] = [255, 0, 7, 9]
+buffer flag = [true, false, false, true, true]
+buffer track: real[] = [0.25, 0.5]
+buffer fine: double[] = [0.5f64, -0.25f64]
+
+fn sum(data: int[]) -> int {
+    var total = 0
+    for value in data {
+        total += value
+    }
+    return total
+}
+
+fn weighted(data: int[]) -> int {
+    var total = 0
+    for i, value in data {
+        total += i * value
+    }
+    return total
+}
+
+fn countTrue(active: bool[]) -> int {
+    var found = 0
+    for enabled in active {
+        found += int(enabled)
+    }
+    return found
+}
+
+fn bytes(data: byte[]) -> int {
+    var n = 0
+    for b in data {
+        n += b
+    }
+    return n
+}
+
+fn firstLarge(data: int[]) -> int {
+    for k, point in data {
+        if point < 8 {
+            continue
+        }
+        if point > 10 {
+            break
+        }
+        return k
+    }
+    return -1
+}
+
+fn shadow(data: int[]) -> int {
+    var n = 0
+    for data in data {
+        n += data
+    }
+    return n
+}
+
+fn nested(data: int[]) -> int {
+    buffer coins = [1, 2, 3]
+    var n = 0
+    for a in data {
+        for b in coins {
+            n += a * b
+        }
+    }
+    return n
+}
+
+pub fn main() -> int {
+    var total = 0
+    for value in score {
+        total += value
+    }
+    return total + sum(pair)
+}
+
+pub fn changing() -> int {
+    var n = 0
+    for i, value in score {
+        if i == 0 {
+            score[0] = 9
+            score[1] = 100
+        }
+        n += value
+    }
+    return n
+}
+
+fn next(i: int, n: int) {
+    score[i] = n
+}
+
+pub fn acrossCalls() -> int {
+    var total = 0
+    for i, current in score {
+        next((i + 1) % score.len, current + 1)
+        total += current
+    }
+    return total
+}
+
+test "fixed and borrowed iteration preserve order, bounds, scalar types and control flow" {
+    assert main() == 56
+    assert sum(score[2..2]) == 0
+    assert weighted(score[2..4]) == 13
+    assert firstLarge(score[1..4]) == 1
+    assert firstLarge(score[3..5]) == -1
+    assert countTrue(flag) == 3
+    assert bytes(raw) == 271
+    assert shadow(pair) == 6
+    assert nested(score[0..3]) == 96
+    var x = 0.0
+    for value in track {
+        x += value
+    }
+    assert x == 0.75
+    var y = 0.0f64
+    for value in fine {
+        y += value
+    }
+    assert y == 0.25f64
+}
+
+test "read now, keep that scalar and observe changes at the next element" {
+    assert changing() == 145
+    assert score[0] == 9
+    assert score[1] == 100
+}
+
+test "calls in a value loop see preceding writes in order" {
+    assert acrossCalls() == 25
+    assert score[0] == 8
+}

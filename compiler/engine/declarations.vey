@@ -7,9 +7,9 @@ fn skipBody(id: int) {
         var at = cursor
         while true {
             let tag = tok[at].kind
-            if tag == 0 || tag == 59 ||
+            if tag == 0 || tag == 59 || (moduleScope[0].reading != 0 && at == moduleBlock[moduleScope[0].reading].end) ||
                 (tag >= FIRST_DECL && tag <= EXTENSION && tok[at - 1].kind != 46) ||
-                (tag == WORD && (collectionTag(at) != 0 || viewTag(at) || curveTag(at) || flowTag(at))) {
+                (tag == WORD && (moduleTag(at, true) != 0 || collectionTag(at) != 0 || viewTag(at) || curveTag(at) || flowTag(at) || structTag(at))) {
                 break
             }
             at += 1
@@ -54,7 +54,7 @@ fn signature(exposed: bool) {
         }
         let t = name()
         need(58)
-        let ty = scalar(false)
+        let ty = parameterType(exposed, t)
         param[parameters].key = t
         param[parameters].ty = ty
         param[parameters].optional = eat(61)
@@ -73,6 +73,10 @@ fn signature(exposed: bool) {
     }
     need(41)
     let result = eat(ARROW) ? scalar(true) : VOID
+    if peek() == 91 && result != VOID {
+        explainAt(TYPE, cursor, SPAN_RETURN)
+        return
+    }
     bind(key, FN, result, id, false)
     routine[id].key = key
     routine[id].reserve = 0
@@ -99,46 +103,7 @@ fn storage(kind: int) {
         newBuffer(key)
         return
     }
-    need(91)
-    let q = constantValue(INT)
-    let count = int(tree[q].value)
-    need(93)
-    if count <= 0 {
-        failAt(BOUNDS, key)
-        return
-    }
-    let first = columns
-    let s = bind(key, kind, INT, first, false)
-    need(123)
-    while failure == 0 && peek() != 125 {
-        let prop = name()
-        let i = tok[prop].start
-        if tokenEnd(prop) - i == 5 && textAt(source, i, "index") {
-            failAt(DUPLICATE, prop)
-            return
-        }
-        for j in first..columns {
-            if same(prop, column[j].key) {
-                failAt(DUPLICATE, prop)
-                return
-            }
-        }
-        need(58)
-        if peek() == WORD && tokenLength(cursor) == 4 &&
-            textAt(source, tok[cursor].start, "byte") {
-            explainAt(TYPE, cursor, FIELD_BYTE)
-            return
-        }
-        addColumn(prop, scalar(false), count, false)
-        if !eat(44) {
-            break
-        }
-    }
-    if first == columns {
-        failAt(SYNTAX, key)
-    }
-    need(125)
-    symbol[s].width = columns - first
+    declareField(key)
 }
 
 fn globalValue(kind: int) {
@@ -148,6 +113,9 @@ fn globalValue(kind: int) {
     let q = constantValue(want)
     let s = bind(key, kind, tree[q].ty, states, kind == STATE)
     symbol[s].value = tree[q].value
+    if hasMeasures[0] && kind == CONST && s != 0 {
+        nameMeasure[s] = nodeMeasure[q]
+    }
     if kind == STATE && failure == 0 {
         globals[states] = s
         states += 1
@@ -287,14 +255,29 @@ fn declarations() {
         if eat(59) {
             continue
         }
+        if moduleScope[0].reading != 0 && cursor >= moduleBlock[moduleScope[0].reading].end { break }
         let afStart = cursor
+        let block = moduleTag(cursor)
+        if block != 0 {
+            if block == 1 { moduleDeclaration() }
+            else { importNames() }
+            if afActive != 0 && moduleScope[0].reading == 0 && failure == 0 {
+                afRecord(afStart, cursor)
+            }
+            continue
+        }
         let next = symbols + 1
         let exposed = eat(PUB)
         let kernelFunction = eat(KERNEL)
         let tag = peek()
+        if moduleScope[0].reading != 0 && (kernelFunction || tag != FN && tag != CONST &&
+                !structTag(cursor) && !(tag == TEST && !exposed)) {
+            explainAt(UNSUPPORTED, cursor, MOD_CONTENT)
+            return
+        }
         if eat(FN) {
             let id = functions
-            signature(exposed || kernelFunction)
+            signature((exposed || kernelFunction) && moduleScope[0].reading == 0)
             if kernelFunction && failure == 0 {
                 registerKernel(id)
             }
@@ -302,8 +285,11 @@ fn declarations() {
         else if !kernelFunction && flowTag(cursor) {
             flowDeclaration()
         }
-        else if exposed || kernelFunction {
+        else if exposed && moduleScope[0].reading == 0 || kernelFunction {
             fail(SYNTAX)
+        }
+        else if structTag(cursor) {
+            structDeclaration()
         }
         else if viewWord(cursor) {
             viewDeclaration()
@@ -336,6 +322,7 @@ fn declarations() {
             streamDeclaration()
         }
         else if eat(TEST) {
+            if afActive == 1 && moduleScope[0].reading != 0 { afTests += 1 }
             trial()
         }
         else if eat(CONST) || eat(STATE) {
@@ -350,7 +337,7 @@ fn declarations() {
         else {
             fail(tag == WORD ? UNSUPPORTED : SYNTAX)
         }
-        if afActive != 0 && !expanding && failure == 0 {
+        if afActive != 0 && moduleScope[0].reading == 0 && !expanding && failure == 0 {
             afRecord(afStart, cursor)
         }
         if chartSyntax && !expanding && failure == 0 && next <= symbols {
