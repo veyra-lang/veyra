@@ -2,6 +2,7 @@
 // Rounded binary64 intermediates, no host transcendental functions.
 // tools/replay-coefficients.py reproduces the constants and kernels.
 module ReplayMath {
+
     const HALF_PI = 1.5707963267948966f64
     const TWO_OVER_PI = 0.6366197723675814f64
     const PIO2_HEAD = 1.570796325802803f64
@@ -103,8 +104,12 @@ module ReplayMath {
     fn wave(x: real, offset: int) -> real {
         let bits = floatBits(x)
         let mag = bits & MAG
-        if mag >= INF { return fromBits(QNAN) }
-        if mag == 0 { return offset == 0 ? x : 1.0 }
+        if mag >= INF {
+            return fromBits(QNAN)
+        }
+        if mag == 0 {
+            return offset == 0 ? x : 1.0
+        }
         let a = double(abs(x))
         var angle = a
         var quadrant = offset
@@ -148,7 +153,9 @@ module ReplayMath {
         let v = floatBits(y)
         let a = u & MAG
         let b = v & MAG
-        if a > INF || b > INF { return fromBits(QNAN) }
+        if a > INF || b > INF {
+            return fromBits(QNAN)
+        }
         var angle = 0.0f64
         if b != 0 {
             if a == b {
@@ -162,19 +169,31 @@ module ReplayMath {
                 let rotate = ratio > TAN_EIGHTH
                 let w = rotate ? (ratio - 1.0f64) / (ratio + 1.0f64) : ratio
                 angle = w * polyAtan(w * w)
-                if rotate { angle += HALF_PI * 0.5f64 }
-                if b > a { angle = HALF_PI - angle }
+                if rotate {
+                    angle += HALF_PI * 0.5f64
+                }
+                if b > a {
+                    angle = HALF_PI - angle
+                }
             }
         }
-        if u < 0 { angle = 2.0f64 * HALF_PI - angle }
+        if u < 0 {
+            angle = 2.0f64 * HALF_PI - angle
+        }
         return real(v < 0 ? -angle : angle)
     }
 
     pub fn exp32(x: real) -> real {
-        if (floatBits(x) & MAG) > INF { return fromBits(QNAN) }
+        if (floatBits(x) & MAG) > INF {
+            return fromBits(QNAN)
+        }
         // First binary32 arguments rounding to +infinity and to zero.
-        if x >= fromBits(0x42b17218) { return fromBits(INF) }
-        if x <= fromBits(0xc2cff1b5) { return 0.0 }
+        if x >= fromBits(0x42b17218) {
+            return fromBits(INF)
+        }
+        if x <= fromBits(0xc2cff1b5) {
+            return 0.0
+        }
         let d = double(x)
         let n = round(d * LOG2_E)
         let t = d - n * LN2
@@ -187,9 +206,15 @@ module ReplayMath {
 
     pub fn log32(x: real) -> real {
         var bits = floatBits(x)
-        if (bits & MAG) == 0 { return fromBits(0xff800000) }
-        if bits < 0 || bits > INF { return fromBits(QNAN) }
-        if bits == INF { return x }
+        if (bits & MAG) == 0 {
+            return fromBits(0xff800000)
+        }
+        if bits < 0 || bits > INF {
+            return fromBits(QNAN)
+        }
+        if bits == INF {
+            return x
+        }
         var adjust = 0
         if bits < 0x00800000 {
             bits = floatBits(x * 16777216.0)
