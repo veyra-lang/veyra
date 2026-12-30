@@ -12,12 +12,29 @@ fn offsetSum(i: int) -> bool =
     (code[i].op == 0x6a || code[i].op == 0x6b) && code[i - 1].op == 0x41 &&
     (memoryOp(code[i + 1].op) || code[i + 1].op == 0x41 && code[i + 2].op == 0x74)
 
+// Count what a proof could change, with a running total for each loop.
 fn candidates(checks: bool) -> int {
     var count = 0
-    for i in 1..codeSize - 2 {
-        count += int(checks ? boundsTest(i) : offsetSum(i))
+    for i in 0..codeSize {
+        codeFlag[i] = count
+        if i > 0 && i < codeSize - 2 {
+            count += int(checks ? boundsTest(i) : offsetSum(i))
+        }
     }
     return count
+}
+
+// Moving a displacement only pays where an access repeats.
+fn repeatedCandidates() -> bool {
+    if candidates(false) == 0 {
+        return false
+    }
+    for i in 0..codeSize {
+        if code[i].op == CODE_LOOP && codeFlag[code[i].link] != codeFlag[i] {
+            return true
+        }
+    }
+    return false
 }
 
 fn proveBody() -> bool {
@@ -45,6 +62,7 @@ fn proveBody() -> bool {
 }
 
 fn placeProved() -> bool {
+    var changed = foldedOffsets != 0
     drafted = 0
     var i = 0
     while i < codeSize {
@@ -62,6 +80,7 @@ fn placeProved() -> bool {
                 place(0x1a, 0, 0, 0)
             }
             provedChecks += 1
+            changed = true
             i = code[i].link + 1
             continue
         }
@@ -69,6 +88,9 @@ fn placeProved() -> bool {
             placeCopy(i)
         }
         i += 1
+    }
+    if !changed {
+        return true
     }
     if !commitDraft() {
         return false
@@ -83,11 +105,12 @@ fn placeProved() -> bool {
 }
 
 fn reshapeBody() -> bool {
+    let before = reshapes + selections
     countLocals()
     markSplits()
     drafted = 0
     reshape(0, codeSize)
-    return commitDraft() && measureCode()
+    return reshapes + selections == before || commitDraft() && measureCode()
 }
 
 fn turnBody() -> bool {
@@ -124,7 +147,7 @@ fn polishBody(start: int) -> bool {
     }
     var chosen = selections
     for round in 0..3 {
-        if round > 0 && selections == 0 {
+        if selections == 0 && (round > 0 || provedChecks == 0) {
             break
         }
         selections = 0
@@ -133,7 +156,7 @@ fn polishBody(start: int) -> bool {
         }
         chosen += selections
     }
-    if candidates(false) != 0 && proveBody() {
+    if repeatedCandidates() && proveBody() {
         folded = foldedOffsets
         if !placeProved() {
             return false

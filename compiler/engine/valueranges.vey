@@ -19,9 +19,19 @@ field value[VALUE_LIMIT] { op: int, a: int, b: int, low: int, high: int, chain: 
 field bucket[VALUE_BUCKETS] { head: int, stamp: int }
 field trail[TRAIL_LIMIT] { key: int, low: int, high: int }
 field meet[MEET_LIMIT] { id: int, low: int, high: int }
-// Assumed interval, back edge interval and trial count of a loop slot.
-field held[MEET_LIMIT] { slot: int, low: int, high: int, backLow: int, backHigh: int, grown: int }
-buffer limitValue: int[64]
+// The assumed interval of a loop slot, the interval its back edges bring,
+// the one it entered with and the last stable one before narrowing.
+field held[MEET_LIMIT] {
+    slot: int, low: int, high: int, backLow: int, backHigh: int,
+    entryLow: int, entryHigh: int, wideLow: int, wideHigh: int, grown: int
+}
+const LOOP_NEW = 0
+const LOOP_GROWING = 1
+const LOOP_NARROWED = 2
+const LOOP_LAST = 3
+const LOOP_SOLVED = 4
+const LOOP_OPEN = 5
+const HALF = 1 << 30
 
 buffer slotValue: int[LOCAL_LIMIT]
 buffer slotStamp: int[LOCAL_LIMIT]
@@ -43,7 +53,6 @@ state broken = false
 state allowance = 0
 state provedChecks = 0
 state foldedOffsets = 0
-state limits = 0
 
 fn setRange(v: int, low: int, high: int) {
     if trails == TRAIL_LIMIT {
@@ -551,9 +560,6 @@ fn holdSlot(s: int) {
     }
     slotStamp[s] = slotEpoch
     held[heldCount].slot = s
-    held[heldCount].low = HIGH
-    held[heldCount].high = LOW
-    held[heldCount].grown = 0
     heldCount += 1
 }
 
@@ -561,15 +567,6 @@ fn holdSlot(s: int) {
 // of written slots.
 fn planLoops() {
     heldCount = 0
-    limits = 0
-    for i in 1..codeSize {
-        let op = code[i].op
-        if (op >= 0x46 && op <= 0x4f || op == CODE_SET) && code[i - 1].op == 0x41 &&
-            limits < limitValue.len {
-            limitValue[limits] = code[i - 1].a
-            limits += 1
-        }
-    }
     for i in 0..codeSize {
         if code[i].op != CODE_LOOP {
             continue
@@ -590,6 +587,8 @@ fn planLoops() {
             }
         }
         code[i].at = heldCount
+        // Without a check inside, one walk with no assumption is enough.
+        code[i].moved = codeFlag[code[i].link] == codeFlag[i] ? LOOP_OPEN : LOOP_NEW
     }
 }
 
@@ -685,21 +684,35 @@ fn joinEdges(f: int, z: int) {
     }
 }
 
-fn openLoop(i: int) {
+fn openLoop(i: int, again: bool) {
+    let phase = code[i].moved
+    var same = phase == LOOP_SOLVED
     for k in code[i].a..code[i].at {
-        let s = held[k].slot
-        let v = slotValue[s]
-        if proving {
-            if value[v].low < held[k].low || value[v].high > held[k].high {
-                broken = true
-                return
-            }
-        } else {
-            held[k].low = min(held[k].low, value[v].low)
-            held[k].high = max(held[k].high, value[v].high)
-        }
+        let v = slotValue[held[k].slot]
+        let low = value[v].low
+        let high = value[v].high
         held[k].backLow = HIGH
         held[k].backHigh = LOW
+        if proving {
+            broken = broken || low < held[k].low || high > held[k].high
+        } else if phase == LOOP_OPEN {
+            held[k].low = LOW
+            held[k].high = HIGH
+        } else if !again {
+            same = same && held[k].entryLow == low && held[k].entryHigh == high
+            held[k].entryLow = low
+            held[k].entryHigh = high
+        }
+    }
+    if !proving && !again && phase != LOOP_OPEN {
+        code[i].moved = LOOP_GROWING
+        for k in code[i].a..code[i].at {
+            held[k].grown = 0
+            if !same {
+                held[k].low = held[k].entryLow
+                held[k].high = held[k].entryHigh
+            }
+        }
     }
     for k in code[i].a..code[i].at {
         let s = held[k].slot
@@ -712,40 +725,33 @@ fn openLoop(i: int) {
     }
 }
 
-// The next constant the function compares with is a likely limit for a
-// cursor. Its neighbours cover strict tests and one step past the end.
-fn nextLimit(n: int, up: bool) -> int {
-    if n == HIGH || n == LOW {
-        return n
+// A limit that grows moves to half the range first, where a step cannot
+// wrap yet, then to the last value a strict test admits, then to no limit.
+fn grownLimit(n: int, grown: int, up: bool) -> int {
+    if up {
+        return grown == 1 && n <= HALF ? HALF : grown <= 2 && n < HIGH ? HIGH - 1 : HIGH
     }
-    var best = up ? HIGH - 1 : LOW + 1
-    if up && n > best || !up && n < best {
-        best = n
-    }
-    for i in 0..limits {
-        let c = limitValue[i]
-        for d in -1..2 {
-            let m = c + d
-            if up && m >= n && m < best || !up && m <= n && m > best {
-                best = m
-            }
-        }
-    }
-    return best
+    return grown == 1 && n >= -HALF ? -HALF : grown <= 2 && n > LOW ? LOW + 1 : LOW
 }
 
 // A loop has reached its end. False asks for another trial from its head.
-// The first growth of a limit is exact. Later ones move to a constant
-// from the function, and a limit that keeps growing is given up.
+// Growing limits widen until the back edges fit. The interval those edges
+// really brought is then tried once, and the wide one returns if it fails.
 fn settled(i: int) -> bool {
+    let phase = code[i].moved
     var stable = true
+    var tighter = false
     for k in code[i].a..code[i].at {
         if held[k].backLow > held[k].backHigh {
-            continue
+            held[k].backLow = held[k].entryLow
+            held[k].backHigh = held[k].entryHigh
         }
         let down = held[k].backLow < held[k].low
         let up = held[k].backHigh > held[k].high
         if !down && !up {
+            tighter = tighter || held[k].grown != 0 &&
+                (min(held[k].entryLow, held[k].backLow) > held[k].low ||
+                max(held[k].entryHigh, held[k].backHigh) < held[k].high)
             continue
         }
         stable = false
@@ -753,15 +759,34 @@ fn settled(i: int) -> bool {
             broken = true
             return true
         }
-        held[k].grown += 1
-        if down {
-            held[k].low = held[k].grown == 1 ? held[k].backLow :
-                held[k].grown > 5 ? LOW : nextLimit(held[k].backLow, false)
+        if phase != LOOP_NARROWED {
+            held[k].grown = phase == LOOP_LAST ? 3 : held[k].grown + 1
+            held[k].low = down ? grownLimit(held[k].backLow, held[k].grown, false) : held[k].low
+            held[k].high = up ? grownLimit(held[k].backHigh, held[k].grown, true) : held[k].high
         }
-        if up {
-            held[k].high = held[k].grown == 1 ? held[k].backHigh :
-                held[k].grown > 5 ? HIGH : nextLimit(held[k].backHigh, true)
+    }
+    if proving || phase == LOOP_OPEN {
+        return true
+    }
+    if !stable && phase == LOOP_NARROWED {
+        code[i].moved = LOOP_LAST
+        for k in code[i].a..code[i].at {
+            held[k].low = held[k].wideLow
+            held[k].high = held[k].wideHigh
         }
+    } else if stable && tighter && phase == LOOP_GROWING {
+        code[i].moved = LOOP_NARROWED
+        for k in code[i].a..code[i].at {
+            held[k].wideLow = held[k].low
+            held[k].wideHigh = held[k].high
+            if held[k].grown != 0 {
+                held[k].low = min(held[k].entryLow, held[k].backLow)
+                held[k].high = max(held[k].entryHigh, held[k].backHigh)
+            }
+        }
+        return false
+    } else if stable {
+        code[i].moved = LOOP_SOLVED
     }
     return stable
 }
@@ -944,7 +969,7 @@ fn walkCode() {
                     }
                     reached = true
                     height = start
-                    openLoop(open)
+                    openLoop(open, true)
                     i = open + 1
                     continue
                 }
@@ -1013,7 +1038,7 @@ fn walkCode() {
                 return
             }
             if op == CODE_LOOP {
-                openLoop(i)
+                openLoop(i, false)
             } else if op == CODE_IF {
                 let v = pile[height].value
                 sharpen(v, 4)
