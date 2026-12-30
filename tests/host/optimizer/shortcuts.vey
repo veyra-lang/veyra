@@ -1,0 +1,222 @@
+// Guards, selections and index checks after the loops are complete. Each
+// function also has inputs whose first invalid access must stay in place.
+buffer cells: int[96]
+buffer marks: int[96]
+buffer text: byte[96]
+buffer sizes: real[96]
+state observed = 0
+
+pub fn insertion(seed: int) -> int {
+    for i in 1..96 {
+        let v = cells[i]
+        var j = i - 1
+        while j >= 0 && cells[j] > v {
+            cells[j + 1] = cells[j]
+            j -= 1
+        }
+        cells[j + 1] = v
+    }
+    return cells[0] ^ seed
+}
+
+// The second operand reads before the guard decides, so a hole that
+// reaches the left edge has to fail after every earlier move.
+pub fn lateGuard(seed: int) -> int {
+    let v = cells[95] | seed
+    var j = 94
+    while cells[j] != v && j >= 0 {
+        cells[j + 1] = cells[j]
+        j -= 1
+    }
+    cells[j + 1] = v
+    return j
+}
+
+pub fn holeRight(seed: int) -> int {
+    var moved = 0
+    var i = 94
+    while i >= 0 {
+        let v = marks[i] & 4095
+        var k = i + 1
+        while k < 96 && (marks[k] & 4095) < v {
+            marks[k - 1] = marks[k]
+            k += 1
+        }
+        marks[k - 1] = v
+        moved += k - i
+        i -= 1
+    }
+    return moved + seed
+}
+
+// The loop begins anywhere, so its first check stays.
+pub fn fromSeed(seed: int) -> int {
+    var j = seed
+    var total = 0
+    while j >= 0 && cells[j] != seed {
+        total += cells[j]
+        j -= 3
+    }
+    observed = j
+    return total
+}
+
+pub fn eitherGuard(seed: int) -> int {
+    var total = 0
+    for i in -2..98 {
+        if i < 0 || i >= 96 || cells[i] < 0 {
+            total += 1
+        }
+        if i == seed || i >= 0 && i < 96 && (marks[i] & 1) != 0 {
+            total += 100
+        }
+    }
+    return total
+}
+
+// One index past the last cell is only reached by the last row.
+pub fn missingGuard(seed: int) -> int {
+    var total = 0
+    for i in 0..96 {
+        if cells[i] != seed && cells[i + 1] >= cells[i] {
+            marks[i] = total
+            total += 1
+        }
+    }
+    return total
+}
+
+pub fn wrappedCursor(seed: int) -> int {
+    var i = 2147483600
+    var total = 0
+    repeat 60 {
+        if i >= 0 && i < 96 || i < -2147483600 {
+            total += cells[i & 63] + seed
+        }
+        i += 1
+    }
+    observed = i
+    return total
+}
+
+pub fn clamped(seed: int) -> int {
+    var total = 0
+    for i in 0..96 {
+        let p = int(clamp(sizes[i] * 0.5, 0.0, 95.0))
+        let q = int(min(max(sizes[i], -4.0), 91.0))
+        total = total * 3 + cells[p] - marks[q + 4]
+    }
+    return total + seed
+}
+
+// A saturated conversion of a large value or NaN is an ordinary integer.
+pub fn converted(seed: int) -> int {
+    var total = seed
+    for i in 0..96 {
+        total = total * 31 + int(sizes[i]) + int(double(sizes[i]) * 65536.0f64)
+    }
+    return total
+}
+
+pub fn ringQueue(seed: int) -> int {
+    var head = 0
+    var tail = 1
+    cells[0] = seed & 63
+    while head != tail && tail < 500 {
+        let at = cells[head & 31]
+        head += 1
+        let x = at & 7
+        let y = (at >> 3) & 7
+        if x > 0 && marks[y * 8 + x - 1] != 7 {
+            marks[y * 8 + x - 1] = 7
+            cells[tail & 31] = y * 8 + x - 1
+            tail += 1
+        }
+        if y < 7 && marks[y * 8 + x + 8] != 7 {
+            marks[y * 8 + x + 8] = 7
+            cells[tail & 31] = y * 8 + x + 8
+            tail += 1
+        }
+    }
+    observed = tail
+    return head
+}
+
+pub fn compact(seed: int) -> int {
+    var kept = 0
+    var low = 0
+    for i in 0..96 {
+        let v = cells[i]
+        marks[kept] = v
+        if v > seed || v == 5 {
+            kept += 1
+        }
+        if v < low {
+            low = v
+        }
+    }
+    observed = low
+    return kept
+}
+
+pub fn letters(seed: int) -> int {
+    var runs = 0
+    var length = 0
+    var digits = 0
+    for i in 0..96 {
+        if text[i] >= 65 && text[i] <= 90 || text[i] >= 97 && text[i] <= 122 {
+            length += 1
+        } else {
+            if length > 0 {
+                runs += 1
+            }
+            length = 0
+            if text[i] < 48 || text[i] > 57 {
+                digits -= 1
+            } else {
+                digits += int(text[i]) - 48
+            }
+        }
+    }
+    observed = length
+    return runs * 1000 + digits + seed
+}
+
+pub fn halves(seed: int) -> int {
+    var low = 0
+    var high = 96
+    while low < high {
+        let mid = (low + high) >> 1
+        if cells[mid] < seed {
+            low = mid + 1
+        } else {
+            high = mid
+        }
+    }
+    return low
+}
+
+fn bump(n: int) -> int {
+    observed += n
+    return observed
+}
+
+// A callee may move a global cursor, so its earlier bound no longer holds.
+pub fn movedByCall(seed: int) -> int {
+    observed = seed & 63
+    var total = 0
+    while observed < 90 && bump(seed & 7) >= 0 {
+        total += cells[observed]
+        observed += 1
+    }
+    return total
+}
+
+pub fn shifted(seed: int) -> int {
+    var total = 0
+    for i in 4..92 {
+        total += cells[i - 4] - cells[i + 4] * marks[i + 3]
+        cells[i + 1] = total ^ seed
+    }
+    return total
+}

@@ -160,6 +160,22 @@ def comparison(compiler, path, scalar_engine, native_driver):
                     for i in range(step):
                         cells[i::step] = sorted(cells[i::step])
                     ensure(expected[2][:640] == struct.pack("<160i", *cells), (case, "shift"))
+                if budget == 0 and name == "insertion":
+                    cells = sorted(struct.unpack_from("<96i", memory))
+                    ensure(expected[2][:384] == struct.pack("<96i", *cells), (case, "order"))
+                if budget == 0 and name == "lateGuard":
+                    cells = list(struct.unpack_from("<96i", memory))
+                    wanted = cells[95] | seed
+                    found = next((j for j in range(94, -1, -1) if cells[j] == wanted), None)
+                    if found is None:
+                        cells[1:] = cells[:95]
+                        ensure(expected[0][0] == "trap", (case, "read before the first cell"))
+                    else:
+                        cells[found + 2:] = cells[found + 1:95]
+                        cells[found + 1] = wanted
+                    ensure(expected[2][:384] == struct.pack("<96i", *cells), (case, "moves"))
+                if budget == 0 and name in {"missingGuard", "wrappedCursor"} and seed == 102:
+                    ensure((expected[0][0] == "trap") == (name == "missingGuard"), (case, "edge"))
                 if budget == 0 and name in {"boundary", "additive"}:
                     cells = list(struct.unpack_from("<160i", memory))
                     end = min(159, seed & 255)
@@ -557,6 +573,22 @@ def search_edges(compiler):
 def series_edges(compiler):
     # Limit the external VM, leaving Veyra's generated program unmetered.
     # A bad branch back into the update loop must fail this test promptly.
+    shortcuts = (HERE / "optimizer" / "shortcuts.vey").read_text()
+    previous = (HERE / "optimizer" / "previous.vey").read_text()
+    chosen = {(e["fn"], e["kind"]) for text in (shortcuts, previous)
+              for e in json.loads(compiler.build(text, 2, target=4))["optimizations"]}
+    shifted = {n for n, k in chosen if k == "i32x4-previous"}
+    ensure(shifted == {"wordStarts", "signChanges", "variation", "differences", "twoRows"},
+           ("previous row", shifted))
+    ensure({n for n, k in chosen if k == "i32x4-columns"} == {"products"}, "Integer columns")
+    for name, kind in (("insertion", "split-conditions"), ("insertion", "shared-access-base"),
+                       ("insertion", "foot-tested-loop"), ("compact", "branchless-choice"),
+                       ("clamped", "lane-conversion"), ("shifted", "shared-access-base")):
+        ensure((name, kind) in chosen, ("missing body pass", name, kind))
+    ensure(("movedByCall", "proved-bounds") not in chosen, "A call kept a global bound")
+    for level, budget in ((0, 0), (2, 40)):
+        entries = json.loads(compiler.build(shortcuts, level, budget, 4))["optimizations"]
+        ensure(entries == [], ("body pass in checked mode", level, budget, entries))
     config = wasm.Config()
     config.consume_fuel = True
     engine = wasm.Engine(config)

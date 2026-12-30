@@ -113,6 +113,7 @@ def run(compiler, cc, sanitize):
                 ("prefix", "native-modular-prefix"),
                 ("pivot", "native-pivot-update"),
                 ("flipped", "native-pivot-update"),
+                ("products", "i32x4-columns"),
             }
             if not args and not required <= plans:
                 raise ValueError(f"Missing native plans {required-plans}")

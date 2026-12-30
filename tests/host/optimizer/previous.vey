@@ -1,0 +1,145 @@
+// A value of the preceding row, as an integer, a comparison or a product
+// of the two. The last value is observable after a partial final group.
+buffer cells: int[131]
+buffer other: int[131]
+buffer text: byte[131]
+buffer product: int[131]
+state observed = 0
+
+pub fn wordStarts(seed: int) -> int {
+    var words = 0
+    var inside = seed > 7
+    for i in 0..131 {
+        let c = text[i]
+        let w = c >= 97 && c <= 122 || c >= 65 && c <= 90
+        if w && !inside {
+            words += 1
+        }
+        inside = w
+    }
+    observed = int(inside)
+    return words
+}
+
+pub fn signChanges(seed: int) -> int {
+    var count = seed
+    var up = false
+    for i in 3..130 {
+        let now = cells[i] > other[i]
+        if now != up {
+            count -= 3
+        }
+        up = now
+    }
+    observed = int(up)
+    return count
+}
+
+pub fn variation(seed: int) -> int {
+    var total = 0
+    var old = seed
+    for i in 0..128 {
+        let v = cells[i]
+        total += abs(v - old)
+        old = v
+    }
+    observed = old
+    return total
+}
+
+pub fn differences(seed: int) -> int {
+    var old = seed
+    for i in 0..131 {
+        let v = cells[i]
+        product[i] = v - old
+        old = v * 3
+    }
+    return old
+}
+
+pub fn twoRows(seed: int) -> int {
+    var a = seed
+    var b = 9
+    var total = 0
+    for i in 1..127 {
+        let v = cells[i] ^ other[i]
+        total += a * v - b
+        a = v + i
+        b = other[i]
+    }
+    observed = a - b
+    return total
+}
+
+// Each of these carries more than the value of one preceding row.
+pub fn twoBack(seed: int) -> int {
+    var near = seed
+    var far = 0
+    var total = 0
+    for i in 0..128 {
+        total += far ^ cells[i]
+        far = near
+        near = cells[i]
+    }
+    observed = far
+    return total + near
+}
+
+pub fn accumulated(seed: int) -> int {
+    var old = seed
+    var total = 0
+    for i in 0..128 {
+        total += old
+        old = old * 5 + cells[i]
+    }
+    return total
+}
+
+pub fn sometimes(seed: int) -> int {
+    var old = seed
+    var total = 0
+    for i in 0..128 {
+        total ^= old
+        if cells[i] > 0 {
+            old = cells[i]
+        }
+    }
+    return total
+}
+
+// The stored cell differs from the one that the next row must see.
+pub fn afterStore(seed: int) -> int {
+    var old = seed
+    for i in 0..128 {
+        cells[i] = other[i] + old
+        old = cells[i]
+    }
+    return old
+}
+
+pub fn products(seed: int) -> int {
+    for i in 0..9 {
+        for j in 0..11 {
+            var sum = 7
+            for k in 0..10 {
+                sum += cells[i * 12 + k] * other[k * 13 + j]
+            }
+            product[i * 11 + j] = sum
+        }
+    }
+    return product[seed & 63]
+}
+
+// A store into an input changes the following columns.
+pub fn overlapping(seed: int) -> int {
+    for i in 0..9 {
+        for j in 0..11 {
+            var sum = 0
+            for k in 0..10 {
+                sum += cells[i * 12 + k] * other[k * 13 + j]
+            }
+            other[i * 13 + j] = sum
+        }
+    }
+    return other[seed & 63]
+}

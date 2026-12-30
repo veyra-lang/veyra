@@ -362,6 +362,47 @@ Before narrowing, all required table entries must be between 0 and 127 and every
 
 Run `python3 -B tests/host/table_digits.py --build-dir build` for [independent tables and invalidation cases](../tests/host/table-digits.vey). The test checks return values, input storage, global state, error messages and execution budgets.
 
+### Checks and branches in a finished function
+
+Most plans above recognize a loop while it is being read. A last WebAssembly step sees each function once it is complete, so it also serves loops that no plan matched. Here the guard on `j` protects both accesses, and the hole moves towards the start.
+
+```veyra
+buffer cells: int[96]
+
+pub fn sort() {
+    for i in 1..cells.len {
+        let v = cells[i]
+        var j = i - 1
+        while j >= 0 && cells[j] > v {
+            cells[j + 1] = cells[j]
+            j -= 1
+        }
+        cells[j + 1] = v
+    }
+}
+```
+
+| Decision | What changes | Why the result is the same |
+| --- | --- | --- |
+| `split-conditions` | A failed operand of `&&` or `\|\|` leaves the condition at once. No 0 or 1 is built only to be tested. | Operands keep their order. A right operand that could trap still runs only after its guard. |
+| `branchless-choice` | A short arm of plain assignments becomes a selection. Two exits to one label or two limits of one value become a single test. | Only arithmetic that cannot fail runs early. A repeated read may join the test before it when that test has just read the same address with no write in between. |
+| `foot-tested-loop` | The first test runs in front of the loop and a copy of it decides each repetition. | Both forms run the same tests and bodies in the same order. |
+| `proved-bounds` | An index check disappears. | An interval analysis shows that the check cannot fail. |
+| `shared-access-base` | `cells[j]` and `cells[j + 1]` use one address and two displacements. | The index is nonnegative and neither the sum nor the scaled address leaves the 32-bit range. |
+| `lane-conversion` | `int(x)` of a floating value uses one lane of the vector conversion. The scalar form needs a branch and a second conversion on x86. | Both saturate and turn NaN into zero. |
+
+The [interval analysis](engine/valueranges.vey) gives every operand a value number, so a test also narrows the copies and simple sums made from it. A loop starts from an assumed interval for each local it assigns. Trials widen the assumption until every repetition fits, then try the narrower interval that the repetitions really produced. One last walk checks the entry and every repetition of each loop against the final assumptions. Only that walk may remove a check. An unknown instruction, a full table or an exhausted step allowance leaves the original function as it was. A call discards what is known about globals.
+
+A selection costs the same on every input. It is faster than a branch that is hard to predict and slower than one that always goes the same way. Binary searches with random keys gain, and repeated searches for one key lose. The step runs neither with an execution budget nor with `--no-opt` or `--trace`. With `--scalar` it leaves loops tested at their head and uses no vector conversion. The C11 backend leaves these decisions to the C toolchain.
+
+### A value from the preceding row
+
+`i32x4-previous` marks a loop that reads what the preceding row assigned, such as `inside` when counting words or `old` in a sum of differences. The [plan](engine/previous.vey) shifts the new values by one lane and takes the first one from the preceding group. The local needs exactly one unconditional assignment per row, after its readers. The assigned value may not depend on any carried local or read the column that the loop writes. Integers, booleans and comparisons qualify. An accumulator, a conditional update or a value from two rows back keeps the ordered loop.
+
+`i32x4-columns` extends the plan for products of floating rows and columns to integers, in WebAssembly and in C11. Each lane holds the sum for one column of the result, so the right operand is read along its rows. Integer sums wrap, which makes their order irrelevant. All ranges must be fixed and in bounds, and the result has to live in a third column.
+
+[The body tests](../tests/host/optimizer/shortcuts.vey) and [the carried values](../tests/host/optimizer/previous.vey) include loops that must fail at an exact row. The [optimizer check](../tests/host/optimizer.py) compares the answer, the trap, all globals and all memory at three levels and five budgets.
+
 ## Independent checks
 
 Run `make audit` for the portable host suites, or `make audit PYTHON=/path/to/python` to select an environment with Wasmtime. With a C compiler and runtime that support AddressSanitizer and UndefinedBehaviorSanitizer, use `make sanitize-grids` for additional memory checks.
