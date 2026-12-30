@@ -6,7 +6,7 @@
 
 The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.vey), [optimizer](compiler/engine/optimizer.vey) and [code generators](compiler/engine/) are written in Veyra. A C11 toolchain builds the [first compiler](compiler/boot/). Veyra then compiles itself.
 
-**Compiler source in 0.4.0** · **91.2% Veyra** · **8.8% C** · [How to verify](#source-and-community)
+**Compiler source in 0.4.0** · **91.4% Veyra** · **8.6% C** · [How to verify](#source-and-community)
 
 ## Build from this branch
 
@@ -105,12 +105,12 @@ See the [engine comparison](https://veyra-lang.github.io/engine/compare/) for mo
 
 ## Source and community
 
-The [compiler in this checkout](compiler/) has 1,228,540 bytes of implementation source. Run `make sources` to count the files in your checkout.
+The [compiler in this checkout](compiler/) has 1,448,528 bytes of implementation source. Run `make sources` to count the files in your checkout.
 
 | Source under `compiler/` | Files | Bytes | Share |
 | --- | ---: | ---: | ---: |
-| Veyra · language implementation and code generation | 126 | 1,108,953 | 90.3% |
-| C · command-line hosts, runtime and bootstrap tools | 14 | 119,587 | 9.7% |
+| Veyra · language implementation and code generation | 136 | 1,324,087 | 91.4% |
+| C · command-line hosts, runtime and bootstrap tools | 14 | 124,441 | 8.6% |
 
 The count includes `.vey`, `.c` and `.h` files. It lists the [generated C translation](compiler/boot/seed.c) separately so the compiler is counted once. The standard library, examples and tests sit outside `compiler/`.
 
