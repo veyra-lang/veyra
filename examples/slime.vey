@@ -1,0 +1,52 @@
+enum Mood { Asleep(left: int), Wander(dir: real), Leap(rise: real, dir: real), Splat }
+
+// One row per slime. A zeroed row is the first case, so everyone starts asleep.
+field slimes: Mood[4]
+field spot[4] { x: real, y: real }
+
+fn next(mood: Mood, i: int, hero: real) -> Mood = match mood {
+    Mood.Asleep(left) => left > 0 ? Mood.Asleep(left - 1) : Mood.Wander(dir: 1.0),
+    Mood.Wander(dir) => abs(hero - spot[i].x) < 3.0 ? Mood.Leap(2.0, dir) : Mood.Wander(dir),
+    Mood.Leap(rise, dir) => rise > -2.0 ? Mood.Leap(rise - 1.0, dir) : Mood.Splat,
+    Mood.Splat => Mood.Asleep(left: 2),
+}
+
+pub fn step(hero: real) {
+    each slime in slimes {
+        let i = slime.index
+        slime = next(slime, i, hero)
+        match slime {
+            Mood.Wander(dir) => { spot[i].x += dir }
+            Mood.Leap(rise, dir) => {
+                spot[i].x += dir * 0.5
+                spot[i].y = max(0.0, spot[i].y + rise)
+            }
+            else => { spot[i].y = 0.0 }
+        }
+    }
+}
+
+pub fn main(ticks: int = 8) -> real {
+    slimes[2] = Mood.Asleep(left: 5)
+    repeat ticks {
+        step(6.0)
+    }
+    return spot[0].x + spot[0].y
+}
+
+test "a slime wakes, sees the hero and leaps" {
+    slimes[1] = Mood.Asleep(left: 1)
+    step(6.0)
+    assert slimes[0] == Mood.Wander(1.0)
+    assert slimes[1] == Mood.Asleep(0)
+    repeat 4 {
+        step(6.0)
+    }
+    assert slimes[0] == Mood.Leap(rise: 2.0, dir: 1.0)
+    assert spot[0].x == 4.5 && spot[0].y == 2.0
+}
+
+test "a long nap ends later" {
+    assert main() == 8.0
+    assert slimes[2] == Mood.Wander(1.0)
+}

@@ -377,25 +377,42 @@ fn emitCall(q: int) -> int {
     return result
 }
 
+// The value is evaluated once. For an enum it stays in its own slots, and
+// the payload names of each arm read those slots through the node.
+fn matchKey(q: int) -> int {
+    let x = tree[q].x
+    if tree[q].tag == CASE_MATCH {
+        tree[x].temporary = borrowRecord(x)
+        return tree[x].temporary
+    }
+    let saved = allocate(tree[x].ty)
+    writeLocal(saved, emit(x))
+    return saved
+}
+
+fn armTest(q: int, arm: int, saved: int) -> int {
+    if tree[q].tag == CASE_MATCH {
+        return binary(EQ, INT, readLocal(saved), emitLiteral(INT, double(tree[arm].x - 1)))
+    }
+    return binary(EQ, tree[tree[q].x].ty, readLocal(saved), emit(tree[arm].x))
+}
+
+// The last arm is the default or the only case that remains.
 fn emitMatch(q: int) -> int {
     let ty = tree[q].ty
-    let x = tree[q].x
-    let keyType = tree[x].ty
-    let saved = allocate(keyType)
-    writeLocal(saved, emit(x))
+    let saved = matchKey(q)
     let result = nativeCode ? allocate(ty) : 0
     var arm = tree[q].y
     while arm != 0 {
-        let pattern = tree[arm].x
-        if pattern != 0 {
-            let yes = binary(EQ, keyType, readLocal(saved), emit(pattern))
-            beginIf(yes, ty)
+        let last = tree[arm].next == 0
+        if !last {
+            beginIf(armTest(q, arm, saved), ty)
         }
         let value = emit(tree[arm].y)
         if nativeCode {
             writeLocal(result, value)
         }
-        if pattern != 0 {
+        if !last {
             otherwise()
         }
         arm = tree[arm].next
@@ -457,8 +474,11 @@ fn emit(q: int) -> int {
     if tag >= SEED && tag <= SHUFFLE {
         return emitStream(q)
     }
-    if tag == MATCH {
+    if tag == MATCH || tag == CASE_MATCH {
         return emitMatch(q)
+    }
+    if tag == CASE_READ {
+        return emitCaseRead(q)
     }
     if tag >= SIN && tag <= LOG10 {
         return emitMath(q)

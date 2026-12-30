@@ -132,6 +132,8 @@ A [local record](../docs/language.md#keep-an-earlier-position) lives in scalar s
 
 A [record in a private signature](../docs/language.md#pass-a-record-and-return-the-next-one) expands to one parameter per member at its position in the list. WebAssembly returns one result per member, so a module that returns records needs a host with multi-value support. Every engine with fixed-width SIMD has it. C returns a small private `struct` by value. Neither form uses linear memory or shared scratch storage. Exported signatures never contain a record, and a program without such functions keeps its previous bytes.
 
+An [enum value](../docs/language.md#one-of-several-cases) is a record whose first slot is the case number, counted from zero in declaration order. Each distinct pair of payload name and type has one more slot. Constructors write zero to the slots of other cases, so equal values have equal bytes. A row is checked when it is read, because a host can write the columns. A match tests case numbers in the order of its arms and skips the test for the last case that remains. In metadata, `enums` lists the cases with their payload columns, and the column of case numbers carries an `enum` name. Programs without enums keep their previous metadata.
+
 Private [buffer parameters](../docs/language.md#one-function-for-several-buffers) take a native typed pointer or a Wasm byte offset and a hidden element count. Public signatures stay scalar. No separate buffer appears in the manifest. The same local storage reservation covers all nested readers. The C pointer is const unless a private parameter requests [indexed writes](../docs/language.md#change-a-buffer-through-a-helper). Calls are synchronous. A read may observe a change through a module-level name, so native code never assumes exclusive access.
 
 A value loop over a fixed buffer or a buffer parameter reads the current element before its body. The compiler can apply the same integer reduction rules to `for value in samples` and `for i, value in samples`. A counted loop over `0..samples.len` can omit the bounds check for `samples[i]` when `i` is exactly that loop's immutable index. Access through a second parameter still needs its own check. The default Wasm profile also considers straight-line integer reductions over one such input. It handles full groups using SIMD and includes the tail. Calls, writes to the source, branches and floating-point reductions stay on the ordered path. Inspect [the checked program](../tests/buffer-parameters.vey) for `proved-bounds` and `i32x4-dynamic-range`.
@@ -294,6 +296,8 @@ cc -std=c11 -O2 tests/host/unicode.c -o build/check-unicode
 | Parameter slots across the file | 32,768 |
 | Live bindings | 32,767 |
 | Array columns | 8,192 |
+| Enums, their cases and distinct payloads | 1,024, 4,096 and 8,192 |
+| Arms in one match | 96 |
 | Expression nodes per statement | 8,191 |
 | Parser and expression depth | 96 |
 | Storage in a compiled program | 256 MiB by default |

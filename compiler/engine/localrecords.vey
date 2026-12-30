@@ -18,9 +18,13 @@ fn layoutOf(q: int) -> int = tree[q].hint - RECORD_BASE
 
 // All declarations went through fieldLayout. Each member is a name, a
 // colon and one scalar, followed by a comma unless it is the last one.
-fn memberKey(layout: int, n: int) -> int = symbol[layout].home + 1 + 4 * n
+fn memberKey(layout: int, n: int) -> int =
+    symbol[layout].kind == ENUM ? enumMember(layout, n) : symbol[layout].home + 1 + 4 * n
 
 fn propertyType(layout: int, n: int) -> int {
+    if symbol[layout].kind == ENUM {
+        return enumMemberType(layout, n)
+    }
     let saved = cursor
     cursor = memberKey(layout, n) + 2
     let ty = scalar(false)
@@ -29,6 +33,9 @@ fn propertyType(layout: int, n: int) -> int {
 }
 
 fn memberNumber(layout: int, prop: int) -> int {
+    if symbol[layout].kind == ENUM {
+        return explainAt(TYPE, prop, PAYLOAD_READ, layout)
+    }
     for i in 0..symbol[layout].width {
         if same(prop, memberKey(layout, i)) {
             return i
@@ -142,7 +149,7 @@ fn validateRecord(q: int, required: int) {
     let tag = tree[q].tag
     if tag == RECORD_ROW {
         checkIndex(tree[q].x, column[symbol[tree[q].y].home].count)
-    } else if tag == RECORD_FORM {
+    } else if tag == RECORD_FORM || tag == CASE_FORM {
         var item = tree[q].x
         while item != 0 && failure == 0 {
             checkValue(item, propertyType(layout, tree[item].argument))
@@ -156,6 +163,8 @@ fn validateRecord(q: int, required: int) {
         validateRecord(tree[q].z, layout)
     } else if tag == MATCH {
         checkArms(q, tree[q].hint)
+    } else if tag == CASE_MATCH {
+        checkCases(q, tree[q].hint)
     } else if tag != RECORD_COPY {
         explainAt(TYPE, tree[q].spot, RECORD_CONTEXT, layout)
     }
@@ -209,6 +218,8 @@ fn fillRecord(q: int, first: int) {
             writeLocal(first + tree[item].argument, emit(item))
             item = tree[item].next
         }
+    } else if tag == CASE_FORM {
+        fillCase(q, first)
     } else if tag == RECORD_COPY {
         for j in 0..width {
             writeLocal(first + j, readLocal(symbol[tree[q].x + 1 + j].home))
@@ -222,6 +233,9 @@ fn fillRecord(q: int, first: int) {
                 wasmAddress(col, true)
             }
             writeLocal(first + j, loadCell(col, idx))
+            if j == 0 && symbol[layoutOf(q)].kind == ENUM {
+                checkCase(q, first, col)
+            }
         }
     } else if tag == CALL {
         // Wasm returns one value per member, with the last one on top. C
@@ -250,18 +264,15 @@ fn fillRecord(q: int, first: int) {
 }
 
 fn fillMatch(q: int, first: int) {
-    let x = tree[q].x
-    let keyType = tree[x].ty
-    let saved = allocate(keyType)
-    writeLocal(saved, emit(x))
+    let saved = matchKey(q)
     var arm = tree[q].y
     while arm != 0 {
-        let pattern = tree[arm].x
-        if pattern != 0 {
-            beginIf(binary(EQ, keyType, readLocal(saved), emit(pattern)), VOID)
+        let last = tree[arm].next == 0
+        if !last {
+            beginIf(armTest(q, arm, saved), VOID)
         }
         fillRecord(tree[arm].y, first)
-        if pattern != 0 {
+        if !last {
             otherwise()
         }
         arm = tree[arm].next
@@ -280,7 +291,10 @@ fn emitSame(q: int) -> int {
     var result = 0
     for i in 0..symbol[layout].width {
         let ty = propertyType(layout, i)
-        let one = binary(EQ, ty, readLocal(a + i), readLocal(b + i))
+        var one = binary(EQ, ty, readLocal(a + i), readLocal(b + i))
+        if i != 0 && symbol[layout].kind == ENUM {
+            one = samePayload(layout, i, a, one)
+        }
         result = i == 0 ? one : binary(38, BOOL, result, one)
     }
     return tree[q].z == NE ? unary(33, BOOL, BOOL, result) : result
@@ -435,7 +449,7 @@ fn discardRecord(q: int) {
 // on parameters and results bound the expanded signature.
 const SIGNATURE_SLOTS = 1000
 
-fn layoutKind(kind: int) -> bool = kind == STRUCT
+fn layoutKind(kind: int) -> bool = kind == STRUCT || kind == ENUM
 
 fn layoutHere() -> int {
     if peek() != WORD {

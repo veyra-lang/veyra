@@ -101,8 +101,8 @@ cd examples/workshop
 
 | Write inside a module | Who can use it |
 | --- | --- |
-| `fn`, `struct` or `const` | Only code in the same block, including its tests |
-| `pub fn`, `pub struct` or `pub const` | Other code that imports the name explicitly |
+| `fn`, `struct`, `enum` or `const` | Only code in the same block, including its tests |
+| `pub fn`, `pub struct`, `pub enum` or `pub const` | Other code that imports the name explicitly |
 | `import Market { cost as cloth }` | The importing scope only. Call `cloth(...)` there. Other modules import from the original owner. |
 | `test` | The normal test runner. A release checks the test body and omits the test entry. |
 
@@ -280,6 +280,60 @@ This prints `0.46875`. The original ball stays at height `1.0`. [Run a longer fa
 - **Equality.** `==` and `!=` compare two records of the same type member by member. A NaN member makes them unequal, as it does for a single number.
 - **Cost.** A record travels as separate scalars. A call allocates no memory for it, and recursion is safe. One signature can carry at most 1,000 values in each direction.
 - **Private functions only.** An exported function, a kernel and a flow keep scalar signatures. For a host, take the members as parameters or publish a field row. Declare the `struct` above the first signature that names it. A record parameter has no default value.
+
+## One of several cases
+
+A slime sleeps, wanders or leaps. Only a sleeping slime needs a countdown, and only a leaping one needs an upward speed. An `enum` lists the cases and gives each its own payload. `match` reads the payload of the case that is there.
+
+```veyra
+enum Mood { Asleep(left: int), Wander(dir: real), Leap(rise: real, dir: real), Splat }
+
+field slimes: Mood[4]
+
+fn next(mood: Mood) -> Mood = match mood {
+    Mood.Asleep(left) => left > 0 ? Mood.Asleep(left - 1) : Mood.Wander(dir: 1.0),
+    Mood.Wander(dir) => Mood.Leap(rise: 2.0, dir: dir),
+    Mood.Leap(rise, dir) => rise > -2.0 ? Mood.Leap(rise - 1.0, dir) : Mood.Splat,
+    Mood.Splat => Mood.Asleep(left: 2),
+}
+
+pub fn main(ticks: int = 4) -> real {
+    var height = 0.0
+    repeat ticks {
+        slimes[0] = next(slimes[0])
+        match slimes[0] {
+            Mood.Leap(rise, _) => { height += rise }
+            else => {}
+        }
+    }
+    return height
+}
+```
+
+This prints `3`. The slime wakes on the first tick, then rises by 2, 1 and 0. [Run four slimes that react to a hero](../examples/slime.vey). That program prints `8`.
+
+Delete the `Mood.Splat` arm and check the file again. The compiler names what is missing.
+
+```text
+slime.vey:5:31  V8010  This match leaves out Mood.Splat. Handle each case or end with else.
+```
+
+### Read a value with match
+
+- **As a value.** Write `pattern => expression` and separate the arms with commas. All arms give the same type. They can also give a record or an enum.
+- **As a statement.** Write a block after each `=>`. Arms can use `return`, `break` and `continue`. If every arm returns, nothing needs to follow the match.
+- **Payload names.** `Mood.Leap(rise, dir)` names the payloads in declared order. Write `_` to skip one or `Mood.Leap` to skip all. The names are read-only and keep their values, even if the arm changes the matched variable.
+- **Every case.** A match on an enum handles each case or ends with `else`. `_` means the same as `else`. A repeated case and an `else` with nothing left to cover are errors, so adding a case later points at each match that needs a decision.
+- **Constants.** `match key { 0 => 1, 1 => 10, else => 1000 }` chooses by a scalar. Constants cannot cover every value, so the last arm is `else`. One match takes up to 96 arms.
+
+### Store and compare cases
+
+- A payload is `int`, `bool`, `real` or `double`. Give it by position or by name, as in a call. Two cases can use the same payload name.
+- An enum value works like a record. Keep it in a local variable or a field row, pass it to a private function and return it. `==` compares the case and the payloads of that case.
+- A zeroed row is the first case with zero payloads. Choose the first case with that in mind. For one persistent value, declare a field with a single row, such as `field phase: Phase[1]`.
+- `field slimes: Mood[4]` stores a column for the case number and one for each payload name. The host reads `slimes.tag`, `slimes.left`, `slimes.dir` and `slimes.rise`. The manifest lists the cases in order under `enums`. A payload that the current case does not use is written as zero. If two payloads share a name with different types, the later column adds its type, such as `value_real`.
+- A host can write any case number. A row with an unknown number stops the program with V3001 when it is read.
+- Exported functions, `state`, `const`, `buffer`, struct members and GPU kernels do not take enum values. In a named module, `pub enum` makes the type and its cases available to an import.
 
 ## One function for several buffers
 

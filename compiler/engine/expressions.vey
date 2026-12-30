@@ -289,6 +289,9 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
         if symbol[s].kind == STRUCT && parens && input == 0 {
             return constructor(t, s)
         }
+        if symbol[s].kind == ENUM {
+            return explainAt(TYPE, t, CASE_NEEDED, s)
+        }
         if symbol[s].kind != FN {
             return explainAt(TYPE, site, CALL_REQUIRED)
         }
@@ -325,7 +328,7 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
                     return missingName(key, false, id)
                 }
             } else if named {
-                return fail(ARITY)
+                return explainAt(ARITY, cursor, NAMED_BEFORE)
             }
             if intrinsic == 0 && arg < routine[id].arity &&
                 param[routine[id].first + arg].ty < 0 && peek() == WORD &&
@@ -420,6 +423,12 @@ fn reference(t: int) -> int {
     if kind == RECORD_LOCAL {
         return recordReference(t, s)
     }
+    if kind == ENUM {
+        return caseValue(t, s)
+    }
+    if kind == CASE_LOCAL {
+        return caseReference(t, s)
+    }
     if kind == SPAN {
         return spanReference(t, s)
     }
@@ -508,6 +517,9 @@ fn choice(t: int, testValue: int, yes: int, no: int) -> int =
 
 fn matchValue(t: int) -> int {
     let key = expression(0)
+    if failure == 0 && aggregate(key) {
+        return caseMatch(t, key)
+    }
     need(123)
     var head = 0
     var tail = 0
@@ -522,15 +534,8 @@ fn matchValue(t: int) -> int {
             return fail(SYNTAX)
         }
         let spot = cursor
-        let i = tok[spot].start
-        fallback = peek() == WORD && tokenEnd(spot) - i == 1 && source[i] == 95
-        var pattern = 0
-        if fallback {
-            cursor += 1
-        }
-        else {
-            pattern = expression(0)
-        }
+        fallback = fallbackArm()
+        let pattern = fallback ? 0 : expression(0)
         need(ARM)
         let value = expression(0)
         let arm = node(ARM, spot, pattern, value, 0, INTEGER)

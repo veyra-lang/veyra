@@ -84,6 +84,32 @@ const RECORD_DEFAULT = 79
 const RECORD_WIDE = 80
 const RECORD_SCALAR = 81
 const RECORD_LATER = 82
+const CASE_NEEDED = 83
+const CASE_UNKNOWN = 84
+const CASE_MISSING = 85
+const CASE_TWICE = 86
+const CASE_REDUNDANT = 87
+const CASE_PATTERN = 88
+const CASE_DECLARED = 89
+const CASE_COMMA = 90
+const ENUM_EMPTY = 91
+const PAYLOAD_LABEL = 92
+const PAYLOAD_SCALAR = 93
+const PAYLOAD_TAG = 94
+const PAYLOAD_NONE = 95
+const PAYLOAD_UNKNOWN = 96
+const PAYLOAD_MISSING = 97
+const PAYLOAD_COUNT = 98
+const PAYLOAD_ORDER = 99
+const PAYLOAD_READ = 100
+const MATCH_RECORD = 101
+const MATCH_LAST = 102
+const MATCH_COMMA = 103
+const MATCH_BLOCK = 104
+const ARM_TWICE = 105
+const MEMBER_SCALAR = 106
+const NAMED_BEFORE = 107
+const MATCH_ELSE = 108
 
 state issueToken = 0
 state issueReason = 0
@@ -295,6 +321,259 @@ fn issueName(t: int) {
     }
 }
 
+fn enumNamed(t: int) -> bool = symbol[lookup(t)].kind == ENUM
+
+fn issueCase(row: int) {
+    for s in 1..=symbols {
+        if symbol[s].kind == ENUM && row >= caseRow(s, 0) && row < caseRow(s, caseCount(s)) {
+            issueName(symbol[s].key)
+            put(46)
+            break
+        }
+    }
+    issueName(enumCase[row].key)
+}
+
+// The case that shares its name with the token, or the first case.
+fn caseLike(layout: int, t: int) -> int {
+    for i in 0..caseCount(layout) {
+        if same(t, enumCase[caseRow(layout, i)].key) {
+            return caseRow(layout, i)
+        }
+    }
+    return caseRow(layout, 0)
+}
+
+// List every case, or only those without a mark in an incomplete match.
+fn issueCases(layout: int, base: int) {
+    var count = 0
+    for i in 0..caseCount(layout) {
+        count += int(base < 0 || armMark[base + i] == 0)
+    }
+    var n = 0
+    for i in 0..caseCount(layout) {
+        if base >= 0 && armMark[base + i] != 0 {
+            continue
+        }
+        if n == 12 && count > 13 {
+            append(writeText(output, used, " and "))
+            decimal(count - n)
+            append(writeText(output, used, " more"))
+            return
+        }
+        listGap(n, count, base < 0)
+        n += 1
+        if base < 0 {
+            issueName(enumCase[caseRow(layout, i)].key)
+        } else {
+            issueCase(caseRow(layout, i))
+        }
+    }
+}
+
+fn listGap(n: int, count: int, choice: bool) {
+    if n == 0 {
+        return
+    }
+    if n + 1 < count {
+        append(writeText(output, used, ", "))
+    } else if choice {
+        append(writeText(output, used, " or "))
+    } else {
+        append(writeText(output, used, " and "))
+    }
+}
+
+fn issuePayloads(row: int) {
+    let n = enumCase[row].arity
+    for j in 0..n {
+        listGap(j, n, false)
+        issueName(enumPayload[enumCase[row].first + j].key)
+    }
+}
+
+fn describeTypeIssue() {
+    if issueReason == RECORD_PUBLIC && enumNamed(issueExpected) {
+        append(writeText(output, used, "An exported function or kernel takes scalar parameters. Take an int, choose the "))
+        issueName(issueExpected)
+        append(writeText(output, used, " inside, or remove pub."))
+    }
+    else if issueReason == RECORD_PUBLIC {
+        append(writeText(output, used, "An exported function or kernel takes scalar parameters. Take each member of "))
+        issueName(issueExpected)
+        append(writeText(output, used, " as its own parameter and build the record inside, or remove pub."))
+    }
+    else if issueReason == RECORD_RESULT && enumNamed(issueExpected) {
+        append(writeText(output, used, "An exported function returns one scalar. Use match to return a number for each case, store the "))
+        issueName(issueExpected)
+        append(writeText(output, used, " in a field row for the host, or remove pub."))
+    }
+    else if issueReason == RECORD_RESULT {
+        append(writeText(output, used, "An exported function returns one scalar. Return a member of "))
+        issueName(issueExpected)
+        append(writeText(output, used, ", store the record in a field row for the host, or remove pub."))
+    }
+    else if issueReason == RECORD_MUT {
+        append(writeText(output, used, "Records and enums are passed by value. Take a plain "))
+        issueName(issueExpected)
+        append(writeText(output, used, " and return the changed copy."))
+    }
+    else if issueReason == RECORD_VIEW {
+        append(writeText(output, used, "Pass one "))
+        issueName(issueExpected)
+        append(writeText(output, used, " by value, or pass a row index and read the field inside. A view covers scalar elements only."))
+    }
+    else if issueReason == RECORD_DEFAULT {
+        append(writeText(output, used, "A record or enum parameter has no default. Pass the value at each call."))
+    }
+    else if issueReason == RECORD_WIDE {
+        append(writeText(output, used, "Records count one value per member. A signature can carry at most "))
+        decimal(issueExpected)
+        append(writeText(output, used, " values. Pass a row index instead."))
+    }
+    else if issueReason == RECORD_SCALAR {
+        issueName(issueToken)
+        append(writeText(output, used, " is a type with several values"))
+        append(writeText(output, used, ". Use it for a field, a local value, a private parameter or a result. Keep one persistent value in a field with a single row."))
+    }
+    else if issueReason == CASE_NEEDED {
+        issueName(symbol[issueExpected].key)
+        append(writeText(output, used, " is an enum. Choose a case, for example "))
+        issueCase(caseRow(issueExpected, 0))
+        put(46)
+    }
+    else if issueReason == CASE_UNKNOWN {
+        issueName(symbol[issueExpected].key)
+        append(writeText(output, used, " has no case "))
+        issueName(issueToken)
+        append(writeText(output, used, ". Choose "))
+        issueCases(issueExpected, -1)
+        put(46)
+    }
+    else if issueReason == CASE_MISSING {
+        append(writeText(output, used, "This match leaves out "))
+        issueCases(issueExpected, issueActual)
+        append(writeText(output, used, ". Handle each case or end with else."))
+    }
+    else if issueReason == CASE_TWICE {
+        issueCase(caseRow(issueExpected, issueActual))
+        append(writeText(output, used, " already has an arm above."))
+    }
+    else if issueReason == CASE_REDUNDANT {
+        append(writeText(output, used, "Every case of "))
+        issueName(symbol[issueExpected].key)
+        append(writeText(output, used, " already has an arm. Remove this one, so that a new case is reported here."))
+    }
+    else if issueReason == CASE_PATTERN {
+        append(writeText(output, used, "Expected a case of "))
+        issueName(symbol[issueExpected].key)
+        append(writeText(output, used, ". Write "))
+        issueCase(caseLike(issueExpected, issueToken))
+        append(writeText(output, used, ", or else for the rest."))
+    }
+    else if issueReason == CASE_DECLARED {
+        append(writeText(output, used, "Case "))
+        issueName(issueToken)
+        append(writeText(output, used, " is already declared in this enum."))
+    }
+    else if issueReason == CASE_COMMA {
+        append(writeText(output, used, "Separate the cases of an enum with commas."))
+    }
+    else if issueReason == ENUM_EMPTY {
+        append(writeText(output, used, "Declare at least one case, separated by commas."))
+    }
+    else if issueReason == PAYLOAD_LABEL {
+        append(writeText(output, used, "Give each payload a name and a type, for example "))
+        issueName(issueExpected)
+        append(writeText(output, used, "(value: int)."))
+    }
+    else if issueReason == PAYLOAD_SCALAR {
+        append(writeText(output, used, "A payload is int, bool, real or double. Carry the members of "))
+        issueName(issueToken)
+        append(writeText(output, used, " as separate payloads, or a row index."))
+    }
+    else if issueReason == PAYLOAD_TAG {
+        append(writeText(output, used, "The column of case numbers is called tag. Choose another payload name."))
+    }
+    else if issueReason == PAYLOAD_NONE {
+        if issueExpected < enumScope[0].cases {
+            issueCase(issueExpected)
+        } else {
+            issueName(issueToken)
+        }
+        append(writeText(output, used, " carries no payload. Write the case without parentheses."))
+    }
+    else if issueReason == PAYLOAD_UNKNOWN {
+        issueCase(issueExpected)
+        append(writeText(output, used, " has no payload "))
+        issueName(issueToken)
+        append(writeText(output, used, ". It carries "))
+        issuePayloads(issueExpected)
+        put(46)
+    }
+    else if issueReason == PAYLOAD_MISSING {
+        issueCase(issueExpected)
+        append(writeText(output, used, " carries "))
+        issuePayloads(issueExpected)
+        append(writeText(output, used, ". Missing a value for "))
+        issueName(issueActual)
+        put(46)
+    }
+    else if issueReason == PAYLOAD_COUNT {
+        issueCase(issueExpected)
+        append(writeText(output, used, " carries "))
+        issuePayloads(issueExpected)
+        append(writeText(output, used, ". Give one entry for each in that order. A pattern can use _ to skip one, or drop the parentheses to skip all."))
+    }
+    else if issueReason == PAYLOAD_ORDER {
+        append(writeText(output, used, "Names follow the declared order. "))
+        issueCase(issueExpected)
+        append(writeText(output, used, " carries "))
+        issuePayloads(issueExpected)
+        put(46)
+    }
+    else if issueReason == PAYLOAD_READ {
+        append(writeText(output, used, "A payload exists only in its own case. Read "))
+        issueName(issueToken)
+        append(writeText(output, used, " with match on the "))
+        issueName(symbol[issueExpected].key)
+        append(writeText(output, used, " value."))
+    }
+    else if issueReason == MATCH_RECORD {
+        append(writeText(output, used, "match takes a scalar or an enum. Select a member of "))
+        issueName(symbol[issueExpected].key)
+        put(46)
+    }
+    else if issueReason == MATCH_LAST {
+        append(writeText(output, used, "The else arm comes last. Move this arm above it."))
+    }
+    else if issueReason == MATCH_COMMA {
+        append(writeText(output, used, "Separate the arms of a match with commas."))
+    }
+    else if issueReason == MATCH_BLOCK {
+        append(writeText(output, used, "A match statement runs one block for each arm. Write braces after every =>."))
+    }
+    else if issueReason == NAMED_BEFORE {
+        append(writeText(output, used, "Values by position come before named ones. Name this value as well."))
+    }
+    else if issueReason == ARM_TWICE {
+        append(writeText(output, used, "An arm above already handles this value."))
+    }
+    else if issueReason == MEMBER_SCALAR {
+        append(writeText(output, used, "A member is int, bool, real or double. Keep the "))
+        issueName(issueToken)
+        append(writeText(output, used, " in a field of its own with the same length."))
+    }
+    else if issueReason == MATCH_ELSE {
+        append(writeText(output, used, "Constants do not cover every value. End the match with else => {}."))
+    }
+    else if issueReason == RECORD_LATER {
+        append(writeText(output, used, "Declare "))
+        issueName(issueToken)
+        append(writeText(output, used, " before its first use in a signature or field."))
+    }
+}
+
 fn describeSuggestion() {
     if issueReason == MEASURE_ERROR {
         append(writeText(output, used, "Use compatible units. If you mean the raw seconds or radians, cast with real(x) or double(x)."))
@@ -335,6 +614,9 @@ fn describeIssue() {
         issueName(issueToken)
         put(46)
     }
+    else if issueReason >= RECORD_PUBLIC && issueReason <= MATCH_ELSE {
+        describeTypeIssue()
+    }
     else if issueReason == MOD_MISSING {
         append(writeText(output, used, "Unknown module "))
         issueName(issueToken)
@@ -372,7 +654,7 @@ fn describeIssue() {
         append(writeText(output, used, "This name is already bound here. Choose a different alias with as."))
     }
     else if issueReason == MOD_CONTENT {
-        append(writeText(output, used, "A module can declare functions, constants, structures, imports and tests. Put persistent data in the application and pass it to a function."))
+        append(writeText(output, used, "A module can declare functions, constants, structures, enums, imports and tests. Put persistent data in the application and pass it to a function."))
     }
     else if issueReason == MOD_OUTSIDE {
         issueName(issueToken)
@@ -450,7 +732,7 @@ fn describeIssue() {
         append(writeText(output, used, "Choose a struct name distinct from a storage type."))
     }
     else if issueReason == STRUCT_REQUIRED {
-        append(writeText(output, used, "Expected a struct type. Declare struct "))
+        append(writeText(output, used, "Expected a struct type or enum. Declare struct "))
         issueName(issueToken)
         append(writeText(output, used, " before the field."))
     }
@@ -490,47 +772,16 @@ fn describeIssue() {
         put(46)
     }
     else if issueReason == RECORD_CONTEXT {
+        if symbol[issueExpected].kind == ENUM {
+            append(writeText(output, used, "This "))
+            issueName(symbol[issueExpected].key)
+            append(writeText(output, used, " value cannot be used here. Use match to choose a scalar for each case. You can also pass, return, store, copy or compare the value."))
+            return
+        }
         append(writeText(output, used, "A whole record cannot be used here. Select a member for a scalar expression. You can also pass, return, copy or compare the record."))
     }
-    else if issueReason == RECORD_PUBLIC {
-        append(writeText(output, used, "An exported function or kernel takes scalar parameters. Take each member of "))
-        issueName(issueExpected)
-        append(writeText(output, used, " as its own parameter and build the record inside, or remove pub."))
-    }
-    else if issueReason == RECORD_RESULT {
-        append(writeText(output, used, "An exported function returns one scalar. Return a member of "))
-        issueName(issueExpected)
-        append(writeText(output, used, ", store the record in a field row for the host, or remove pub."))
-    }
-    else if issueReason == RECORD_MUT {
-        append(writeText(output, used, "A record is passed by value. Take a plain "))
-        issueName(issueExpected)
-        append(writeText(output, used, " and return the changed copy."))
-    }
-    else if issueReason == RECORD_VIEW {
-        append(writeText(output, used, "Pass one "))
-        issueName(issueExpected)
-        append(writeText(output, used, " by value, or pass a row index and read the field inside. A view covers scalar elements only."))
-    }
-    else if issueReason == RECORD_DEFAULT {
-        append(writeText(output, used, "A record parameter has no default. Pass the value at each call."))
-    }
-    else if issueReason == RECORD_WIDE {
-        append(writeText(output, used, "Records count one value per member. A signature can carry at most "))
-        decimal(issueExpected)
-        append(writeText(output, used, " values. Pass a row index instead."))
-    }
-    else if issueReason == RECORD_SCALAR {
-        issueName(issueToken)
-        append(writeText(output, used, " is a record type. Use it for a field, a local value, a private parameter or a result. Keep one persistent record in a field with a single row."))
-    }
-    else if issueReason == RECORD_LATER {
-        append(writeText(output, used, "Declare "))
-        issueName(issueToken)
-        append(writeText(output, used, " before its first use in a signature or field."))
-    }
     else if issueReason == RECORD_ASSIGN {
-        append(writeText(output, used, "Assign a whole record to a mutable variable or a named field row using =."))
+        append(writeText(output, used, "Assign a whole record or enum to a mutable variable or a named field row using =."))
     }
     else if issueReason == FIELD_BYTE {
         append(writeText(output, used, "A field column takes int, bool, real or double. Use a separate byte buffer for packed data."))
@@ -600,7 +851,7 @@ fn describeIssue() {
         append(writeText(output, used, "The else block of a guard must leave the function or the loop."))
     }
     else if issueReason == MATCH_DEFAULT {
-        append(writeText(output, used, "End match with a default arm (_ => value) after at least one case."))
+        append(writeText(output, used, "End match with a default arm (_ => value or else => value) after at least one case."))
     }
     else if issueReason == MASK_LENGTH {
         append(writeText(output, used, "Use masks of equal length."))
