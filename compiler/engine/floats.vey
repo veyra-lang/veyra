@@ -115,6 +115,7 @@ state fpStop = 0
 state fpIndex = 0
 state fpType = 0
 state fpEach = false
+state fpPart = false
 state fpPending = false
 state fpTerms = 0
 state fpSteps = 0
@@ -138,18 +139,22 @@ fn fpOpen(idx: int, first: int, end: int, inclusive: bool, rows: bool) {
     trajBranch = 0
     fpDynamic = first == 0 && end == UNKNOWN_BOUND && !inclusive && !rows
     // A full field kernel has the same lane bounds as a plain each loop.
-    // Shader validation still runs for every statement. The worker's
-    // partial range needs its own dynamic bounds and must stay separate.
-    if checkingKernel && (!rows || usePool()) || planning || rangeBody || shortDepth != 0 ||
-        !scalarProofs() || first < 0 ||
-        (!fpDynamic && end <= first) || end == 2147483647 ||
-        (!rows && (optimizeLevel < 2 || (!fpDynamic && end - first < 2))) {
+    // Shader validation still runs for every statement. A companion runs
+    // any part of the same rows, so only its trip count is unknown. Its
+    // matrix form has no bounds here and leaves this set at once.
+    fpPart = rangeBody && rows && loopDepth == 1 && rangeRows > 0
+    let from = fpPart ? 0 : first
+    let stop = fpPart ? rangeRows : end
+    if checkingKernel && (!rows || usePool()) || planning || shortDepth != 0 ||
+        !scalarProofs() || from < 0 ||
+        (!fpDynamic && stop <= from) || stop == 2147483647 ||
+        (!rows && (optimizeLevel < 2 || (!fpDynamic && stop - from < 2))) {
         return
     }
     fpDepth = loopDepth
     fpIndex = idx
-    fpFirst = first
-    fpStop = fpDynamic ? 2147483647 : end + int(inclusive)
+    fpFirst = from
+    fpStop = fpDynamic ? 2147483647 : stop + int(inclusive)
     fpType = 0
     fpEach = rows
     fpPending = false
@@ -606,6 +611,18 @@ fn fpSafe() -> bool {
         (fpPos[fpBase[0].pos].slot != -1 || fpBase[0].delta != 0) {
         return false
     }
+    // Every lane of a part stores its own rows and leaves no local behind.
+    if fpPart {
+        if fpFolds != 0 || fpWhen != 0 || fpPrevious != 0 || fpConvert || fpSequential ||
+            trajStage != 0 || fpAdjacent != 0 {
+            return false
+        }
+        for i in 0..fpSteps {
+            if fpStep[i].slot >= 0 && fpStep[i].slot < fpIndex {
+                return false
+            }
+        }
+    }
     if fpDynamic {
         if fpType != DOUBLE || fpConvert || fpWhen != 0 ||
             fpStores != 1 || fpFolds == 0 || fpStep[fpSteps - 1].slot >= 0 ||
@@ -712,7 +729,7 @@ fn fpFinish() {
     } else {
         fpWasm(lanes, limit, blocks)
     }
-    if !fpReplace(start, finish, before, limit != fpStop || fpExact || fpDynamic) {
+    if !fpReplace(start, finish, before, limit != fpStop || fpExact || fpDynamic || fpPart) {
         return
     }
     vectorDepth = 0

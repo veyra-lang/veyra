@@ -20,11 +20,15 @@ state shaderBuild = false
 state checkingKernel = false
 state rangeBody = false
 
+// The entry test of a companion proves 0 <= first <= end <= rangeRows.
+state rangeRows = 0
+
 fn resetCompute(target: int) {
     outputRoom = OUTPUT_LIMIT
     shaderBuild = target == 3 || target == 4 || target == 5 || target == 7 || libraryBuild
     checkingKernel = false
     rangeBody = false
+    rangeRows = 0
     for i in 0..dispatches {
         dispatchRole[dispatch[i].owner] = 0
         if dispatch[i].companion >= 0 {
@@ -177,6 +181,7 @@ fn planCompute(target: int) {
 fn computeFunction(id: int) {
     let role = dispatchRole[id]
     rangeBody = role < 0
+    rangeRows = 0
     let slot = role - 1
     checkingKernel = role > 0 && dispatch[slot].matrix < 0
     if role > 0 {
@@ -196,6 +201,7 @@ fn computeFunction(id: int) {
 
 // Bounds are checked before the first store, including empty ranges.
 // The optimistic loop proof must not reuse the original constant trip count.
+// It may use the original extent: every row that runs lies inside it.
 fn guardRange(idx: int, end: int) {
     let negative = binary(60, INT, readLocal(0), emitLiteral(INT, 0.0f64))
     let swapped = binary(62, INT, readLocal(0), readLocal(1))

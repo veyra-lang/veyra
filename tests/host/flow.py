@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import struct
@@ -65,7 +66,26 @@ pub fn main() {
 """
 
 
-def compile_and_run(build, source, lanes, columns, folder, options):
+ROWS = """
+field sand{0}[{0}] {{ x: real, y: real, speed: real }}
+buffer trail{0}: real[{1}]
+kernel fn fall{0}(dt: real, drag: real) {{
+    let pull = lift * dt
+    each g in sand{0} {{
+        let d = g.x - lift
+        g.speed = (g.speed - d * pull) * drag
+        g.x += g.speed
+        trail{0}[g.index] = g.y / (d * d + 0.004)
+    }}
+}}
+kernel fn settle{0}(top: real) {{
+    each g in sand{0} {{ g.y = clamp(mix(g.y, trail{0}[g.index], 0.25), -top, top) + abs(g.x) }}
+}}
+flow frame{0}(dt: real) {{ fall{0}(dt, 0.875) settle{0}(8.0) }}
+"""
+
+
+def compile_and_run(build, source, lanes, columns, folder, options, probe=''):
     c = folder / 'program.c'
     cmd = [build / 'veyra', 'build', '-', '--c', '--threads', str(lanes), '-o', c]
     subprocess.run(cmd, input=source.encode(), check=True)
@@ -75,9 +95,16 @@ def compile_and_run(build, source, lanes, columns, folder, options):
              'int main(int argc,char **argv){if(guest_main(argc,argv))return 1;']
     if lanes > 1:
         parts.append(f'if(vy_lanes!={lanes})return 2;')
+        # The pool runs the companion, so its rows need lanes and no checks.
+        jobs = re.findall(r'\*p\)\{(f\d+)\(lo,hi.*\n.*\{vy_submit\((\d+),', emitting)
+        ensure(len(jobs) == emitting.count('{vy_submit('), 'missing range')
+        for fn, rows in jobs:
+            body = emitting.split(f'\nstatic void {fn}(I v0,I v1')[-1].split('\n}\nstatic ')[0]
+            ensure('indexOf(v' not in body, 'a worker checks its rows')
+            ensure(int(rows) < 4 or 'enum{L=4' in body, 'a worker runs one row at a time')
     for i in range(columns):
         parts.append(f'if(!fwrite(a{i},sizeof(a{i}),1,stdout))return 3;')
-    parts.append('return 0;}')
+    parts.append(probe + 'return 0;}')
     runner = folder / 'runner.c'
     runner.write_text('\n'.join(parts))
     binary = folder / 'runner'
@@ -107,6 +134,31 @@ def verify(compiler, source, options):
             observed = compile_and_run(options.build_dir, source, n, len(arrays),Path(name),options)
             ensure(observed == wanted, ('different worker results',n,len(wanted),len(observed)))
     return 4*len(wanted)
+
+
+def every_partition(compiler, options):
+    """All columns equal the serial program for short, odd and even row counts."""
+    rows = (1, 2, 3, 4, 5, 7, 8, 13, 16, 31, 64, 131, 1027)
+    source = 'state lift = 0.375\n' + ''.join(ROWS.format(n, n + 3) for n in rows)
+    source += 'pub fn main() {\n' + ''.join(f"""
+    each g in sand{n} {{
+        g.x = real(g.index * 37 % 101 - 50) * 0.0625
+        g.y = real(g.index % 7) * 0.5
+        g.speed = real(g.index % 13 - 6)
+    }}
+    repeat 50 {{ frame{n}(0.03125) }}""" for n in rows) + '\n}\n'
+    arrays = json.loads(compiler.build(source, 2, target=4))['arrays']
+    vm = compiler.instance(compiler.build(source, 0))
+    vm['main'](compiler.store)
+    wanted = b''.join(vm['memory'].read(compiler.store, a['offset'], a['offset'] + a['bytes']) for a in arrays)
+    # An idle program parks its threads after they have watched for a moment.
+    idle = 'clock_t used=clock();sleep(1);if(clock()-used>CLOCKS_PER_SEC/20)return 4;'
+    with tempfile.TemporaryDirectory(prefix='veyra-rows-') as name:
+        for lanes in (1, 2, 3, 4, 5, 8):
+            observed = compile_and_run(options.build_dir, source, lanes, len(arrays), Path(name), options,
+                                       idle if lanes == 4 else '')
+            ensure(observed == wanted, ('different worker rows', lanes))
+    return len(rows) * 6
 
 
 def invalid(compiler):
@@ -174,4 +226,4 @@ if __name__ == '__main__':
     compiler=Compiler(options.build_dir/'veyra.wasm')
     vector_and_shader_agree(compiler)
     size=sum(verify(compiler,s,options) for s in (SCENE,MATRIX))
-    print(json.dumps({'comparedBytes':size,'diagnostics':invalid(compiler),'threads':[1,2,3,7]}))
+    print(json.dumps({'comparedBytes':size,'partitions':every_partition(compiler,options),'diagnostics':invalid(compiler),'threads':[1,2,3,7]}))

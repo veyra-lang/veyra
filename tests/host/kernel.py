@@ -207,6 +207,81 @@ def native_results(compiler, level, budget, report, expected, options):
                 ensure(result.returncode == 1 and b"Veyra trap 1" in result.stderr, (i, lo, hi, result.stderr))
 
 
+PARTS = """
+field sand{0}[{0}] {{ x: real, y: real, speed: real }}
+buffer trail{0}: real[{1}]
+kernel fn fall{0}(dt: real, drag: real) {{
+    each g in sand{0} {{
+        let d = g.x - lift
+        g.speed = (g.speed - d * dt) * drag
+        g.x += g.speed
+        trail{0}[g.index] = g.y / (d * d + 0.004)
+    }}
+}}
+kernel fn settle{0}(dt: real, top: real) {{
+    each g in sand{0} {{ g.y = clamp(mix(g.y, trail{0}[g.index], dt), -top, top) + abs(g.x) }}
+}}
+"""
+PART_ROWS = (1, 3, 4, 7, 8, 15, 33, 67, 139)
+PART_VALUES = (0.0, -0.0, 1e-42, 3e38, float("inf"), -1.5, 0.375, 2.25, -7.0, 0.03125, 11.0)
+
+
+def parts(compiler, options):
+    """A range of any size and start equals the same rows without optimization."""
+    source = "state lift = 0.375\n" + "".join(PARTS.format(n, n + 5) for n in PART_ROWS)
+    reports = [json.loads(compiler.build(source, level, target=4)) for level in (0, 2)]
+    arrays = reports[1]["arrays"]
+    kinds = {(p["fn"], p["kind"]) for p in reports[1]["optimizations"]}
+    jobs = []
+    for i, job in enumerate(reports[1]["compute"]):
+        n = job["range"]["rows"]
+        ensure((job["range"]["name"], "proved-bounds") in kinds, ("Rows are still checked", n))
+        ensure(n < 4 or (job["range"]["name"], "f32x4") in kinds, ("No lanes in a range", n))
+        # Every length from every early start, then the last rows.
+        jobs += [(i, lo, hi) for lo in range(min(n, 5)) for hi in range(lo, n + 1, 1 + n // 40)]
+        jobs += [(i, max(0, n - k), n) for k in range(20)]
+    machines = [compiler.instance(compiler.build(source, level, target=3)) for level in (0, 1, 2)]
+    store = compiler.store
+
+    def fill(column, number):
+        count = len(PART_VALUES)
+        return struct.pack(f"<{column['size']}f", *(PART_VALUES[(j * 3 + number) % count]
+                                                    for j in range(column["size"])))
+
+    for vm in machines:
+        for i, c in enumerate(arrays):
+            vm["memory"].write(store, fill(c, i), c["offset"])
+    for i, lo, hi in jobs:
+        for vm in machines:
+            vm[f"$range{i}"](store, lo, hi, 0.25, 0.875)
+        whole = [bytes(vm["memory"].read(store)) for vm in machines]
+        ensure(whole[0] == whole[1] == whole[2], ("Range differs", reports[1]["compute"][i]["name"], lo, hi))
+    # C may pick another operand's NaN. Every other result has the same bits.
+    def numbers(data):
+        return [None if v != v else struct.pack("<f", v) for v, in struct.iter_unpack("<f", data)]
+
+    expected = numbers(b"".join(whole[0][c["offset"]:c["offset"] + c["bytes"]] for c in arrays))
+    names = [job["range"]["cName"] for job in reports[1]["compute"]]
+    host = ['#include "module.c"', "int main(void) {"]
+    for i, c in enumerate(arrays):
+        values = ",".join(v.hex() if v - v == 0 else "INFINITY" for v in PART_VALUES)
+        host.append(f"{{static const float v[]={{{values}}};for(int j=0;j<{c['size']};++j)"
+                    f"((float *)vy_column({i}))[j]=v[(j*3+{i})%{len(PART_VALUES)}];}}")
+    host += [f"{names[i]}({lo},{hi},.25f,.875f);" for i, lo, hi in jobs]
+    host += [f"if(!fwrite(vy_column({i}),{c['bytes']},1,stdout))return 2;" for i, c in enumerate(arrays)]
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        module = compiler.build(source, 2, target=2)
+        ensure(b"indexOf(v" not in module, "A row is still checked in C")
+        (root / "module.c").write_bytes(module)
+        (root / "parts.c").write_text("\n".join(host + ["return 0;}"]), encoding="utf-8")
+        flags = ["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if options.sanitize else ["-O2"]
+        subprocess.run([options.cc, "-std=c11", "-ffp-contract=off", *flags, str(root / "parts.c"),
+                        "-lm", "-o", str(root / "parts.exe")], check=True)
+        ensure(numbers(subprocess.check_output([str(root / "parts.exe")])) == expected, "Ranges differ in C")
+    return len(jobs)
+
+
 def diagnostics(compiler):
     prefix = "field a[16]{x:real} state q=3.0 "
     single = prefix + "kernel fn run(){each p in a{"
@@ -293,7 +368,7 @@ def main():
         expected = wasm_results(compiler, level, code, report)
         native_results(compiler, level, budget, report, expected, options)
         total += len(expected)
-    print(json.dumps({"comparedBytes": total, "diagnostics": diagnostics(compiler),
+    print(json.dumps({"comparedBytes": total, "ranges": parts(compiler, options), "diagnostics": diagnostics(compiler),
                       "metadataBytes": workspace(compiler)}))
 
 
