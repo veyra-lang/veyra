@@ -123,4 +123,4 @@ The count includes `.vey`, `.c` and `.h` files. It lists the [generated C transl
 
 This is a pre-1.0 preview. [Contributions](CONTRIBUTING.md), [bug reports](https://github.com/veyra-lang/veyra/issues/new?template=bug.yml) and [language proposals](https://github.com/veyra-lang/veyra/issues/new?template=feature.yml) are welcome.
 
-Veyra is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and related parties. The Unicode data has [separate terms](compiler/UNICODE-LICENSE.txt). See the [security policy](SECURITY.md) for private reports.
+Veyra is open source under the [MIT License](LICENSE). The Unicode data has [separate terms](compiler/UNICODE-LICENSE.txt). See the [security policy](SECURITY.md) for private reports.
