@@ -444,6 +444,112 @@ pub fn badColumn() {{
     print("Checked matrix calls per profile", calls)
 
 
+def checked_filters(c):
+    program = """buffer a: int[65]
+buffer b: int[65]
+buffer out: int[65]
+pub fn gap(start: int) -> int {
+    for i in 0..65 { out[i] = abs(a[i] - b[i]) }
+    return out[start]
+}
+pub fn wrappedGap(start: int) -> int {
+    for i in 0..65 { out[i] = abs(a[i] -% b[i]) }
+    return out[start]
+}
+pub fn negative(start: int) -> int {
+    for i in 0..65 { out[i] = -a[i] }
+    return out[start]
+}
+pub fn up(start: int) -> int {
+    for i in 0..65 { out[i] = a[i] + 100 + (b[i] & 127) }
+    return out[start]
+}
+pub fn down(start: int) -> int {
+    for i in 0..65 { out[i] = a[i] - 100 - (b[i] & 127) }
+    return out[start]
+}
+pub fn filtered(start: int) -> int {
+    var count = 0
+    for i in (start & 127)..65 {
+        if a[i] >= 0 && abs(a[i] - b[i]) <= 10 {
+            count += 1
+        }
+    }
+    return count
+}
+pub fn neighbourhood(start: int) -> int {
+    for i in 0..63 {
+        let p = i + 1
+        let lo = min(a[p-1], min(a[p], a[p+1]))
+        let hi = max(a[p+1], max(a[p], a[p-1]))
+        out[p] = hi - lo
+    }
+    return out[start]
+}
+"""
+    checked(c, 1)
+    s = c.store
+    profiles = [(c.instance(c.build(program, level, target=3)),
+                 json.loads(c.build(program, level, target=4))) for level in range(3)]
+    choices = {(row["fn"],row["kind"]) for row in profiles[-1][1]["optimizations"]}
+    cases = ("gap", "wrappedGap", "negative", "up", "down", "filtered", "neighbourhood")
+    for name in cases:
+        flag = "i32x4-reduction" if name == "filtered" else "i32x4-rows"
+        ensure((name, flag) in choices, (name, choices))
+    totals = faults = 0
+    extremes = [(LOW,0),(HIGH,-1),(LOW,1),(-1,HIGH),(0,LOW),
+                (HIGH-100,0),(LOW+100,0),(HIGH-105,6),(LOW+105,6),(11,1),(8,3)]
+    for k in [0,1,2,3,4,7,8,12,17,31,32,47,60,61,62,63,64]:
+        for x, y in extremes:
+            a, b = [4]*65, [1]*65
+            a[k], b[k] = x, y
+            data = struct.pack("<65i12x65i12x65i", *a, *b, *([-13]*65))
+            diff = x-y
+            overflow = not LOW <= diff <= HIGH
+            for name in cases:
+                starts = [0, 3, k, k+1, 65, 127] if name == "filtered" else [k]
+                for start in starts:
+                    calls = []
+                    for vm, meta in profiles:
+                        vm["memory"].write(s, data)
+                        vm["$integerFault"].set_value(s, 0)
+                        try:
+                            result = vm[name](s, start)
+                            error = None
+                        except wasm.Trap as exc:
+                            ensure(exc.trap_code == wasm.TrapCode.UNREACHABLE, exc)
+                            number = vm["$integerFault"].value(s)
+                            ensure(number > 0, (name, k, "unexpected trap"))
+                            info = meta["integerFaults"][number-1]
+                            error = info["operation"]
+                            result = (info["line"], info["column"], vm["$faultLeft"].value(s),
+                                      vm["$faultRight"].value(s))
+                        calls.append((error, result, vm["memory"].read(s, 0, len(data))))
+                    case = name, start, k, x, y
+                    ensure(calls[0] == calls[1] == calls[2], (case, [v[:2] for v in calls]))
+                    err = None
+                    if name == "gap" or name == "filtered" and start <= k and x >= 0:
+                        err = "sub" if overflow else "abs" if diff == LOW else None
+                    elif name == "wrappedGap" and wrapped(diff) == LOW:
+                        err = "abs"
+                    elif name == "negative" and x == LOW:
+                        err = "negate"
+                    elif name == "up" and x + 100 + (y & 127) > HIGH:
+                        err = "add"
+                    elif name == "down" and x - 100 - (y & 127) < LOW:
+                        err = "sub"
+                    elif name == "neighbourhood" and abs(x-4) > HIGH:
+                        err = "sub"
+                    ensure(calls[0][0] == err, (case, calls[0][0], err))
+                    if name == "filtered" and err is None:
+                        expected = sum(p >= 0 and abs(p-q) <= 10 for p,q in zip(a[start:], b[start:]))
+                        ensure(calls[0][1] == expected, (case, expected, calls[0][1]))
+                    totals += 1
+                    faults += int(err is not None)
+    checked(c, 0)
+    print("Checked differences and filters", totals, "calls per profile,", faults, "faults")
+
+
 def ordinary_builds(c):
     """Without the option, +% is + and nothing else changes."""
     tests = (ROOT / "tests/wrapping.vey").read_text()
@@ -574,6 +680,7 @@ def main():
     checked_ranges(c)
     checked_rows(c)
     checked_columns(c)
+    checked_filters(c)
     ordinary_builds(c)
     with tempfile.TemporaryDirectory(dir=base) as temp:
         constants(c, driver, Path(temp))

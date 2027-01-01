@@ -35,6 +35,13 @@ fn checkedLoop(idx: int, first: int, end: int, inclusive: bool) {
         optLoop[depth].high < 2147483647 {
         vectorOpen(idx, first, optLoop[depth].high + 1)
         warmAllowed = !inclusive
+    } else if wasmLevel >= 2 && first == UNKNOWN_BOUND && low >= 0 &&
+        end != UNKNOWN_BOUND && !inclusive && end - low >= 16 {
+        // The true start remains in idx. A short or empty suffix takes
+        // the original path. Never replay a lane of a checked counter.
+        vectorOpen(idx, low, end)
+        vExtent = idx + 1
+        vNegativeEnd = false
     }
 }
 
@@ -97,11 +104,12 @@ fn checkedCounter(target: int, op: int, rhs: int) -> bool {
 // or terms eliminated while computing pointers, keep the scalar code.
 field vectorCheck[VECTOR_TERMS] { spot: int, status: int }
 state checkedTerms = 0
+state checkedBranch = false
 state emittedChecks = 0
 state overflowMask = -1
 
 fn protectVectorTerm(spot: int, op: int) -> bool {
-    if (op != 43 && op != 45) || checkedTerms >= 6 || spot <= 0 {
+    if (op != 43 && op != 45 && op != ABS && op != NEG) || checkedTerms >= 6 || spot <= 0 {
         return false
     }
     var found = 0
@@ -125,7 +133,7 @@ fn protectVectorTerm(spot: int, op: int) -> bool {
 // All previous steps compute private temporaries or an exact prefix.
 // No user-visible store can precede a failing operation in a group.
 fn checkedMap() -> bool {
-    if vBulk != 0 || vExtent >= 0 || rowUpdate || vSteps == 0 ||
+    if vBulk != 0 || rowUpdate || vSteps == 0 ||
         forwardSecond >= 0 || vCells != 0 || scoreGuards != 0 ||
         bestIndex >= 0 || runPhase != 0 || warmEnd >= 0 || vCorrected {
         return false
@@ -133,8 +141,13 @@ fn checkedMap() -> bool {
     let last = vSteps - 1
     if vWrite < 0 {
         let op = vStep[last].reduce
-        return vReductions == 1 && (op == MIN || op == MAX) && historyRead == 0 &&
+        let counter = op == 43 || op == 45
+        let extremum = (op == MIN || op == MAX) && vExtent < 0 && !checkedBranch
+        return vReductions == 1 && (counter || extremum) && historyRead == 0 &&
             vStep[last].dest >= 0 && vStep[last].dest < vIndex && windowInputs(last)
+    }
+    if checkedBranch || vExtent >= 0 {
+        return false
     }
     // A proved counter can follow a store when no arithmetic retry
     // remains. All visible changes then commit without an intervening fault.
@@ -155,6 +168,70 @@ fn checkedMap() -> bool {
         windowInputs(prefixSlot)
 }
 
+// For a monotone sum or difference, a bound on the accumulated step
+// gives one sufficient check on its starting value. Retry conservatively
+// near the limit, even when the actual step may be smaller.
+fn nonnegativeStep(id: int) -> int {
+    let tag = vTerm[id].op
+    if tag == NUM {
+        return max(-1, vTerm[id].x)
+    }
+    if (tag == LOAD || tag == V_AFFINE) && column[vTerm[id].x].shift == 0 {
+        return 255
+    }
+    let y = vTerm[id].y
+    if tag == 38 && vTerm[y].op == NUM && vTerm[y].x >= 0 {
+        return vTerm[y].x
+    }
+    if tag == USHR && vTerm[y].op == NUM && (vTerm[y].x & 31) != 0 {
+        return -1 >>> vTerm[y].x
+    }
+    return -1
+}
+
+fn boundedStep(id: int, op: int) -> bool {
+    if checkedTerms > 2 {
+        return false
+    }
+    let left = vTerm[id].x
+    let right = vTerm[id].y
+    var limit = nonnegativeStep(right)
+    if limit < 0 {
+        return false
+    }
+    if checkedTerms == 2 {
+        if vTerm[left].op != op || vectorCheck[left].status != 1 {
+            return false
+        }
+        let step = nonnegativeStep(vTerm[left].y)
+        if step < 0 || limit > 2147483647 - step {
+            return false
+        }
+        limit += step
+        vectorCheck[left].status = 2
+        emittedChecks += 1
+        vectorValue(vTerm[left].x)
+    } else {
+        vectorValue(left)
+    }
+    let base = allocate(VECTOR_LOCAL)
+    put(0x22)
+    unsigned(base)
+    localGet(base)
+    vectorConstant(op == 43 ? 2147483647 - limit : -2147483648 + limit)
+    simdOp(op == 43 ? 59 : 57)
+    simdOp(83)
+    put(0x0d)
+    put(1)
+    if checkedTerms == 2 {
+        vectorValue(vTerm[left].y)
+        simdOp(vectorOpcode(op))
+    }
+    vectorValue(right)
+    simdOp(vectorOpcode(op))
+    return true
+}
+
 // For addition the result's sign must differ from both operands. For
 // subtraction the first operand must differ from both result and second
 // operand. On failure discard the pending address and value and run the
@@ -165,6 +242,13 @@ fn checkedVectorSum(term: int) {
         vectorCheck[term].status = 2
     }
     let op = vTerm[term].op
+    if op == ABS || op == NEG {
+        checkedVectorUnary(term, op)
+        return
+    }
+    if boundedStep(term, op) {
+        return
+    }
     let a = allocate(VECTOR_LOCAL)
     let b = allocate(VECTOR_LOCAL)
     let sum = allocate(VECTOR_LOCAL)
@@ -184,6 +268,43 @@ fn checkedVectorSum(term: int) {
     localGet(sum)
     simdOp(81)
     simdOp(78)
+    appendOverflowMask()
+}
+
+// max(a,b) - min(a,b) is the unsigned distance in [0, 2^32-1].
+// Its sign bit detects either a subtraction overflow or abs(INT_MIN).
+// A wrapping subtraction must still happen before a checked abs.
+fn checkedVectorUnary(term: int, op: int) {
+    let arg = vTerm[term].x
+    if op == ABS && vTerm[arg].op == 45 && vectorCheck[arg].status == 1 {
+        vectorCheck[arg].status = 2
+        emittedChecks += 1
+        let a = allocate(VECTOR_LOCAL)
+        let b = allocate(VECTOR_LOCAL)
+        vectorValue(vTerm[arg].x)
+        put(0x22)
+        unsigned(a)
+        vectorValue(vTerm[arg].y)
+        put(0x22)
+        unsigned(b)
+        simdOp(184)
+        localGet(a)
+        localGet(b)
+        simdOp(182)
+        simdOp(177)
+    } else {
+        vectorValue(arg)
+        simdOp(op == ABS ? 160 : 161)
+    }
+    duplicate(VECTOR_LOCAL)
+    if op == NEG {
+        vectorConstant(-2147483648)
+        simdOp(55)
+    }
+    appendOverflowMask()
+}
+
+fn appendOverflowMask() {
     if checkedTerms > 1 {
         if overflowMask < 0 {
             overflowMask = allocate(VECTOR_LOCAL)
@@ -198,7 +319,9 @@ fn checkedVectorSum(term: int) {
 }
 
 fn retryGroup() {
-    simdOp(164)
+    vectorConstant(0)
+    simdOp(57)
+    simdOp(83)
     put(0x0d)
     put(1)
 }

@@ -44,6 +44,7 @@ fn vectorOpen(id: int, first: int, end: int) {
         return
     }
     vectorDepth = loopDepth
+    checkedBranch = false
     checkedTerms = 0
     emittedChecks = 0
     overflowMask = -1
@@ -87,8 +88,13 @@ fn vectorOpen(id: int, first: int, end: int) {
 
 fn vectorStatement(tag: int) {
     if (checkedBuild || vectorSpan() != 0) && tag != VAR && tag != LET && tag != WORD {
-        vectorDepth = 0
-        return
+        if checkedBuild && tag == IF && vArms == 0 && !checkedBranch &&
+            vReductions == 0 && vWrite < 0 && historyRead == 0 {
+            checkedBranch = true
+        } else {
+            vectorDepth = 0
+            return
+        }
     }
     if windowStore != 0 || forwardSecond >= 0 || runPhase == 3 || rowUpdate || activePredicate != 0 || vCorrected || vAnchor >= 0 || bestIndex >= 0 || edgeSlot >= 0 || vectorDepth != loopDepth ||
         vPending || vBulk != 0 || vSteps == VECTOR_ACTIONS {
@@ -448,7 +454,11 @@ fn vectorExpression(q: int) -> int {
             ((tag == CAST_BOOL || tag == CAST_INT) && tree[x].ty == ty) {
             return item
         }
-        return vectorNode(tag, item, 0, 0)
+        let unaryTerm = vectorNode(tag, item, 0, 0)
+        if checkedBuild && unaryTerm != 0 && (tag == ABS || tag == NEG) {
+            vectorCheck[unaryTerm].spot = tree[q].spot
+        }
+        return unaryTerm
     }
     if tag == CHOOSE {
         if windowRhs {

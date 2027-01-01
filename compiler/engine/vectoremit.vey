@@ -236,7 +236,17 @@ fn vectorValue(id: int) {
         return
     }
     if tag == V_AFFINE {
+        let tap = windowStore == 0 ? 0 : windowTap[id].source
+        if tap != 0 && windowTap[tap].blockId == vBlock {
+            localGet(windowTap[tap].reg)
+            return
+        }
         vectorCells(id, x, y, vTerm[id].z)
+        if tap != 0 {
+            put(0x22)
+            unsigned(windowTap[tap].reg)
+            windowTap[tap].blockId = vBlock
+        }
         return
     }
     if tag == LOAD || tag == V_REPEAT {
@@ -503,6 +513,9 @@ fn vectorPass(tail: int) {
 }
 
 fn vectorCode(stop: int) {
+    if windowStore != 0 {
+        shareWindowReads()
+    }
     vectorLiveness(stop != vEnd && vWrite < 0 && historyRead == 0)
     for i in 0..vSteps {
         if vStep[i].live == 0 {

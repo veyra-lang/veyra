@@ -178,3 +178,33 @@ fn windowAccess(id: int) -> bool {
     let distance = pointerTerm[id].delta - pointerTerm[windowStore].delta
     return distance >= 0 || distance <= -4
 }
+
+// All reads in a window map precede its only store. Reuse an exact
+// repeated tap within that group, never across successive stores.
+// Pointer groups already include column, stride and every coefficient.
+field windowTap[VECTOR_TERMS] { source: int, reg: int, blockId: int }
+
+fn shareWindowReads() {
+    for i in 1..=vTerms {
+        windowTap[i].source = 0
+        if i == windowStore || vTerm[i].op != V_AFFINE || vTerm[i].z != 1 {
+            continue
+        }
+        let group = pointerTerm[i].group
+        if group == 0 || pointerGroup[group].uses < 2 {
+            continue
+        }
+        for j in 1..i {
+            if j != windowStore && vTerm[j].op == V_AFFINE &&
+                pointerTerm[j].group == group && pointerTerm[j].delta == pointerTerm[i].delta {
+                if windowTap[j].source == 0 {
+                    windowTap[j].source = j
+                    windowTap[j].reg = allocate(VECTOR_LOCAL)
+                    windowTap[j].blockId = -1
+                }
+                windowTap[i].source = j
+                break
+            }
+        }
+    }
+}

@@ -363,6 +363,26 @@ fn sharedDestination(split: int) -> bool {
     return true
 }
 
+// When a pivot becomes either the next upper bound or the predecessor
+// of the next lower bound, two selects would make the next load wait on
+// both values. Keep one branch so predictable searches can run ahead.
+fn pivotChoice(split: int) -> bool {
+    if arms != 2 || split != 1 || arm[0].slot == arm[1].slot ||
+        arm[0].scratch || arm[1].scratch {
+        return false
+    }
+    let first = arm[0].first
+    let other = arm[1].first
+    if code[first].op != CODE_GET || code[other].op != CODE_GET ||
+        code[first].a != code[other].a {
+        return false
+    }
+    let i = arm[0].last == first + 1 ? 1 : 0
+    let p = arm[i].first
+    return arm[1 - i].last == arm[1 - i].first + 1 && arm[i].last == p + 3 &&
+        code[p + 1].op == 0x41 && code[p + 1].a == 1 && code[p + 2].op == 0x6a
+}
+
 // The condition is on the stack. Its value moves to a fresh local because
 // an assignment in the arm may overwrite an operand of the test.
 fn placeSelection(c: int, yesFrom: int, yesTo: int, noFrom: int, noTo: int) -> bool {
@@ -374,7 +394,7 @@ fn placeSelection(c: int, yesFrom: int, yesTo: int, noFrom: int, noTo: int) -> b
         return false
     }
     let split = arms
-    if !scanArm(noFrom, noTo) {
+    if !scanArm(noFrom, noTo) || pivotChoice(split) {
         return false
     }
     selections += 1
