@@ -4,7 +4,9 @@
 // argument that traps first retains its own location.
 const FAULT_LIMIT = 65_536
 
-field faultSite[FAULT_LIMIT] { token: int, code: int, owner: int, op: int, caller: int }
+field faultSite[FAULT_LIMIT] {
+    token: int, code: int, owner: int, op: int, caller: int, prefix: int, axis: int
+}
 
 // Preserve the individual helper channels. Checked faults for ordinary
 // operations share a site table and two i32 operands, written only on exit.
@@ -195,9 +197,17 @@ fn publishHelperFault() {
 
 // The owner of a view can disappear on scope exit. Save its spelling,
 // not its symbol slot. A fill stores the end in the second operand.
-fn runSite(t: int, code: int, key: int = 0) {
+fn runSite(t: int, code: int, key: int = 0, prefix: int = 0, axis: int = 0) {
     let at = t > 0 && t <= sourceTokens ? t : routine[running].key
-    intLiteral(addFaultSite(at, RUN_FAULT, key, code))
+    let id = addFaultSite(at, RUN_FAULT, key, code)
+    if failure != 0 {
+        return
+    }
+    if code == 3001 {
+        faultSite[faultSites - 1].prefix = prefix
+        faultSite[faultSites - 1].axis = axis
+    }
+    intLiteral(id)
     setFaultFlag(runFlag)
 }
 
@@ -275,16 +285,13 @@ fn describeFaults() {
                     jsonType(owner)
                 }
                 if op == 3001 {
-                    append(writeText(output, used, ",\"buffer\":"))
                     if owner < 0 {
                         let col = -owner - 1
-                        jsonName(column[col].key)
+                        faultBuffer(column[col].key, 0, -1)
                         append(writeText(output, used, ",\"rangeLength\":"))
                         decimal(column[col].count)
-                    } else if owner == 0 {
-                        append(writeText(output, used, "\"slice\""))
                     } else {
-                        jsonName(owner)
+                        faultBuffer(owner, faultSite[i].prefix, faultSite[i].axis)
                     }
                 }
                 traceDetails(site, caller)

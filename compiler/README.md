@@ -245,6 +245,8 @@ An optimized Wasm module can identify an invalid operation without debugger call
 | `V3007` | `$bigFault` | `bigFaults` |
 | `V3009` | `$integerFault` | `integerFaults` |
 
+For `V3001`, a checked site retains the full field name and, for a tensor, the axis. A site with `enumTag: true` reports the invalid tag and the number of declared cases. A host receives `tag` and `caseCount` on that fault. An ordinary index fault has `index` and `length`.
+
 For raw exports, clear each available global to zero before a call. After a trap, a positive number selects the record at that number minus one. Leave other traps unclassified when every global stays zero. The package's `vm.call` handles this automatically. A stripped module omits these globals and metadata tables.
 
 ### Debugging and replay

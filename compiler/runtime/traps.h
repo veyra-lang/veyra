@@ -33,7 +33,9 @@ static void vy_report(FILE *out) {
     VyFault f = vy_fault;
     fprintf(out, "V%d at %s:%d:%d: ", vy_number(f.code), vy_files[f.at.file], f.at.line, f.at.column);
     if (f.code == 1 && f.name) {
-        if (f.limit >= 0)
+        if (f.limit == -2)
+            fprintf(out, "invalid enum tag %.0f for %s (%.0f cases)", f.a, f.name, f.b);
+        else if (f.limit >= 0)
             fprintf(out, "range %.0f..%.0f is outside %s (length %d)", f.a, f.b, f.name, f.limit);
         else
             fprintf(out, "index %.0f is outside %s (length %.0f)", f.a, f.name, f.b);
@@ -65,11 +67,13 @@ static void vy_json_fault(int file, int line) {
     printf(",\"file\":%s,\"line\":%d", vy_json_files[at.file], at.line);
     if (!f.code) return;
     printf(",\"column\":%d,\"sourceCode\":\"V%d\",\"reason\":\"%s\"",
-           at.column, vy_number(f.code), vy_reason(f.code));
+           at.column, vy_number(f.code), f.code == 1 && f.limit == -2 ? "invalid enum tag" : vy_reason(f.code));
     if (f.code == 1 && f.name) {
         /* Names are source identifiers. Paths go through the JSON encoder. */
         printf(",\"buffer\":\"%s\"", f.name);
-        if (f.limit >= 0)
+        if (f.limit == -2)
+            printf(",\"tag\":%.0f,\"caseCount\":%.0f", f.a, f.b);
+        else if (f.limit >= 0)
             printf(",\"start\":%.0f,\"end\":%.0f,\"length\":%d", f.a, f.b, f.limit);
         else
             printf(",\"index\":%.0f,\"length\":%.0f", f.a, f.b);
@@ -111,6 +115,9 @@ static _Noreturn void stop(int n) { vy_fail(n, vy_caller.location, NULL, 0, 0, 0
 static I vy_index(I i, U n, VyLoc at, const char *name) {
     if ((U)i >= n) vy_fail(1, at, name, i, n, -1);
     return i;
+}
+static void vy_tag(I i, U n, VyLoc at, const char *name) {
+    if ((U)i >= n) vy_fail(1, at, name, i, n, -2);
 }
 static I vy_div(I a, I b, VyLoc at, int rem) {
     if (!b || (!rem && a == INT32_MIN && b == -1))

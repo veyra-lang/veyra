@@ -141,22 +141,27 @@ fn publishRange(i: int, body: int, lower: int, upper: int) {
     exports += 1
 }
 
-fn planCompute(target: int) {
-    if dispatches == 0 {
-        return
+// Preserve the field prefix when several records have the same leaf.
+// Clear every column on reuse, including stand-alone masks and tensors.
+fn mapColumnOwners() {
+    for col in 0..columns {
+        shaderOwner[col] = 0
     }
-    // A row carries a column number. Retain the enclosing field name
-    // for the host, including when a second field uses the same property.
     for s in 1..=symbols {
         if symbol[s].kind == FIELD {
             let from = symbol[s].home
             for col in from..from + symbol[s].width {
                 shaderOwner[col] = symbol[s].key
             }
-        } else if symbol[s].kind == BUFFER || symbol[s].kind == TENSOR {
-            shaderOwner[symbol[s].home] = 0
         }
     }
+}
+
+fn planCompute(target: int) {
+    if dispatches == 0 {
+        return
+    }
+    mapColumnOwners()
     var lower = 0
     var upper = 0
     let companion = usePool() || shaderBuild && target != 7 || target == 2 && !testBuild

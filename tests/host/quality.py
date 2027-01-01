@@ -95,6 +95,19 @@ test "assertion" { assert false }
         assert errors[1]["operands"] == [1, 0], errors[1]
         assert (errors[2]["start"], errors[2]["end"], errors[2]["length"]) == (1, 6, 5), errors[2]
 
+        paths = write("names.vey", """field tiles[2] { x:int, y:int }
+field cells[3] { x:int, y:int }
+tensor board[4,5]
+pub fn fetch(n:int)->int = cells[n].y + tiles[n].x
+pub fn read(n:int)->real = board[0,n]
+test "row" { assert fetch(7) == 0 }
+test "axis" { assert read(-1) == 0.0 }
+""")
+        assert "cells.y" in run("run", paths, "fetch", "7", code=1).stderr
+        results = json.loads(run("test", paths, "--json", code=1).stdout, object_pairs_hook=unique)["tests"]
+        assert [(r["buffer"], r["index"], r["length"]) for r in results] == [
+            ("cells.y", 7, 3), ("board axis 1", -1, 5)], results
+
         def issues(*files):
             return json.loads(run("check", *files, "--json", code=1).stdout, object_pairs_hook=unique)["diagnostics"]
 
