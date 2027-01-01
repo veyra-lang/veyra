@@ -71,6 +71,10 @@ fn positionAt(start: int) {
 }
 
 fn libraryTrap(status: int, t: int) {
+    if locatedProgram() {
+        cRuntimeTrap(status, t)
+        return
+    }
     nativeMayTrap = true
     libraryLocation(t)
     append(writeText(output, used, "stopped("))
@@ -88,6 +92,14 @@ fn libraryTrap(status: int, t: int) {
 // Public operations such as list.push or big.add call private helpers.
 // Preserve the caller's location across any helper-to-helper calls.
 fn librarySite(status: int, t: int) {
+    if locatedProgram() {
+        append(writeText(output, used, "vy_site="))
+        decimal(status)
+        append(writeText(output, used, ";vy_origin="))
+        cRuntimeSite(t)
+        put(59)
+        return
+    }
     nativeMayTrap = true
     libraryLocation(t)
     if libraryBuild {

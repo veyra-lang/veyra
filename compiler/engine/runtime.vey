@@ -1,0 +1,112 @@
+// Keep runtime details out of normal builds and of the C library ABI.
+fn locatedProgram() -> bool = checkedBuild && nativeCode && (executableBuild || testBuild) && !planning
+
+fn cRuntimeSite(t: int) {
+    if t > 0 && t <= sourceTokens {
+        tracePosition(t)
+    } else {
+        tracePosition(routine[running].key)
+    }
+    append(writeText(output, used, "vy_loc("))
+    decimal(traceSource)
+    put(44)
+    decimal(siteLine)
+    put(44)
+    decimal(siteColumn)
+    put(41)
+}
+
+fn cRuntimeTrap(n: int, t: int) {
+    nativeMayTrap = true
+    append(writeText(output, used, "vy_fail("))
+    decimal(n)
+    put(44)
+    cRuntimeSite(t)
+    append(writeText(output, used, ",NULL,0,0,0);"))
+}
+
+fn cRuntimeName(col: int) {
+    let start = used
+    if col < -1 {
+        printName(symbol[-2 - col].key)
+    } else if col == -1 {
+        append(writeText(output, used, "slice"))
+    } else {
+        printName(column[col].key)
+    }
+    cTrialString(start)
+}
+
+fn cIndexCall(value: int, count: int, t: int, col: int) {
+    append(writeText(output, used, "vy_index("))
+    reg(value)
+    put(44)
+    decimal(count)
+    put(44)
+    cRuntimeSite(t)
+    put(44)
+    cRuntimeName(col)
+    append(writeText(output, used, ");"))
+}
+
+fn cRuntimeFiles(json: bool) {
+    append(writeText(output, used, "static const char *const "))
+    if json {
+        append(writeText(output, used, "vy_json_files"))
+    } else {
+        append(writeText(output, used, "vy_files"))
+    }
+    append(writeText(output, used, "[]={"))
+    for i in 0..=traceFiles {
+        comma(i)
+        let start = used
+        if json {
+            traceFileName(i)
+        } else if i == traceFiles {
+            append(writeText(output, used, "<generated>"))
+        } else if traceFile[i].length == 0 {
+            append(writeText(output, used, "<source>"))
+        } else {
+            let first = traceFile[i].name
+            for j in first..first + traceFile[i].length {
+                put(traceNames[j])
+            }
+        }
+        cTrialString(start)
+    }
+    append(writeText(output, used, "};\n"))
+}
+
+fn cRuntimeTraps() {
+    cRuntimeFiles(false)
+    if testBuild {
+        cRuntimeFiles(true)
+        append(writeText(output, used, "#define VY_TEST 1\n"))
+    }
+    let bytes = read_traps()
+    if bytes < 0 || bytes > libraryBytes.len {
+        fail(LIMIT)
+        return
+    }
+    for i in 0..bytes {
+        put(libraryBytes[i])
+    }
+    newline()
+}
+
+fn cRuntimeCaller(t: int) -> int {
+    if !locatedProgram() || t > sourceTokens || tok[routine[running].key].start >= originalSize {
+        return -1
+    }
+    serial += 1
+    append(writeText(output, used, "VyCaller from"))
+    decimal(serial)
+    append(writeText(output, used, "=vy_caller;vy_caller=(VyCaller){"))
+    cRuntimeSite(t)
+    put(44)
+    let start = used
+    printName(routine[running].key)
+    cTrialString(start)
+    append(writeText(output, used, "};"))
+    return serial
+}

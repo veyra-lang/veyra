@@ -4,10 +4,18 @@
 #ifndef VEYRAC_OBJECT_CACHE_H
 #define VEYRAC_OBJECT_CACHE_H
 
-static int vy_threaded;
+static int vy_threaded, cpu_native;
+#if defined(__aarch64__) || defined(__arm__)
+#define VEYRA_NATIVE_FLAG "-mcpu=native"
+#else
+#define VEYRA_NATIVE_FLAG "-march=native"
+#endif
 static const char *vy_cc_opt = "-O3";
 static const char *vy_cc_debug = "-g0";
 #define VEYRA_CC_FLAGS vy_cc_opt, vy_cc_debug, "-std=c11", "-ffp-contract=off", "-fno-math-errno"
+/* Keep NULL at the end for all four CPU / threads combinations. */
+#define VEYRA_CC_END cpu_native ? VEYRA_NATIVE_FLAG : (vy_threaded ? "-pthread" : NULL), \
+                     cpu_native && vy_threaded ? "-pthread" : NULL, NULL
 #define CACHE_CAP (64u * 1024u * 1024u)
 
 typedef struct {
@@ -78,7 +86,8 @@ static uint64_t object_checksum(Block obj) {
 static uint64_t cache_profile(void) {
     /* Preprocessor flags alone do not distinguish -O2 from -O3. */
     unsigned mode = vy_cc_opt[2] == 's' ? 4u : (unsigned)(vy_cc_opt[2] - '0');
-    return UINT64_C(0x5659434f424a0100) + mode + (strcmp(vy_cc_debug, "-g") == 0 ? 8u : 0u);
+    return UINT64_C(0x5659434f424a0100) + mode + (cpu_native ? 16u : 0u) +
+           (strcmp(vy_cc_debug, "-g") == 0 ? 8u : 0u);
 }
 
 /* Only a scheduling hint. A matching source fingerprint still requires
@@ -204,11 +213,11 @@ static int cached_native(const char *src, const char *out, const char *dir, size
     int fd = intermediate(out, ".i", &expanded);
     if (fd < 0 || close(fd)) goto done;
     const char *preprocess[] = {"cc", VEYRA_CC_FLAGS, "-E", "-P", "-dD", "-x", "c",
-                                src, "-o", expanded, vy_threaded ? "-pthread" : NULL, NULL};
+                                src, "-o", expanded, VEYRA_CC_END};
     fd = intermediate(out, ".o", &object);
     if (fd < 0) goto done;
     const char *compile[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", "-c",
-                             src, "-o", object, vy_threaded ? "-pthread" : NULL, NULL};
+                             src, "-o", object, VEYRA_CC_END};
     int hit = 0;
     if (likely_hit(cache, source)) {
         if (!cc_job(preprocess)) { close(fd); goto done; }
@@ -250,14 +259,14 @@ static int compile_native(const char *src, const char *out, const char *cache, s
         int fd = intermediate(out, ".o", &object);
         if (fd < 0) { free(object); return 0; }
         const char *compile[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", "-c",
-                                 src, "-o", object, vy_threaded ? "-pthread" : NULL, NULL};
+                                 src, "-o", object, VEYRA_CC_END};
         int ok = !close(fd) && cc_job(compile) && finish_native(object, out, symbols);
         unlink(object);
         free(object);
         return ok;
     }
 #endif
-    const char *program[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", src, "-o", out, "-lm", vy_threaded ? "-pthread" : NULL, NULL};
+    const char *program[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", src, "-o", out, "-lm", VEYRA_CC_END};
     return cc_job(program);
 }
 #endif

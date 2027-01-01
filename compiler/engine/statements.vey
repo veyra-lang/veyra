@@ -345,7 +345,7 @@ fn assignmentOrCall() {
 fn updatedValue(op: int, operator: int, rhs: int, ty: int, prev: int, input: int) -> int {
     var value = input
     if op != 61 {
-        if traceActive && ty == INT && (op - UPDATE == 47 || op - UPDATE == 37) {
+        if (traceActive || runFlag >= 0) && ty == INT && (op - UPDATE == 47 || op - UPDATE == 37) {
             traceDivision(operator, op - UPDATE)
         }
         if nativeDivisor(op - UPDATE, rhs) {
@@ -787,6 +787,7 @@ fn statement() -> bool {
         return true
     }
     else if eat(ASSERT) {
+        let spot = cursor - 1
         if testBuild {
             countAssertion(cursor - 1)
         }
@@ -798,10 +799,16 @@ fn statement() -> bool {
         beginIf(unary(33, BOOL, BOOL, condition), VOID)
         if nativeCode {
             nativeMayTrap = true
-            append(writeText(output, used, "stop(5);"))
+            if locatedProgram() {
+                cRuntimeTrap(5, spot)
+            } else {
+                append(writeText(output, used, "stop(5);"))
+            }
         }
         else {
-            if faultControls > 0 {
+            if runFlag >= 0 && spot <= sourceTokens {
+                runSite(spot, 3003)
+            } else if faultControls > 0 {
                 publishHelperFault()
             }
             put(0)
@@ -868,7 +875,7 @@ fn functionBody(id: int) {
     nativeMayTrap = false
     let bodyStart = used
     bindParameters(id, true)
-    debit()
+    debit(routine[id].key)
     if routine[id].motion != 0 {
         emitCurve(routine[id].motion)
         cursor = routine[id].end

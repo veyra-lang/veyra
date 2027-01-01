@@ -272,7 +272,7 @@ fn countAssertion(t: int) {
         return
     }
     var line = trialLine(t)
-    if nativeLines {
+    if nativeLines || locatedProgram() {
         tracePosition(t)
         line = siteLine
     }
@@ -315,7 +315,15 @@ fn trialTitle(id: int) {
 fn trialProperties(id: int) {
     append(writeText(output, used, ",\"name\":"))
     jsonName(routine[trialBase + id].key)
-    if nativeLines || !nativeCode && reportOptimizations {
+    if locatedProgram() {
+        // The test declaration and a failing operation can be in different
+        // files. Give each its own location without duplicate JSON keys.
+        tracePosition(trialInfo[id].title - 1)
+        append(writeText(output, used, ",\"testFile\":"))
+        traceFileName(traceSource)
+        append(writeText(output, used, ",\"testLine\":"))
+        decimal(siteLine)
+    } else if nativeLines || !nativeCode && reportOptimizations {
         tracePosition(trialInfo[id].title - 1)
         append(writeText(output, used, ",\"file\":"))
         traceFileName(traceSource)
@@ -358,9 +366,10 @@ fn describeTrials() {
 fn cTrialHeader() {
     append(writeText(output, used, "#include <setjmp.h>\nstatic jmp_buf vt_env;static I vt_code,vt_line,vt_at,vt_ready,vt_input[16];\n"))
     append(writeText(output, used, "static unsigned long long vt_checks;\n"))
-    append(writeText(output, used, "static _Noreturn void stop(int n){vt_code=n;longjmp(vt_env,1);}\n"))
-    if checkedBuild {
-        append(writeText(output, used, "static int vt_row,vt_col;\nstatic _Noreturn void stopped(int n,int row,int col){vt_row=row;vt_col=col;stop(n);}\n"))
+    if locatedProgram() {
+        cRuntimeTraps()
+    } else {
+        append(writeText(output, used, "static _Noreturn void stop(int n){vt_code=n;longjmp(vt_env,1);}\n"))
     }
 }
 
@@ -404,8 +413,8 @@ fn cTrialString(start: int) {
 fn cResetTrials() {
     append(writeText(output, used, "static void vt_reset(void){\n"))
     append(writeText(output, used, "vt_checks=0;vt_line=0;vt_at=-1;vt_code=0;vt_ready=0;\n"))
-    if checkedBuild {
-        append(writeText(output, used, "vt_row=vt_col=0;\n"))
+    if locatedProgram() {
+        append(writeText(output, used, "vy_reset_fault();\n"))
     }
     if meterBudget > 0 {
         append(writeText(output, used, "vy_depth=0;vy_fuel="))
@@ -448,7 +457,7 @@ fn cResetTrials() {
 
 fn cTrials() {
     cResetTrials()
-    append(writeText(output, used, "typedef struct {const char *title,*info;int line,arity;void(*run)(void);} vt_case;\n"))
+    append(writeText(output, used, "typedef struct {const char *title,*info;int file,line,arity;void(*run)(void);} vt_case;\n"))
     append(writeText(output, used, "static const vt_case vt_cases[]={\n"))
     for j in 0..trials {
         put(123)
@@ -463,7 +472,9 @@ fn cTrials() {
             return
         }
         put(44)
-        if nativeLines {
+        decimal(locatedProgram() ? traceSource : 0)
+        put(44)
+        if nativeLines || locatedProgram() {
             tracePosition(trialInfo[j].title - 1)
             decimal(siteLine)
         } else {
@@ -475,7 +486,7 @@ fn cTrials() {
         decimal(trialBase + j)
         append(writeText(output, used, "},\n"))
     }
-    append(writeText(output, used, "{0,0,0,0,0}};\n"))
+    append(writeText(output, used, "{0,0,0,0,0,0}};\n"))
     append(writeText(output, used, "static const int vt_count="))
     decimal(trials)
     append(writeText(output, used, ";\n"))
@@ -488,8 +499,8 @@ fn cTrials() {
     append(writeText(output, used, "const vt_case *t=vt_cases+i;vt_run(t->run);checks+=vt_checks;passed+=!vt_code;\n"))
     append(writeText(output, used, "if(json){if(i)putchar(',');\n"))
     append(writeText(output, used, "printf(\"{\\\"title\\\":%s%s,\\\"ok\\\":%s,\\\"code\\\":%d,\\\"assertions\\\":%llu\",t->title,t->info,vt_code?\"false\":\"true\",vt_code,vt_checks);\n"))
-    if checkedBuild {
-        append(writeText(output, used, "if(vt_row)printf(\",\\\"line\\\":%d,\\\"column\\\":%d\",vt_row,vt_col);\n"))
+    if locatedProgram() {
+        append(writeText(output, used, "vy_json_fault(t->file,t->line);\n"))
     }
     append(writeText(output, used, "if(vt_line)printf(\",\\\"lastAssertion\\\":%d\",vt_line);\n"))
     append(writeText(output, used, "if(vt_at>=0)printf(\",\\\"sample\\\":%d\",vt_at);\n"))
@@ -497,8 +508,8 @@ fn cTrials() {
     append(writeText(output, used, "putchar('}');}else{\n"))
     append(writeText(output, used, "printf(\"%s %d - %s (line %d, %llu assertions)\",vt_code?\"fail\":\"ok\",i+1,t->title,t->line,vt_checks);\n"))
     append(writeText(output, used, "if(vt_code){printf(\" trap %d\",vt_code);"))
-    if checkedBuild {
-        append(writeText(output, used, "if(vt_row)printf(\", integer result out of range at line %d, column %d\",vt_row,vt_col);"))
+    if locatedProgram() {
+        append(writeText(output, used, "putchar(32);vy_report(stdout);\n"))
     }
     append(writeText(output, used, "if(vt_line)printf(\", last assertion at line %d\",vt_line);\n"))
     append(writeText(output, used, "if(vt_at>=0){printf(\", sample %d\",vt_at);if(vt_ready)for(int k=0;k<t->arity;k++)printf(\" %d\",vt_input[k]);}}\n"))

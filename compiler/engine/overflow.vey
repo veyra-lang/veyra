@@ -75,6 +75,12 @@ fn checkedHeader() {
 
 fn checkedSite(t: int) {
     nativeMayTrap = true
+    if locatedProgram() {
+        put(44)
+        cRuntimeSite(t)
+        append(writeText(output, used, ");"))
+        return
+    }
     libraryLocation(t)
     put(44)
     decimal(siteLine)
@@ -119,12 +125,35 @@ fn stopOutside(t: int, op: int, a: int, b: int, ty: int) {
     } else if numberFlag >= 0 {
         intLiteral(addFaultSite(t, OUT_OF_RANGE, 0, op))
         setFaultFlag(numberFlag)
+        if ty == INT {
+            localGet(a)
+            setFaultFlag(leftFlag)
+            if b >= 0 {
+                localGet(b)
+                setFaultFlag(rightFlag)
+            }
+        }
     }
     put(0)
     put(0x0b)
 }
 
 fn checkedBinary(op: int, ty: int, a: int, b: int, t: int) -> int {
+    if ty == INT && (op == 47 || op == 37) && locatedProgram() {
+        nativeMayTrap = true
+        let result = allocate(INT)
+        assign(result)
+        append(writeText(output, used, "vy_div("))
+        reg(a)
+        put(44)
+        reg(b)
+        put(44)
+        cRuntimeSite(t)
+        put(44)
+        decimal(int(op == 37))
+        append(writeText(output, used, ");"))
+        return result
+    }
     if ty != INT || op != 43 && op != 45 && op != 42 || !checksInteger(t) {
         return binary(op, ty, a, b)
     }

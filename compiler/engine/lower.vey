@@ -95,6 +95,10 @@ fn addressOf(q: int) -> int {
     let checked = allocate(INT)
     assign(checked)
     nativeMayTrap = true
+    if locatedProgram() {
+        cIndexCall(idx, column[col].count, tree[x].spot, col)
+        return checked
+    }
     let start = used
     append(writeText(output, used, "indexOf("))
     reg(idx)
@@ -297,6 +301,7 @@ fn emitCall(q: int) -> int {
             item = tree[item].next
         }
         let site = nativeCode && nativeSites && libraryCall(q)
+        let caller = nativeCode ? cRuntimeCaller(tree[q].spot) : -1
         if callGraph {
             captureCall(id)
         }
@@ -357,6 +362,11 @@ fn emitCall(q: int) -> int {
         }
         if nativeCode {
             append(writeText(output, used, ");"))
+            if caller >= 0 {
+                append(writeText(output, used, "vy_caller=from"))
+                decimal(caller)
+                put(59)
+            }
             if site {
                 endLibraryCall()
             }
@@ -518,7 +528,7 @@ fn emit(q: int) -> int {
         return divideConstant(tag, a, y)
     }
     let b = emit(y)
-    if traceActive && ty == INT && (tag == 47 || tag == 37) {
+    if (traceActive || runFlag >= 0) && ty == INT && (tag == 47 || tag == 37) {
         traceDivision(tree[q].spot, tag)
     }
     return checkedBinary(tag, tree[x].ty, a, b, tree[q].spot)

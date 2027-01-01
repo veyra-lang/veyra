@@ -1,6 +1,7 @@
 // Configuration is explicit, so a reusable compiler can serve multiple
 // builds. A failed configuration leaves the previous one untouched.
 state optimizeLevel = 2
+state wasmLevel = 2
 state requestedLevel = 2
 state requestedBudget = 0
 state requestedTests = false
@@ -45,6 +46,7 @@ pub fn compile(length: int, target: int, maximum: int) -> int {
 }
 
 fn compilePass(length: int, target: int, maximum: int) -> int {
+    issueCount = 0
     resetIssue()
     hasMeasures[0] = false
     resetFaults()
@@ -146,7 +148,10 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
     if !traceOptions(length, target) {
         return -TRACE_OPTION
     }
-    optimizeLevel = traceMode == 0 && !nativeLines && !checkedBuild ? requestedLevel : 0
+    // Source rewrites can discard trapping arithmetic. The last Wasm pass
+    // sees the checks as instructions, including their control flow.
+    wasmLevel = traceMode == 0 && !nativeLines ? requestedLevel : 0
+    optimizeLevel = checkedBuild ? 0 : wasmLevel
     if workerCount > 1 && !poolProgram {
         return -8019
     }
@@ -237,10 +242,12 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
     }
     var mark = 0
     if nativeCode {
-        nativeSites = libraryBuild || needsProgramSites()
-        if nativeLines {
+        nativeSites = libraryBuild || needsProgramSites() || locatedProgram()
+        if nativeLines || locatedProgram() {
             prepareLocations()
-            cFile = -1
+            if nativeLines {
+                cFile = -1
+            }
         } else if nativeSites || checkedBuild {
             planSites()
         }
@@ -262,6 +269,7 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
             functionBody(i)
         }
         if failure != 0 {
+            remainingIssues(i)
             return -failure
         }
         if callGraph {

@@ -71,8 +71,8 @@ static void quote(int c) {
 
 static void emit_library(const char *name) {
     char path[128];
-    if (!strcmp(name, "pool"))
-        strcpy(path, "compiler/runtime/pool.h");
+    if (!strcmp(name, "pool") || !strcmp(name, "traps"))
+        snprintf(path, sizeof path, "compiler/runtime/%s.h", name);
     else
         snprintf(path, sizeof path, "library/%s.vey", name);
     FILE *f = open_input(path);
@@ -128,5 +128,7 @@ int main(void) {
     emit_library("decimal");
     putchar('\n');
     emit_library("pool");
+    putchar('\n');
+    emit_library("traps");
     return ferror(stdout) || fflush(stdout) ? 1 : 0;
 }

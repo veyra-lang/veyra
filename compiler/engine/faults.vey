@@ -6,8 +6,13 @@ const FAULT_LIMIT = 65_536
 
 field faultSite[FAULT_LIMIT] { token: int, code: int, owner: int, op: int, caller: int }
 
-// Codes 3005 to 3009. The host reports V3008 without a table.
-buffer faultCounts: int[5]
+// Preserve the individual helper channels. Checked faults for ordinary
+// operations share a site table and two i32 operands, written only on exit.
+const RUN_FAULT = 3010
+buffer faultCounts: int[6]
+state runFlag = -1
+state leftFlag = -1
+state rightFlag = -1
 
 state faultSites = 0
 state faultControls = 0
@@ -22,7 +27,10 @@ fn resetFaults() {
     decimalFlag = -1
     streamFlag = -1
     numberFlag = -1
-    for i in 0..5 {
+    runFlag = -1
+    leftFlag = -1
+    rightFlag = -1
+    for i in 0..faultCounts.len {
         faultCounts[i] = 0
     }
 }
@@ -126,6 +134,9 @@ fn prepareFaults() {
     }
     if checkedBuild {
         numberFlag = newFaultFlag()
+        runFlag = newFaultFlag()
+        leftFlag = newFaultFlag()
+        rightFlag = newFaultFlag()
     }
     if faultControls > 0 || testBuild {
         prepareLocations()
@@ -174,8 +185,23 @@ fn publishHelperFault() {
     }
 }
 
+// The owner of a view can disappear on scope exit. Save its spelling,
+// not its symbol slot. A fill stores the end in the second operand.
+fn runSite(t: int, code: int, key: int = 0) {
+    let at = t > 0 && t <= sourceTokens ? t : routine[running].key
+    intLiteral(addFaultSite(at, RUN_FAULT, key, code))
+    setFaultFlag(runFlag)
+}
+
+fn runInputs(a: int, b: int) {
+    localGet(a)
+    setFaultFlag(leftFlag)
+    localGet(b)
+    setFaultFlag(rightFlag)
+}
+
 fn describeFaults() {
-    for code in 3005..=OUT_OF_RANGE {
+    for code in 3005..=RUN_FAULT {
         if faultCounts[code - 3005] == 0 {
             continue
         }
@@ -187,6 +213,9 @@ fn describeFaults() {
         }
         else if code == 3007 {
             append(writeText(output, used, ",\"bigFaults\":["))
+        }
+        else if code == RUN_FAULT {
+            append(writeText(output, used, ",\"runtimeFaults\":["))
         }
         else {
             append(writeText(output, used, ",\"integerFaults\":["))
@@ -213,6 +242,25 @@ fn describeFaults() {
             }
             else if code == 3007 {
                 traceDecimal(owner, op, site, caller)
+            }
+            else if code == RUN_FAULT {
+                append(writeText(output, used, "{\"code\":\"V"))
+                decimal(op)
+                put(34)
+                if op == 3001 {
+                    append(writeText(output, used, ",\"buffer\":"))
+                    if owner < 0 {
+                        let col = -owner - 1
+                        jsonName(column[col].key)
+                        append(writeText(output, used, ",\"rangeLength\":"))
+                        decimal(column[col].count)
+                    } else if owner == 0 {
+                        append(writeText(output, used, "\"slice\""))
+                    } else {
+                        jsonName(owner)
+                    }
+                }
+                traceDetails(site, caller)
             }
             else {
                 put(123)

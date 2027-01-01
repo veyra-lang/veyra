@@ -14,7 +14,6 @@
 #include <windows.h>
 
 #include "host/abi.h"
-#include "host/messages.h"
 
 enum { INPUT_SIZE = 2097152, OUTPUT_SIZE = 8388608, MAX_UNITS = 256, PATH_CAP = 32768 };
 typedef struct {
@@ -48,7 +47,8 @@ static int usage(FILE *stream) {
           "  --threads N        Run independent row kernels on up to 64 lanes\n"
           "  --scalar           Emit portable WebAssembly without SIMD\n"
           "  --no-opt           Disable loop and index optimizations\n"
-          "  --checked          Stop when an integer result does not fit (slower)\n"
+          "  --checked          Stop on integer overflow (default for run and test)\n"
+          "  --cpu native       Target this CPU for --native or --lib builds\n"
           "  --metadata         Include a veyra custom section in WebAssembly\n"
           "  --trace            Add debugger callbacks and source metadata to WebAssembly\n"
           "  --strip            Write bare WebAssembly (default)\n"
@@ -75,14 +75,16 @@ static int io_failure(const char *action, const wchar_t *path, DWORD code) {
     return 0;
 }
 
-static int diagnostic(int code, size_t offset, size_t length) {
+#include "host/messages.h"
+
+static void diagnostic_at(int code, size_t offset, size_t length) {
     if (offset > length)
         offset = length;
     int which = current;
     while (which > 0 && units[which].start > offset)
         --which;
     size_t start = units[which].start;
-    return show_diagnostic(utf8(units[which].path), input + start, offset - start, code, json);
+    show_diagnostic(utf8(units[which].path), input + start, offset - start, code, json);
 }
 
 /* Return +1 on success, 0 on I/O errors, -1 on arena overflow. */
@@ -267,7 +269,11 @@ int wmain(int argc, wchar_t **argv) {
             json = 1;
         else if (!wcscmp(a, L"--scalar") && level == 2)
             level = 1;
-        else if (!wcscmp(a, L"--checked") && !checked)
+        else if (!wcscmp(a, L"--cpu") && !cpu_native && i + 1 < argc &&
+                 !wcscmp(argv[i + 1], L"native")) {
+            cpu_native = 1;
+            ++i;
+        } else if (!wcscmp(a, L"--checked") && !checked)
             checked = 1;
         else if (!wcscmp(a, L"--no-opt") && level > 0)
             level = 0;
@@ -307,7 +313,9 @@ int wmain(int argc, wchar_t **argv) {
     }
     if (trace && target < 0)
         target = METADATA;
-    if ((build && !dest) || (test && dest && target != METADATA && target != PROGRAM) ||
+    checked = checked || run || test;
+    if ((cpu_native && (!build || (!native && target != LIBRARY))) ||
+        (build && !dest) || (test && dest && target != METADATA && target != PROGRAM) ||
         (entry && (target != PROGRAM || tests)) || (cache && (!native || !*cache)) ||
         (atomic_call && (!budget || tests || (target != MODULE && target != INSPECT_C))) ||
         (tests && (target == MODULE || target == LIBRARY || prefix)) ||
@@ -364,7 +372,7 @@ int wmain(int argc, wchar_t **argv) {
     if (vx_tracing(trace ? 2 : lines ? 3 : 0) ||
         (trace && target != METADATA && target != INSPECT))
         return diagnostic(8020, 0, length);
-    int locations = lines || target == METADATA || target == INSPECT;
+    int locations = lines || (checked && target == PROGRAM) || target == METADATA || target == INSPECT;
     for (int j = 0; locations && j < count; ++j) {
         const wchar_t *name = units[j].path;
         if (!trace && !lines) {

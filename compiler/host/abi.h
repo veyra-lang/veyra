@@ -15,6 +15,8 @@ extern int32_t vx_chooseEntry(int32_t length);
 extern int32_t vx_compile(int32_t length, int32_t target, int32_t maximum);
 extern int32_t vx_compileAtomic(int32_t length, int32_t target, int32_t maximum);
 extern int32_t vx_errorOffset(void);
+extern int32_t vx_diagnosticCount(void);
+extern int32_t vx_selectDiagnostic(int32_t index);
 extern int32_t vx_errorCode(void);
 extern int32_t vx_errorWidth(void);
 extern int32_t vx_errorText(int32_t part);

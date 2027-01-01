@@ -143,7 +143,7 @@ static int cached_job(const wchar_t *requested, DWORD debug_bytes) {
         goto done;
     }
     uint64_t profile[8] = {UINT64_C(0x5659574341434801),
-                           (uint64_t)mode,
+                           (uint64_t)mode + (cpu_native ? 16u : 0u),
                            ((uint64_t)attr.nFileSizeHigh << 32) | attr.nFileSizeLow,
                            ((uint64_t)attr.ftLastWriteTime.dwHighDateTime << 32) |
                                attr.ftLastWriteTime.dwLowDateTime,

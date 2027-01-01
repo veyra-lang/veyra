@@ -1,6 +1,7 @@
 // The compiler reports a stable low-level status through compile(). A
 // language client can also read a source diagnostic, its UTF-16 span and
-// an optional suggestion. Only the first error survives stack unwinding.
+// an optional suggestion. Each body keeps its first error. Diagnostic
+// selection never needs a second parse or a second copy of the source.
 const NAME_MISSING = 2102
 const NAME_SHADOW = 1
 const CALL_REQUIRED = 2
@@ -970,4 +971,86 @@ pub fn errorText(part: int) -> int {
         describeSuggestion()
     }
     return used
+}
+
+// The declarations pass already delimits every body. Store token references
+// while those immutable declarations are alive. Older clients continue to
+// see the first error at errorOffset() and the original compile status.
+const ISSUE_LIMIT = 20
+state issueCount = 0
+field issues[ISSUE_LIMIT] {
+    code: int, offset: int, token: int, reason: int, expected: int, actual: int, suggestion: int
+}
+
+pub fn diagnosticCount() -> int = issueCount > 0 ? issueCount : int(failure != 0)
+
+pub fn selectDiagnostic(index: int) -> int {
+    if index < 0 || index >= issueCount {
+        return index == 0 && issueCount == 0 ? failure : 0
+    }
+    failure = issues[index].code
+    location = issues[index].offset
+    issueToken = issues[index].token
+    issueReason = issues[index].reason
+    issueExpected = issues[index].expected
+    issueActual = issues[index].actual
+    issueSuggestion = issues[index].suggestion
+    return failure
+}
+
+fn saveIssue() {
+    issues[issueCount].code = failure
+    issues[issueCount].offset = location
+    issues[issueCount].token = issueToken
+    issues[issueCount].reason = issueReason
+    issues[issueCount].expected = issueExpected
+    issues[issueCount].actual = issueActual
+    issues[issueCount].suggestion = issueSuggestion
+    issueCount += 1
+}
+
+fn bodyIssue() -> bool =
+    location < originalSize && failure != LIMIT && failure != MEMORY_LIMIT &&
+    failure != TARGET && failure != TRACE_OPTION
+
+// Never emit an artifact after recovery. Function-local bindings have
+// already unwound. Discard code and disable speculative passes, including
+// forward inlining, before inspecting the next independent declaration.
+fn remainingIssues(first: int) {
+    if !bodyIssue() || afActive != 0 || first + 1 >= functions {
+        return
+    }
+    saveIssue()
+    traceActive = false
+    callGraph = false
+    optimizeLevel = 0
+    wasmLevel = 0
+    for i in first + 1..functions {
+        if issueCount == ISSUE_LIMIT {
+            break
+        }
+        if testBuild && i >= trialBase || tok[routine[i].key].start >= originalSize ||
+            routine[i].reserve != 0 || routine[i].motion != 0 || dispatches != 0 && dispatchRole[i] != 0 {
+            continue
+        }
+        resetIssue()
+        failure = 0
+        location = 0
+        labels = 0
+        loopDepth = 0
+        nesting = 0
+        checking = 0
+        parsing = 0
+        nodes = 0
+        used = 0
+        serial = 0
+        functionBody(i)
+        if failure != 0 {
+            if !bodyIssue() {
+                break
+            }
+            saveIssue()
+        }
+    }
+    selectDiagnostic(0)
 }

@@ -134,7 +134,7 @@ static int publish_library(const char *path, size_t n) {
     snprintf(archive, size, "%s/module.a", dir);
     snprintf(header, size, "%s/module.h", dir);
     snprintf(backup, size, "%s/previous.h", dir);
-    const char *compile[] = {"cc", VEYRA_CC_FLAGS, "-c", src, "-o", object, NULL};
+    const char *compile[] = {"cc", VEYRA_CC_FLAGS, "-c", src, "-o", object, VEYRA_CC_END};
     if (!library_file(src, output, (size_t)cut) ||
         !library_file(header, output + cut, n - (size_t)cut) || !cc_job(compile) ||
         !library_ar(archive, object))

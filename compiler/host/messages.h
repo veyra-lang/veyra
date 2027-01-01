@@ -127,7 +127,7 @@ static const char *diagnostic_text(int part, const char *fallback) {
     return (const char *)bytes;
 }
 
-static int show_diagnostic(const char *file, const uint8_t *text, size_t offset, int code,
+static void show_diagnostic(const char *file, const uint8_t *text, size_t offset, int code,
                            int as_json) {
     size_t line = 1, col = 1;
     for (size_t j = 0; j < offset; ++j) {
@@ -143,7 +143,7 @@ static int show_diagnostic(const char *file, const uint8_t *text, size_t offset,
     }
     const char *reason = diagnostic_text(0, message(code));
     if (as_json) {
-        fputs("{\"ok\":false,\"diagnostics\":[{\"file\":", stdout);
+        fputs("{\"file\":", stdout);
         json_text(stdout, file);
         printf(",\"line\":%zu,\"column\":%zu,\"byte\":%zu,\"code\":\"V%d\",\"message\":", line, col,
                offset, code);
@@ -156,7 +156,7 @@ static int show_diagnostic(const char *file, const uint8_t *text, size_t offset,
             fputs(",\"hint\":", stdout);
             json_text(stdout, hint);
         }
-        puts("}]}");
+        putchar('}');
     } else {
         fprintf(stderr, "%s:%zu:%zu  V%d  %s", file, line, col, code, reason);
         const char *hint = diagnostic_text(1, NULL);
@@ -164,6 +164,23 @@ static int show_diagnostic(const char *file, const uint8_t *text, size_t offset,
             fprintf(stderr, " %s", hint);
         fputc('\n', stderr);
     }
+}
+
+/* The first error remains selected outside this reporting loop. A driver
+   error such as a file size limit can precede any call to compile(). */
+static void diagnostic_at(int code, size_t offset, size_t length);
+static int diagnostic(int code, size_t offset, size_t length) {
+    int n = vx_diagnosticCount();
+    if (json) fputs("{\"ok\":false,\"diagnostics\":[", stdout);
+    diagnostic_at(code, offset, length);
+    for (int i = 1; i < n; ++i) {
+        int next = vx_selectDiagnostic(i);
+        if (!next) break;
+        if (json) putchar(',');
+        diagnostic_at(next, (size_t)vx_errorOffset(), length);
+    }
+    if (n > 1) vx_selectDiagnostic(0);
+    if (json) puts("]}");
     return 1;
 }
 

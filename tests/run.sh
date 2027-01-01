@@ -60,7 +60,7 @@ if "$compiler" run examples/checked.vey spend 55 --checked > "$1/checked.txt" 2>
     printf 'Expected an overflow in examples/checked.vey\n' >&2
     exit 1
 fi
-grep -q 'V3009 at line 11, column 21' "$1/checked.txt"
+grep -q 'V3009 at checked.vey:11:21' "$1/checked.txt"
 
 for invalid in tests/reject/*.vey; do
     if "$compiler" check "$invalid" --json > "$1/rejected.json" 2>&1; then

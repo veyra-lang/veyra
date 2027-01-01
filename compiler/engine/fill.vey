@@ -10,7 +10,13 @@ fn debitRange(site: int, amount: int) {
     if nativeCode {
         append(writeText(output, used, "if(vy_fuel<"))
         reg(amount)
-        append(writeText(output, used, "){vy_fuel=0;stop(3);}vy_fuel-="))
+        append(writeText(output, used, "){vy_fuel=0;"))
+        if locatedProgram() {
+            cRuntimeTrap(3, site)
+        } else {
+            append(writeText(output, used, "stop(3);"))
+        }
+        append(writeText(output, used, "}vy_fuel-="))
         reg(amount)
         put(59)
         return
@@ -25,6 +31,8 @@ fn debitRange(site: int, amount: int) {
     unsigned(states)
     if traceActive {
         traceTrap(traceSite(site, 3004))
+    } else if runFlag >= 0 {
+        runSite(site, 3004)
     }
     put(0)
     endIf()
@@ -152,7 +160,21 @@ fn fillCheck(col: int, site: int, start: int, end: int) {
         append(writeText(output, used, ">(U)"))
         reg(end)
         nativeMayTrap = true
-        append(writeText(output, used, ")stop(1);"))
+        if locatedProgram() {
+            append(writeText(output, used, ")vy_fail(1,"))
+            cRuntimeSite(site)
+            put(44)
+            cRuntimeName(col)
+            put(44)
+            reg(start)
+            put(44)
+            reg(end)
+            put(44)
+            decimal(n)
+            append(writeText(output, used, ");"))
+        } else {
+            append(writeText(output, used, ")stop(1);"))
+        }
         return
     }
     // Unsigned comparisons catch negative endpoints before subtraction.
@@ -166,6 +188,9 @@ fn fillCheck(col: int, site: int, start: int, end: int) {
     beginIf(0, VOID)
     if traceActive {
         traceTrap(traceSite(site, 3001, col, -1), start, end)
+    } else if runFlag >= 0 {
+        runSite(site, 3001, -col - 1)
+        runInputs(start, end)
     }
     put(0)
     endIf()

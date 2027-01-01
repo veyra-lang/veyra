@@ -212,8 +212,8 @@ int main(void) {
     fault = "V3009 at line 3, column 40: integer result out of range"
     run = subprocess.run([driver, "run", source, "plus", str(HIGH), "1", "--checked"],
                          capture_output=True, text=True)
-    ensure(run.returncode == 1 and run.stderr.strip() == fault, run)
-    # A C module prints the same line. The atomic form returns status 10.
+    ensure(run.returncode == 1 and "V3009 at numbers.vey:3:40: integer result out of range" in run.stderr, run)
+    # A C module keeps its existing report. The atomic form returns status 10.
     subprocess.run([driver, "build", source, "--module-c", "--checked", "-o", folder / "module.c"], check=True)
     (folder / "use.c").write_text("#include <stdint.h>\nint32_t vx_plus(int32_t, int32_t);\n"
                                   "int main(void) { return vx_plus(INT32_MAX, 1) != 0; }\n")
@@ -238,9 +238,10 @@ def test_reports(driver, folder):
     path = folder / "suite.vey"
     path.write_text('fn twice(n: int) -> int = n * 2\ntest "fits" { assert twice(4) == 8 }\n'
                     'test "too large" {\n    assert twice(1) == 2\n    assert twice(2000000000) < 0\n}\n')
-    ensure(subprocess.run([driver, "test", path], capture_output=True).returncode == 0, "Wrapping changed")
+    default = subprocess.run([driver, "test", path], capture_output=True, text=True)
+    ensure(default.returncode == 1 and "V3009 at suite.vey:1:29" in default.stdout, default)
     run = subprocess.run([driver, "test", path, "--checked"], capture_output=True, text=True)
-    ensure(run.returncode == 1 and "integer result out of range at line 1, column 29" in run.stdout, run)
+    ensure(run.returncode == 1 and run.stdout == default.stdout, run)
     run = subprocess.run([driver, "test", path, "--checked", "--json"], capture_output=True, text=True)
     tests = json.loads(run.stdout)["tests"]
     ensure(tests[0]["ok"] and "line" in tests[1] and

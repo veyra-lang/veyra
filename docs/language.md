@@ -31,9 +31,11 @@ The first command prints `385`. The next one uses your argument and prints `14`.
 - `pub` exposes a function to the host. A function without `pub` is private. A single expression can follow `=` in place of a block.
 - `let` names an immutable value. `var` introduces a mutable local. `state` declares a value that survives the next call.
 - `1..=n` includes `n`. `0..n` stops before `n`. A `repeat` loop takes a count.
-- `int` is a signed 32-bit integer. Addition, subtraction and multiplication wrap unless you [build with `--checked`](#stop-when-an-integer-overflows). `byte` stores the low eight bits in packed storage. `real` is a 32-bit float, `double` a 64-bit float, and `bool` is true or false. Conversion between typed numerical values is explicit.
+- `int` is a signed 32-bit integer. `run` and `test` [check arithmetic](#stop-when-an-integer-overflows). A plain `build` wraps addition, subtraction and multiplication. `byte` stores the low eight bits in packed storage. `real` is a 32-bit float, `double` a 64-bit float, and `bool` is true or false. Conversion between typed numerical values is explicit.
 - `round` chooses the nearest integer, breaking ties toward the even integer. For example, `round(2.5)` produces `2.0` and `round(-1.5)` produces `-2.0`. Use the same rule for packet encoding on every host.
 - A `field` groups `int`, `bool`, `real` and `double` columns. For eight-bit data, use a separate `buffer data: byte[16]`. The [host guide](embedding.md) covers byte views and exact 64-bit revisions.
+
+An unsuffixed decimal in `double(0.1)` is rounded directly to binary64, just like `0.1f64`. A typed `real`, an explicit `f32` literal and an integer division keep their own precision before conversion. Write `double(real(0.1))` if you need the old binary32 rounding.
 
 ## Stop when an integer overflows
 
@@ -57,14 +59,15 @@ pub fn spend(level: int = 55) -> int {
 pub fn main() -> int = spend()
 ```
 
-This prints `696061814`. Save it as `shop.vey` and run it with `--checked`. It stops at the multiplication.
+Save this as `shop.vey`. The default run stops before the multiplication can change the balance.
 
 ```text
-$ veyra run shop.vey --checked
-V3009 at line 6, column 21: integer result out of range
+$ veyra run shop.vey
+V3009 at shop.vey:6:21: integer result out of range (multiply 551696213, 4)
+  called from main at shop.vey:15:24
 ```
 
-`--checked` works with `run`, `test`, `build` and `inspect`. The checks apply to WebAssembly, native programs, C output and libraries.
+`run` and `test` check integer arithmetic by default. Use `build --checked` to keep these checks in a WebAssembly module, a native program, C output or a library. Use `inspect --checked` for matching metadata. A plain `build` or `build --release` still wraps, so this particular program prints `696061814` in that profile. A compiled .wasm file keeps the policy it was built with.
 
 - **What stops.** `+`, `-`, `*`, their compound forms, negation, `abs` and `sqr` stop when the exact result does not fit in an `int`. `int(x)` stops when `x` is NaN or outside the range. Dropping a fraction is still allowed, so `int(2.9)` is `2`. Storing a number outside 0 to 255 in a `byte` buffer stops too. Write `value & 255` to keep the low byte.
 - **What does not.** Shifts and the bit operators `&`, `|`, `^` and `~` have no overflow. `real` and `double` follow floating-point rules. Converting a large `int` to `real` rounds. Built-in helpers such as `rng`, `big` and `dotI8` keep their own rules.
@@ -84,7 +87,7 @@ pub fn main() -> int = pick(7, 100)
 
 This prints `58` with and without `--checked`. [Both functions with their tests](../examples/checked.vey) are in one example.
 
-A checked build turns off loop and SIMD optimizations, so use it for tests and while looking for a bug. Without the option, `+%` and `+` produce the same bytes. The 0.3.0 downloads do not have this option or the wrapping operators. Build from source to use them.
+Checked builds skip source rewrites that could move a trap. The WebAssembly pass over finished functions still runs when the optimizer is enabled and the build is unmetered. Use `--no-opt` to compare. In an unchecked build `+%` and `+` produce the same bytes. The 0.3.0 downloads do not have this option or the wrapping operators. Build from source to use them.
 
 ## Keep time and angles apart
 

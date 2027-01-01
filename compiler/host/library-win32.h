@@ -4,7 +4,7 @@
 #define VEYRA_WIN32_TOOLS
 
 typedef wchar_t Path[PATH_CAP];
-static int mode;
+static int mode, cpu_native;
 static Path folder, unit, object, expanded, program, archive, header, backup, header_path;
 static Path compiler, ar;
 static int zig, zig_ar;
@@ -248,6 +248,12 @@ static int cc_job(enum Phase phase) {
         args[i++] = object;
         args[i++] = L"-lm";
     } else {
+        if (cpu_native)
+#if defined(__aarch64__) || defined(_M_ARM64)
+            args[i++] = L"-mcpu=native";
+#else
+            args[i++] = L"-march=native";
+#endif
         args[i++] = L"-std=c11";
         args[i++] = L"-ffp-contract=off";
         args[i++] = L"-fno-math-errno";

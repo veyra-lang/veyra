@@ -8,12 +8,18 @@ fn cMeter() {
     }
 }
 
-fn debit() {
+fn debit(t: int = 0) {
     if meterBudget == 0 || planning {
         return
     }
     if nativeCode {
-        append(writeText(output, used, "if(vy_fuel<=0)stop(3);--vy_fuel;\n"))
+        if locatedProgram() {
+            append(writeText(output, used, "if(vy_fuel<=0)"))
+            cRuntimeTrap(3, t == 0 ? cursor : t)
+            append(writeText(output, used, "--vy_fuel;\n"))
+        } else {
+            append(writeText(output, used, "if(vy_fuel<=0)stop(3);--vy_fuel;\n"))
+        }
         return
     }
     put(0x23)
@@ -24,6 +30,8 @@ fn debit() {
     put(0x40)
     if traceActive {
         traceTrap(traceSite(traceSpot, 3004))
+    } else if runFlag >= 0 {
+        runSite(t == 0 ? cursor : t, 3004)
     }
     put(0x00)
     put(0x0b)
@@ -41,7 +49,16 @@ fn controlCount() -> int = int(meterBudget > 0) + 3 * int(testBuild) + faultCont
 
 // The control namespace starts with '$', which cannot begin a source name.
 fn controlName(index: int) {
-    if index == collectionFlag {
+    if index == runFlag {
+        append(writeText(output, used, "$runtimeFault"))
+    }
+    else if index == leftFlag {
+        append(writeText(output, used, "$faultLeft"))
+    }
+    else if index == rightFlag {
+        append(writeText(output, used, "$faultRight"))
+    }
+    else if index == collectionFlag {
         append(writeText(output, used, "$collectionFault"))
     }
     else if index == decimalFlag {

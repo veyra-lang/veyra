@@ -22,6 +22,18 @@ fn traceBuffer(col: int, axis: int) {
 }
 
 fn traceBounds(t: int, col: int, index: int, length: int, axis: int = 0) {
+    if !traceActive {
+        runSite(t, 3001, col < 0 ? 0 : column[col].key)
+        localGet(index)
+        setFaultFlag(leftFlag)
+        if col >= 0 && column[col].flex != 0 {
+            readSymbol(sequence[column[col].flex - 1].room)
+        } else {
+            intLiteral(length)
+        }
+        setFaultFlag(rightFlag)
+        return
+    }
     let spot = t > 0 ? t : traceSpot
     let id = traceSite(spot, 3001, col, axis)
     traceValues(traceVisible)
@@ -54,7 +66,12 @@ fn traceDivision(t: int, op: int) {
     }
     put(4)
     put(0x40)
-    traceTrap(traceSite(t, 3002, 0, op), lhs, rhs)
+    if traceActive {
+        traceTrap(traceSite(t, 3002, 0, op), lhs, rhs)
+    } else {
+        runSite(t, 3002)
+        runInputs(lhs, rhs)
+    }
     put(0)
     put(0x0b)
 }

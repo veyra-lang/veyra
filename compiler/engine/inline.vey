@@ -40,7 +40,7 @@ fn resetInline() {
 // Store the body that has just been finished. Constants keep their bytes
 // in a side buffer because the output moves on.
 fn keepBody() {
-    if optimizeLevel < 2 || running >= FUNCTION_LIMIT || keeper[running].stage == 1 {
+    if wasmLevel < 2 || running >= FUNCTION_LIMIT || keeper[running].stage == 1 {
         return
     }
     keeper[running].stage = 2
@@ -156,7 +156,12 @@ fn compileAhead(id: int) {
         issueExpected = 0
         issueActual = 0
         issueSuggestion = 0
-        faultSites = callerSites
+        // Speculative emission may have allocated several per-kind IDs.
+        // Rolling back the sites without their counters leaves gaps.
+        while faultSites > callerSites {
+            faultSites -= 1
+            faultCounts[faultSite[faultSites].code - 3005] -= 1
+        }
     }
     // A body that was left as it is has not been stored either.
     if keeper[id].stage == 0 {
@@ -456,7 +461,7 @@ fn copyableCalls() -> bool {
 }
 
 fn inlineBody() -> bool {
-    if optimizeLevel < 2 || !prepareCallees() || !copyableCalls() {
+    if wasmLevel < 2 || !prepareCallees() || !copyableCalls() {
         return true
     }
     if !measureCode() {
