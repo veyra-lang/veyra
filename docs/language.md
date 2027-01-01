@@ -176,6 +176,7 @@ cd examples/workshop
 | --- | --- |
 | `fn`, `struct`, `enum` or `const` | Only code in the same block, including its tests |
 | `pub fn`, `pub struct`, `pub enum` or `pub const` | Other code that imports the name explicitly |
+| `state` | The defining block. Instance storage persists between calls. |
 | `import Market { cost as cloth }` | The importing scope only. Call `cloth(...)` there. Other modules import from the original owner. |
 | `test` | The normal test runner. A release checks the test body and omits the test entry. |
 
@@ -185,7 +186,7 @@ A module may hold private `state`. Only that block can name it. The host sees qu
 
 ### Files and order
 
-- A name identifies an explicit block. Supply the modules before their importers with `--with`, or place the blocks in the same file. One block per module name. Imports cannot form a cycle and blocks cannot nest. A compilation accepts up to 256 named blocks.
+- A name identifies an explicit block. Use a relative `from` path for automatic file discovery. With bare imports, supply dependencies first using `--with` or place the blocks in one file. One block per module name. Imports cannot form a cycle and blocks cannot nest. A compilation accepts up to 256 named blocks.
 - A bare import selects declarations from supplied sources. The file CLI also accepts `import Market from "market.vey" { cost }`. It resolves each path relative to its importer, loads the dependency once and rejects cycles. Use a local .vey file under the importing directory. Parent traversals, symbolic links, URLs and absolute paths are rejected. Imports never fetch packages or run initialization code. A WebAssembly host sends the same source bytes in dependency order. Separate units with a newline, a semicolon and another newline. The compiler retains original token offsets. Use the existing `traceUnit` registrations for per-file test metadata and debugging.
 - Existing files without named blocks still form one application scope. Put each independent library in its own block for privacy. This is a source visibility rule. Anyone with the source, debugger access or direct memory access can inspect implementation details.
 - `--with` supplies source files in both 0.2.1 and 0.3.0. With 0.3.0, place a library inside a named module to give its private helpers their own scope. Supplying two old files with top-level declarations still puts them in the same scope.
@@ -418,7 +419,7 @@ slime.vey:5:31  V8010  This match leaves out Mood.Splat. Handle each case or end
 - **As a statement.** Write a block after each `=>`. Arms can use `return`, `break` and `continue`. If every arm returns, nothing needs to follow the match.
 - **Payload names.** `Mood.Leap(rise, dir)` names the payloads in declared order. Write `_` to skip one or `Mood.Leap` to skip all. The names are read-only and keep their values, even if the arm changes the matched variable.
 - **Every case.** A match on an enum handles each case or ends with `else`. `_` means the same as `else`. A repeated case and an `else` with nothing left to cover are errors, so adding a case later points at each match that needs a decision.
-- **Constants.** `match key { 0 => 1, 1 => 10, else => 1000 }` chooses by a scalar. Constants cannot cover every value, so the last arm is `else`. One match takes up to 96 arms.
+- **Constants.** `match key { 0 => 1, 1 => 10, else => 1000 }` chooses by a scalar. Use `else` for values the earlier arms do not cover. One match takes up to 96 arms.
 
 A range `0..5` includes 0 through 4. Use `0..=5` to include 5. Integer ranges cannot overlap. A complete partition of all int values, or both boolean values, needs no default. Group enum cases as `.Up | .Down => true`. Patterns that bind a payload need separate arms. A guard such as `.Done(n) if n > 2 => .Done(n + 1)` runs only after the case matches. It leaves the case open for a later arm. [Example with both kinds of match](../tests/patterns.vey).
 
@@ -450,7 +451,7 @@ pub fn score(key: int) -> int = match find(key) {
 pub fn main() -> int = score(30) * 100 + score(5)
 ```
 
-This prints `1999`. Key 30 sits in slot 2 and gives 20 points. Key 5 is missing and gives -1. For a plain yes or no, compare with `find(key) != Found.Nothing`. There is no built-in optional type such as `int?`.
+This prints `1999`. Key 30 sits in slot 2 and gives 20 points. Key 5 is missing and gives -1. For a plain yes or no, compare with `find(key) != Found.Nothing`. Use `int?` for this two-way choice when the only payload is a slot. An enum can also distinguish several reasons why a lookup failed.
 
 ### Store and compare cases
 
@@ -504,7 +505,7 @@ pub fn main() -> int = first(labels)
 This returns `1`. The top-level entry takes no arguments. The helper borrows a range only for the duration of a call. Export a scalar entry that accepts a checked offset and length if another language needs to select the range.
 
 - Pass a fixed module buffer, a local buffer, or an earlier buffer parameter. The call carries its position and length. It allocates no new element storage.
-- Use `int[]`, `real[]`, `double[]`, `bool[]` or `byte[]`. Match the declared storage. A byte reads as an integer from 0 to 255, yet a `byte[]` cannot be passed to an `int[]` parameter.
+- Use `int[]`, `real[]`, `double[]`, `bool[]`, `byte[]`, `u32[]`, `i64[]` or `u64[]`. Match the declared storage. A byte reads as an integer from 0 to 255, yet a `byte[]` cannot be passed to an `int[]` parameter.
 - Use `for value in a` to read each element. Write `for i, value in a` when you also need its zero-based position. Both forms work on a named buffer or a buffer parameter. For a window, position zero is its first element. Both bindings are immutable. Each iteration reads its element once on entry, so changing the owner can change future elements while the current value stays put.
 - Use `a.len` and `a[i]` inside the helper. Forwarding `a[start..end]` to another helper is allowed, including an empty range. Both endpoints are required. They run once in source order. The bounds are `0 <= start <= end <= a.len`. Invalid constants fail compilation when the length is known. A dynamic error traps before the next argument runs.
 - By default, the parameter is read-only and live. Two read-only arguments can refer to overlapping elements. If a function updates the original module buffer by name, later reads see those writes. Keep the owner unchanged if a calculation needs stable input.
@@ -592,9 +593,9 @@ The run counts 906 occupied cells and 11 repeated hits. It combines the two coun
 
 - Declare local arrays at the start of a function or test, before executable statements. Give each a positive constant length. A call always starts with the declared initial state, even after an earlier call returned early or trapped.
 - A temporary name belongs only to its function or test. Read and write indexed elements, use `.len`, or fill a range. Return an element or pass the buffer to a private helper. The buffer itself cannot outlive this call.
-- `byte`, `int`, `bool`, `real` and `double` are supported. For example, `buffer hit = [false; 4]` works in either position. Lists of literal values, explicit element types and repeated constants follow the same rules in both scopes. Runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
+- Local buffers accept `byte`, `int`, `bool`, `real`, `double`, `u32`, `i64` and `u64`. For example, `buffer hit = [false; 4]` works in either position. Lists of literal values, explicit element types and repeated constants follow the same rules in both scopes. Runtime lengths are rejected. Use a list for growable data or a module-level buffer for persistent values.
 - The compiler builds a conservative call graph, including helpers and pipelines. A direct or indirect cycle that can re-enter an owner is rejected. Recursion without an owned temporary is permitted. A helper called through that recursion still reserves its own space alongside its active callers.
-- The compiler keeps distinct storage for byte, integer/Boolean, real and double elements. For each family it reserves the longest simultaneously active chain, including the owner’s local buffers. The temporary figure sums these family peaks. It can exceed the largest sum along one mixed-type path. This preserves typed native access without unsafe pointer casts.
+- The compiler keeps separate temporary storage by element representation. For each family it reserves the longest simultaneously active chain, including the owner’s local buffers. The temporary figure sums these family peaks. It can exceed the largest sum along one mixed-type path. This preserves typed native access without unsafe pointer casts.
 - Each slab begins at a 16-byte boundary. Alignment, permanent storage, scratch and the declared upper bounds of growing data must fit `--max-bytes`. The program performs no heap allocation to enter a scratch scope.
 - With metering enabled, entry still costs one unit. Initializing a temporary costs one extra unit per element. An insufficient budget stops the call before that array is written. Prior user writes elsewhere are not rolled back.
 - Ordinary test builds validate scratch scopes and initialize them per generated sample. Unpublished test bodies add no storage to a release module. Kernel and flow bodies cannot declare local arrays. Give parallel workers disjoint rows of a fixed column.

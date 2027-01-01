@@ -1,0 +1,54 @@
+import Depot from "depot.vey" { issue, issued }
+
+struct Point { x: real, y: real }
+struct Bike { pos: Point, parcels: int }
+enum Parcel { Empty, Ready(stop: int), Delivered(ticket: int) }
+
+const ORIGIN = Point(x: 0.0, y: 0.0)
+state bike = Bike(pos: ORIGIN, parcels: 0)
+buffer bag: Parcel[3]
+
+pub fn advance(b: Bike, velocity: Point, seconds: real) -> Bike =
+    Bike(..b, pos: b.pos + velocity * seconds)
+
+fn find(stop: int) -> int? {
+    for i in 0..bag.len {
+        match bag[i] {
+            .Ready(id) if id == stop => { return i }
+            .Ready | .Empty | .Delivered => {}
+        }
+    }
+    return none
+}
+
+fn deliver(stop: int) -> bool {
+    guard let slot = find(stop) else {
+        return false
+    }
+    bag[slot] = .Delivered(issue())
+    bike.parcels -= 1
+    return true
+}
+
+pub fn main() -> int {
+    bag[0] = .Ready(7)
+    bike = Bike(pos: ORIGIN, parcels: 1)
+    bike = advance(bike, Point(x: 3.0, y: 4.0), 2.0)
+    if !deliver(7) {
+        return 0
+    }
+    return int(length(bike.pos))
+}
+
+test "the first slot is occupied and the second delivery has no effect" {
+    expect main() == 10
+    expect issued() == 1
+    assert bike.parcels == 0 && bag[0] == .Delivered(1)
+    assert !deliver(7) && !deliver(99)
+    assert issued() == 1 && bike.parcels == 0
+}
+
+test "a new run has its own depot" {
+    expect issued() == 0
+    assert !deliver(7)
+}

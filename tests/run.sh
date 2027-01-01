@@ -2,7 +2,7 @@
 compiler="$1/veyra"
 checked=0
 suites=0
-for file in examples/*.vey examples/tour/*.vey examples/ten/*.vey tests/*.vey tests/host/initializers.vey
+for file in examples/*.vey examples/dispatch/run.vey examples/tour/*.vey examples/ten/*.vey tests/*.vey tests/host/initializers.vey
 do
     "$compiler" check "$file"
     checked=$((checked+1))

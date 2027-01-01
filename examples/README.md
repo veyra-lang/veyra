@@ -4,6 +4,7 @@ Build the command once with `make -j2 verify` from the repository root. Start a 
 
 | Example | What to change |
 | --- | --- |
+| [Deliver a parcel](dispatch/run.vey) | Change the speed or travel time. Check the distance and try a second delivery at the same stop. |
 | [First program](hello.vey) | Pass a smaller upper bound to the sum of squares. |
 | [Time and angles](turn.vey) | Change the angular speed, then predict the turn after half a second. |
 | [Water between ridges](tour/basin.vey) | Edit the list of heights. The second array follows its length. |

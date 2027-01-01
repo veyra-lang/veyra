@@ -176,5 +176,4 @@ already have succeeded. See [the full status table](../compiler/README.md#embed-
 
 Run `python3 -B tests/host/embedding.py --rust` in the audit environment
 to compare seven exact values, the error result and 2,048 rounding ties on
-both targets. The example uses an unsigned revision, including 2⁶⁴ − 1. It
-does not extend the scalar language with 64-bit arithmetic.
+both targets. The example uses an unsigned revision, including 2⁶⁴ − 1. The two-word interface keeps existing callers working. For internal arithmetic and buffer views, use [integer words](language.md#exact-integer-words).

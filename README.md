@@ -6,7 +6,7 @@
 
 The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.vey), [optimizer](compiler/engine/optimizer.vey) and [code generators](compiler/engine/) are written in Veyra. A C11 toolchain builds the [first compiler](compiler/boot/). Veyra then compiles itself.
 
-**Compiler source in 0.4.0** · **91.4% Veyra** · **8.6% C** · [How to verify](#source-and-community)
+**Compiler source in this checkout** · **90.5% Veyra** · **9.5% C** · [How to verify](#source-and-community)
 
 ## Build from this branch
 
@@ -14,6 +14,7 @@ The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.ve
 
 | What you want to do | Start here |
 | --- | --- |
+| Deliver a parcel using a private depot, a typed bag and a vector | [Run a complete two-file example](examples/dispatch/run.vey) |
 | Share one function across several buffers | [Pass a range and iterate over its values](examples/buffer-parameters.vey) |
 | Track many particles without copying an entire row on each update | [Named records and column storage](examples/particles.vey) |
 | Combine files that both define `cost` | [Import the workshop modules](examples/workshop/repair.vey) |
@@ -38,6 +39,18 @@ make -j2 verify
 ```
 
 The result is `153`. A sphere cut into a block of stone and soil removed 153 voxels. Change the radius to one and run it again with `./build/veyra run examples/ten/quarry.vey 1`. This time only six voxels disappear. The [full example](examples/ten/quarry.vey) rebuilds just the affected chunks and checks the surface.
+
+### Deliver one parcel
+
+The [delivery example](examples/dispatch/run.vey) imports a [depot](examples/dispatch/depot.vey) by relative path. The bike carries a parcel in slot zero. Finding that slot returns a present integer. Searching again after delivery returns `none`, and the depot does not issue a second ticket.
+
+```sh
+./build/veyra run examples/dispatch/run.vey
+./build/veyra test examples/dispatch/run.vey
+./build/veyra test examples/dispatch/run.vey --update
+```
+
+The route covers 10 units in two seconds. Change the time to three seconds and preview the new distance. `--update` reports the exact expectation that would change. To save a reviewed copy alongside its dependency, add `-o examples/dispatch/longer.vey`. The command refuses an existing output file.
 
 ## One simulation, several targets
 
@@ -105,12 +118,12 @@ See the [engine comparison](https://veyra-lang.github.io/engine/compare/) for mo
 
 ## Source and community
 
-The [compiler in this checkout](compiler/) has 1,448,528 bytes of implementation source. Run `make sources` to count the files in your checkout.
+The [compiler in this checkout](compiler/) has 1,576,865 bytes of implementation source. Run `make sources` to count the files in your checkout.
 
 | Source under `compiler/` | Files | Bytes | Share |
 | --- | ---: | ---: | ---: |
-| Veyra · language implementation and code generation | 136 | 1,324,087 | 91.4% |
-| C · command-line hosts, runtime and bootstrap tools | 14 | 124,441 | 8.6% |
+| Veyra · language implementation and code generation | 149 | 1,426,971 | 90.5% |
+| C · command-line hosts, runtime and bootstrap tools | 17 | 149,894 | 9.5% |
 
 The count includes `.vey`, `.c` and `.h` files. It lists the [generated C translation](compiler/boot/seed.c) separately so the compiler is counted once. The standard library, examples and tests sit outside `compiler/`.
 
