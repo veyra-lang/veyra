@@ -52,7 +52,7 @@ const AT = {
   P_JET_LEVEL: 46,
   P_SIMPLE: 47,
   P_QUIET: 45,
-  AIM: 24,
+  AIM: 40,
   A_REV: 0,
   A_AIR: 1,
   A_LOAD: 2,
@@ -67,10 +67,31 @@ const AT = {
   A_LITE: 11,
   A_CRANK: 12,
   A_WHEEL: 13,
+  A_BODY: 19,
+  A_EDGE: 20,
+  A_HURT: 21,
+  A_SURGE: 22,
+  A_REGEN: 23,
+  A_SPEED: 24,
+  A_WEIGHT: 25,
+  A_SLIP: 26,
+  A_MUD: 27,
+  A_SNOW: 28,
+  A_GRIT: 29,
+  A_WET: 30,
+  A_ICE: 31,
+  A_WOOD: 32,
+  A_BRICK: 33,
+  A_STONE: 34,
+  A_TREAD: 35,
+  A_WAKE: 36,
+  A_CRACKLE: 37,
+  A_VANE: 38,
+  A_BOOM: 39,
   MODES: 6,
 }
-const MAP = { spec: 0, aim: 2048, out: 4352 }
-// The motors on the audio thread. One processor, eight outputs: one per rover,
+const MAP = { spec: 0, aim: 2048, out: 5888, contact: 9984 }
+// The motors on the audio thread. One processor, two mono outputs per rover,
 // the last one for the garage. All the sound comes from motors.wasm.
 class Motors extends AudioWorkletProcessor {
   constructor({ processorOptions }) {
@@ -82,7 +103,15 @@ class Motors extends AudioWorkletProcessor {
     const heap = this.lib.memory.buffer
     this.spec = new Float32Array(heap, MAP.spec, AT.V * AT.SPEC)
     this.aim = new Float32Array(heap, MAP.aim, AT.V * AT.AIM)
-    this.out = new Float32Array(heap, MAP.out, AT.V * AT.QUANTUM)
+    // Views are stable for the lifetime of this fixed-size WASM heap.
+    // Rebuilding them on each 128-sample callback puts pressure on GC.
+    const channels = at =>
+      Array.from(
+        { length: AT.V },
+        (_, v) => new Float32Array(heap, at + v * AT.QUANTUM * 4, AT.QUANTUM),
+      )
+    this.out = channels(MAP.out)
+    this.road = channels(MAP.contact)
     // 0 off, 1 on, more: quanta that are left to fade out.
     this.state = new Int32Array(AT.V)
     this.open = true
@@ -90,7 +119,7 @@ class Motors extends AudioWorkletProcessor {
   }
   hear(message) {
     if (message instanceof Float32Array) {
-      this.aim.set(message.subarray(0, this.aim.length))
+      if (message.length === this.aim.length) this.aim.set(message)
       return
     }
     const v = message.voice
@@ -117,10 +146,39 @@ class Motors extends AudioWorkletProcessor {
         }
       }
       this.lib.render(v)
-      const at = v * AT.QUANTUM
-      outputs[v][0].set(this.out.subarray(at, at + AT.QUANTUM))
+      outputs[v][0].set(this.out[v])
+      if (outputs[AT.V + v]?.length) outputs[AT.V + v][0].set(this.road[v])
     }
     return this.open
   }
 }
 registerProcessor('rover-motors', Motors)
+
+// An optional stereo tap for the lab's own output only. It receives no
+// microphone, race master or music bus. No allocation in the audio callback.
+class Take extends AudioWorkletProcessor {
+  constructor({ processorOptions }) {
+    super()
+    const size = Math.min(Math.floor(sampleRate * 8), processorOptions.frames)
+    this.left = new Float32Array(size)
+    this.right = new Float32Array(size)
+    this.at = 0
+  }
+  process(inputs) {
+    const left = inputs[0][0]
+    const right = inputs[0][1] ?? left
+    if (!left) return true
+    const n = Math.min(this.left.length - this.at, left.length)
+    for (let k = 0; k < n; k++) {
+      this.left[this.at] = left[k]
+      this.right[this.at++] = right[k]
+    }
+    if (this.at < this.left.length) return true
+    this.port.postMessage({ left: this.left, right: this.right }, [
+      this.left.buffer,
+      this.right.buffer,
+    ])
+    return false
+  }
+}
+registerProcessor('rover-take', Take)
