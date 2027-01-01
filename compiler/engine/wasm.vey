@@ -1,6 +1,6 @@
-// Binary WebAssembly writer. Every section/body length reserves four bytes
-// of unsigned LEB128. The output arena is smaller than the 28-bit limit.
-// Instructions and operands otherwise use the shortest encoding.
+// Reserve room for any section in this arena. Finalize lengths using
+// minimal unsigned LEB128. Function bodies move only once, together with
+// the placement of their local declarations.
 fn put(b: int) {
     if used >= outputRoom {
         fail(LIMIT)
@@ -47,14 +47,21 @@ fn patch(mark: int) {
     if failure != 0 {
         return
     }
-    setLength(mark, used - mark - 4)
+    let bytes = used - mark - 4
+    used = mark
+    unsigned(bytes)
+    compactTail(mark + 4, bytes)
 }
 
-fn setLength(mark: int, n: int) {
-    output[mark] = (n & 127) | 128
-    output[mark + 1] = ((n >>> 7) & 127) | 128
-    output[mark + 2] = ((n >>> 14) & 127) | 128
-    output[mark + 3] = n >>> 21
+// A reserved four-byte length may have left a gap. The destination is
+// never after the source. A forward copy also works when they overlap.
+fn compactTail(start: int, bytes: int) {
+    if used < start {
+        for i in 0..bytes {
+            output[used + i] = output[start + i]
+        }
+    }
+    used += bytes
 }
 
 fn section(id: int, count: int) -> int {
@@ -91,7 +98,7 @@ fn intLiteral(n: int) {
 state highBits = 0
 state lowBits = 0
 
-// Veyra has an f32 bitcast but no 64-bit integer type. Scaling by powers
+// The bootstrap compiler provides an f32 bitcast. Scaling by powers
 // of two is exact, including for subnormals. Split the mantissa into 20+32.
 fn splitDouble(value: double) {
     let sign = value < 0 || value == 0 && 1.0f64 / value < 0 ? 0x80000000 : 0
@@ -259,7 +266,8 @@ fn wasmHeader() -> int {
     return section(10, created)
 }
 
-fn sizeOf(n: int) -> int = n < 128 ? 1 : n < 16384 ? 2 : 3
+fn sizeOf(n: int) -> int =
+    n < 128 ? 1 : n < 16384 ? 2 : n < 2097152 ? 3 : 4
 
 fn nextGroup(i: int) -> int {
     let ty = wasmType(localType[i])
@@ -295,15 +303,23 @@ fn wasmFinish(mark: int) {
         i = j
     }
     prefix += sizeOf(groups)
-    if used > outputRoom - prefix {
+    let bytes = used - mark - 4
+    let shift = sizeOf(prefix + bytes) + prefix - 4
+    if used > outputRoom - shift {
         fail(LIMIT)
         return
     }
-    let bytes = used - mark - 4
-    for j in 0..bytes {
-        output[used + prefix - j - 1] = output[used - j - 1]
+    if shift > 0 {
+        for j in 0..bytes {
+            output[used + shift - j - 1] = output[used - j - 1]
+        }
+    } else if shift < 0 {
+        for j in 0..bytes {
+            output[mark + 4 + j + shift] = output[mark + 4 + j]
+        }
     }
-    used = mark + 4
+    used = mark
+    unsigned(prefix + bytes)
     unsigned(groups)
     i = first
     while i < locals {
@@ -313,7 +329,6 @@ fn wasmFinish(mark: int) {
         i = j
     }
     used += bytes
-    patch(mark)
 }
 
 fn localGet(id: int) {
@@ -671,7 +686,12 @@ fn wasmData() {
         return
     }
     if longText {
-        setLength(dataMark, segments + imageCount + presets - presetFills)
+        let count = segments + imageCount + presets - presetFills
+        let bytes = used - dataMark - 4
+        used = dataMark - 1
+        put(sizeOf(count))
+        unsigned(count)
+        compactTail(dataMark + 4, bytes)
     }
     if segments + imageCount + presets - presetFills == 0 {
         return

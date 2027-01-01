@@ -15,7 +15,7 @@ const PAYLOAD_LIMIT = 8192
 const ARM_STACK = 8192
 const SLOT_RADIX = 1024
 
-field enumPart[ENUM_LIMIT] { first: int, count: int, slot: int }
+field enumPart[ENUM_LIMIT] { first: int, count: int, slot: int, stored: bool }
 field enumCase[CASE_LIMIT] { key: int, first: int, arity: int }
 field enumPayload[PAYLOAD_LIMIT] { key: int, slot: int }
 // The name is the token in the source. The key names the column. They
@@ -177,6 +177,7 @@ fn enumDeclaration() {
     }
     let first = enumScope[0].cases
     enumPart[part].first = first
+    enumPart[part].stored = false
     enumPart[part].slot = enumScope[0].slots
     enumPart[part].count = 0
     while failure == 0 && peek() != 125 {
@@ -779,21 +780,45 @@ fn matchStatement() -> bool {
     return leaves
 }
 
+// Only a case number visible in a buffer or global needs a host schema.
+// Local helpers can introduce an enum without enlarging the public API.
+fn markStoredEnum(layout: int, n: int) {
+    let variant = memberEnum(layout, n)
+    if variant != 0 {
+        enumPart[symbol[variant].home].stored = true
+    }
+}
+
+// Distinct modules may choose the same local name for different enums.
+fn enumName(variant: int) {
+    let key = symbol[variant].key
+    let owner = moduleOf(key)
+    put(34)
+    if owner != 0 {
+        printName(moduleBlock[owner].name)
+        put(46)
+    }
+    printName(key)
+    put(34)
+}
+
 // Manifest readers map a case number to its name and its columns.
 fn describeEnums() {
     if enumScope[0].parts == 0 {
         return
     }
-    append(writeText(output, used, ",\"enums\":["))
     var n = 0
     for s in 1..=symbols {
-        if symbol[s].kind != ENUM {
+        if symbol[s].kind != ENUM || !traceActive && !enumPart[symbol[s].home].stored {
             continue
+        }
+        if n == 0 {
+            append(writeText(output, used, ",\"enums\":["))
         }
         comma(n)
         n += 1
         append(writeText(output, used, "{\"name\":"))
-        jsonName(symbol[s].key)
+        enumName(s)
         append(writeText(output, used, ",\"cases\":["))
         for c in 0..caseCount(s) {
             let row = caseRow(s, c)
@@ -816,5 +841,7 @@ fn describeEnums() {
         }
         append(writeText(output, used, "]}"))
     }
-    put(93)
+    if n > 0 {
+        put(93)
+    }
 }
