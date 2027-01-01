@@ -10,7 +10,7 @@ The [scanner](compiler/engine/scan.vey), [parser](compiler/engine/expressions.ve
 
 ## Build from this branch
 
-[Download 0.3.0](https://github.com/veyra-lang/veyra/releases/tag/v0.3.0) or build from source. [Check the changes](releases/0.3.0.md) before upgrading. An installed 0.2.1 command still uses the earlier language. Run `veyra --version` to see which compiler you are using. Records in function signatures, enums and `--checked` belong to [0.4.0](releases/0.4.0.md). Until its downloads appear, build from source to use them.
+[Download Veyra 0.4.0](https://github.com/veyra-lang/veyra/releases/tag/v0.4.0) for macOS, Linux or Windows on ARM64 or x64. Extract the archive and run `./veyra --version` (Windows: `.\veyra.exe --version`). The included `hello.vey` returns `42`. See the [upgrade notes](releases/0.4.0.md), [npm installation options](https://github.com/veyra-lang/labs/tree/main/tools/native-npm) and [online playground](https://veyra-lang.github.io/veyra/lab/).
 
 | What you want to do | Start here |
 | --- | --- |
