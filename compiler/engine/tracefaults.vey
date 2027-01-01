@@ -274,12 +274,24 @@ fn traceClearCall() {
 fn traceRemember(id: int) {
     intLiteral(id)
     traceSet(0)
-    intLiteral(traceVisible)
-    traceSet(1)
+    var slots = 0
     for j in 0..traceVisible {
-        traceVariable(traceVars[j])
-        traceSet(j + 2)
+        let s = traceVars[j]
+        let pair = s > 0 && longWord(symbol[s].ty)
+        if slots + 1 + int(pair) > TRACE_LOCALS {
+            break
+        }
+        traceVariable(s)
+        traceSet(slots + 2)
+        slots += 1
+        if pair {
+            traceHigh(symbol[s].home)
+            traceSet(slots + 2)
+            slots += 1
+        }
     }
+    intLiteral(slots)
+    traceSet(1)
 }
 
 fn rememberOperation(t: int, code: int, id: int, op: int) {

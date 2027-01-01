@@ -71,6 +71,7 @@ test: verify
 # Normal builds only need a C11 toolchain. The extended suite also needs
 # Python, Wasmtime and a C++17 compiler. All inputs are local fixtures.
 audit: test
+	$(PYTHON) -B tests/host/words.py --build-dir "$(BUILD)" --cc "$(CC)"
 	$(PYTHON) -B tests/host/locations.py --build-dir "$(BUILD)"
 	$(PYTHON) -B tests/host/measures.py --build-dir "$(BUILD)"
 	$(PYTHON) -B tests/host/replay.py --build-dir "$(BUILD)" --cc "$(CC)"

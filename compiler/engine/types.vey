@@ -115,7 +115,7 @@ fn binaryType(op: int, ty: int, t: int) -> int {
             return explainAt(TYPE, t, BOOLEAN_REQUIRED)
         }
     } else if bits(op) {
-        if ty != INT {
+        if ty != INT && !extended(ty) {
             return explainAt(TYPE, t, INTEGER_REQUIRED)
         }
     } else if ty == BOOL && op != EQ && op != NE {
@@ -149,6 +149,9 @@ fn checkArguments(q: int) {
 fn checkArms(q: int, ty: int) -> int {
     let y = tree[q].y
     let key = checkValue(tree[q].x, INTEGER)
+    if extended(key) {
+        return explainAt(TYPE, tree[q].spot, RANGE_INT)
+    }
     var covered = 0.0f64
     var fallback = false
     var arm = y
@@ -226,6 +229,16 @@ fn infer(q: int, want: int) -> int {
         return failAt(TYPE, t)
     }
     if tag == NUM {
+        if extended(ty) {
+            if tree[q].hint == INTEGER && tok[t].kind == NUM {
+                folded(q, parseWords(t, ty, false))
+            } else if tree[q].hint == ty {
+                folded(q, tree[q].value)
+            } else {
+                return explainAt(TYPE, t, EXTENDED_CAST)
+            }
+            return ty
+        }
         var value = tree[q].value
         if ty == INT && value > 2147483647.0f64 {
             if x != 1 || value > 4294967295.0f64 {
@@ -307,10 +320,22 @@ fn infer(q: int, want: int) -> int {
         checkValue(x, INT)
         return ty
     }
+    if tag == CAST_INTEGER {
+        return convertInteger(q, ty)
+    }
     if tag >= CAST_INT && tag <= CAST_DOUBLE {
         // Only an unsuffixed decimal expression takes its precision from
         // double(). An explicit f32, real variable or int division keeps it.
         checkValue(x, tag == CAST_DOUBLE && tree[x].hint == DECIMAL ? DOUBLE : INTEGER)
+        let from = tree[x].ty
+        if extended(from) {
+            if tree[x].folded && (tag == CAST_INT || tag == CAST_BOOL) {
+                let lo = integerLow(from, tree[x].value)
+                let hi = integerHigh(from, tree[x].value)
+                folded(q, tag == CAST_INT ? double(lo) : double((lo | hi) != 0))
+            }
+            return ty
+        }
         if tree[x].folded && (tag != CAST_INT || !castOverflows(tree[x].value, t)) {
             folded(q, normalized(ty, tree[x].value))
         }
@@ -322,7 +347,7 @@ fn infer(q: int, want: int) -> int {
     }
     if tag >= ABS && tag <= ROUND || tag >= MIX &&
         tag <= FRACT || tag >= SIN && tag <= LOG10 {
-        if ty == BOOL || tag >= SQRT && ty == INT {
+        if ty == BOOL || tag >= SQRT && (ty == INT || extended(ty)) {
             return failAt(TYPE, t)
         }
         checkValue(x, ty)
@@ -353,6 +378,9 @@ fn infer(q: int, want: int) -> int {
         return ty
     }
     if tag == NEG || tag == POS || tag == 33 || tag == 126 {
+        if extended(ty) {
+            return extraUnary(q, ty)
+        }
         if tag == NEG && tree[x].tag == NUM && tree[x].hint == INTEGER &&
             tree[x].value == 2147483648.0f64 && ty == INT {
             folded(q, -2147483648.0f64)
@@ -384,15 +412,19 @@ fn infer(q: int, want: int) -> int {
     if tag == LAND || tag == LOR {
         input = BOOL
     }
-    if bits(tag) {
+    if bits(tag) && !extended(input) {
         input = INT
     }
     checkValue(x, input)
-    checkValue(y, input)
+    checkValue(y, shiftOp(tag) ? INT : input)
     let out = binaryType(tag, input, t)
     wrapType(t, input)
     if failure == 0 {
-        foldBinary(q, input)
+        if extended(input) {
+            foldWords(q, input)
+        } else {
+            foldBinary(q, input)
+        }
     }
     return out
 }

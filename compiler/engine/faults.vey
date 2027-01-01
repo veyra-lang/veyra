@@ -13,6 +13,8 @@ buffer faultCounts: int[6]
 state runFlag = -1
 state leftFlag = -1
 state rightFlag = -1
+state leftHighFlag = -1
+state rightHighFlag = -1
 
 state faultSites = 0
 state faultControls = 0
@@ -30,6 +32,8 @@ fn resetFaults() {
     runFlag = -1
     leftFlag = -1
     rightFlag = -1
+    leftHighFlag = -1
+    rightHighFlag = -1
     for i in 0..faultCounts.len {
         faultCounts[i] = 0
     }
@@ -137,6 +141,10 @@ fn prepareFaults() {
         runFlag = newFaultFlag()
         leftFlag = newFaultFlag()
         rightFlag = newFaultFlag()
+        if extendedProgram {
+            leftHighFlag = newFaultFlag()
+            rightHighFlag = newFaultFlag()
+        }
     }
     if faultControls > 0 || testBuild {
         prepareLocations()
@@ -193,6 +201,21 @@ fn runSite(t: int, code: int, key: int = 0) {
     setFaultFlag(runFlag)
 }
 
+fn runInput(id: int, ty: int, low: int, high: int) {
+    localGet(id)
+    if longWord(ty) {
+        put(0xa7)
+    }
+    setFaultFlag(low)
+    if longWord(ty) {
+        localGet(id)
+        wasmLong(32, 0)
+        put(0x88)
+        put(0xa7)
+        setFaultFlag(high)
+    }
+}
+
 fn runInputs(a: int, b: int) {
     localGet(a)
     setFaultFlag(leftFlag)
@@ -247,6 +270,10 @@ fn describeFaults() {
                 append(writeText(output, used, "{\"code\":\"V"))
                 decimal(op)
                 put(34)
+                if op == 3002 && extended(owner) {
+                    append(writeText(output, used, ",\"ty\":"))
+                    jsonType(owner)
+                }
                 if op == 3001 {
                     append(writeText(output, used, ",\"buffer\":"))
                     if owner < 0 {
@@ -265,6 +292,10 @@ fn describeFaults() {
             else {
                 put(123)
                 overflowOperation(op)
+                if extended(owner) {
+                    append(writeText(output, used, ",\"ty\":"))
+                    jsonType(owner)
+                }
                 traceDetails(site, caller)
             }
         }

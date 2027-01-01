@@ -5,6 +5,7 @@ typedef struct { VyLoc location; const char *name; } VyCaller;
 typedef struct { int code; VyLoc at; const char *name; double a, b; int limit; } VyFault;
 static _Thread_local VyCaller vy_caller;
 static _Thread_local VyFault vy_fault;
+static _Thread_local char vy_wide_args[2][24];
 static _Thread_local VyLoc vy_origin;
 static _Thread_local int vy_site;
 static VyLoc vy_loc(int file, int line, int col) {
@@ -38,7 +39,11 @@ static void vy_report(FILE *out) {
             fprintf(out, "index %.0f is outside %s (length %.0f)", f.a, f.name, f.b);
     } else {
         fputs(vy_reason(f.code), out);
-        if (f.name) {
+        if (f.name && f.limit > 2) {
+            fprintf(out, " (%s %s", f.name, vy_wide_args[0]);
+            if (f.limit == 4) fprintf(out, ", %s", vy_wide_args[1]);
+            fputc(')', out);
+        } else if (f.name) {
             fprintf(out, " (%s %.17g", f.name, f.a);
             if (f.limit == 2) fprintf(out, ", %.17g", f.b);
             fputc(')', out);
@@ -70,8 +75,13 @@ static void vy_json_fault(int file, int line) {
             printf(",\"index\":%.0f,\"length\":%.0f", f.a, f.b);
     } else if (f.name) {
         printf(",\"operation\":\"%s\",\"operands\":[", f.name);
-        if (isfinite(f.a)) printf("%.17g", f.a); else fputs("null", stdout);
-        if (f.limit == 2) printf(",%.17g", f.b);
+        if (f.limit > 2) {
+            printf("\"%s\"", vy_wide_args[0]);
+            if (f.limit == 4) printf(",\"%s\"", vy_wide_args[1]);
+        } else {
+            if (isfinite(f.a)) printf("%.17g", f.a); else fputs("null", stdout);
+            if (f.limit == 2) printf(",%.17g", f.b);
+        }
         putchar(']');
     }
 }
@@ -87,6 +97,15 @@ static _Noreturn void vy_fail(int code, VyLoc at, const char *name, D a, D b, in
     fputc('\n', stderr);
     exit(1);
 #endif
+}
+static _Noreturn void vy_fail_words(int code, VyLoc at, const char *name,
+                                     int sign, uint64_t a, uint64_t b, int count) {
+    for (int i=0; i<count; ++i) {
+        uint64_t x = i ? b : a;
+        if (sign) snprintf(vy_wide_args[i], 24, "%lld", (long long)(int64_t)x);
+        else snprintf(vy_wide_args[i], 24, "%llu", (unsigned long long)x);
+    }
+    vy_fail(code, at, name, 0, 0, count + 2);
 }
 static _Noreturn void stop(int n) { vy_fail(n, vy_caller.location, NULL, 0, 0, 0); }
 static I vy_index(I i, U n, VyLoc at, const char *name) {

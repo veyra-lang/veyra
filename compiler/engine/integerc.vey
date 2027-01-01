@@ -1,0 +1,199 @@
+// Compute wrapped results in unsigned C arithmetic. An explicit cast back
+// to the signed type preserves both the low word and exact signed comparisons.
+fn cWordFailure(code: int, t: int, op: int, ty: int, a: int, b: int = -1) {
+    nativeMayTrap = true
+    put(41)
+    if locatedProgram() {
+        if longWord(ty) {
+            append(writeText(output, used, "vy_fail_words("))
+        } else {
+            append(writeText(output, used, "vy_fail("))
+        }
+        decimal(code)
+        put(44)
+        cRuntimeSite(t)
+        put(44)
+        if code == 2 {
+            if op == 47 {
+                append(writeText(output, used, "\"divide\""))
+            } else {
+                append(writeText(output, used, "\"remainder\""))
+            }
+        } else {
+            operationName(op)
+        }
+        put(44)
+        if longWord(ty) {
+            decimal(int(ty == I64))
+            put(44)
+        }
+        reg(a)
+        put(44)
+        if b >= 0 {
+            reg(b)
+        } else {
+            put(48)
+        }
+        put(44)
+        decimal(b < 0 ? 1 : 2)
+        append(writeText(output, used, ");"))
+    } else if libraryBuild || code == 10 {
+        libraryTrap(code, t)
+    } else {
+        append(writeText(output, used, "stop("))
+        decimal(code)
+        append(writeText(output, used, ");"))
+    }
+}
+
+fn cWordOperator(op: int) {
+    if op == EQ {
+        append(writeText(output, used, "=="))
+    } else if op == NE {
+        append(writeText(output, used, "!="))
+    } else if op == LE {
+        append(writeText(output, used, "<="))
+    } else if op == GE {
+        append(writeText(output, used, ">="))
+    } else if op == SHL {
+        append(writeText(output, used, "<<"))
+    } else if shiftOp(op) {
+        append(writeText(output, used, ">>"))
+    } else {
+        put(op)
+    }
+}
+
+fn cWordCheck(op: int, ty: int, a: int, b: int, dst: int, t: int) {
+    append(writeText(output, used, "if("))
+    if op == 42 {
+        reg(b)
+        append(writeText(output, used, "&&("))
+        if ty == I64 {
+            reg(b)
+            append(writeText(output, used, "==-1?"))
+            reg(a)
+            append(writeText(output, used, "==INT64_MIN:"))
+        }
+        reg(dst)
+        put(47)
+        reg(b)
+        append(writeText(output, used, "!="))
+        reg(a)
+        put(41)
+    } else if ty != I64 {
+        reg(op == 43 ? dst : a)
+        put(60)
+        reg(op == 43 ? a : b)
+    } else {
+        append(writeText(output, used, "(("))
+        reg(a)
+        put(94)
+        reg(op == 43 ? dst : b)
+        append(writeText(output, used, ")&("))
+        reg(op == 43 ? b : a)
+        put(94)
+        reg(dst)
+        append(writeText(output, used, "))<0"))
+    }
+    cWordFailure(10, t, op, ty, a, b)
+}
+
+fn cWordArithmetic(op: int, ty: int, a: int, b: int, t: int) -> int {
+    let dst = allocate(compare(op) ? BOOL : ty)
+    if op == 47 || op == 37 {
+        append(writeText(output, used, "if(!"))
+        reg(b)
+        if ty == I64 && op == 47 {
+            append(writeText(output, used, "||("))
+            reg(a)
+            append(writeText(output, used, "==INT64_MIN&&"))
+            reg(b)
+            append(writeText(output, used, "==-1)"))
+        }
+        cWordFailure(2, t, op, ty, a, b)
+    }
+    assign(dst)
+    if op == MIN || op == MAX {
+        reg(a)
+        put(op == MIN ? 60 : 62)
+        reg(b)
+        put(63)
+        reg(a)
+        put(58)
+        reg(b)
+        put(59)
+        return dst
+    }
+    if ty == I64 && op == 37 {
+        reg(b)
+        append(writeText(output, used, "==-1?0:"))
+    }
+    let arithmetic = op == 43 || op == 45 || op == 42
+    let wrap = ty == I64 && (arithmetic || op == SHL || op == USHR)
+    if wrap {
+        append(writeText(output, used, "(int64_t)((uint64_t)"))
+    }
+    reg(a)
+    cWordOperator(op)
+    if shiftOp(op) {
+        put(40)
+    }
+    reg(b)
+    if shiftOp(op) {
+        put(38)
+        decimal(ty == U32 ? 31 : 63)
+        put(41)
+    }
+    if wrap {
+        put(41)
+    }
+    put(59)
+    if arithmetic && checksInteger(t) {
+        cWordCheck(op, ty, a, b, dst, t)
+    }
+    return dst
+}
+
+fn cWordUnary(op: int, ty: int, to: int, a: int, t: int) -> int {
+    if op == ABS && ty != I64 {
+        return a
+    }
+    if (op == ABS || op == NEG) && checksInteger(t) {
+        append(writeText(output, used, "if("))
+        reg(a)
+        if ty == I64 {
+            append(writeText(output, used, "==INT64_MIN"))
+        }
+        cWordFailure(10, t, op, ty, a)
+    }
+    let dst = allocate(to)
+    assign(dst)
+    if op == 126 {
+        put(126)
+    } else if op == ABS || op == NEG {
+        if op == ABS {
+            reg(a)
+            append(writeText(output, used, ">=0?"))
+            reg(a)
+            put(58)
+        }
+        if ty == I64 {
+            append(writeText(output, used, "(int64_t)(UINT64_C(0)-(uint64_t)"))
+        } else {
+            append(writeText(output, used, "(0u-"))
+        }
+        reg(a)
+        append(writeText(output, used, ");"))
+        return dst
+    } else if to == BOOL {
+        append(writeText(output, used, "!!"))
+    } else {
+        put(40)
+        cType(to)
+        put(41)
+    }
+    reg(a)
+    put(59)
+    return dst
+}

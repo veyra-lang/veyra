@@ -28,7 +28,7 @@ fn checksInteger(t: int) -> bool =
     checkedBuild && t > 0 && tok[t].start < originalSize && !wraps(t)
 
 fn wrapType(t: int, ty: int) {
-    if failure == 0 && ty != INT && wraps(t) {
+    if failure == 0 && ty != INT && !extended(ty) && wraps(t) {
         explainAt(TYPE, t, WRAP_INTEGER)
     }
 }
@@ -121,16 +121,14 @@ fn stopOutside(t: int, op: int, a: int, b: int, ty: int) {
     put(4)
     put(0x40)
     if traceActive {
-        traceTrap(traceSite(t, OUT_OF_RANGE, 0, op), a, b, ty)
+        traceTrap(traceSite(t, OUT_OF_RANGE, 0, op, ty), a, b, ty)
     } else if numberFlag >= 0 {
-        intLiteral(addFaultSite(t, OUT_OF_RANGE, 0, op))
+        intLiteral(addFaultSite(t, OUT_OF_RANGE, extended(ty) ? ty : 0, op))
         setFaultFlag(numberFlag)
-        if ty == INT {
-            localGet(a)
-            setFaultFlag(leftFlag)
+        if ty == INT || extended(ty) {
+            runInput(a, ty, leftFlag, leftHighFlag)
             if b >= 0 {
-                localGet(b)
-                setFaultFlag(rightFlag)
+                runInput(b, ty, rightFlag, rightHighFlag)
             }
         }
     }
@@ -139,6 +137,9 @@ fn stopOutside(t: int, op: int, a: int, b: int, ty: int) {
 }
 
 fn checkedBinary(op: int, ty: int, a: int, b: int, t: int) -> int {
+    if extended(ty) {
+        return wordArithmetic(op, ty, a, b, t)
+    }
     if ty == INT && (op == 47 || op == 37) && locatedProgram() {
         nativeMayTrap = true
         let result = allocate(INT)
@@ -203,6 +204,9 @@ fn checkedBinary(op: int, ty: int, a: int, b: int, t: int) -> int {
 }
 
 fn checkedUnary(op: int, ty: int, to: int, a: int, t: int) -> int {
+    if extended(ty) || extended(to) {
+        return wordUnary(op, ty, to, a, t)
+    }
     let cut = op == CAST_INT && (ty == REAL || ty == DOUBLE)
     if !cut && (ty != INT || op != NEG && op != ABS) || !checksInteger(t) {
         return unary(op, ty, to, a)
@@ -263,7 +267,12 @@ fn storedByte(value: int, t: int, operator: int) -> int {
 }
 
 fn overflowOperation(op: int) {
-    append(writeText(output, used, "\"operation\":\""))
+    append(writeText(output, used, "\"operation\":"))
+    operationName(op)
+}
+
+fn operationName(op: int) {
+    put(34)
     if op == 43 {
         append(writeText(output, used, "add"))
     }

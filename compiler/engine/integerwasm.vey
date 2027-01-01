@@ -1,0 +1,198 @@
+// Opcodes for precise 32- and 64-bit integer operations. Wasm masks
+// shift counts. The source count is always an int, even for a long word.
+fn shiftOp(op: int) -> bool = op == SHL || op == SHR || op == USHR
+
+fn wordOpcode(op: int, ty: int) -> int {
+    let wide = longWord(ty)
+    let unsignedKind = int(ty != I64)
+    let base = wide ? 0x7c : 0x6a
+    let rel = wide ? 0x51 : 0x46
+    if op == EQ || op == NE {
+        return rel + int(op == NE)
+    }
+    if compare(op) {
+        return rel + (op == 60 ? 2 : op == 62 ? 4 : op == LE ? 6 : 8) + unsignedKind
+    }
+    if op == 43 || op == 45 || op == 42 {
+        return base + (op == 43 ? 0 : op == 45 ? 1 : 2)
+    }
+    if op == 47 || op == 37 {
+        return base + (op == 47 ? 3 : 5) + unsignedKind
+    }
+    if op == 38 || op == 124 || op == 94 {
+        return base + (op == 38 ? 7 : op == 124 ? 8 : 9)
+    }
+    if shiftOp(op) {
+        return base + (op == SHL ? 10 : op == SHR && ty == I64 ? 11 : 12)
+    }
+    return fail(UNSUPPORTED)
+}
+
+fn wordConstant(ty: int, low: int, high: int = 0) {
+    if longWord(ty) {
+        wasmLong(low, high)
+    } else {
+        intLiteral(low)
+    }
+}
+
+fn checkedProduct64(ty: int, a: int, b: int, result: int) {
+    // Use division only when it cannot trap. When b is -1 the unique
+    // signed overflow is INT64_MIN * -1, so test it directly.
+    localGet(b)
+    put(longWord(ty) ? 0x50 : 0x45)
+    beginIf(0, BOOL)
+    intLiteral(0)
+    otherwise()
+    if ty == I64 {
+        localGet(b)
+        wasmLong(-1, -1)
+        put(0x51)
+        beginIf(0, BOOL)
+        localGet(a)
+        wasmLong(0, -2147483648)
+        put(0x51)
+        otherwise()
+    }
+    localGet(result)
+    localGet(b)
+    put(wordOpcode(47, ty))
+    localGet(a)
+    put(wordOpcode(NE, ty))
+    if ty == I64 {
+        endIf()
+    }
+    endIf()
+}
+
+fn wordArithmetic(op: int, ty: int, a: int, b: int, t: int) -> int {
+    if nativeCode {
+        return cWordArithmetic(op, ty, a, b, t)
+    }
+    if shiftOp(op) && longWord(ty) {
+        put(0xad)
+    }
+    let check = (op == 43 || op == 45 || op == 42) && checksInteger(t)
+    let divide = (op == 47 || op == 37) && (traceActive || runFlag >= 0)
+    let extrema = op == MIN || op == MAX
+    if !check && !divide && !extrema {
+        put(wordOpcode(op, ty))
+        return 0
+    }
+    let x = allocate(ty)
+    let y = allocate(ty)
+    localSet(y)
+    localSet(x)
+    localGet(x)
+    localGet(y)
+    if extrema {
+        localGet(x)
+        localGet(y)
+        put(wordOpcode(op == MIN ? 60 : 62, ty))
+        put(0x1b)
+        return 0
+    }
+    if divide {
+        localGet(y)
+        put(longWord(ty) ? 0x50 : 0x45)
+        if ty == I64 && op == 47 {
+            localGet(x)
+            wasmLong(0, -2147483648)
+            put(0x51)
+            localGet(y)
+            wasmLong(-1, -1)
+            put(0x51)
+            put(0x71)
+            put(0x72)
+        }
+        beginIf(0, VOID)
+        if traceActive {
+            traceTrap(traceSite(t, 3002, 0, op, ty), x, y, ty)
+        } else {
+            runSite(t, 3002, ty)
+            runInput(x, ty, leftFlag, leftHighFlag)
+            runInput(y, ty, rightFlag, rightHighFlag)
+        }
+        put(0)
+        endIf()
+        put(wordOpcode(op, ty))
+        return 0
+    }
+    put(wordOpcode(op, ty))
+    let result = allocate(ty)
+    localSet(result)
+    if op == 42 {
+        checkedProduct64(ty, x, y, result)
+    } else if ty != I64 {
+        localGet(op == 43 ? result : x)
+        localGet(op == 43 ? x : y)
+        put(wordOpcode(60, ty))
+    } else {
+        localGet(x)
+        localGet(op == 43 ? result : y)
+        put(0x85)
+        localGet(op == 43 ? y : x)
+        localGet(result)
+        put(0x85)
+        put(0x83)
+        wasmLong(0, 0)
+        put(0x53)
+    }
+    stopOutside(t, op, x, y, ty)
+    localGet(result)
+    return 0
+}
+
+fn wordUnary(op: int, ty: int, to: int, a: int, t: int) -> int {
+    if nativeCode {
+        return cWordUnary(op, ty, to, a, t)
+    }
+    if op == CAST_INTEGER || op >= CAST_INT && op <= CAST_DOUBLE {
+        if ty == to {
+            return 0
+        }
+        if to == BOOL {
+            wordConstant(ty, 0)
+            put(wordOpcode(NE, ty))
+        } else if to == REAL {
+            put(ty == U32 ? 0xb3 : ty == I64 ? 0xb4 : 0xb5)
+        } else if to == DOUBLE {
+            put(ty == U32 ? 0xb8 : ty == I64 ? 0xb9 : 0xba)
+        } else if longWord(to) && !longWord(ty) {
+            put(ty == INT ? 0xac : 0xad)
+        } else if !longWord(to) && longWord(ty) {
+            put(0xa7)
+        }
+        return 0
+    }
+    if op == 126 {
+        wordConstant(ty, -1, -1)
+        put(wordOpcode(94, ty))
+        return 0
+    }
+    if op == ABS && ty != I64 {
+        return 0
+    }
+    if op != NEG && op != ABS {
+        return failAt(TYPE, t)
+    }
+    let x = allocate(ty)
+    localSet(x)
+    if checksInteger(t) {
+        localGet(x)
+        wordConstant(ty, 0, ty == I64 ? -2147483648 : 0)
+        put(wordOpcode(ty == I64 ? EQ : NE, ty))
+        stopOutside(t, op, x, -1, ty)
+    }
+    wordConstant(ty, 0)
+    localGet(x)
+    put(wordOpcode(45, ty))
+    if op == ABS {
+        localGet(x)
+        localGet(x)
+        wasmLong(0, 0)
+        put(0x53)
+        put(0x1b)
+    }
+    return 0
+}

@@ -1,0 +1,197 @@
+// The bootstrap has 32-bit integers. Keep extended constants in two exact
+// words. Expression, parameter and initializer arenas carry only an index.
+// No source integer passes through a binary64 mantissa as a 64-bit value.
+const U32 = 7
+const I64 = 8
+const U64 = 9
+const CAST_INTEGER = 555
+field integerPair[TOKEN_LIMIT / 2] { lo: int, hi: int }
+state integerPairs = 0
+state extendedProgram = false
+
+fn extended(ty: int) -> bool = ty >= U32 && ty <= U64
+fn longWord(ty: int) -> bool = ty == I64 || ty == U64
+fn storageShift(ty: int) -> int = ty == DOUBLE || longWord(ty) ? 3 : 2
+
+fn integerName(t: int) -> int {
+    if tok[t].kind != WORD || tokenLength(t) != 3 {
+        return 0
+    }
+    let p = tok[t].start
+    if source[p] == 117 {
+        return textAt(source, p, "u32") ? U32 : textAt(source, p, "u64") ? U64 : 0
+    }
+    return source[p] == 105 && textAt(source, p, "i64") ? I64 : 0
+}
+
+fn hasExtendedNames() -> bool {
+    for t in 1..sourceTokens {
+        if integerName(t) != 0 && (tok[t - 1].kind == 58 || tok[t - 1].kind == ARROW ||
+                tok[t + 1].kind == 40 || tok[t + 1].kind == 91) {
+            return true
+        }
+    }
+    return false
+}
+
+fn lowWord(n: double) -> int =
+    int(n >= 2147483648.0f64 ? n - 4294967296.0f64 : n)
+
+fn integerValue(ty: int, lo: int, hi: int) -> double {
+    if ty == U32 {
+        return double(lo)
+    }
+    if (lo | hi) == 0 {
+        return 0.0f64
+    }
+    if integerPairs + 1 >= integerPair.len {
+        fail(LIMIT)
+        return 0.0f64
+    }
+    integerPairs += 1
+    integerPair[integerPairs].lo = lo
+    integerPair[integerPairs].hi = hi
+    return double(integerPairs)
+}
+
+fn integerLow(ty: int, value: double) -> int =
+    longWord(ty) ? integerPair[int(value)].lo : int(value)
+
+fn integerHigh(ty: int, value: double) -> int =
+    longWord(ty) ? integerPair[int(value)].hi : ty == INT ? int(value) >> 31 : 0
+
+// Multiplication by a radix of at most 16 needs at most 36 exact bits
+// per step. Check the upper word before narrowing, even for huge inputs.
+fn parseWords(t: int, ty: int, negative: bool) -> double {
+    let first = tok[t].start
+    let end = tokenEnd(t)
+    let marker = first + 1 < end ? source[first + 1] : 0
+    let based = source[first] == 48
+    let radix = based && (marker == 120 || marker == 88) ? 16 :
+        based && (marker == 98 || marker == 66) ? 2 : 10
+    var low = 0.0f64
+    var high = 0.0f64
+    let start = radix == 10 ? first : first + 2
+    for i in start..end {
+        if source[i] == 95 {
+            continue
+        }
+        let digitValue = hexDigit(source[i])
+        let full = low * double(radix) + double(digitValue)
+        let carry = floor(full / 4294967296.0f64)
+        low = full - carry * 4294967296.0f64
+        high = high * double(radix) + carry
+        if high >= 4294967296.0f64 || ty == U32 && high != 0 {
+            explainAt(NUMBER, t, EXTENDED_RANGE, ty)
+            return 0.0f64
+        }
+    }
+    if ty == I64 && radix == 10 && high >= 2147483648.0f64 &&
+        !(negative && high == 2147483648.0f64 && low == 0) {
+        explainAt(NUMBER, t, EXTENDED_RANGE, ty)
+        return 0.0f64
+    }
+    let lo = lowWord(low)
+    let hi = lowWord(high)
+    return negative ? integerValue(ty, -lo, ~hi + int(lo == 0)) : integerValue(ty, lo, hi)
+}
+
+fn convertInteger(q: int, to: int) -> int {
+    let x = tree[q].x
+    let hint = tree[x].hint
+    let direct = hint == INTEGER && (tree[x].tag == NUM || to == I64 && tree[x].tag == NEG || tree[x].tag == POS)
+    let ty = checkValue(x, direct ? to : INTEGER)
+    if failure != 0 {
+        return 0
+    }
+    if ty != INT && ty != BOOL && !extended(ty) {
+        return explainAt(TYPE, tree[q].spot, EXTENDED_CAST)
+    }
+    if tree[x].folded {
+        let v = tree[x].value
+        folded(q, ty == to ? v : integerValue(to, integerLow(ty, v), integerHigh(ty, v)))
+    }
+    return to
+}
+
+fn extraUnary(q: int, ty: int) -> int {
+    let x = tree[q].x
+    let op = tree[q].tag
+    if op == NEG && ty == I64 && tree[x].tag == NUM && tree[x].hint == INTEGER &&
+        tree[x].x == 0 && tok[tree[x].spot].kind == NUM {
+        folded(q, parseWords(tree[x].spot, ty, true))
+        return ty
+    }
+    checkValue(x, ty)
+    if tree[x].folded && failure == 0 {
+        let lo = integerLow(ty, tree[x].value)
+        let hi = integerHigh(ty, tree[x].value)
+        if op == POS {
+            folded(q, tree[x].value)
+        } else if op == 126 {
+            folded(q, integerValue(ty, ~lo, ~hi))
+        } else if checksInteger(tree[q].spot) && (ty == I64 ?
+                hi == -2147483648 && lo == 0 : (lo | hi) != 0) {
+            constantOverflow = tree[q].spot
+        } else {
+            folded(q, integerValue(ty, -lo, ~hi + int(lo == 0)))
+        }
+    }
+    return ty
+}
+
+fn integerStore(ty: int) -> int =
+    ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : longWord(ty) ? 0x37 : 0x36
+fn integerLoad(ty: int) -> int =
+    ty == DOUBLE ? 0x2b : ty == REAL ? 0x2a : longWord(ty) ? 0x29 : 0x28
+
+fn wasmLong(lo: int, hi: int) {
+    put(0x42)
+    var a = lo
+    var b = hi
+    while true {
+        let part = a & 127
+        a = (a >>> 7) | (b << 25)
+        b = b >> 7
+        if a == 0 && b == 0 && part < 64 || a == -1 && b == -1 && part >= 64 {
+            put(part)
+            return
+        }
+        put(part | 128)
+    }
+}
+
+fn printIntegerType(ty: int) {
+    if ty == U32 {
+        append(writeText(output, used, "u32"))
+    } else if ty == I64 {
+        append(writeText(output, used, "i64"))
+    } else {
+        append(writeText(output, used, "u64"))
+    }
+}
+
+fn cIntegerType(ty: int) {
+    if ty == U32 {
+        put(85)
+    } else if ty == I64 {
+        append(writeText(output, used, "int64_t"))
+    } else {
+        append(writeText(output, used, "uint64_t"))
+    }
+}
+
+fn cIntegerLiteral(ty: int, value: double) {
+    if ty == I64 {
+        append(writeText(output, used, "(int64_t)"))
+    }
+    append(writeText(output, used, "0x"))
+    if longWord(ty) {
+        hexWord(integerHigh(ty, value), 8)
+    }
+    hexWord(integerLow(ty, value), 8)
+    put(85)
+    if longWord(ty) {
+        append(writeText(output, used, "LL"))
+    }
+}

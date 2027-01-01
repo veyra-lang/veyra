@@ -78,7 +78,7 @@ fn newBuffer(key: int, privateArray: bool = false, legacy: bool = false) {
             ty = INT
             cursor += 1
         } else {
-            ty = scalar(false)
+            ty = scalar(false, true)
         }
         if eat(91) {
             if peek() != 93 {
@@ -282,6 +282,10 @@ fn presetData() {
             if column[col].shift == 0 {
                 put(int(v))
             }
+            else if longWord(column[col].ty) {
+                little(integerLow(column[col].ty, v))
+                little(integerHigh(column[col].ty, v))
+            }
             else if column[col].ty == DOUBLE {
                 splitDouble(v)
                 little(lowBits)
@@ -311,7 +315,7 @@ fn wasmRepeatPreset(p: int) {
         put(0)
         return
     }
-    put(ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+    put(integerStore(ty))
     put(column[col].shift)
     put(0)
     var done = 1 << column[col].shift

@@ -236,6 +236,10 @@ fn traceSite(t: int, code: int, kind: int = 0, op: int = 0, ty: int = 0) -> int 
     else if code == OUT_OF_RANGE {
         put(44)
         overflowOperation(op)
+        if extended(ty) {
+            append(writeText(output, used, ",\"ty\":"))
+            jsonType(ty)
+        }
     }
     put(125)
     saveShader(mark)
@@ -248,7 +252,13 @@ fn traceNumber(id: int, ty: int) {
         return
     }
     localGet(id)
-    if ty == REAL {
+    if extended(ty) {
+        if longWord(ty) {
+            put(0xa7)
+        }
+        put(0xb8)
+    }
+    else if ty == REAL {
         put(0xbb)
     }
     else if ty != DOUBLE {
@@ -269,15 +279,40 @@ fn traceVariable(s: int) {
     }
 }
 
+// A debug callback carries a double, so a long integer travels as a
+// low word followed by a high word. Neither conversion loses any bits.
+fn traceHigh(id: int) {
+    if id < 0 {
+        wasmLiteral(DOUBLE, 0.0f64)
+        return
+    }
+    localGet(id)
+    wasmLong(32, 0)
+    put(0x88)
+    put(0xa7)
+    put(0xb8)
+}
+
 fn traceValues(count: int) {
     for j in 0..count {
-        traceVariable(traceVars[j])
+        let s = traceVars[j]
+        traceVariable(s)
         debugHook(1)
+        if s > 0 && longWord(symbol[s].ty) {
+            traceHigh(symbol[s].home)
+            debugHook(1)
+        }
     }
 }
 
 fn traceTrap(id: int, left: int = -1, right: int = -1, ty: int = INT) {
     traceValues(traceVisible)
+    if longWord(ty) {
+        traceHigh(left)
+        debugHook(1)
+        traceHigh(right)
+        debugHook(1)
+    }
     intLiteral(id)
     traceNumber(left, ty)
     traceNumber(right, ty)

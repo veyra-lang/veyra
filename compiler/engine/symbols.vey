@@ -246,7 +246,7 @@ fn builtin(t: int) -> int {
     return 0
 }
 
-fn scalar(optionalVoid: bool) -> int {
+fn scalar(optionalVoid: bool, allowInteger: bool = false) -> int {
     let t = name()
     if genericToken(t) {
         return instanceType
@@ -278,8 +278,9 @@ fn scalar(optionalVoid: bool) -> int {
     if n == 6 && textAt(source, i, "double") {
         return DOUBLE
     }
-    if n == 3 && (textAt(source, i, "u64") || textAt(source, i, "i64")) {
-        return explainAt(TYPE, t, WIDE_COUNTER)
+    let kind = integerName(t)
+    if kind != 0 {
+        return allowInteger ? kind : explainAt(TYPE, t, WIDE_COUNTER)
     }
     if layoutKind(symbol[lookup(t)].kind) {
         return explainAt(TYPE, t, RECORD_SCALAR)
@@ -441,7 +442,7 @@ fn addColumn(t: int, ty: int, count: int, packed: bool) {
         return
     }
     let offset = (storageSize + 15) & -16
-    let shift = packed ? 0 : ty == DOUBLE ? 3 : 2
+    let shift = packed ? 0 : storageShift(ty)
     if offset > memoryLimit || count > ((memoryLimit - offset) >> shift) {
         failAt(MEMORY_LIMIT, t)
         return

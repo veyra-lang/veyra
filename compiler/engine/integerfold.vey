@@ -1,0 +1,148 @@
+// Constant expressions use the same widths and trap rules as generated
+// code. Work in base 2^16 for products so carries fit even in the seed.
+buffer productA: int[4]
+buffer productB: int[4]
+buffer productDigits: int[8]
+
+fn lessUnsigned(a: int, b: int) -> bool = (a ^ -2147483648) < (b ^ -2147483648)
+
+fn smallerWords(a: int, ah: int, b: int, bh: int, signed: bool) -> bool =
+    ah == bh ? lessUnsigned(a, b) : signed ? ah < bh : lessUnsigned(ah, bh)
+
+fn foldProduct(q: int, ty: int, a: int, ah: int, b: int, bh: int) {
+    productA[0] = a & 65535
+    productA[1] = a >>> 16
+    productA[2] = ah & 65535
+    productA[3] = ah >>> 16
+    productB[0] = b & 65535
+    productB[1] = b >>> 16
+    productB[2] = bh & 65535
+    productB[3] = bh >>> 16
+    var carry = 0.0f64
+    for k in 0..8 {
+        var sum = carry
+        for j in max(0, k - 3)..min(4, k + 1) {
+            sum += double(productA[j]) * double(productB[k - j])
+        }
+        carry = floor(sum / 65536.0f64)
+        productDigits[k] = int(sum - carry * 65536.0f64)
+    }
+    let lo = productDigits[0] | (productDigits[1] << 16)
+    let hi = productDigits[2] | (productDigits[3] << 16)
+    var upper = productDigits[4] | (productDigits[5] << 16)
+    var top = productDigits[6] | (productDigits[7] << 16)
+    // Sign extension into the upper half subtracts one opposite factor
+    // from that half for each negative factor in the product.
+    if ty == I64 {
+        if ah < 0 {
+            top -= bh + int(lessUnsigned(upper, b))
+            upper -= b
+        }
+        if bh < 0 {
+            top -= ah + int(lessUnsigned(upper, a))
+            upper -= a
+        }
+    }
+    let sign = ty == I64 ? hi >> 31 : 0
+    if checksInteger(tree[q].spot) && (top != sign || upper != sign || ty == U32 && hi != 0) {
+        constantOverflow = tree[q].spot
+        return
+    }
+    folded(q, integerValue(ty, lo, hi))
+}
+
+fn foldQuotient(q: int, ty: int, a: int, ah: int, b: int, bh: int) {
+    let remainder = tree[q].tag == 37
+    if (b | bh) == 0 || ty == I64 && !remainder && a == 0 && ah == -2147483648 && b == -1 && bh == -1 {
+        return
+    }
+    let negA = ty == I64 && ah < 0
+    let negB = ty == I64 && bh < 0
+    var x = negA ? -a : a
+    var xh = negA ? ~ah + int(a == 0) : ah
+    let y = negB ? -b : b
+    let yh = negB ? ~bh + int(b == 0) : bh
+    var r = 0
+    var rh = 0
+    repeat 64 {
+        rh = (rh << 1) | (r >>> 31)
+        r = (r << 1) | (xh >>> 31)
+        xh = (xh << 1) | (x >>> 31)
+        x <<= 1
+        if !smallerWords(r, rh, y, yh, false) {
+            rh -= yh + int(lessUnsigned(r, y))
+            r -= y
+            x |= 1
+        }
+    }
+    let lo = remainder ? r : x
+    let hi = remainder ? rh : xh
+    let negative = remainder ? negA : negA != negB
+    folded(q, integerValue(ty, negative ? -lo : lo, negative ? ~hi + int(lo == 0) : hi))
+}
+
+fn foldShift(q: int, ty: int, a: int, ah: int, count: int) {
+    let op = tree[q].tag
+    let n = count & (ty == U32 ? 31 : 63)
+    if n == 0 {
+        folded(q, tree[tree[q].x].value)
+        return
+    }
+    var lo = 0
+    var hi = 0
+    if op == SHL {
+        lo = n < 32 ? a << n : 0
+        hi = n < 32 ? (ah << n) | (a >>> (32 - n)) : a << (n - 32)
+    } else {
+        let signed = op == SHR && ty == I64
+        hi = n < 32 ? (signed ? ah >> n : ah >>> n) : signed ? ah >> 31 : 0
+        lo = n < 32 ? (a >>> n) | (ah << (32 - n)) :
+            signed ? ah >> (n - 32) : ah >>> (n - 32)
+    }
+    folded(q, integerValue(ty, lo, hi))
+}
+
+fn foldWords(q: int, ty: int) {
+    let x = tree[q].x
+    let y = tree[q].y
+    if !tree[x].folded || !tree[y].folded {
+        return
+    }
+    let op = tree[q].tag
+    let a = integerLow(ty, tree[x].value)
+    let ah = integerHigh(ty, tree[x].value)
+    if shiftOp(op) {
+        foldShift(q, ty, a, ah, int(tree[y].value))
+        return
+    }
+    let b = integerLow(ty, tree[y].value)
+    let bh = integerHigh(ty, tree[y].value)
+    if compare(op) {
+        let less = smallerWords(a, ah, b, bh, ty == I64)
+        let sameValue = a == b && ah == bh
+        folded(q, double(op == EQ ? sameValue : op == NE ? !sameValue :
+            op == 60 ? less : op == GE ? !less : op == LE ? less || sameValue : !less && !sameValue))
+        return
+    }
+    if op == 42 {
+        foldProduct(q, ty, a, ah, b, bh)
+        return
+    }
+    if op == 47 || op == 37 {
+        foldQuotient(q, ty, a, ah, b, bh)
+        return
+    }
+    let lo = integerBinary(op, a, b)
+    var hi = integerBinary(op, ah, bh)
+    if op == 43 || op == 45 {
+        hi += op == 43 ? int(lessUnsigned(lo, a)) : -int(lessUnsigned(a, b))
+        let bad = ty == I64 ? ((ah ^ (op == 43 ? hi : bh)) & ((op == 43 ? bh : ah) ^ hi)) < 0 :
+            ty == U32 ? hi != 0 : op == 43 ? smallerWords(lo, hi, a, ah, false) :
+            smallerWords(a, ah, b, bh, false)
+        if bad && checksInteger(tree[q].spot) {
+            constantOverflow = tree[q].spot
+            return
+        }
+    }
+    folded(q, integerValue(ty, lo, hi))
+}

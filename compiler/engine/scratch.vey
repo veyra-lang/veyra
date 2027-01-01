@@ -17,9 +17,9 @@ state scratchTrials = 0
 state scratchPeak = 0
 state scratchFamily = 0
 state scratchNodes = 0
-buffer scratchSize: int[4]
-buffer scratchOffset: int[4]
-buffer scratchOrigin: int[4]
+buffer scratchSize: int[7]
+buffer scratchOffset: int[7]
+buffer scratchOrigin: int[7]
 
 // Placement gives buffer its lifetime. The previous contextual spelling
 // remains readable, including programs with 'let scratch = 7'.
@@ -50,10 +50,10 @@ fn scratchType(col: int) -> int {
         return 0
     }
     let ty = column[col].ty
-    return ty == DOUBLE ? 3 : ty == REAL ? 2 : 1
+    return extended(ty) ? ty - U32 + 4 : ty == DOUBLE ? 3 : ty == REAL ? 2 : 1
 }
 
-fn scratchShift(family: int) -> int = family == 0 ? 0 : family == 3 ? 3 : 2
+fn scratchShift(family: int) -> int = family == 0 ? 0 : family == 3 || family >= 5 ? 3 : 2
 
 fn scratchDeclaration() {
     let legacy = peek() == WORD
@@ -67,7 +67,7 @@ fn scratchDeclaration() {
 }
 
 fn scratchColumn(key: int, ty: int, count: int, packed: bool, first: int, copies: bool) {
-    let shift = packed ? 0 : ty == DOUBLE ? 3 : 2
+    let shift = packed ? 0 : storageShift(ty)
     if count <= 0 || count > (2147418112 >> shift) {
         explainAt(SCRATCH_LENGTH, key, SCRATCH_LENGTH)
         return
@@ -245,7 +245,7 @@ fn planScratch() {
         }
     }
     scratchPlanning = true
-    for family in 0..4 {
+    for family in 0..scratchSize.len {
         scratchFamily = family
         scratchSize[family] = 0
         callOrder = 0
@@ -272,7 +272,7 @@ fn planScratch() {
 fn placeScratch(start: int) -> int {
     var size = start
     scratchPeak = 0
-    for family in 0..4 {
+    for family in 0..scratchSize.len {
         let bytes = scratchSize[family]
         if bytes == 0 {
             continue
@@ -342,7 +342,7 @@ fn scratchInit(col: int) {
             }
             intLiteral(column[col].offset + (i << shift))
             wasmLiteral(ty, presetValue[first + i])
-            put(shift == 0 ? 0x3a : ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+            put(shift == 0 ? 0x3a : integerStore(ty))
             put(shift)
             put(0)
         }
@@ -390,7 +390,7 @@ fn scratchEnter() {
 }
 
 fn cScratch() {
-    for family in 0..4 {
+    for family in 0..scratchSize.len {
         if scratchSize[family] == 0 {
             continue
         }
@@ -401,7 +401,7 @@ fn cScratch() {
         if family == 0 {
             append(writeText(output, used, "uint8_t"))
         } else {
-            cType(family == 1 ? INT : family == 2 ? REAL : DOUBLE)
+            cType(family >= 4 ? family - 4 + U32 : family == 1 ? INT : family == 2 ? REAL : DOUBLE)
         }
         append(writeText(output, used, " vy_tmp"))
         decimal(family)

@@ -123,6 +123,8 @@ const OPTIONAL_NEEDED = 117
 const OPTIONAL_READ = 118
 const GENERIC_FORM = 119
 const GENERIC_INFER = 120
+const EXTENDED_RANGE = 121
+const EXTENDED_CAST = 122
 
 state issueToken = 0
 state issueReason = 0
@@ -793,6 +795,14 @@ fn describeIssue() {
         }
         put(46)
     }
+    else if issueReason == EXTENDED_RANGE {
+        append(writeText(output, used, "This integer literal is outside the range of "))
+        printIntegerType(issueExpected)
+        put(46)
+    }
+    else if issueReason == EXTENDED_CAST {
+        append(writeText(output, used, "Use an integer operand. Convert a floating-point value to int before widening."))
+    }
     else if issueReason == GENERIC_FORM {
         append(writeText(output, used, "Declare a private function with one fresh type parameter, as in fn largest<T: number>(a: T[]) -> T."))
     }
@@ -836,8 +846,7 @@ fn describeIssue() {
         append(writeText(output, used, "A field column takes int, bool, real or double. Use a separate byte buffer for packed data."))
     }
     else if issueReason == WIDE_COUNTER {
-        issueName(issueToken)
-        append(writeText(output, used, " is not a scalar type. Use two int words for a 64-bit value or pass a bounded difference."))
+        append(writeText(output, used, "Use i64, u64 and u32 in private functions, locals, constants and buffers. At a host entry point use two int words for a 64-bit value."))
     }
     else if issueReason == UNSUPPORTED_SCALAR {
         append(writeText(output, used, "Unknown scalar type "))

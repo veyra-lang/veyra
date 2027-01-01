@@ -67,7 +67,7 @@ fn precision(hint: int, want: int) -> int {
         return want == DOUBLE ? DOUBLE : REAL
     }
     if hint == INTEGER {
-        return want == DOUBLE || want == REAL ? want : INT
+        return want == DOUBLE || want == REAL || extended(want) ? want : INT
     }
     return hint
 }
@@ -288,6 +288,13 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
         let s = lookup(t)
         // A value called length (e.g. track length) and length(vector)
         // can coexist. A user-defined callable still wins.
+        if s == 0 && integerName(t) != 0 {
+            let item = input != 0 ? input : expression(0)
+            if parens {
+                need(41)
+            }
+            return node(CAST_INTEGER, t, item, 0, 0, integerName(t))
+        }
         if s == 0 || symbol[s].kind == STATE || symbol[s].kind == CONST || symbol[s].kind == LOCAL {
             if tokenLength(t) == 6 && textAt(source, tok[t].start, "length") {
                 return vectorCall(t, VECTOR_LENGTH, input, parens)
@@ -634,7 +641,7 @@ fn primary() -> int {
         if (tag == NEG || tag == POS) && aggregate(x) {
             return vectorMath(t, tag, x, 0)
         }
-        let hint = op == 33 ? BOOL : op == 126 ? INT : tree[x].hint
+        let hint = op == 33 ? BOOL : op == 126 && !extended(tree[x].hint) ? INT : tree[x].hint
         return node(tag, t, x, 0, 0, hint)
     }
     if eat(IF) {
@@ -684,7 +691,8 @@ fn expression(minimum: int) -> int {
                 hint = BOOL
             }
             if bits(op) {
-                hint = INT
+                hint = extendedProgram && extended(tree[q].hint) ? tree[q].hint :
+                    extendedProgram && !shiftOp(op) && extended(hint) ? hint : INT
             }
             if wideCount != 0 && wraps(t) && (exactValue(q) || exactValue(right)) {
                 q = explainAt(TYPE, t, WRAP_INTEGER)

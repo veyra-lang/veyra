@@ -7,7 +7,7 @@ const SPAN_INDEX = 441
 const SPAN_LENGTH = 442
 const SPAN_WINDOW = 443
 const SPAN_BYTE = -5
-const WRITE_OFFSET = 8
+const WRITE_OFFSET = 16
 
 fn spanWritable(ty: int) -> bool = ty < -WRITE_OFFSET
 
@@ -31,7 +31,7 @@ fn parameterType(exposed: bool, key: int) -> int {
     }
     let packed = peek() == WORD && tokenLength(cursor) == 4 &&
         textAt(source, tok[cursor].start, "byte") && tok[cursor + 1].kind == 91
-    let ty = packed ? INT : scalar(false)
+    let ty = packed ? INT : scalar(false, !exposed)
     if packed {
         cursor += 1
     }
@@ -100,7 +100,7 @@ fn spanShift(s: int) -> int {
         return column[symbol[s].home].shift
     }
     let ty = symbol[s].ty
-    return ty == SPAN_BYTE ? 0 : ty == -DOUBLE ? 3 : 2
+    return ty == SPAN_BYTE ? 0 : storageShift(-ty)
 }
 
 fn bindParameters(id: int, normalize: bool) {
@@ -475,9 +475,9 @@ fn spanWasmAddress(s: int) {
 fn spanWasmAccess(s: int, ty: int, write: bool) {
     let shift = spanShift(s)
     if write {
-        put(shift == 0 ? 0x3a : ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+        put(shift == 0 ? 0x3a : integerStore(ty))
     } else {
-        put(shift == 0 ? 0x2d : ty == DOUBLE ? 0x2b : ty == REAL ? 0x2a : 0x28)
+        put(shift == 0 ? 0x2d : integerLoad(ty))
     }
     put(shift)
     put(0)

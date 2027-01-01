@@ -1,0 +1,95 @@
+const OFFSET: u64 = 0xcbf29ce484222325
+const PRIME: u64 = 0x100000001b3
+const TOP: i64 = 9223372036854775807
+const BOTTOM: i64 = -9223372036854775808
+const MAXIMUM = u64(18_446_744_073_709_551_615)
+buffer letters: byte[5] = [104, 101, 108, 108, 111]
+buffer words: u64[4] = [0, 9007199254740993, OFFSET, MAXIMUM]
+buffer signed: i64[33] = [-9223372036854775808; 33]
+buffer unsigned: u32[5] = [4294967295; 5]
+
+fn hash64(text: byte[]) -> u64 {
+    var hash = OFFSET
+    for b in text {
+        hash ^= u64(b)
+        hash *%= 0x100000001b3
+    }
+    return hash
+}
+fn next(n: i64) -> i64 = n + 1
+fn writeTail(dst: mut u64[], x: u64) {
+    dst[dst.len - 1] = x
+}
+fn pick(a: i64[], n: int) -> i64 = a[n]
+pub fn main() -> int {
+    let h = hash64(letters)
+    words[0] = h
+    return int(h >>> 32)
+}
+
+test "FNV-1a uses both words and wraps only its multiply" {
+    assert hash64(letters) == 0xa430d84680aabd0b
+    assert hash64(letters[0..0]) == OFFSET
+    assert main() == 0xa430d846 && int(words[0]) == 0x80aabd0b
+}
+
+test "64-bit words retain exact bits above 2^53 and through views" {
+    assert words[1] != 9007199254740992 && words[1] == 9007199254740993
+    assert words[2] == OFFSET && words[3] == MAXIMUM
+    assert unsigned[1] > 2147483648 && unsigned[4] == 0xffffffff
+    assert signed[0] == BOTTOM && pick(signed[1..33], 31) == BOTTOM
+    writeTail(words[1..3], MAXIMUM - 1)
+    assert words[2] == 0xfffffffffffffffe
+    signed.fill(TOP, 1, 33)
+    assert signed[32] == TOP && signed[0] == BOTTOM
+    assert next(BOTTOM) == -9223372036854775807
+}
+
+test "bitwise, shifts, ordering, division, and explicit word conversion" {
+    let one: u64 = 1
+    assert one << 63 == 0x8000000000000000
+    assert one << 64 == one
+    assert ~one == 0xfffffffffffffffe
+    assert (MAXIMUM >> 32) == 4294967295
+    assert int(MAXIMUM) == -1
+    assert i64(u32(4294967295)) == 4294967295
+    assert u64(int(MAXIMUM)) == MAXIMUM
+    assert TOP +% 1 == BOTTOM && BOTTOM -% 1 == TOP
+    assert MAXIMUM +% one == 0
+    assert BOTTOM >> 63 == -1 && BOTTOM >>> 63 == 1
+    assert BOTTOM % -1 == 0
+    assert abs(i64(-3)) == 3 && max(TOP, BOTTOM) == TOP
+    assert u32(0xffffffff) / 3 == 1431655765
+    assert u32(0xffffffff) % 10 == 5
+    assert int(u32(0x80000000) >> 31) == 1
+    assert double(u32(0xffffffff)) == 4294967295.0f64
+}
+
+test "scratch families have independent typed storage" {
+    buffer a: u64[3] = [2, 9, MAXIMUM]
+    buffer b: i64[3] = [BOTTOM, 1, -3]
+    buffer c: u32[3] = [1, 2, 4294967295]
+    a[0] = 9007199254740993
+    c[0] = 0xfedcba98
+    assert a[0] == 9007199254740993 && a[2] == MAXIMUM
+    assert b[0] == BOTTOM && b[2] == -3
+    assert c[0] == 0xfedcba98 && c[2] == 0xffffffff
+}
+
+const FLAG: u64 = u64(1) << 63
+const ROLL = (FLAG +% 9) *% 13
+const QUOTIENT = MAXIMUM / 11
+const RESIDUE = MAXIMUM % 11
+const LOW = BOTTOM / 3
+const REM = BOTTOM % 3
+const WRAP = TOP *% TOP
+
+test "folded constants keep full precision" {
+    assert FLAG == 9223372036854775808
+    assert ROLL == 0x8000000000000075
+    assert QUOTIENT == 1676976733973595601
+    assert RESIDUE == 4
+    assert LOW == -3074457345618258602 && REM == -2
+    assert WRAP == 1
+    assert u64(-1) == MAXIMUM
+}

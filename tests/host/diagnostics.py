@@ -50,7 +50,7 @@ def check(compiler, folder):
         ("fn while() {}", "V8004", "while is a keyword"),
         ("field peer[8] { pending: byte }", "V8007", "separate byte buffer"),
         ("pub fn f(t:u64)->u64=t", "V8007", "two int words"),
-        ("fn t(t:i64) {}", "V8007", "bounded difference"),
+        ("pub fn t(t:i64) {}", "V8007", "two int words"),
         ("fn t(t:integer) {}", "V8007", "Unknown scalar type integer"),
         ("fn n()->int = true", "V8007", "Expected int, got bool"),
         ("fn testValue(){ let a=1 a=2 }", "V8008", "Cannot change"),

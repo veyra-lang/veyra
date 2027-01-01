@@ -65,6 +65,9 @@ fn section(id: int, count: int) -> int {
 }
 
 fn wasmType(ty: int) -> int {
+    if longWord(ty) {
+        return 0x7e
+    }
     if ty == VECTOR_LOCAL {
         return 0x7b
     }
@@ -125,7 +128,9 @@ fn splitDouble(value: double) {
 }
 
 fn wasmLiteral(ty: int, value: double) {
-    if ty == REAL {
+    if longWord(ty) {
+        wasmLong(integerLow(ty, value), integerHigh(ty, value))
+    } else if ty == REAL {
         put(0x43)
         little(floatBits(real(value)))
     } else if ty == DOUBLE {
@@ -322,6 +327,10 @@ fn localSet(id: int) {
 }
 
 fn wasmBinary(op: int, ty: int) {
+    if extended(ty) {
+        put(wordOpcode(op, ty))
+        return
+    }
     if ty == INT || ty == BOOL {
         if op == 43 {
             put(0x6a)
@@ -541,10 +550,10 @@ fn wasmAccess(col: int, write: bool) {
         }
     }
     if write {
-        put(shift == 0 ? 0x3a : ty == DOUBLE ? 0x39 : ty == REAL ? 0x38 : 0x36)
+        put(shift == 0 ? 0x3a : integerStore(ty))
     }
     else {
-        put(shift == 0 ? 0x2d : ty == DOUBLE ? 0x2b : ty == REAL ? 0x2a : 0x28)
+        put(shift == 0 ? 0x2d : integerLoad(ty))
     }
     put(shift)
     unsigned(column[col].offset)
