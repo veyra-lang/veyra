@@ -179,18 +179,23 @@ fn polishBody(start: int) -> bool {
     if !laneBody() {
         return false
     }
+    let lifted = liftLoopFloats()
+    if lifted < 0 {
+        return false
+    }
     var lanes = 0
     for i in 0..codeSize {
         lanes += int(laneConversion(code[i].op))
     }
     let copied = inlinedCalls - calls
     let written = copiedLoops - loops
-    if reshapes + chosen + provedChecks + folded + turned + lanes + copied + written + laneLoops - spread + carriedLoads - loads == 0 {
+    if lifted + reshapes + chosen + provedChecks + folded + turned + lanes + copied + written + laneLoops - spread + carriedLoads - loads == 0 {
         keepBody()
         return false
     }
     encodeBody(start)
     if reportOptimizations {
+        liftedFloats[running] = lifted > 0
         optKinds[running] |= (reshapes != 0 ? OPT_SPLIT_TEST : 0) |
         (chosen != 0 ? OPT_BRANCHLESS : 0) | (provedChecks != 0 ? OPT_BOUNDS : 0) |
         (folded != 0 ? OPT_ACCESS_BASE : 0) | (turned != 0 ? OPT_TURNED : 0) |
@@ -205,7 +210,7 @@ fn polishBody(start: int) -> bool {
 
 fn finishBody(start: int) {
     if wasmLevel == 0 || meterBudget != 0 || checkingTrial || failure != 0 ||
-        planning || checkingKernel || traceActive || used <= start {
+        planning || checkingKernel || traceActive || used <= start || used > outputRoom - 65536 {
         return
     }
     let count = locals

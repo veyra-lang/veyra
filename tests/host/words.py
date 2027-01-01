@@ -128,6 +128,70 @@ def run(c, driver, folder, ty, checked, cc):
     return len(lines),traps
 
 
+MIXED = """module Prices {
+    pub const TAX: u64 = 9007199254740993
+    pub fn inc(x: u64) -> u64 = x + 1
+}
+import Prices { TAX as levy, inc }
+buffer flags: u32[256]
+buffer bigs: u64[256]
+buffer x: real[256]
+buffer y: real[256]
+fn take(a: u64[]) -> int = int(a[0])
+pub fn moved() {
+    for i in 0..256 { x[i] += y[i]*2.0 }
+}
+pub fn force() {
+    for i in 0..256 { bigs[i] += levy }
+}
+pub fn bump() {
+    for i in 0..256 { flags[i] += 1 }
+}
+pub fn read(i: int) -> int {
+    let x = inc(bigs[i])
+    return int(x)
+}
+pub fn last() -> int = take(bigs)
+"""
+
+
+def separate_kernels(c):
+    # Restore SIMD in disjoint ordinary functions, including when the
+    # affected helper receives a word through a renamed module import.
+    s = c.store
+    for checked in (False, True):
+        def compile_level(level, target=0):
+            ensure(c.vm["integerChecks"](s, int(checked)) == 0, "integer mode")
+            return c.build(MIXED, level, target=target)
+        report = json.loads(compile_level(2, target=4))
+        changes = report["optimizations"]
+        ensure(not any(row["fn"] != "moved" for row in changes), changes)
+        if not checked:
+            ensure(any(row["kind"] == "f32x4-rows" for row in changes), changes)
+        a, b = (c.instance(compile_level(level)) for level in (0, 2))
+        for vm in (a, b):
+            m = vm["memory"]
+            m.write(s, struct.pack("<I", 0xffffffff), 32)
+            m.write(s, struct.pack("<Q", 0xffffffffffffffff), 1024+7*8)
+            m.write(s, struct.pack("<256f", *[i * 0.125 for i in range(256)]), 4096)
+        for method, args in [("moved", []), ("bump", []), ("force", []),
+                             ("last", []), ("read", [7]), ("read", [256])]:
+            def call(vm):
+                try:
+                    return ("ok", vm[method](s, *args))
+                except wasmtime.Trap:
+                    return ("trap",)
+            left, right = call(a), call(b)
+            ensure(left == right, (method, left, right))
+            ensure(a["memory"].read(s) == b["memory"].read(s), (method, "memory changed"))
+            if method in ("bump", "force"):
+                ensure((left[0] == "trap") == checked, (method, checked, left))
+            if method == "moved":
+                ensure(left[0] == "ok" and struct.unpack("<f", a["memory"].read(s, 3076, 3080))[0] == 0.25, left)
+            if method == "read" and args[0] == 256:
+                ensure(left[0] == "trap", method)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--build-dir', type=Path, default=Path('build'))
@@ -135,6 +199,7 @@ def main():
     args = ap.parse_args()
     root = args.build_dir.resolve()
     c = Compiler(root/'veyra.wasm')
+    separate_kernels(c)
     count = failures = 0
     for ty, checked in itertools.product(['u32','i64','u64'], [False,True]):
         with tempfile.TemporaryDirectory() as temp:

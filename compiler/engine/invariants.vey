@@ -1,0 +1,127 @@
+// Move only pure, non-trapping floating arithmetic on unchanged locals
+// and signed int conversions with a constant float offset. A loop's
+// back edge targets the opener, so the prelude runs once per entry.
+// No load, branch, call or trapping integer operation is moved.
+// Operand order stays unchanged.
+const FLOAT_MOVES = 24
+mask liftedFloats[FUNCTION_LIMIT]
+mask writtenInLoop[LOCAL_LIMIT]
+field floatMove[FLOAT_MOVES] { loop: int, at: int, slot: int, width: int, ty: int }
+
+fn liftableFloat(i: int) -> int {
+    let op = code[i].op
+    let ty = op >= 0x92 && op <= 0x95 ? REAL : op >= 0xa0 && op <= 0xa3 ? DOUBLE : 0
+    if ty == 0 || code[i - 2].op != CODE_GET || code[i - 1].op != CODE_GET {
+        return 0
+    }
+    let x = code[i - 2].a
+    let y = code[i - 1].a
+    if writtenInLoop[x] || writtenInLoop[y] || localType[x] != ty || localType[y] != ty {
+        return 0
+    }
+    return ty
+}
+
+fn liftedConversion(i: int) -> int {
+    let op = code[i].op
+    if op != 0x92 && op != 0x93 && op != 0xa0 && op != 0xa1 {
+        return 0
+    }
+    let real32 = op < 0xa0
+    if code[i - 1].op != (real32 ? 0x43 : 0x44) ||
+        code[i - 2].op != (real32 ? 0xb2 : 0xb7) || code[i - 3].op != CODE_GET {
+        return 0
+    }
+    let x = code[i - 3].a
+    if writtenInLoop[x] || localType[x] != INT {
+        return 0
+    }
+    return real32 ? REAL : DOUBLE
+}
+
+fn floatPrelude(loop: int, end: int, start: int) -> int {
+    // Reset just the slots used by this loop. Record all writes, even
+    // conditional writes, after the expression, or on a continue path.
+    for j in loop + 1..end {
+        if code[j].op == CODE_GET {
+            writtenInLoop[code[j].a] = false
+        }
+    }
+    for j in loop + 1..end {
+        if code[j].op == CODE_SET || code[j].op == CODE_TEE {
+            writtenInLoop[code[j].a] = true
+        }
+    }
+    var count = start
+    for j in loop + 3..end {
+        var ty = liftableFloat(j)
+        if ty == 0 {
+            ty = liftedConversion(j)
+        }
+        if ty != 0 {
+            let width = code[j - 1].op == CODE_GET ? 3 : 4
+            floatMove[count].loop = loop
+            floatMove[count].width = width
+            floatMove[count].ty = ty
+            floatMove[count].at = j - width + 1
+            count += 1
+            if count == FLOAT_MOVES {
+                break
+            }
+        }
+    }
+    // Avoid paying a new local and a second load for a single operation.
+    return count - start >= 2 ? count : start
+}
+
+fn liftLoopFloats() -> int {
+    if wasmLevel < 2 || locals > LOCAL_LIMIT - FLOAT_MOVES || codeSize > CODE_LIMIT - FLOAT_MOVES * 2 {
+        return 0
+    }
+    // Nested loops replace their parent as the candidate. This visits
+    // disjoint innermost regions, without quadratic scans of a deep nest.
+    var loop = -1
+    var moves = 0
+    for i in 0..codeSize {
+        if code[i].op == CODE_LOOP {
+            loop = i
+        } else if loop >= 0 && code[loop].link == i {
+            if i - loop >= 16 {
+                moves = floatPrelude(loop, i, moves)
+                if moves == FLOAT_MOVES {
+                    break
+                }
+            }
+            loop = -1
+        }
+    }
+    if moves == 0 {
+        return 0
+    }
+    countLocals()
+    var next = 0
+    var replace = 0
+    var i = 0
+    drafted = 0
+    while i < codeSize {
+        while next < moves && floatMove[next].loop == i {
+            let at = floatMove[next].at
+            let slot = allocate(floatMove[next].ty)
+            floatMove[next].slot = slot
+            for j in 0..floatMove[next].width {
+                placeCopy(at + j)
+            }
+            place(CODE_SET, slot, 0, 0)
+            next += 1
+        }
+        if replace < moves && floatMove[replace].at == i {
+            place(CODE_GET, floatMove[replace].slot, 0, 0)
+            i += floatMove[replace].width
+            replace += 1
+        } else {
+            placeCopy(i)
+            i += 1
+        }
+    }
+    return commitDraft() ? moves : -1
+}

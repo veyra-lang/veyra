@@ -34,6 +34,41 @@ fn hasExtendedNames() -> bool {
     return false
 }
 
+// The classic loop transforms model signed 32-bit integer lanes. A
+// separate wide counter must not disable them in an unrelated leaf.
+// Look at the resolved symbols too: an inferred local, an imported
+// constant or a buffer read can introduce words without a type spelling.
+// Leave calls (including forward calls) and generated bodies conservative.
+fn ordinaryLeaf(id: int) -> bool {
+    if nativeCode || afActive != 0 || routine[id].reserve != 0 || routine[id].motion != 0 ||
+        tok[routine[id].key].start >= originalSize || routine[id].end > sourceTokens ||
+        extended(routine[id].result) {
+        return false
+    }
+    for p in 0..routine[id].arity {
+        let ty = param[routine[id].first + p].ty
+        if extended(ty) || ty < 0 && extended(-spanElement(ty)) {
+            return false
+        }
+    }
+    for t in routine[id].body..routine[id].end {
+        if tok[t].kind == COPY_CALL || tok[t].kind == OP_CALL {
+            return false
+        }
+        if tok[t].kind != WORD {
+            continue
+        }
+        if integerName(t) != 0 {
+            return false
+        }
+        let s = lookup(t)
+        if s != 0 && (symbol[s].kind == FN || extended(symbol[s].ty)) {
+            return false
+        }
+    }
+    return true
+}
+
 fn lowWord(n: double) -> int =
     int(n >= 2147483648.0f64 ? n - 4294967296.0f64 : n)
 

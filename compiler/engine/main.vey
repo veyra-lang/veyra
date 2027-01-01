@@ -179,6 +179,7 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
     sourceTokens = total
     integerPairs = 0
     extendedProgram = hasExtendedNames()
+    let requestedWasm = wasmLevel
     if extendedProgram {
         // The source optimizer and bytecode decoder model 32-bit integer
         // lanes. Keep their assumptions away from extended arithmetic.
@@ -291,6 +292,13 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
         else if dispatches != 0 && dispatchRole[i] != 0 &&
             (!traceActive || dispatchRole[i] < 0) {
             computeFunction(i)
+        }
+        else if extendedProgram && requestedWasm > 0 && ordinaryLeaf(i) {
+            wasmLevel = requestedWasm
+            optimizeLevel = checkedBuild ? 0 : requestedWasm
+            functionBody(i)
+            wasmLevel = 0
+            optimizeLevel = 0
         }
         else {
             functionBody(i)

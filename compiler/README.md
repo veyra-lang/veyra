@@ -317,6 +317,8 @@ Large metadata records use the free end of the output arena. The compiler reserv
 
 ## Reading an optimization decision
 
+In Wasm, `loop-invariant-float` identifies an inner loop whose repeated operations were moved before the loop. Eligible expressions use unchanged float locals, or an unchanged signed int converted to a float with a constant offset. A write on any path, including after the last read or before a continue, disqualifies an input. Loads and calls stay in their original positions. The [control-flow tests](../tests/host/invariants.py) compare the results and memory after both successful calls and traps.
+
 Run `build/veyra inspect tests/host/optimizer/grids.vey --native` and look at the `optimizations` array. The compiler records a decision for each eligible loop family in a function. The following cases come from [these complete programs](../tests/host/optimizer/grids.vey).
 
 | Decision | Why the compiler can group work | What can prevent it |

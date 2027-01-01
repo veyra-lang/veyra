@@ -54,7 +54,7 @@ fn hash64(letters: byte[]) -> u64 {
 
 The [complete example](../tests/words.vey) checks both halves of the result and an initializer above 2^53. Decimal, hexadecimal and binary literals are parsed as exact words. Signed base-prefixed literals can spell bit patterns. An integer cast keeps the low bits when narrowing and extends the sign of a signed operand when widening. For example `int(u64(0xffffffff))` is -1. Shift counts are int and use the low 5 or 6 bits. Signed `>>` preserves the sign. `>>>` fills with zeros. Division by zero and signed minimum divided by -1 stop execution. The corresponding remainder by -1 is zero.
 
-Checks cover addition, subtraction, multiplication, negation and absolute value. Use the explicit wrapping operators for hashes. The private numeric constraint covers int, real and double. Source units that use extended integers skip the original 32-bit loop and bytecode rewrites. Both backends emit native integer operations.
+Checks cover addition, subtraction, multiplication, negation and absolute value. Use the explicit wrapping operators for hashes. The private numeric constraint covers int, real and double. Functions that use extended integers skip the original signed 32-bit loop and bytecode rewrites. In a mixed program, independent leaf functions can still use SIMD. Functions that call other user code keep the conservative path. Both backends emit native integer operations.
 
 ## Stop when an integer overflows
 
