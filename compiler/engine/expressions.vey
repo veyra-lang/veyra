@@ -533,8 +533,14 @@ fn reference(t: int) -> int {
     return node(LOAD, t, idx, col, 0, column[col].ty)
 }
 
-fn choice(t: int, testValue: int, yes: int, no: int) -> int =
-    node(CHOOSE, t, testValue, yes, no, combined(tree[yes].hint, tree[no].hint))
+fn choice(t: int, testValue: int, yes: int, no: int, expected: int) -> int {
+    if expected != 0 && expected == maybeInt && (isOptional(yes) || isOptional(no)) {
+        let left = optionalItem(yes, tree[yes].spot)
+        let right = optionalItem(no, tree[no].spot)
+        return node(CHOOSE, t, testValue, left, right, RECORD_BASE + maybeInt)
+    }
+    return node(CHOOSE, t, testValue, yes, no, combined(tree[yes].hint, tree[no].hint))
+}
 
 fn matchValue(t: int, expected: int) -> int {
     let key = expression(0)
@@ -580,6 +586,9 @@ fn matchValue(t: int, expected: int) -> int {
     if count == 0 || count == 1 && fallback {
         return explainAt(SYNTAX, t, MATCH_DEFAULT)
     }
+    if expected != 0 && expected == maybeInt && failure == 0 {
+        hint = optionalArms(head, hint)
+    }
     return node(MATCH, t, key, head, count, hint)
 }
 
@@ -595,6 +604,12 @@ fn atom(expected: int) -> int {
 fn primary(expected: int) -> int {
     let t = cursor
     let op = peek()
+    // Only an int? destination supplies the meaning of an unbound none.
+    if expected != 0 && expected == maybeInt && op == WORD && tokenLength(t) == 4 &&
+        textAt(source, tok[t].start, "none") && lookup(t) == 0 {
+        cursor += 1
+        return optionalItem(0, t)
+    }
     // Resolve .Case against the destination, even when a match switches
     // on a scalar or on a different enum. Never search unrelated enums.
     if op == 46 && expected > 0 && symbol[expected].kind == ENUM {
@@ -659,7 +674,7 @@ fn primary(expected: int) -> int {
         need(123)
         let no = expression(0, expected)
         need(125)
-        return choice(t, condition, yes, no)
+        return choice(t, condition, yes, no, expected)
     }
     if eat(MATCH) {
         return matchValue(t, expected)
@@ -718,7 +733,7 @@ fn expression(minimum: int, expected: int = 0) -> int {
         let yes = expression(0, expected)
         need(58)
         let no = expression(0, expected)
-        q = choice(tree[q].spot, q, yes, no)
+        q = choice(tree[q].spot, q, yes, no, expected)
     }
     parsing -= 1
     return q

@@ -16,8 +16,16 @@ fn slotSpelling(owner: int, key: int) -> int {
     return internalName(owner)
 }
 
-fn memberChild(layout: int, n: int) -> int =
-    symbol[layout].kind == STRUCT ? component[symbol[layout].home + n].child : 0
+fn memberChild(layout: int, n: int) -> int {
+    if symbol[layout].kind == STRUCT {
+        return component[symbol[layout].home + n].child
+    }
+    if n > 0 && symbol[layout].kind == ENUM {
+        let at = enumIndex(layout, n)
+        return enumSlot[at].offset == 0 ? enumSlot[at].child : 0
+    }
+    return 0
+}
 
 fn memberEnum(layout: int, n: int) -> int =
     symbol[layout].kind == ENUM ? layout : component[symbol[layout].home + n].variant
@@ -163,9 +171,16 @@ fn persistentRecord(key: int, kind: int, q: int, required: int) {
 // The host can edit case numbers in both mutable globals and columns.
 fn validateStoredTag(q: int, n: int, first: int, col: int) {
     let layout = layoutOf(q)
-    let variant = memberEnum(layout, n)
-    if variant != 0 && payloadIndex(layout, n) == 0 {
+    let variant = tagLayout(layout, n)
+    if variant != 0 {
+        let active = activePayload(layout, n, first + n)
+        if active >= 0 {
+            beginIf(active, VOID)
+        }
         checkCase(q, first + n, col, variant)
+        if active >= 0 {
+            endIf()
+        }
     }
 }
 
@@ -224,8 +239,8 @@ fn initializeField(s: int, key: int, layout: int, count: int) {
 }
 
 fn describeVariant(layout: int, n: int) {
-    let variant = memberEnum(layout, n)
-    if variant != 0 && payloadIndex(layout, n) == 0 {
+    let variant = tagLayout(layout, n)
+    if variant != 0 {
         append(writeText(output, used, ",\"enum\":"))
         enumName(variant)
     }

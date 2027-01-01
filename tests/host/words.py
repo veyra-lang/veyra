@@ -1,5 +1,6 @@
 """Compare C and Wasm integer results with exact Python arithmetic, including traps."""
 import argparse
+from bisect import bisect_right
 import itertools
 import json
 from pathlib import Path
@@ -80,12 +81,45 @@ int main(void) {
 '''
 
 
-def run(c, driver, folder, ty, checked, cc):
+def partitions(ty, bits, signed):
+    """Check both match forms against an independent Python binary search."""
+    limit = 1 << bits
+    low = -limit // 2 if signed else 0
+    stop = low + limit
+    rng = random.Random(17011 + bits + int(signed))
+    points = [0, 1 << 31, 1 << 32, 1 << 53, 1 << 63]
+    points += [-p for p in points] + [low, stop - 1]
+    cuts = {n + offset for n in points for offset in (-1, 0, 1) if low <= n + offset < stop}
+    cuts.update(rng.randrange(low, stop) for _ in range(24))
+    table = sorted(cuts)
+    ends = table[1:] + [stop]
+    indexed = list(enumerate(zip(table, ends), 1))
+    rng.shuffle(indexed)
+    expressions, blocks = [], []
+    for i, (a, b) in indexed:
+        key = str(a) if b == a+1 else (f'{a}..{b}' if b < stop and i % 2 else f'{a}..={b-1}')
+        expressions.append(f'{key} => {i},')
+        blocks.append(f'{key} => {{ return {i} }}')
+    text = f"""buffer data: {ty}[3]
+fn value(key: {ty}) -> int = match key {{ {" ".join(expressions)} }}
+fn block(key: {ty}) -> int {{ match key {{ {" ".join(blocks)} }} }}
+pub fn calc(op: int) {{ data[2] = {ty}(op == 0 ? value(data[0]) : block(data[0])) }}
+"""
+    values = {v for n in table for v in (n-1, n, n+1) if low <= v < stop}
+    values.update(rng.randrange(low, stop) for _ in range(128))
+    answers = {v % limit: bisect_right(table, v) for v in sorted(values)}
+    return text, answers
+
+
+def run(c, driver, folder, ty, checked, cc, patterns=False):
     bits = int(ty[1:])
     signed = ty.startswith('i')
     mask = (1 << bits) - 1
     fmt = '<' + ('I' if bits == 32 else 'Q')
-    data = source(ty)
+    if patterns:
+        data, answers = partitions(ty, bits, signed)
+    else:
+        data = source(ty)
     (folder/'program.vey').write_text(data)
     options = ['--checked'] if checked else []
     subprocess.run([driver, 'build', 'program.vey', '--lib', *options, '-o', 'program.a'],
@@ -103,7 +137,8 @@ def run(c, driver, folder, ty, checked, cc):
               mask//2+1, mask//2+2, mask-1, mask]
     rand = random.Random(2027)
     pairs = list(itertools.product(values, repeat=2)) + [(rand.getrandbits(bits),rand.getrandbits(bits)) for _ in range(40)]
-    inputs = [(j,a,b) for j in range(len(OPS)) for a,b in pairs]
+    inputs = ([(j,a,0) for j in (0,1) for a in answers] if patterns else
+              [(j,a,b) for j in range(len(OPS)) for a,b in pairs])
     rows = ''.join(f'{j} {a} {b}\n' for j,a,b in inputs)
     native = subprocess.run([folder/'client'], input=rows, text=True, capture_output=True, check=True)
     lines = native.stdout.splitlines()
@@ -111,9 +146,9 @@ def run(c, driver, folder, ty, checked, cc):
     traps = 0
     for line,(j,a,b) in zip(lines,inputs):
         x,y = [n-mask-1 if signed and n>mask//2 else n for n in (a,b)]
-        expected = oracle(OPS[j], x, y, bits, signed, checked)
+        expected = (0, answers[a]) if patterns else oracle(OPS[j], x, y, bits, signed, checked)
         status, result = map(int, line.split())
-        detail = ty, checked, OPS[j], x, y
+        detail = ty, checked, (["value", "block"][j] if patterns else OPS[j]), x, y
         ensure((status, result & mask) == expected, ('C',detail,expected,status,result))
         block = b''.join(struct.pack(fmt, v) for v in (a,b,5))
         memory.write(c.store, block, 0)
@@ -200,12 +235,16 @@ def main():
     root = args.build_dir.resolve()
     c = Compiler(root/'veyra.wasm')
     separate_kernels(c)
-    count = failures = 0
+    count = failures = ranges = 0
     for ty, checked in itertools.product(['u32','i64','u64'], [False,True]):
         with tempfile.TemporaryDirectory() as temp:
             n, rejected = run(c, root/'veyra', Path(temp), ty, checked, args.cc)
             count += n
             failures += rejected
+            n, rejected = run(c, root/'veyra', Path(temp), ty, checked, args.cc, patterns=True)
+            ranges += n
+            ensure(not rejected, (ty, "unexpected range trap"))
+    print(f'{ranges} exact range matches agreed across C, Wasm and Python.')
     print(f'{count} typed integer calls, {failures} traps agreed across C, Wasm and Python.')
 
 

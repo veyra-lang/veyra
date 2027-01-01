@@ -70,47 +70,97 @@ fn choiceTest(first: int, saved: int, condition: int) -> int {
 }
 
 fn expectedRecord(layout: int) -> int {
-    if layout != 0 && layout == maybeInt {
-        return optionalExpression()
-    }
-    return expression(0, layout)
+    let t = cursor
+    let value = expression(0, layout)
+    return layout != 0 && layout == maybeInt ? optionalItem(value, t) : value
 }
 
-// Scalar intervals are closed internally. The end of a half-open range
-// is reduced in double precision, so INT_MIN can never wrap to INT_MAX.
+// Internally every interval is closed. The 64-bit values here are
+// handles into integerPair. Compare the words, never the handles.
 buffer armHigh: double[ARM_STACK]
+
+fn patternLess(ty: int, a: double, b: double) -> bool =
+    smallerWords(integerLow(ty, a), integerHigh(ty, a), integerLow(ty, b), integerHigh(ty, b), ty == I64)
 
 fn intervalHigh(low: double, end: int, closed: bool, ty: int, t: int) -> double {
     if end == 0 {
         return low
     }
-    if ty != INT {
+    if ty != INT && !extended(ty) {
         explainAt(TYPE, t, RANGE_INT)
         return low
     }
-    checkValue(end, INT)
+    checkValue(end, ty)
+    if failure != 0 {
+        return low
+    }
     if !tree[end].folded {
         failAt(CONSTANT, tree[end].spot)
         return low
     }
-    let high = tree[end].value - (closed ? 0.0f64 : 1.0f64)
+    let bound = tree[end].value
+    if extended(ty) {
+        // An exclusive minimum has no predecessor. Reject empty ranges
+        // before subtracting one, even for an unsigned zero bound.
+        if closed ? patternLess(ty, bound, low) : !patternLess(ty, low, bound) {
+            explainAt(BOUNDS, t, EMPTY_PATTERN)
+            return low
+        }
+        if closed {
+            return bound
+        }
+        let lo = integerLow(ty, bound)
+        let hi = integerHigh(ty, bound)
+        return integerValue(ty, lo - 1, hi - int(lo == 0))
+    }
+    let high = bound - (closed ? 0.0f64 : 1.0f64)
     if high < low {
         explainAt(BOUNDS, t, EMPTY_PATTERN)
     }
     return high
 }
 
-fn coversDomain(ty: int, covered: double) -> bool =
-    ty == BOOL && covered == 2 || ty == INT && covered == 4294967296.0f64
+// Keep the two sums separate. Each accumulates at most 96 signed
+// differences of 32-bit words, exactly representable in binary64. A
+// cross-word interval can contribute a negative low part. Check coverage
+// by moving the high part to the other side before scaling by 2^32.
+// Joining the sums first could round a one-value hole up to 2^64.
+fn lowerWidth(ty: int, low: double, high: double) -> double {
+    if !extended(ty) {
+        return high - low + 1.0f64
+    }
+    let a = integerLow(ty, low) ^ -2147483648
+    let b = integerLow(ty, high) ^ -2147483648
+    return double(b) - double(a) + 1.0f64
+}
 
-fn overlaps(a: double, b: double, c: double, d: double) -> bool =
-    a <= d && c <= b || a != a && c != c
+fn upperWidth(ty: int, low: double, high: double) -> double {
+    if !longWord(ty) {
+        return 0.0f64
+    }
+    let bias = ty == U64 ? -2147483648 : 0
+    return double(integerHigh(ty, high) ^ bias) - double(integerHigh(ty, low) ^ bias)
+}
+
+fn coversDomain(ty: int, lower: double, upper: double) -> bool {
+    if longWord(ty) {
+        return lower == (4294967296.0f64 - upper) * 4294967296.0f64
+    }
+    return ty == BOOL && lower == 2 || (ty == INT || ty == U32) && lower == 4294967296.0f64
+}
+
+fn overlaps(ty: int, a: double, b: double, c: double, d: double) -> bool {
+    if extended(ty) {
+        return !patternLess(ty, d, a) && !patternLess(ty, b, c)
+    }
+    return a <= d && c <= b || a != a && c != c
+}
 
 fn intervalTest(saved: int, ty: int, low: double, high: double) -> int {
-    if low == high || ty != INT {
+    if low == high || ty != INT && !extended(ty) {
         return binary(EQ, ty, readLocal(saved), emitLiteral(ty, low))
     }
-    let left = binary(GE, INT, readLocal(saved), emitLiteral(INT, low))
-    let right = binary(LE, INT, readLocal(saved), emitLiteral(INT, high))
+    let left = binary(GE, ty, readLocal(saved), emitLiteral(ty, low))
+    let right = binary(LE, ty, readLocal(saved), emitLiteral(ty, high))
     return binary(38, BOOL, left, right)
 }

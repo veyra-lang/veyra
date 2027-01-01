@@ -100,9 +100,32 @@ def diagnostics(c, driver, folder):
         ("enum N { A(int) }", 8004, "A(value: int)"),
         ("enum N { A(x: int, x: real) }", 8005, "Duplicate member x"),
         ("enum N { A(tag: int) }", 8005, "called tag"),
-        ("enum N { A(m: M) }", 8007, "separate payloads"),
+        ("enum N { A(m: N) }", 8007, "unfinished type"),
+        ("enum N { A(m: M) } fn f() -> N = N.A(3)", 8007, "type M"),
+        ("enum N { A(m: M) } fn f(n: N) -> int = match n { .A(m) => m.held }", 8007, "match"),
+        ("struct V { x: int } enum N { A(m: V) } fn f(n: N) { match n { .A(m) => { m.x = 1 } } }",
+         8008, "change"),
+        ("struct V { x: int } enum N { A(p: int), B(p: V), C(p_V: V) }", 8005, "Duplicate member"),
         ("enum N { A(x: int), B(x: real), C(x_real: int) }", 8005, "Duplicate member"),
         ("fn f(n: int) { match n { 1 => {} } }", 8010, "else => {}"),
+        ("fn f(n:u64)->int = match n { 0..18446744073709551615 => 1 }", 8004, "default arm"),
+        ("fn f(n:i64){ match n { -9223372036854775808..0 => {} 1..=9223372036854775807 => {} } }",
+         8010, "else => {}"),
+        ("fn f(n:u64)->int = match n { 0..9007199254740993 => 0, 9007199254740994..=18446744073709551615 => 1 }",
+         8004, "default arm"),
+        ("fn f(n:u64)->int = match n { 9007199254740993 => 1, 9007199254740993 => 2, _ => 3 }",
+         8005, "already handles"),
+        ("fn f(n:u32){ match n { 0..=2147483648 => {} 2147483648 => {} else => {} } }",
+         8005, "already handles"),
+        ("fn f(n:u64)->int = match n { 0..0 => 1, _ => 2 }", 8012, "empty range"),
+        ("fn f(n:i64){ match n { -9223372036854775808..-9223372036854775808 => {} else => {} } }",
+         8012, "empty range"),
+        ("fn f(n:u64)->int = match n { 1.0 => 1, _ => 2 }", 8007, "Expected u64"),
+        ("fn f(b:bool)->int? = b ? true : none", 8007, "Expected int"),
+        ("fn f(n:int)->int? = match n { 0 => none, _ => 1.5 }", 8007, "Expected int"),
+        ("fn f(n:int?)->int = n.item", 8007, "Unwrap"),
+        ("fn f(n:int?)->int = n + 1", 8007, "Unwrap"),
+        ("fn f(n:int)->int { guard let x = n else { return 1 } return x }", 8007, "needs an int?"),
         ("fn f(n: int) { match n { 1 => {} 1 => {} else => {} } }", 8005, "already handles"),
         ("fn f(n: int) -> int { match n { 1 => { return 1 } else => {} } }", 8010, "every path"),
         ("struct P { x: int } fn f(p: P) -> int = match p { else => 1 }", 8007, "member of P"),
@@ -126,6 +149,10 @@ def diagnostics(c, driver, folder):
         ensure(c.build("pub fn main() -> int = 1", 2) == clean, text)
     unused = c.build(MOVE + "pub fn main() -> int = 1", 2)
     ensure(unused == clean, "An unused enum changed the program")
+    # This file has no explicit optional annotation. The guard supplies it.
+    guard = "pub fn pick(i:int)->int { guard let n = i < 0 ? none : i else { return 25 } return n }"
+    vm = c.instance(c.build(guard, 2))
+    ensure([vm["pick"](c.store, i) for i in (-1, 0, 3)] == [25, 0, 3], guard)
     # The word is only special in front of a name and a brace.
     old = "pub fn main(enum: int = 2) -> int { let match_ = enum return match_ * enum }"
     ensure(c.instance(c.build(old, 2))["main"](c.store, 3) == 9, "enum became a keyword")
@@ -171,6 +198,86 @@ def host_columns(c):
                 else:
                     raise AssertionError((name, bad))
             ensure(mem.read(s) == before, "A failed read changed memory")
+
+
+def nested_columns(c, driver, folder):
+    fixture = ROOT / 'tests/nested.vey'
+    source = fixture.read_text()
+    store = c.store
+    for level in (0, 1, 2):
+        meta = json.loads(c.build(source, level, target=4))
+        arrays = {a['name']: a for a in meta['arrays']}
+        root = 'items.event.'
+        tags = {n: a['enum'] for n, a in arrays.items() if 'enum' in a}
+        ensure(tags == {root+'tag': 'Event', root+'item.tag': 'Item',
+                        root+'prize.item.tag': 'Item'}, tags)
+        columns = meta['enums'][1]['cases'][1]['payload']
+        ensure(columns[0] == {'name': 'item.tag', 'type': 'int', 'column': 'item.tag',
+                              'enum': 'Item'}, columns)
+        ensure([a['column'] for a in columns[1:]] ==
+               ['item.amount', 'item.where.x', 'item.where.y', 'pos.x', 'pos.y'], columns)
+        vm = c.instance(c.build(source, level))
+        mem = vm['memory']
+
+        def raw(key, value):
+            mem.write(store, struct.pack('<i', value), arrays[root+key]['offset'])
+
+        ensure(vm['score'](store, 0) == 14 and vm['same'](store), 'nested initial state')
+        raw('prize.item.tag', -1)
+        raw('item.amount', 27)
+        ensure(vm['score'](store, 0) == 14 and vm['same'](store), 'inactive payload')
+        raw('item.where.x', 6)
+        ensure(vm['score'](store, 0) == 17 and not vm['same'](store), 'active payload')
+        for tag, invalid in [(1, 'item.tag'), (2, 'item.tag'), (5, 'prize.item.tag')]:
+            raw('tag', tag)
+            raw(invalid, 9)
+            before = mem.read(store)
+            for fn, args in [('score', [0]), ('same', [])]:
+                try:
+                    vm[fn](store, *args)
+                except wasm.Trap as e:
+                    ensure(e.trap_code == wasm.TrapCode.UNREACHABLE, e)
+                else:
+                    raise AssertionError((invalid, tag, fn))
+            ensure(mem.read(store) == before, 'A rejected nested tag changed memory')
+        raw('tag', 0)
+        ensure(vm['score'](store, 0) == 0, 'invalid tags under an inactive parent')
+        vm['clear'](store, 0)
+        for name, row in arrays.items():
+            if name.startswith(root):
+                at = row['offset']
+                ensure(mem.read(store, at, at+4) == bytes(4), name)
+
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([driver, "build", fixture, "--lib", "--checked", "-o", folder / "nested.a"],
+                   check=True, capture_output=True)
+    (folder / "client.c").write_text("""
+#include "nested.h"
+#include <stdint.h>
+#define CHECK(v) do { if (!(v)) return __LINE__; } while (0)
+int main(void) {
+    vy_state *s = vy_new();
+    CHECK(s);
+    int32_t *outer = vy_buffer(s, "items.event.tag", 0);
+    int32_t *child = vy_buffer(s, "items.event.item.tag", 0);
+    int32_t *unused = vy_buffer(s, "items.event.prize.item.tag", 0);
+    int32_t n = 0;
+    CHECK(outer && child && unused);
+    unused[0] = 17;
+    CHECK(!vy_call_score(s, 0, &n) && n == 14);
+    child[0] = -1;
+    CHECK(vy_call_score(s, 0, &n) == 1 && n == 14);
+    outer[0] = 0;
+    CHECK(!vy_call_score(s, 0, &n) && n == 0);
+    outer[0] = 5;
+    CHECK(vy_call_score(s, 0, &n) == 1 && n == 0);
+    CHECK(!vy_call_clear(s, 0) && !outer[0] && !child[0] && !unused[0]);
+    vy_free(s);
+    return 0;
+}
+""")
+    subprocess.run([cc, "-std=c11", "client.c", "nested.a", "-lm", "-o", "client"], cwd=folder, check=True)
+    subprocess.run([folder / "client"], check=True, cwd=folder)
 
 
 def tracing(c):
@@ -262,6 +369,7 @@ def main():
     host_columns(c)
     tracing(c)
     with tempfile.TemporaryDirectory(dir=base) as temp:
+        nested_columns(c, driver, Path(temp))
         diagnostics(c, driver, Path(temp))
         tests_on_each_target(c, driver, Path(temp))
         native(driver, Path(temp))

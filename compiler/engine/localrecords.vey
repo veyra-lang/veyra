@@ -189,7 +189,7 @@ fn validateRecord(q: int, required: int) {
         checkArms(q, tree[q].hint)
     } else if tag == CASE_MATCH {
         checkCases(q, tree[q].hint)
-    } else if tag != RECORD_COPY {
+    } else if tag != RECORD_COPY && tag != CASE_READ {
         explainAt(TYPE, tree[q].spot, RECORD_CONTEXT, layout)
     }
     checking -= 1
@@ -226,6 +226,7 @@ fn stageRecord(q: int) -> int {
 // An argument, a result and a comparison only read their record. A local
 // cannot change inside an expression, so it lends its own slots.
 fn borrowRecord(q: int) -> int =
+    tree[q].tag == CASE_READ ? caseAddress(q) :
     tree[q].tag == RECORD_COPY && symbol[tree[q].x].kind == RECORD_LOCAL ?
     symbol[tree[q].x + 1 + tree[q].z].home : stageRecord(q)
 
@@ -254,8 +255,8 @@ fn fillRecord(q: int, first: int) {
         }
     } else if tag == CASE_FORM {
         fillCase(q, first)
-    } else if tag == RECORD_PART {
-        let base = borrowRecord(tree[q].x) + tree[q].y
+    } else if tag == RECORD_PART || tag == CASE_READ {
+        let base = tag == CASE_READ ? caseAddress(q) : borrowRecord(tree[q].x) + tree[q].y
         for j in 0..width {
             writeLocal(first + j, readLocal(base + j))
         }
@@ -338,12 +339,9 @@ fn emitSame(q: int) -> int {
     for i in 0..symbol[layout].width {
         let ty = propertyType(layout, i)
         var one = binary(EQ, ty, readLocal(a + i), readLocal(b + i))
-        let variant = memberEnum(layout, i)
-        if variant != 0 {
-            let n = payloadIndex(layout, i)
-            if n != 0 {
-                one = samePayload(variant, n, a + i - n, one)
-            }
+        let active = activePayload(layout, i, a + i)
+        if active >= 0 {
+            one = binary(124, BOOL, one, unary(33, BOOL, BOOL, active))
         }
         result = i == 0 ? one : binary(38, BOOL, result, one)
     }

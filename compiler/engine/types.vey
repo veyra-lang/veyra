@@ -149,16 +149,17 @@ fn checkArguments(q: int) {
 fn checkArms(q: int, ty: int) -> int {
     let y = tree[q].y
     let key = checkValue(tree[q].x, INTEGER)
-    if extended(key) {
-        return explainAt(TYPE, tree[q].spot, RANGE_INT)
-    }
     var covered = 0.0f64
+    var upper = 0.0f64
     var fallback = false
     var arm = y
     while arm != 0 && failure == 0 {
         let pattern = tree[arm].x
         if pattern != 0 {
             checkValue(pattern, key)
+            if failure != 0 {
+                return 0
+            }
             if !tree[pattern].folded {
                 return failAt(CONSTANT, tree[arm].spot)
             }
@@ -168,12 +169,13 @@ fn checkArms(q: int, ty: int) -> int {
             var old = y
             while old != arm {
                 let before = tree[tree[old].x].value
-                if overlaps(before, tree[old].value, candidate, high) {
+                if overlaps(key, before, tree[old].value, candidate, high) {
                     return explainAt(DUPLICATE, tree[arm].spot, ARM_TWICE)
                 }
                 old = tree[old].next
             }
-            covered += high - candidate + 1.0f64
+            covered += lowerWidth(key, candidate, high)
+            upper += upperWidth(key, candidate, high)
         } else {
             fallback = true
         }
@@ -184,7 +186,7 @@ fn checkArms(q: int, ty: int) -> int {
         }
         arm = tree[arm].next
     }
-    if !fallback && !coversDomain(key, covered) {
+    if !fallback && !coversDomain(key, covered, upper) {
         return explainAt(SYNTAX, tree[q].spot, MATCH_DEFAULT)
     }
     return ty

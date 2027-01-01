@@ -1,0 +1,83 @@
+// A single position can be part of an item, a move or a delivery.
+// The host tests also edit these columns directly.
+struct Place { x: int, y: int }
+enum Item { Empty, Coin(amount: int), Cache(where: Place) }
+struct Prize { item: Item, cost: int }
+enum Event {
+    None,
+    Found(item: Item, pos: Place),
+    Lost(item: Item),
+    Moved(pos: Place),
+    Score(pos: int),
+    Win(prize: Prize)
+}
+struct Message { event: Event, time: int }
+
+const BASE = Place(x: 3, y: 8)
+const START = Event.Found(item: .Cache(BASE), pos: BASE)
+state current = START
+state order = 0
+buffer items: Message[2] = [Message(event: START, time: 9); 2]
+
+fn receive(i: Item) -> int = match i {
+    .Empty => 0,
+    .Coin(t) => t,
+    .Cache(point) => point.x + point.y
+}
+
+fn read(e: Event) -> int = match e {
+    .Found(item, pos) => receive(item) + pos.x,
+    .Lost(item) => receive(item),
+    .Moved(v) => v.y,
+    .Score(n) => n,
+    .Win(p) => p.cost + receive(p.item),
+    .None => 0
+}
+
+fn take(e: Event) -> Item = match e {
+    .Found(i, _) => i,
+    .Win(prize) => prize.item,
+    _ => .Empty
+}
+
+fn mark(code: int) -> Place {
+    order = order * 10 + code
+    return Place(x: code, y: 10)
+}
+
+pub fn score(i: int) -> int = read(items[i].event)
+pub fn same() -> bool = items[0] == items[1]
+pub fn clear(i: int) {
+    items[i].event = .None
+}
+
+test "shared names keep distinct types, value order and named arguments" {
+    assert score(0) == 14 && current == START && same()
+    current = .Found(pos: mark(1), item: .Cache(mark(2)))
+    assert order == 12 && read(current) == 13
+    assert read(.Lost(.Coin(2))) == 2 && read(.Moved(BASE)) == 8 && read(.Score(9)) == 9
+    let prize = Prize(item: .Cache(BASE), cost: 5)
+    items[1].event = .Win(prize)
+    assert score(1) == 16 && take(items[1].event) == Item.Cache(BASE) && !same()
+    clear(0)
+    assert score(0) == 0 && items[0].time == 9
+}
+
+test "bound payloads retain the value present at match entry" {
+    match current {
+        .Found(item, pos) if pos.x > 2 => {
+            current = .None
+            assert receive(item) + pos.x == 14
+        }
+        _ => { assert false }
+    }
+    assert current == Event.None
+    let inner = match items[0].event {
+        .Found(item, _) => match item {
+            .Cache(v) if v.x == 3 => v,
+            _ => Place(x: 0, y: 0)
+        },
+        _ => Place(x: -1, y: -1)
+    }
+    assert inner == BASE && receive(take(START)) == 11
+}

@@ -421,11 +421,11 @@ slime.vey:5:31  V8010  This match leaves out Mood.Splat. Handle each case or end
 - **Every case.** A match on an enum handles each case or ends with `else`. `_` means the same as `else`. A repeated case and an `else` with nothing left to cover are errors, so adding a case later points at each match that needs a decision.
 - **Constants.** `match key { 0 => 1, 1 => 10, else => 1000 }` chooses by a scalar. Use `else` for values the earlier arms do not cover. One match takes up to 96 arms.
 
-A range `0..5` includes 0 through 4. Use `0..=5` to include 5. Integer ranges cannot overlap. A complete partition of all int values, or both boolean values, needs no default. Group enum cases as `.Up | .Down => true`. Patterns that bind a payload need separate arms. A guard such as `.Done(n) if n > 2 => .Done(n + 1)` runs only after the case matches. It leaves the case open for a later arm. [Example with both kinds of match](../tests/patterns.vey).
+A range `0..5` includes 0 through 4. Use `0..=5` to include 5. Integer ranges cannot overlap. A complete partition of `int`, `u32`, `i64` or `u64` needs no default. Endpoints use the matched type. This remains exact above 2⁵³. The range `0..18446744073709551615` leaves the last `u64` out. Both boolean cases also cover a boolean without a default. Group enum cases as `.Up | .Down => true`. Patterns that bind a payload need separate arms. A guard such as `.Done(n) if n > 2 => .Done(n + 1)` runs only after the case matches. It leaves the case open for a later arm. [Example with both kinds of match](../tests/patterns.vey).
 
 ### Return nothing from a lookup
 
-A private helper may return `int?`. Return an ordinary int on success or `none` on failure. Use `guard let slot = find(item) else { return false }` before indexing or `let slot = find(item) else 0` for a lazy default. The two-slot representation keeps every int including -1 and the signed minimum. An explicit enum also works when more cases or payloads are useful. [Lookup tests](../tests/option.vey).
+A private helper may return `int?`. Return an ordinary int on success or `none` on failure. You can use both in a single expression such as `fn first(n: int) -> int? = n > 0 ? 0 : none`. A return type, parameter, annotated binding or `guard let` gives `none` its type inside `if`, `?:` and `match`. A local name already bound to `none` keeps its original meaning. Use `guard let slot = find(item) else { return false }` before indexing or `let slot = find(item) else 0` for a lazy default. The two-slot representation keeps every int including -1 and the signed minimum. An explicit enum also works when more cases or payloads are useful. [Lookup tests](../tests/option.vey).
 
 A search can come back empty. A special number such as `-1` is easy to use as an index by mistake. An enum with two cases makes the caller handle both.
 
@@ -455,11 +455,11 @@ This prints `1999`. Key 30 sits in slot 2 and gives 20 points. Key 5 is missing 
 
 ### Store and compare cases
 
-- A payload is `int`, `bool`, `real` or `double`. Give it by position or by name, as in a call. Two cases can use the same payload name.
+- A payload can be `int`, `bool`, `real`, `double` or a previously declared struct or enum. Give it by position or by name, as in a call. Two cases can use the same payload name. An enum cannot contain itself by value. For a tree, store the index of a child in a buffer.
 - An enum value works like a record. Keep it in a local variable or a field row, pass it to a private function and return it. `==` compares the case and the payloads of that case.
 - A zeroed row is the first case with zero payloads. Choose the first case with that in mind. Use `state phase: Phase = .Menu` to specify the starting case explicitly.
 - `field slimes: Mood[4]` stores a column for the case number and one for each payload name. The host reads `slimes.tag`, `slimes.left`, `slimes.dir` and `slimes.rise`. The manifest lists the cases in order under `enums`. A payload that the current case does not use is written as zero. If two payloads share a name with different types, the later column adds its type, such as `value_real`.
-- A host can write any case number. A row with an unknown number stops the program with V3001 when it is read.
+- A host can edit a case number. An unknown active case stops the program with V3001 when the row is read. For a nested payload the manifest has one column per leaf, such as `items.event.item.where.x`. A nested tag is checked only when all enclosing cases use that payload. Equality ignores inactive columns even if the host left stale data there. [Try a delivery with nested items](../tests/nested.vey).
 - State, constants, fixed buffers and struct members accept enum values. An enum or a struct that contains an enum stays inside Veyra. Use a function that checks host input before constructing the case. In a named module, `pub enum` makes the type and its cases available to an import. The 0.3.0 downloads do not have enums. Build from source to use them.
 
 ## One function for several buffers

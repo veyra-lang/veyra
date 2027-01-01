@@ -10,7 +10,8 @@ fn optionalType(at: int) -> bool =
 fn prepareOption() {
     maybeInt = 0
     for t in 1..sourceTokens {
-        if tok[t + 1].kind != 63 || !optionalType(t) {
+        if (tok[t + 1].kind != 63 || !optionalType(t)) &&
+            (tok[t].kind != GUARD || tok[t + 1].kind != LET) {
             continue
         }
         used = writeText(output, 0, "int?")
@@ -28,24 +29,38 @@ fn prepareOption() {
     }
 }
 
-fn optionalExpression() -> int {
-    let t = cursor
-    let empty = peek() == WORD && tokenLength(t) == 4 &&
-        textAt(source, tok[t].start, "none") && lookup(t) == 0
-    var value = 0
-    if empty {
-        cursor += 1
-        value = literal(t, INT, 0.0f64)
-    } else {
-        value = expression(0)
-        if failure != 0 || aggregate(value) {
-            return value
-        }
+// Delay lifting an ordinary int until its destination is known. In
+// (ok ? x : y) + 1 both branches must still take part in arithmetic.
+// A choice that already contains none or an optional call is different.
+fn optionalItem(value: int, t: int) -> int {
+    if failure != 0 || value != 0 && aggregate(value) {
+        return value
     }
-    let present = literal(t, BOOL, empty ? 0.0f64 : 1.0f64)
-    tree[present].next = value
-    tree[value].argument = 1
+    let present = literal(t, BOOL, value == 0 ? 0.0f64 : 1.0f64)
+    let item = value == 0 ? literal(t, INT, 0.0f64) : value
+    if failure != 0 {
+        return 0
+    }
+    tree[present].next = item
+    tree[item].argument = 1
     return node(RECORD_FORM, t, present, 0, 0, RECORD_BASE + maybeInt)
+}
+
+fn optionalArms(head: int, hint: int) -> int {
+    var arm = head
+    while arm != 0 && !isOptional(tree[arm].y) {
+        arm = tree[arm].next
+    }
+    if arm == 0 {
+        return hint
+    }
+    arm = head
+    while arm != 0 && failure == 0 {
+        let value = tree[arm].y
+        tree[arm].y = optionalItem(value, tree[value].spot)
+        arm = tree[arm].next
+    }
+    return RECORD_BASE + maybeInt
 }
 
 fn isOptional(q: int) -> bool = maybeInt > 0 && tree[q].hint == RECORD_BASE + maybeInt
@@ -54,7 +69,7 @@ fn optionalGuard() -> bool {
     let key = name()
     need(61)
     nodes = 0
-    let q = expression(0)
+    let q = expression(0, maybeInt)
     if !isOptional(q) {
         explainAt(TYPE, tree[q].spot, OPTIONAL_NEEDED)
         return false

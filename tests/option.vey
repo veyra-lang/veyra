@@ -56,3 +56,34 @@ test "guard let can leave a loop iteration" {
     }
     assert total == 19 && scans == 5
 }
+
+enum Request { Lookup(key: int), Cancel }
+
+fn indexOf(k: int) -> int? = k < 0 ? (none) : find(k)
+fn range(k: int) -> int? = if k > 6 { k - 7 } else { none }
+fn fromCode(k: int) -> int? = match k {
+    1 => k - 1,
+    2 => (k > 0 ? 7 : none),
+    _ => none
+}
+fn handle(r: Request) -> int? = match r {
+    .Lookup(k) if k > 0 => k == 7 ? 0 : indexOf(k),
+    .Lookup(_) | .Cancel => none
+}
+fn discount(k: int) -> int? = (k < 2 ? 3 : k) + (match k { 2 => 4, _ => 5 })
+fn shadow(none: int) -> int? = none
+
+test "none follows an optional result without changing arithmetic in ordinary branches" {
+    assert choose(none) == 41 && choose(shadow(3)) == 3
+    assert choose(indexOf(-1)) == 41 && scans == 0
+    assert choose(range(7)) == 0 && choose(range(6)) == 41
+    assert choose(fromCode(1)) == 0 && choose(fromCode(2)) == 7
+    assert choose(fromCode(4)) == 41
+    assert choose(handle(.Cancel)) == 41 && choose(handle(.Lookup(7))) == 0
+    assert scans == 0 && choose(handle(.Lookup(5))) == 2 && scans == 1
+    assert choose(discount(1)) == 8 && choose(discount(2)) == 6
+    var item: int? = scans == 1 ? -1 : none
+    assert choose(item) == -1
+    item = match scans { 1 => none, _ => 8 }
+    assert choose(item) == 41
+}

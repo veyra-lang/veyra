@@ -1,6 +1,6 @@
 // "enum" is contextual, like "struct". A value is one of several cases and
 // carries the payloads of that case. The layout keeps the case number in
-// slot zero and each distinct payload in a scalar slot of its own. Records
+// slot zero and each distinct payload in adjacent scalar slots. Records
 // and enums therefore share locals, rows, parameters, results and copies.
 // A payload slot that the current case does not use is always zero.
 const ENUM = 407
@@ -20,7 +20,8 @@ field enumCase[CASE_LIMIT] { key: int, first: int, arity: int }
 field enumPayload[PAYLOAD_LIMIT] { key: int, slot: int }
 // The name is the token in the source. The key names the column. They
 // differ if two cases use one name for payloads of different types.
-field enumSlot[PAYLOAD_LIMIT] { name: int, key: int, ty: int, uses: int }
+// Each slot knows its parent payload. The first slot owns the use count.
+field enumSlot[PAYLOAD_LIMIT] { name: int, key: int, ty: int, uses: int, child: int, offset: int }
 field enumScope[1] { parts: int, cases: int, payloads: int, slots: int, tag: int, arms: int }
 
 // Open matches form a stack. An enum match owns one mark per case and a
@@ -67,14 +68,16 @@ fn sameSpelling(a: int, b: int) -> bool {
     return true
 }
 
-// Cases can share a payload name. One name with one type uses one column.
-// The same name with a second type gets a column with that type appended.
-fn payloadSlot(part: int, prop: int, ty: int) -> int {
+fn enumIndex(layout: int, n: int) -> int = enumPart[symbol[layout].home].slot + n - 1
+
+// Cases sharing the same name and declared type share a group of
+// columns. A second type gets its own suffix, before any member path.
+fn payloadSlot(part: int, prop: int, ty: int, child: int) -> int {
     let first = enumPart[part].slot
     var known = false
     for i in first..enumScope[0].slots {
-        if same(prop, enumSlot[i].name) {
-            if enumSlot[i].ty == ty {
+        if enumSlot[i].offset == 0 && same(prop, enumSlot[i].name) {
+            if enumSlot[i].child == child && (child != 0 || enumSlot[i].ty == ty) {
                 enumSlot[i].uses += 1
                 return i - first + 1
             }
@@ -82,7 +85,8 @@ fn payloadSlot(part: int, prop: int, ty: int) -> int {
         }
     }
     let n = enumScope[0].slots
-    if n == PAYLOAD_LIMIT || n - first + 2 > SIGNATURE_SLOTS {
+    let width = child == 0 ? 1 : symbol[child].width
+    if width == 0 || n > PAYLOAD_LIMIT - width || n - first + 1 + width > SIGNATURE_SLOTS {
         return failAt(LIMIT, prop)
     }
     var key = prop
@@ -91,15 +95,24 @@ fn payloadSlot(part: int, prop: int, ty: int) -> int {
         used = 0
         printName(prop)
         put(95)
-        printedType(ty)
+        if child == 0 {
+            printedType(ty)
+        } else {
+            printName(symbol[child].key)
+        }
         key = internalName(prop)
         used = saved
     }
-    enumSlot[n].name = prop
-    enumSlot[n].key = key
-    enumSlot[n].ty = ty
-    enumSlot[n].uses = 1
-    enumScope[0].slots = n + 1
+    for j in 0..width {
+        let slot = n + j
+        enumSlot[slot].name = prop
+        enumSlot[slot].key = child == 0 ? key : slotSpelling(key, memberKey(child, j))
+        enumSlot[slot].ty = child == 0 ? ty : propertyType(child, j)
+        enumSlot[slot].uses = 1
+        enumSlot[slot].child = child
+        enumSlot[slot].offset = j
+    }
+    enumScope[0].slots = n + width
     return n - first + 1
 }
 
@@ -117,11 +130,15 @@ fn casePayloads(part: int, row: int) {
             explainAt(TYPE, cursor, FIELD_BYTE)
             return
         }
-        if layoutHere() != 0 {
+        let child = layoutHere()
+        if child != 0 && symbol[child].width == 0 {
             explainAt(TYPE, cursor, PAYLOAD_SCALAR, cursor)
             return
         }
-        let ty = scalar(false)
+        let ty = child == 0 ? scalar(false) : VOID
+        if child != 0 {
+            cursor += 1
+        }
         if failure != 0 {
             return
         }
@@ -141,7 +158,7 @@ fn casePayloads(part: int, row: int) {
             return
         }
         enumPayload[n].key = prop
-        enumPayload[n].slot = payloadSlot(part, prop, ty)
+        enumPayload[n].slot = payloadSlot(part, prop, ty, child)
         enumScope[0].payloads = n + 1
         enumCase[row].arity += 1
         if !eat(44) {
@@ -280,7 +297,8 @@ fn caseValue(t: int, layout: int) -> int {
                 return explainAt(ARITY, cursor, NAMED_BEFORE)
             }
             let at = cursor
-            let value = expression(0)
+            let child = slot < n ? memberChild(layout, enumPayload[from + slot].slot) : 0
+            let value = expression(0, child)
             if failure != 0 {
                 return 0
             }
@@ -331,14 +349,20 @@ fn fillCase(q: int, first: int) {
     writeLocal(first, emitLiteral(INT, double(tree[q].y)))
     var item = tree[q].x
     while item != 0 && failure == 0 {
-        writeLocal(first + tree[item].argument, emit(item))
+        let dst = first + tree[item].argument
+        if aggregate(item) {
+            fillRecord(item, dst)
+        } else {
+            writeLocal(dst, emit(item))
+        }
         item = tree[item].next
     }
     for i in 1..symbol[layout].width {
         var given = false
+        let root = i - enumSlot[enumIndex(layout, i)].offset
         item = tree[q].x
         while item != 0 {
-            given = given || tree[item].argument == i
+            given = given || tree[item].argument == root
             item = tree[item].next
         }
         if !given {
@@ -395,13 +419,47 @@ fn slotInUse(layout: int, slot: int, number: int) -> int {
     return result
 }
 
-// The two records already have equal case numbers on the operand stack.
-fn samePayload(layout: int, slot: int, number: int, equal: int) -> int {
-    if enumSlot[enumPart[symbol[layout].home].slot + slot - 1].uses == caseCount(layout) {
-        return equal
+// The outermost enum and its slot are cached in a flattened struct.
+// Follow its child only when a payload itself contains another enum.
+// The column position is fixed throughout this walk.
+fn tagLayout(layout: int, n: int) -> int {
+    var owner = memberEnum(layout, n)
+    var slot = payloadIndex(layout, n)
+    while owner != 0 && slot != 0 {
+        let at = enumIndex(owner, slot)
+        let child = enumSlot[at].child
+        if child == 0 {
+            return 0
+        }
+        let offset = enumSlot[at].offset
+        owner = memberEnum(child, offset)
+        slot = payloadIndex(child, offset)
     }
-    let unused = unary(33, BOOL, BOOL, slotInUse(layout, slot, number))
-    return binary(124, BOOL, equal, unused)
+    return owner
+}
+
+// A host can leave stale bits, including invalid tags and NaNs, in
+// inactive columns. A leaf is active only if every enclosing case uses
+// it. A negative result means no runtime test is necessary.
+fn activePayload(layout: int, n: int, local: int) -> int {
+    var owner = memberEnum(layout, n)
+    var slot = payloadIndex(layout, n)
+    var testValue = -1
+    while owner != 0 && slot != 0 {
+        let at = enumIndex(owner, slot)
+        let offset = enumSlot[at].offset
+        if enumSlot[at - offset].uses != caseCount(owner) {
+            let active = slotInUse(owner, slot - offset, local - slot)
+            testValue = testValue < 0 ? active : binary(38, BOOL, testValue, active)
+        }
+        let child = enumSlot[at].child
+        if child == 0 {
+            break
+        }
+        owner = memberEnum(child, offset)
+        slot = payloadIndex(child, offset)
+    }
+    return testValue
 }
 
 fn fallbackArm() -> bool {
@@ -489,7 +547,14 @@ fn casePattern(layout: int, base: int, home: int, kind: int) -> int {
             }
         }
         let slot = enumPayload[from + j].slot
-        let ty = enumMemberType(layout, slot)
+        let ty = recordSlotType(layout, slot)
+        if kind == LOCAL && ty >= RECORD_BASE {
+            recordName(key, ty - RECORD_BASE, home + slot, false)
+            if failure != 0 {
+                return 0
+            }
+            continue
+        }
         let s = bind(key, kind, ty, kind == LOCAL ? home + slot : home, false)
         if failure != 0 {
             return 0
@@ -510,10 +575,12 @@ fn caseReference(t: int, s: int) -> int {
     return q
 }
 
-fn emitCaseRead(q: int) -> int {
+fn caseAddress(q: int) -> int {
     let place = int(tree[q].value)
-    return readLocal(tree[place / SLOT_RADIX].temporary + place % SLOT_RADIX)
+    return tree[place / SLOT_RADIX].temporary + place % SLOT_RADIX
 }
+
+fn emitCaseRead(q: int) -> int = readLocal(caseAddress(q))
 
 fn caseMatch(t: int, key: int, expected: int) -> int {
     let layout = layoutOf(key)
@@ -543,7 +610,7 @@ fn caseMatch(t: int, key: int, expected: int) -> int {
         fallback = choices == 0
         let condition = eat(IF) ? expression(0) : 0
         need(ARM)
-        let value = expectedRecord(expected == 0 ? layout : expected)
+        let value = expression(0, expected == 0 ? layout : expected)
         unwind(mark)
         scope = outer
         if failure != 0 {
@@ -565,6 +632,9 @@ fn caseMatch(t: int, key: int, expected: int) -> int {
     closeArms(t, layout, base, total, fallback)
     if failure != 0 {
         return 0
+    }
+    if expected != 0 && expected == maybeInt && failure == 0 {
+        hint = optionalArms(head, hint)
     }
     return node(CASE_MATCH, t, key, head, count, hint)
 }
@@ -652,7 +722,7 @@ fn scalarPattern(ty: int, base: int) -> int {
     let end = eat(RANGE) || eat(INCLUSIVE) ? expression(0) : 0
     let high = intervalHigh(value, end, closed, ty, spot)
     for i in base..enumScope[0].arms {
-        if overlaps(armMark[i], armHigh[i], value, high) {
+        if overlaps(ty, armMark[i], armHigh[i], value, high) {
             return explainAt(DUPLICATE, spot, ARM_TWICE)
         }
     }
@@ -697,8 +767,7 @@ fn matchStatement() -> bool {
             borrowRecord(q) : stageRecord(q)
     } else {
         ty = checkValue(q, INTEGER)
-        if extended(ty) {
-            explainAt(TYPE, t, RANGE_INT)
+        if failure != 0 {
             return false
         }
         saved = allocate(ty)
@@ -711,6 +780,7 @@ fn matchStatement() -> bool {
     var fallback = false
     var opened = 0
     var covered = 0.0f64
+    var upper = 0.0f64
     while failure == 0 && peek() != 125 {
         if fallback {
             explainAt(SYNTAX, cursor, MATCH_LAST)
@@ -739,9 +809,10 @@ fn matchStatement() -> bool {
         }
         // The last arm needs no test once every other case is excluded.
         if layout == 0 && !fallback {
-            covered += armHigh[c] - armMark[c] + 1.0f64
+            covered += lowerWidth(ty, armMark[c], armHigh[c])
+            upper += upperWidth(ty, armMark[c], armHigh[c])
         }
-        let last = fallback || (layout != 0 ? missingCases(base, total) == 0 : coversDomain(ty, covered))
+        let last = fallback || (layout != 0 ? missingCases(base, total) == 0 : coversDomain(ty, covered, upper))
         if !last {
             let testValue = layout != 0 ? choiceTest(c, saved, condition) :
             intervalTest(saved, ty, armMark[c], armHigh[c])
@@ -764,7 +835,7 @@ fn matchStatement() -> bool {
     }
     if failure == 0 && layout == 0 {
         need(125)
-        if !fallback && !coversDomain(ty, covered) {
+        if !fallback && !coversDomain(ty, covered, upper) {
             explainAt(CONTROL, t, MATCH_ELSE)
         }
         enumScope[0].arms = base
@@ -783,7 +854,7 @@ fn matchStatement() -> bool {
 // Only a case number visible in a buffer or global needs a host schema.
 // Local helpers can introduce an enum without enlarging the public API.
 fn markStoredEnum(layout: int, n: int) {
-    let variant = memberEnum(layout, n)
+    let variant = tagLayout(layout, n)
     if variant != 0 {
         enumPart[symbol[variant].home].stored = true
     }
@@ -826,16 +897,30 @@ fn describeEnums() {
             append(writeText(output, used, "{\"name\":"))
             jsonName(enumCase[row].key)
             append(writeText(output, used, ",\"payload\":["))
+            var leaves = 0
             for j in 0..enumCase[row].arity {
                 let at = enumCase[row].first + j
-                comma(j)
-                append(writeText(output, used, "{\"name\":"))
-                jsonName(enumPayload[at].key)
-                append(writeText(output, used, ",\"type\":"))
-                jsonType(enumMemberType(s, enumPayload[at].slot))
-                append(writeText(output, used, ",\"column\":"))
-                jsonName(enumMember(s, enumPayload[at].slot))
-                put(125)
+                let slot = enumPayload[at].slot
+                let child = memberChild(s, slot)
+                let width = child == 0 ? 1 : symbol[child].width
+                for k in 0..width {
+                    comma(leaves)
+                    leaves += 1
+                    append(writeText(output, used, "{\"name\":\""))
+                    printName(enumPayload[at].key)
+                    if child != 0 {
+                        put(46)
+                        printName(memberKey(child, k))
+                    }
+                    append(writeText(output, used, "\",\"type\":"))
+                    jsonType(enumMemberType(s, slot + k))
+                    append(writeText(output, used, ",\"column\":"))
+                    jsonName(enumMember(s, slot + k))
+                    if child != 0 {
+                        describeVariant(child, k)
+                    }
+                    put(125)
+                }
             }
             append(writeText(output, used, "]}"))
         }
