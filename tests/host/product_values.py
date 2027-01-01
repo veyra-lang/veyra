@@ -39,7 +39,28 @@ def main():
                 raise AssertionError("Untrusted tag was accepted")
             # Program data and diagnostic state do not outlive this compilation.
             ensure(c.instance(c.build("pub fn f() -> int = 9", level))["f"](s) == 9, level)
-    print("Persistent slots, untrusted enum tags and state writes agree in six profiles.")
+    c.vm["integerChecks"](s, 0)
+    text = (ROOT / "tests/columns.vey").read_text()
+    for level in (0, 1, 2):
+        info = json.loads(c.build(text, level, target=4))
+        parts = {item["fn"] for item in info["optimizations"] if item["kind"] == "changed-columns"}
+        expect = {"change", "failWrite", "transition"} if level else set()
+        ensure(parts == expect, (level, parts))
+        vm = c.instance(c.build(text, level, target=3))
+        mem = vm["memory"]
+        before = mem.read(s)
+        try:
+            vm["failWrite"](s, 3)
+        except wasmtime.Trap:
+            pass
+        else:
+            raise AssertionError("An invalid override was accepted")
+        ensure(mem.read(s) == before, "An earlier column was written before the trap")
+        vm["changedAfterCall"](s)
+        offsets = {a["name"]: a["offset"] for a in info["arrays"]}
+        pos = offsets["rows.b"]
+        ensure(int.from_bytes(mem.read(s, pos, pos+4), "little") == 22, "Lost a snapshot")
+    print("Persistent slots, variant tags, changed columns and state writes passed.")
 
 
 if __name__ == "__main__":

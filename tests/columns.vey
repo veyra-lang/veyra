@@ -1,0 +1,48 @@
+struct Row { a: int, b: int, c: int }
+buffer rows: Row[3] = [Row(a: 11, b: 22, c: 33); 3]
+state index = 0
+
+fn sideEffect() -> int {
+    rows[0].b = 99
+    index = 1
+    return 7
+}
+
+pub fn change(i: int) {
+    rows[i] = Row(..rows[i], a: rows[i].b, b: rows[i].a)
+}
+
+pub fn changedAfterCall() {
+    rows[0] = Row(..rows[0], a: sideEffect())
+}
+
+pub fn failWrite(i: int) {
+    rows[0] = Row(..rows[0], a: 37, b: rows[i].c)
+}
+
+pub fn differentRow(i: int, j: int) {
+    rows[i] = Row(..rows[j], a: 88)
+}
+
+pub fn transition(i: int) {
+    rows[i] = match rows[i].a {
+        11 => Row(..rows[i], b: rows[i].b + 1),
+        else => Row(..rows[i], c: rows[i].c - 1)
+    }
+}
+
+test "updates read every old value before the first write" {
+    change(0)
+    assert rows[0].a == 22 && rows[0].b == 11 && rows[0].c == 33
+    transition(0)
+    transition(1)
+    assert rows[0].c == 32 && rows[1].b == 23
+    differentRow(2, 0)
+    assert rows[2].a == 88 && rows[2].b == 11 && rows[2].c == 32
+}
+
+test "a call in an override can overwrite the original row" {
+    changedAfterCall()
+    assert index == 1
+    assert rows[0].a == 7 && rows[0].b == 22 && rows[0].c == 33
+}

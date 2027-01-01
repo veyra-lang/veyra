@@ -1,0 +1,125 @@
+// Only skip a write when the source is the very same row and no intervening
+// code can mutate its contents or the index. A host-written bool or enum
+// may need normalization or validation even if the source looks unchanged.
+buffer changedColumns: byte[FUNCTION_LIMIT]
+
+fn sameRecordIndex(a: int, b: int) -> bool {
+    if tree[a].folded && tree[b].folded {
+        return tree[a].value == tree[b].value
+    }
+    if tree[a].tag != READ || tree[b].tag != READ || tree[a].x != tree[b].x {
+        return false
+    }
+    let s = tree[a].x
+    return symbol[s].kind == ROW || symbol[s].kind == LOCAL && !symbol[s].mutable
+}
+
+fn identicalMember(q: int, item: int) -> bool {
+    let col = symbol[tree[q].y].home + tree[q].z + tree[item].argument
+    return tree[item].tag == LOAD && tree[item].y == col && tree[item].z == 0 &&
+        sameRecordIndex(tree[q].x, tree[item].x)
+}
+
+fn canStoreParts(q: int, rhs: int) -> bool {
+    if tree[rhs].tag != RECORD_FORM {
+        return false
+    }
+    let base = tree[rhs].y
+    if base != 0 && (tree[base].tag != RECORD_ROW || tree[base].y != tree[q].y ||
+            tree[base].z != tree[q].z || !sameRecordIndex(tree[q].x, tree[base].x)) {
+        return false
+    }
+    var item = tree[rhs].x
+    var changes = 0
+    proofBudget = 256
+    while item != 0 {
+        if !unconditionalValue(item) {
+            return false
+        }
+        changes += int(!identicalMember(q, item))
+        item = tree[item].next
+    }
+    return changes < symbol[layoutOf(q)].width
+}
+
+fn canStoreRow(q: int, rhs: int) -> bool {
+    if !scalarProofs() || checkingKernel || traceActive || planning {
+        return false
+    }
+    let layout = layoutOf(q)
+    if symbol[layout].kind != STRUCT {
+        return false
+    }
+    for j in 0..symbol[layout].width {
+        if memberChild(layout, j) != 0 || propertyType(layout, j) == BOOL {
+            return false
+        }
+    }
+    if tree[rhs].tag != MATCH && tree[rhs].tag != CASE_MATCH {
+        return canStoreParts(q, rhs)
+    }
+    var arm = tree[rhs].y
+    while arm != 0 {
+        if !canStoreParts(q, tree[arm].y) {
+            return false
+        }
+        arm = tree[arm].next
+    }
+    return true
+}
+
+// Stage all changed members, in source order. A later operand can still
+// trap or read an earlier member, so no stores are allowed in this loop.
+fn storeParts(q: int, rhs: int, idx: int) {
+    let base = symbol[tree[q].y].home + tree[q].z
+    var item = tree[rhs].x
+    while item != 0 && failure == 0 {
+        if !identicalMember(q, item) {
+            let value = emit(item)
+            if nativeCode {
+                tree[item].temporary = value
+            } else {
+                let slot = allocate(tree[item].ty)
+                localSet(slot)
+                tree[item].temporary = slot
+            }
+        }
+        item = tree[item].next
+    }
+    item = tree[rhs].x
+    while item != 0 && failure == 0 {
+        if !identicalMember(q, item) {
+            let col = base + tree[item].argument
+            if !nativeCode {
+                localGet(idx)
+                wasmAddress(col, true)
+            }
+            storeCell(col, idx, readLocal(tree[item].temporary))
+        }
+        item = tree[item].next
+    }
+}
+
+fn storeRow(q: int, rhs: int, idx: int) {
+    changedColumns[running] = 1
+    if tree[rhs].tag == RECORD_FORM {
+        storeParts(q, rhs, idx)
+        return
+    }
+    let saved = matchKey(rhs)
+    var arm = tree[rhs].y
+    while arm != 0 && failure == 0 {
+        let last = tree[arm].next == 0
+        if !last {
+            beginIf(armTest(rhs, arm, saved), VOID)
+        }
+        storeParts(q, tree[arm].y, idx)
+        if !last {
+            otherwise()
+        }
+        arm = tree[arm].next
+    }
+    repeat tree[rhs].z - 1 {
+        endIf()
+    }
+}

@@ -37,6 +37,25 @@ The first command prints `385`. The next one uses your argument and prints `14`.
 
 An unsuffixed decimal in `double(0.1)` is rounded directly to binary64, just like `0.1f64`. A typed `real`, an explicit `f32` literal and an integer division keep their own precision before conversion. Write `double(real(0.1))` if you need the old binary32 rounding.
 
+## Exact integer words
+
+Use `i64` for signed 64-bit quantities, `u32` for unsigned 32-bit values and `u64` for unsigned 64-bit values. They work in constants, locals, fixed and local buffers, private functions and their buffer views. Pass words through a named buffer at the host boundary. JavaScript receives a `BigInt64Array`, `Uint32Array` or `BigUint64Array`. Host parameters, results, persistent globals, record members and GPU entry points still use the original scalars.
+
+~~~veyra
+fn hash64(letters: byte[]) -> u64 {
+    var hash = u64(0xcbf29ce484222325)
+    for b in letters {
+        hash ^= u64(b)
+        hash *%= 0x100000001b3
+    }
+    return hash
+}
+~~~
+
+The [complete example](../tests/words.vey) checks both halves of the result and an initializer above 2^53. Decimal, hexadecimal and binary literals are parsed as exact words. Signed base-prefixed literals can spell bit patterns. An integer cast keeps the low bits when narrowing and extends the sign of a signed operand when widening. For example `int(u64(0xffffffff))` is -1. Shift counts are int and use the low 5 or 6 bits. Signed `>>` preserves the sign. `>>>` fills with zeros. Division by zero and signed minimum divided by -1 stop execution. The corresponding remainder by -1 is zero.
+
+Checks cover addition, subtraction, multiplication, negation and absolute value. Use the explicit wrapping operators for hashes. The private numeric constraint covers int, real and double. Source units that use extended integers skip the original 32-bit loop and bytecode rewrites. Both backends emit native integer operations.
+
 ## Stop when an integer overflows
 
 A shop raises a price by a third at each level. At level 55 the price passes the largest `int`. The product wraps to a negative number, so buying the upgrade adds gold.
