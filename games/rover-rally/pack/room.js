@@ -18,8 +18,8 @@ export class Reflections {
       .slice(0, light ? 2 : 4)
       .map(sec => new Float32Array(Math.round(rate * sec) | 1))
     this.cursor = new Uint32Array(4)
-    this.target = new Float64Array(14)
-    this.level = new Float64Array(14)
+    this.target = new Float64Array(15)
+    this.level = new Float64Array(15)
     this.shape = new Float64Array(4)
     this.hp = 1 - Math.exp((-Math.PI * 2 * 84) / rate)
     this.hold = 1 - Math.exp(-1 / (rate * 0.056))
@@ -63,6 +63,9 @@ export class Reflections {
     // different prime-spaced delays. No resizing when a portal is crossed.
     for (let i = 0; i < this.lines.length; i++)
       t[9 + i] = Math.pow(0.001, this.lines[i].length / (decay * rate))
+    // The side walls answer first. Further down the workshop the door
+    // and the row of bays return separate, darker copies of the exhaust.
+    t[14]=p.name==='garage' ? .235*amount : 0
     t[13] = 1 - Math.exp((-Math.PI * 2 * near(p.cut, 1200, 11500, 4500) * 0.57) / rate)
     if (this.fresh) {
       this.level.set(t)
@@ -107,7 +110,7 @@ export class Reflections {
       if (l || r) silent = false
       // Keep delay slews slow enough not to whistle when a rover crosses
       // from one acoustic volume into another. Gains follow on a shorter time.
-      if (!(i & 15)) for (let j = 3; j < 14; j++) p[j] += (t[j] - p[j]) * block
+      if (!(i & 15)) for (let j = 3; j < 15; j++) p[j] += (t[j] - p[j]) * block
       p[0] += clamp((t[0] - p[0]) * hold, -0.083, 0.083)
       p[1] += clamp((t[1] - p[1]) * hold, -0.083, 0.083)
       p[2] += clamp((t[2] - p[2]) * hold, -0.083, 0.083)
@@ -152,6 +155,12 @@ export class Reflections {
       if (++c[1] === b.length) c[1] = 0
       outL[i] = common + across + xl * p[6]
       outR[i] = common - across + xr * p[6]
+      if(p[14]>.0001){
+        const nearDoor = p[14]*read(m,mask,at-this.rate*.0513)
+        const farDoor = p[14]*read(m,mask,at-this.rate*.0788)
+        outL[i]+=nearDoor+.29*farDoor
+        outR[i]+=.28*nearDoor+.86*farDoor
+      }
     }
     this.at = at
     this.low = low

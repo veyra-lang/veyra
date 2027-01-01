@@ -1,7 +1,7 @@
 // Written by sound/make.mjs from sound/worklet.js. Do not edit.
 const AT = {
   V: 8,
-  CYL: 8,
+  CYL: 12,
   QUANTUM: 128,
   SPEC: 64,
   P_KIND: 0,
@@ -52,7 +52,10 @@ const AT = {
   P_JET_LEVEL: 46,
   P_SIMPLE: 47,
   P_QUIET: 45,
-  AIM: 40,
+  P_RESONANCE: 48,
+  P_ORDER: 49,
+  P_PARTIAL: 50,
+  AIM: 41,
   A_REV: 0,
   A_AIR: 1,
   A_LOAD: 2,
@@ -88,11 +91,96 @@ const AT = {
   A_CRACKLE: 37,
   A_VANE: 38,
   A_BOOM: 39,
+  A_BRAKE: 40,
   MODES: 6,
 }
-const MAP = { spec: 0, aim: 2048, out: 5888, contact: 9984 }
+const MAP = { spec: 0, aim: 2048, out: 5984, contact: 10080 }
+// A pair of real, phase-closed pressure beds for each engine. Combustion
+// timing, gear, load, boost and mechanical faults still come from the crank.
+// Kept self-contained: make.mjs also embeds this in the real-time processor.
+class Exhaust {
+  static crop(x) {
+    return x < 0 ? 0 : x > 1 ? 1 : x
+  }
+  static names = ['petrol', 'diesel', 'v6', 'v8', 'v10', 'v12']
+  static read(bytes) {
+    if (bytes.byteLength !== 44 + 6 * 2 * 4096 * 2) return null
+    const v = new DataView(bytes)
+    if (
+      v.getUint32(0) !== 0x52494646 ||
+      v.getUint32(8) !== 0x57415645 ||
+      v.getUint32(36) !== 0x64617461 ||
+      v.getUint16(20, true) !== 1 ||
+      v.getUint16(22, true) !== 1 ||
+      v.getUint32(24, true) !== 16000 ||
+      v.getUint16(34, true) !== 16 ||
+      v.getUint32(40, true) !== bytes.byteLength - 44
+    )
+      return null
+    return new Int16Array(bytes, 44)
+  }
+  constructor(rate) {
+    this.step = 16000 / rate
+    this.ease = 1 - Math.exp(-1 / (rate * 0.018))
+    this.fit(null)
+  }
+  fit(name) {
+    this.base = Exhaust.names.indexOf(name) * 8192
+    this.a = this.b = this.drive = this.level = this.speed = this.blend = 0
+  }
+  // One featured engine per listener. Same cost in a duel and a 201-rover grid.
+  mix(data, out, offset, aim, k, at, top) {
+    if (!data || this.base < 0 || !(top > 0)) return
+    const crop = Exhaust.crop
+    const speed = crop(aim[k + at.A_REV] / top)
+    const air = crop(aim[k + at.A_AIR]),
+      load = crop(aim[k + at.A_LOAD])
+    const over = crop(aim[k + at.A_OVER]),
+      spool = crop(aim[k + at.A_SURGE])
+    const on = aim[k + at.A_ON] > 0 && aim[k + at.A_CRANK] <= 0
+    const level = on ? crop(aim[k + at.A_GAIN]) * (1 - 0.76 * crop(aim[k + at.A_CUT])) : 0
+    const want =
+      level *
+      crop(air * 0.4 + load * 0.62 + over * 0.15 + spool * 0.22) *
+      crop((speed - 0.06) * 3.75)
+    const mix = crop((speed - 0.38) * 2.6)
+    const goal = mix * mix * (3 - 2 * mix)
+    const s = this.step,
+      e = this.ease
+    let a = this.a,
+      b = this.b,
+      drive = this.drive,
+      blend = this.blend,
+      rpm = this.speed
+    const first = this.base,
+      second = first + 4096
+    for (let i = offset; i < offset + at.QUANTUM; i++) {
+      drive += (want - drive) * e
+      rpm += (speed - rpm) * e
+      blend += (goal - blend) * e
+      const lo = a | 0,
+        hi = b | 0
+      const x = data[first + lo] + (data[first + ((lo + 1) & 4095)] - data[first + lo]) * (a - lo)
+      const y =
+        data[second + hi] + (data[second + ((hi + 1) & 4095)] - data[second + hi]) * (b - hi)
+      const low = 1 - blend
+      const note = x * low * (1 + 0.43 * blend) + y * blend * (1 + 0.43 * low)
+      out[i] = out[i] * (1 - drive * 0.29) + note * (0.53 / 32768) * drive
+      a += s * Math.min(1.79, 0.48 + 1.39 * rpm)
+      b += s * (0.23 + 1.0 * rpm)
+      if (a >= 4096) a -= 4096
+      if (b >= 4096) b -= 4096
+    }
+    this.drive = drive
+    this.blend = blend
+    this.speed = rpm
+    this.a = a
+    this.b = b
+  }
+}
+
 // The motors on the audio thread. One processor, two mono outputs per rover,
-// the last one for the garage. All the sound comes from motors.wasm.
+// the last one for the garage. The exhaust textures follow motors.wasm.
 class Motors extends AudioWorkletProcessor {
   constructor({ processorOptions }) {
     super()
@@ -115,6 +203,9 @@ class Motors extends AudioWorkletProcessor {
     // 0 off, 1 on, more: quanta that are left to fade out.
     this.state = new Int32Array(AT.V)
     this.open = true
+    this.startup = null
+    this.exhaust = Array.from({ length: AT.V }, () => new Exhaust(sampleRate))
+    this.pcm = null
     this.port.onmessage = e => this.hear(e.data)
   }
   hear(message) {
@@ -122,18 +213,30 @@ class Motors extends AudioWorkletProcessor {
       if (message.length === this.aim.length) this.aim.set(message)
       return
     }
+    if (message.pcm) {
+      this.pcm = message.pcm
+      return
+    }
     const v = message.voice
     if (message.close) this.open = false
     else if (message.build) {
+      this.exhaust[v].fit(message.exhaust)
       this.spec.set(message.build.spec, v * AT.SPEC)
       message.build.seats.forEach((s, k) => this.lib.seat(v, k, ...s))
       message.build.rings.forEach((r, k) => this.lib.ring(v, k, ...r))
       if (message.aim) this.aim.set(message.aim, v * AT.AIM)
+      if (v === AT.V - 1)
+        this.startup = message.curve
+          ? { curve: message.curve, frame: 0, pace: message.hz / sampleRate }
+          : null
       if (!message.keep) this.lib.clear(v)
       this.state[v] = 1
     } else if (message.bang) {
       if (this.state[v]) this.lib.bang(v, message.bang)
-    } else if (message.off) this.state[v] = Math.max(this.state[v], this.state[v] ? 40 : 0)
+    } else if (message.off) {
+      if (v === AT.V - 1) this.startup = null
+      this.state[v] = Math.max(this.state[v], this.state[v] ? 40 : 0)
+    }
   }
   process(_, outputs) {
     for (let v = 0; v < AT.V; v++) {
@@ -145,7 +248,24 @@ class Motors extends AudioWorkletProcessor {
           continue
         }
       }
+      if (v === AT.V - 1 && this.startup) {
+        const s = this.startup
+        const offset = Math.min(Math.floor(s.frame * s.pace) * AT.AIM, s.curve.length - AT.AIM)
+        for (let j = 0; j < AT.AIM; j++) this.aim[v * AT.AIM + j] = s.curve[offset + j]
+        s.frame += AT.QUANTUM
+        if (offset + AT.AIM >= s.curve.length) this.startup = null
+      }
       this.lib.render(v)
+      if (this.pcm && this.exhaust[v].base >= 0)
+        this.exhaust[v].mix(
+          this.pcm,
+          this.out[v],
+          0,
+          this.aim,
+          v * AT.AIM,
+          AT,
+          this.spec[v * AT.SPEC + AT.P_TOP],
+        )
       outputs[v][0].set(this.out[v])
       if (outputs[AT.V + v]?.length) outputs[AT.V + v][0].set(this.road[v])
     }
