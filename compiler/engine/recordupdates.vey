@@ -31,14 +31,19 @@ fn canStoreParts(q: int, rhs: int) -> bool {
     }
     var item = tree[rhs].x
     var changes = 0
+    var single = 0
     proofBudget = 256
     while item != 0 {
         if !unconditionalValue(item) {
             return false
         }
-        changes += int(!identicalMember(q, item))
+        if !identicalMember(q, item) {
+            changes += 1
+            single = item
+        }
         item = tree[item].next
     }
+    tree[rhs].temporary = changes == 1 ? single : 0
     return changes < symbol[layoutOf(q)].width
 }
 
@@ -68,10 +73,49 @@ fn canStoreRow(q: int, rhs: int) -> bool {
     return true
 }
 
+// A fixed slot with a proved, immutable index needs no second local.
+// Every other target still runs its bounds check before the right side.
+fn rowDestination(q: int) -> int {
+    let x = tree[q].x
+    if !nativeCode && !rememberChecks && tree[x].tag == READ {
+        let s = tree[x].x
+        if (symbol[s].kind == ROW || symbol[s].kind == LOCAL && !symbol[s].mutable) &&
+            proofIndex(x, column[symbol[tree[q].y].home].count) {
+            return symbol[s].home
+        }
+    }
+    return capturedIndex(q)
+}
+
+// A single change has no later operand to stage. In Wasm an address
+// may remain below the value, exactly as it does for a field update.
+// When the old value is the left operand, use the same address twice.
+fn storeOne(q: int, item: int, col: int, idx: int) {
+    localGet(idx)
+    wasmAddress(col, true)
+    let op = tree[item].tag
+    let left = tree[item].x
+    if vectorReduction(op) && tree[left].tag == LOAD && tree[left].y == col &&
+        tree[left].z == 0 && sameRecordIndex(tree[q].x, tree[left].x) {
+        duplicate(INT)
+        let prev = loadCell(col, idx)
+        let right = tree[item].y
+        let value = updatedValue(op + UPDATE, tree[item].spot, right, tree[item].ty, prev, emit(right))
+        storeCell(col, idx, value)
+    } else {
+        storeCell(col, idx, emit(item))
+    }
+}
+
 // Stage all changed members, in source order. A later operand can still
 // trap or read an earlier member, so no stores are allowed in this loop.
 fn storeParts(q: int, rhs: int, idx: int) {
     let base = symbol[tree[q].y].home + tree[q].z
+    let single = tree[rhs].temporary
+    if !nativeCode && single != 0 {
+        storeOne(q, single, base + tree[single].argument, idx)
+        return
+    }
     var item = tree[rhs].x
     while item != 0 && failure == 0 {
         if !identicalMember(q, item) {

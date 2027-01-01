@@ -6,11 +6,58 @@ import wasmtime
 from optimizer import Compiler, ROOT, ensure
 
 
+def single_column(c):
+    # The hand-written updates and the equivalent row copies should have
+    # identical stripped modules. Use the same export name and fresh memories.
+    for size in [1, 31, 1025, 65536]:
+        prefix = f"""struct R {{ mode:int, ticks:int, x:real, y:real, speed:real, cost:double }}
+buffer cells: R[{size}]
+pub fn step() {{
+    each cell in cells {{
+"""
+        high = """cell = match cell.mode {
+            0 => R(..cell, ticks: cell.ticks - 1),
+            1 => R(..cell, x: cell.x + cell.speed),
+            2 => R(..cell, y: cell.y - cell.speed),
+            _ => R(..cell, cost: cell.cost * 2.0)
+        }"""
+        hand = """match cell.mode {
+            0 => { cell.ticks -= 1 }
+            1 => { cell.x += cell.speed }
+            2 => { cell.y -= cell.speed }
+            _ => { cell.cost *= 2.0 }
+        }"""
+        programs = [prefix + body + " } }" for body in (high, hand)]
+        ensure(c.build(programs[0], 2) == c.build(programs[1], 2), ("column lowering", size))
+    # The RHS can still trap before any write, even when its left operand
+    # reuses the assignment address. The first trap must name the target.
+    src = """struct R { x:int, y:int }
+buffer cells:R[2] = [R(x:12,y:3);2]
+pub fn step(i:int,j:int) {
+    cells[i] = R(..cells[i], x: cells[i].x + cells[j].y)
+}"""
+    for level in [0, 2]:
+        vm = c.instance(c.build(src, level))
+        mem = vm["memory"]
+        old = mem.read(c.store)
+        for i, j in [(-1, 0), (1, 2), (2, -1)]:
+            try:
+                vm["step"](c.store, i, j)
+            except wasmtime.Trap:
+                pass
+            else:
+                raise AssertionError(("bad subscript", level, i, j))
+            ensure(mem.read(c.store) == old, ("early write", i, j))
+        vm["step"](c.store, 0, 1)
+        ensure(int.from_bytes(mem.read(c.store, 0, 4), "little") == 15, level)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
     c = Compiler(parser.parse_args().build_dir / "veyra.wasm")
     s = c.store
+    single_column(c)
     src = (ROOT / "tests/aggregate-storage.vey").read_text()
     for level in (0, 1, 2):
         for checked in (0, 1):
