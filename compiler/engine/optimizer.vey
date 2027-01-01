@@ -43,6 +43,7 @@ fn checkedRange(q: int) -> bool {
 // plans without resetting short-range expansion or earlier proof reports.
 fn stopLoopPlans() {
     wordDepth = 0
+    byteDepth = 0
     rankDepth = 0
     fpDepth = 0
     repeatHeader = 0
@@ -75,6 +76,7 @@ fn optimizerStart() {
     stopLoopPlans()
     cellRegister = -1
     if reportOptimizations {
+        skippedBytes[running] = false
         rankedRows[running] = false
         wideFolds[running] = false
         changedColumns[running] = 0
@@ -338,6 +340,7 @@ fn rangeBound(id: int) -> int {
 
 fn optimizerOpen() {
     wordDepth = 0
+    byteDepth = 0
     if trajStage != 1 && trajStage != FP_TILE_HEADER {
         fpDepth = 0
     }
@@ -697,6 +700,13 @@ fn describeOptimizations() {
     var count = 0
     if reportOptimizations {
         for i in 0..functions {
+            if skippedBytes[i] {
+                comma(count)
+                append(writeText(output, used, "{\"fn\":"))
+                jsonName(routine[i].key)
+                append(writeText(output, used, ",\"kind\":\"byte-scan\"}"))
+                count += 1
+            }
             if rankedRows[i] {
                 comma(count)
                 append(writeText(output, used, "{\"fn\":"))

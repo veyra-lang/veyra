@@ -1,0 +1,192 @@
+// A byte classifier can skip sixteen rows when every guarded body
+// would be a no-op. Inspect only the first binding and the conditions.
+// A block containing a candidate still executes the original code,
+// including calls, short circuits, early exits and individual checks.
+mask skippedBytes[FUNCTION_LIMIT]
+buffer byteTest: int[8]
+state byteDepth = 0
+state byteIndex = 0
+state byteColumn = -1
+state byteLocal = 0
+state byteNext = 0
+state byteStop = 0
+state byteMark = 0
+state byteTests = 0
+state byteFlag = -1
+state byteInvert = false
+state byteReady = false
+
+fn byteRange(idx: int, first: int, end: int, inclusive: bool) {
+    if first < 0 || end <= first || end == 2147483647 || end - first < 128 ||
+        failure != 0 || shortDepth != 0 || checkingKernel || planning || rangeBody ||
+        currentFlow >= 0 || (!scalarProofs() && !checkedRanges()) ||
+        cursor + 1 >= total || peek() != 123 {
+        return
+    }
+    let head = following(cursor + 1)
+    if tok[head].kind != LET {
+        return
+    }
+    byteDepth = loopDepth
+    byteNext = head
+    byteStop = end + int(inclusive)
+    byteMark = used
+    byteIndex = idx
+    byteColumn = -1
+    byteTests = 0
+    byteFlag = -1
+    byteReady = false
+}
+
+fn byteBinding(slot: int, q: int, mutable: bool) {
+    if failure != 0 || mutable || byteColumn >= 0 || tree[q].tag != LOAD ||
+        tree[q].ty != INT || tree[q].action != 0 || tree[q].z != 0 ||
+        !lagLocal(tree[q].x, byteIndex) {
+        byteDepth = 0
+        return
+    }
+    let col = tree[q].y
+    byteNext = following(cursor)
+    if column[col].shift != 0 || column[col].flex != 0 ||
+        byteStop > column[col].count || tok[byteNext].kind != IF {
+        byteDepth = 0
+        return
+    }
+    byteColumn = col
+    byteLocal = slot
+}
+
+fn byteBoolean(q: int) -> int {
+    if tree[q].ty != BOOL || tree[q].action != 0 {
+        return -1
+    }
+    let item = tree[q].tag == 33 ? tree[q].x : q
+    if tree[item].tag != READ || tree[item].action != 0 ||
+        symbol[tree[item].x].kind != LOCAL {
+        return -1
+    }
+    let slot = symbol[tree[item].x].home
+    return slot < byteIndex ? slot : -1
+}
+
+fn byteLiterals(q: int) -> bool {
+    let op = tree[q].tag
+    if tree[q].folded || tree[q].action != 0 || byteTests >= byteTest.len {
+        return false
+    }
+    let a = tree[q].x
+    let b = tree[q].y
+    if op == LOR {
+        return byteLiterals(a) && byteLiterals(b)
+    }
+    if op == LAND {
+        if byteBoolean(a) >= 0 {
+            return byteLiterals(b)
+        }
+        return byteBoolean(b) >= 0 && byteLiterals(a)
+    }
+    if op != EQ {
+        return false
+    }
+    let item = lagLocal(a, byteLocal) ? b : lagLocal(b, byteLocal) ? a : 0
+    if item == 0 || !tree[item].folded || tree[item].ty != INT ||
+        tree[item].value < 0 || tree[item].value > 255 {
+        return false
+    }
+    byteTest[byteTests] = int(tree[item].value)
+    byteTests += 1
+    return true
+}
+
+fn byteCondition(q: int) {
+    if failure != 0 || byteColumn < 0 || tok[byteNext].kind != IF {
+        byteDepth = 0
+        return
+    }
+    let slot = byteBoolean(q)
+    if slot >= 0 && byteFlag < 0 {
+        byteFlag = slot
+        byteInvert = tree[q].tag == 33
+    } else if !byteLiterals(q) {
+        byteDepth = 0
+    }
+}
+
+// Missing an unconditional else would silently discard observable work.
+// Accept only another condition or the closing brace of this loop.
+fn byteBranchEnd() {
+    if failure != 0 || cursor + 1 >= total {
+        byteDepth = 0
+        return
+    }
+    byteNext = peek() == ELSE ? cursor + 1 : following(cursor)
+    byteReady = peek() != ELSE && tok[byteNext].kind == 125
+    if !byteReady && tok[byteNext].kind != IF {
+        byteDepth = 0
+    }
+}
+
+fn finishByteScan() {
+    let active = loopDepth == byteDepth && byteReady && cursor == byteNext + 1
+    byteDepth = 0
+    if !active || byteColumn < 0 || byteTests == 0 || vectorDepth != 0 ||
+        fpDepth != 0 || seriesDepth != 0 || sweepDepth != 0 || guardDepth != 0 ||
+        failure != 0 || locals == LOCAL_LIMIT || byteMark >= used || used > outputRoom - 1024 {
+        return
+    }
+    let finish = used
+    let reg = allocate(VECTOR_LOCAL)
+    // Probe only at aligned boundaries. A dense block gets one probe,
+    // not another overlapping scan on every following byte.
+    localGet(byteIndex)
+    intLiteral(15)
+    put(0x71)
+    put(0x45)
+    localGet(byteIndex)
+    intLiteral(byteStop - 16)
+    put(0x4c)
+    put(0x71)
+    if byteFlag >= 0 {
+        localGet(byteFlag)
+        if !byteInvert {
+            put(0x45)
+        }
+        put(0x71)
+    }
+    beginIf(0, VOID)
+    localGet(byteIndex)
+    simdOp(0)
+    put(0)
+    unsigned(column[byteColumn].offset)
+    localSet(reg)
+    for i in 0..byteTests {
+        localGet(reg)
+        intLiteral(byteTest[i])
+        simdOp(15)
+        simdOp(35)
+        if i != 0 {
+            simdOp(80)
+        }
+    }
+    simdOp(83)
+    put(0x45)
+    beginIf(0, VOID)
+    lagAdvance(byteIndex, 16)
+    put(0x0c)
+    put(2)
+    endIf()
+    endIf()
+    let size = used - finish
+    for i in 0..size {
+        vTail[i] = output[finish + i]
+    }
+    for i in 0..finish - byteMark {
+        output[used - i - 1] = output[finish - i - 1]
+    }
+    for i in 0..size {
+        output[byteMark + i] = vTail[i]
+    }
+    if reportOptimizations {
+        skippedBytes[running] = true
+    }
+}

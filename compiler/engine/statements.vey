@@ -10,6 +10,9 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     nodes = 0
     let q = expression(0)
     checkValue(q, want)
+    if byteDepth != 0 && token == byteNext {
+        byteCondition(q)
+    }
     if rankDepth != 0 && token == rankNext && tok[token].kind == IF {
         rankCondition(q)
     }
@@ -96,6 +99,9 @@ fn binding(mutable: bool) {
     let ty = checkValue(q, want)
     let measure = hasMeasures[0] && !mutable ? nodeMeasure[q] : 0
     let id = allocate(ty)
+    if byteDepth != 0 && key - 1 == byteNext {
+        byteBinding(id, q, mutable)
+    }
     if rankDepth != 0 && key - 1 == rankNext {
         rankBinding(id, q, mutable)
     }
@@ -421,6 +427,7 @@ fn branch(tag: int) -> bool {
         return false
     }
     nesting += 1
+    let watching = byteDepth != 0 && tag == IF && cursor - 1 == byteNext
     if tag == GUARD && eat(LET) {
         let done = optionalGuard()
         nesting -= 1
@@ -445,6 +452,9 @@ fn branch(tag: int) -> bool {
     }
     labels += 1
     let yes = scopedBlock()
+    if watching && byteDepth != 0 {
+        byteBranchEnd()
+    }
     if guardDepth != 0 && filterCount > 0 && filterNesting == nesting {
         if peek() == ELSE || tok[following(cursor)].kind != 125 {
             filterCount = 0
@@ -565,6 +575,9 @@ fn loopClose() {
         put(0)
         put(0x0b)
         put(0x0b)
+    }
+    if byteDepth != 0 {
+        finishByteScan()
     }
     if wordDepth != 0 {
         finishWordFold()
@@ -752,6 +765,9 @@ fn loop(tag: int) {
         fpOpen(idx, firstValue, endValue, inclusive, tag == EACH)
         let atEnd = binary(inclusive ? 62 : GE, INT, readLocal(idx), readLocal(end))
         leaveIf(atEnd)
+        if tag == FOR && wasmLevel >= 2 && !nativeCode {
+            byteRange(idx, firstValue, endValue, inclusive)
+        }
         loopBody()
         if inclusive {
             leaveIf(binary(EQ, INT, readLocal(idx), readLocal(end)))

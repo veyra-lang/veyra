@@ -81,7 +81,7 @@ The Wasm emitter can group four integer rows when their reads and writes are ind
 
 For checked arithmetic a local bound must come from an immutable operand or a proved counter. A local counter may have one additive update site. The compiler bounds all its possible values by multiplying the maximum trip counts of enclosing loops and the largest change per iteration, including either sign. An unknown trip count or an ambiguous second write keeps the check.
 
-The [checked emitter](../compiler/engine/checkedloops.vey) also accepts a straight sequence of private computations ending in a single store or a min/max reduction. It combines the signs of possible overflows in sums and differences across the four lanes. If any operation could overflow, it discards the pending group and runs the original scalar body from that index. A running prefix retains its incoming carry. The first actual failure still reports the original operands and source location, and preceding stores are visible. If any remaining check lacks a matching vector instruction, the compiler retains the scalar body. Tracing and execution budgets keep their original execution order.
+The [checked emitter](../compiler/engine/checkedloops.vey) also accepts private computations ending in a store, a min/max reduction or a bounded counter update. It checks sums, differences, negation and absolute values across four lanes. A proved bound can replace several checks of monotone additions with one test of the initial value. If any operation could overflow, it discards the pending group and runs the original scalar body from that index. A running prefix retains its incoming carry. The first actual failure still reports the original operands and source location, and preceding stores are visible. If any remaining check lacks a matching vector instruction, the compiler retains the scalar body. Tracing and execution budgets keep their original execution order.
 
 The [integer tests](../tests/host/checked.py) exercise each fault position, untaken branches, private values, competing writes and partial stores. The [window examples](../tests/host/optimizer/row-stores.vey) also check boundaries, unaligned starts, and loads from an adjacent row.
 
@@ -96,6 +96,10 @@ In checked mode the plan reserves headroom for the initial sum and every partial
 When each row compares a score against the same candidate range, the [row search](../compiler/engine/ranking.vey) can keep the best index and score for several rows in parallel. Each lane still sees candidates in order. Strict comparisons select the first winning tie. Inclusive comparisons replace an earlier tie. If none wins, the initial score and index survive. An unordered floating comparison leaves the previous result intact.
 
 The plan requires bounded reads, private temporaries and one or two disjoint output columns. A shared write, an unproved offset, a call with observable effects or an extra branch leaves the scalar implementation in place. Look for `ranked-rows` in the manifest. The [independent tie oracle](../tests/host/ranking.py) checks both index and score, including a partial final group.
+
+### Skip inactive bytes
+
+A [byte scan](../compiler/engine/bytescan.vey) can bypass sixteen iterations of a classifier if none of the bytes match a branch and any pending local flag is inactive. For example, a quote parser must still consume the byte following an escape at the end of the previous block. A classifier with an unconditional `else`, observable work before the test, or an unproved load keeps its original loop. A block with possible matches also takes the original path. The [scanner tests](../tests/host/byte_scan.py) cover dense data, early returns, escapes, writes to upcoming input and traps. The manifest label is `byte-scan`.
 
 ## Design choices
 
