@@ -350,6 +350,7 @@ fn trialProperties(id: int) {
 }
 
 fn describeTrials() {
+    describeSnapshots()
     append(writeText(output, used, ",\"tests\":["))
     for i in 0..trials {
         comma(i)
@@ -366,6 +367,9 @@ fn describeTrials() {
 fn cTrialHeader() {
     append(writeText(output, used, "#include <setjmp.h>\nstatic jmp_buf vt_env;static I vt_code,vt_line,vt_at,vt_ready,vt_input[16];\n"))
     append(writeText(output, used, "static unsigned long long vt_checks;\n"))
+    if snapshotStart >= 0 {
+        append(writeText(output, used, "static I vt_values[1024],vt_seen[1024];\n"))
+    }
     if locatedProgram() {
         cRuntimeTraps()
     } else {
@@ -491,6 +495,10 @@ fn cTrials() {
     decimal(trials)
     append(writeText(output, used, ";\n"))
     append(writeText(output, used, "static void vt_run(void(*run)(void)){vt_reset();if(setjmp(vt_env)==0)run();}\n"))
+    if snapshotStart >= 0 {
+        cSnapshotRunner()
+        return
+    }
     append(writeText(output, used, "int main(int argc,char **argv){\n"))
     append(writeText(output, used, "int json=argc==2&&!strcmp(argv[1],\"--json\");if(argc>1&&!json)return 2;\n"))
     append(writeText(output, used, "int passed=0;unsigned long long checks=0;\n"))

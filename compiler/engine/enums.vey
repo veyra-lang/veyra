@@ -26,6 +26,9 @@ field enumScope[1] { parts: int, cases: int, payloads: int, slots: int, tag: int
 // Open matches form a stack. An enum match owns one mark per case and a
 // match on a scalar owns the constants of the arms it has already read.
 buffer armMark: double[ARM_STACK]
+// A later function reuses the open match stack. Cache only the enum
+// coverage bits needed to render each independent diagnostic.
+mask savedCoverage[ISSUE_LIMIT * CASE_LIMIT]
 
 fn resetEnums() {
     enumScope[0].parts = 0
@@ -740,7 +743,7 @@ fn matchStatement() -> bool {
         let last = fallback || (layout != 0 ? missingCases(base, total) == 0 : coversDomain(ty, covered))
         if !last {
             let testValue = layout != 0 ? choiceTest(c, saved, condition) :
-                intervalTest(saved, ty, armMark[c], armHigh[c])
+            intervalTest(saved, ty, armMark[c], armHigh[c])
             beginIf(testValue, VOID)
             opened += 1
             labels += 1

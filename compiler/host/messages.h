@@ -95,6 +95,8 @@ static const char *message(int n) {
         return "Export pub fn main or select an existing public function with --entry.";
     case 8015:
         return "Invalid number or number outside its type.";
+    case 2617:
+        return "Check the snapshot expression.";
     case 8021:
         return "Use a relative .vey file in the source directory.";
     case 8022:

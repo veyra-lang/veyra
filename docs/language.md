@@ -648,6 +648,19 @@ The network learns from three points. It then predicts a fourth point that never
 
 For explicit math, `tensor` holds a vector or matrix. `causal` restricts how far a row can look ahead during attention. `dotI8` multiplies packed signed bytes with a 32-bit sum. The [decoder](../examples/ledger/transformer.vey) combines signed dot products with rotary positions, normalization and a cache. Its weights are separate from the source.
 
+## Reviewing test snapshots
+
+A test can compare one int or bool with a literal. For example, `expect cost(3) == 9` checks both the kind of the result and its value. To record the first value, write `expect cost(3)` and preview the changes.
+
+```sh
+./build/veyra test prices.vey --update
+./build/veyra test prices.vey --update -o prices.review.vey
+```
+
+The preview shows the file, line, old literal and proposed value. Add `--json` for original UTF-8 byte offsets. A new file is created only after every test and a second run of the changed source succeed. Review that file against the original before accepting it. Put the copy beside the original to keep relative imports working. An existing file is never overwritten.
+
+Only the last source unit can receive edits. Every snapshot must run once during an update. Use `assert` for properties, loops, computed expectations, and floating-point comparisons with a tolerance. The updater leaves assertions and comments alone. See [the regression tests](../tests/host/snapshots.py).
+
 ## Running, tracing and shipping
 
 | Goal | Command |

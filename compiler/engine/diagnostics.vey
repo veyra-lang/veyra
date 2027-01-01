@@ -125,6 +125,10 @@ const GENERIC_FORM = 119
 const GENERIC_INFER = 120
 const EXTENDED_RANGE = 121
 const EXTENDED_CAST = 122
+const EXPECT_TYPE = 123
+const EXPECT_MISSING = 124
+const EXPECT_LITERAL = 125
+const EXPECT_REPEAT = 126
 
 state issueToken = 0
 state issueReason = 0
@@ -619,6 +623,56 @@ fn describeSuggestion() {
     put(63)
 }
 
+fn describeExtendedIssue() {
+    if issueReason == EXPECT_TYPE {
+        append(writeText(output, used, "A snapshot needs an int or bool. Use assert with a tolerance for floating-point values."))
+    }
+    else if issueReason == EXPECT_MISSING {
+        append(writeText(output, used, "Missing expected value. Preview with veyra test FILE --update or add == and a literal."))
+    }
+    else if issueReason == EXPECT_LITERAL {
+        append(writeText(output, used, "Use a plain int or boolean literal after ==. For an expression, use assert."))
+    }
+    else if issueReason == EXPECT_REPEAT {
+        append(writeText(output, used, "A snapshot must run once. Move it outside loops and sampled tests."))
+    }
+    else if issueReason == EXTENDED_RANGE {
+        append(writeText(output, used, "This integer literal is outside the range of "))
+        printIntegerType(issueExpected)
+        put(46)
+    }
+    else if issueReason == EXTENDED_CAST {
+        append(writeText(output, used, "Use an integer operand. Convert a floating-point value to int before widening."))
+    }
+    else if issueReason == GENERIC_FORM {
+        append(writeText(output, used, "Declare a private function with one fresh type parameter, as in fn largest<T: number>(a: T[]) -> T."))
+    }
+    else if issueReason == GENERIC_INFER {
+        append(writeText(output, used, "Use the same number type for every T. Pass an int, real or double value or a view of that element type."))
+    }
+    else if issueReason == OPTIONAL_NEEDED {
+        append(writeText(output, used, "A guard let binding needs an int? value. Use guard for a boolean condition."))
+    }
+    else if issueReason == OPTIONAL_READ {
+        append(writeText(output, used, "Unwrap the int? first. Use guard let i = find() else { return } or let i = find() else 0."))
+    }
+    else if issueReason == PATTERN_NAMES {
+        append(writeText(output, used, "Put patterns that bind payload names in separate arms. Use _ to ignore a payload."))
+    }
+    else if issueReason == RANGE_INT {
+        append(writeText(output, used, "Use integer bounds for a range pattern on an int."))
+    }
+    else if issueReason == EMPTY_PATTERN {
+        append(writeText(output, used, "An empty range never matches. Use lo..hi with lo < hi, or lo..=hi to include the end."))
+    }
+    else if issueReason == VECTOR_REQUIRED {
+        append(writeText(output, used, "Use a flat struct with all real or all double members. A cross product needs exactly three members."))
+    }
+    else if issueReason == VECTOR_SCALE {
+        append(writeText(output, used, "Multiply a vector by one scalar or divide a vector by a scalar. Use dot(a, b) for a scalar product."))
+    }
+}
+
 fn describeIssue() {
     if issueReason == MEASURE_ERROR {
         append(writeText(output, used, "Incompatible units. Expected "))
@@ -626,6 +680,10 @@ fn describeIssue() {
         append(writeText(output, used, ", got "))
         printMeasure(issueActual)
         put(46)
+        return
+    }
+    if issueReason >= VECTOR_REQUIRED && issueReason <= EXPECT_REPEAT {
+        describeExtendedIssue()
         return
     }
     if issueReason == NAME_MISSING || issueReason == PARAM_MISSING {
@@ -794,41 +852,6 @@ fn describeIssue() {
             issueName(moduleBlock[owner].name)
         }
         put(46)
-    }
-    else if issueReason == EXTENDED_RANGE {
-        append(writeText(output, used, "This integer literal is outside the range of "))
-        printIntegerType(issueExpected)
-        put(46)
-    }
-    else if issueReason == EXTENDED_CAST {
-        append(writeText(output, used, "Use an integer operand. Convert a floating-point value to int before widening."))
-    }
-    else if issueReason == GENERIC_FORM {
-        append(writeText(output, used, "Declare a private function with one fresh type parameter, as in fn largest<T: number>(a: T[]) -> T."))
-    }
-    else if issueReason == GENERIC_INFER {
-        append(writeText(output, used, "Use the same number type for every T. Pass an int, real or double value or a view of that element type."))
-    }
-    else if issueReason == OPTIONAL_NEEDED {
-        append(writeText(output, used, "A guard let binding needs an int? value. Use guard for a boolean condition."))
-    }
-    else if issueReason == OPTIONAL_READ {
-        append(writeText(output, used, "Unwrap the int? first. Use guard let i = find() else { return } or let i = find() else 0."))
-    }
-    else if issueReason == PATTERN_NAMES {
-        append(writeText(output, used, "Put patterns that bind payload names in separate arms. Use _ to ignore a payload."))
-    }
-    else if issueReason == RANGE_INT {
-        append(writeText(output, used, "Use integer bounds for a range pattern on an int."))
-    }
-    else if issueReason == EMPTY_PATTERN {
-        append(writeText(output, used, "An empty range never matches. Use lo..hi with lo < hi, or lo..=hi to include the end."))
-    }
-    else if issueReason == VECTOR_REQUIRED {
-        append(writeText(output, used, "Use a flat struct with all real or all double members. A cross product needs exactly three members."))
-    }
-    else if issueReason == VECTOR_SCALE {
-        append(writeText(output, used, "Multiply a vector by one scalar or divide a vector by a scalar. Use dot(a, b) for a scalar product."))
     }
     else if issueReason == RECORD_CONTEXT {
         if symbol[issueExpected].kind == ENUM {
@@ -1038,6 +1061,11 @@ pub fn selectDiagnostic(index: int) -> int {
     issueExpected = issues[index].expected
     issueActual = issues[index].actual
     issueSuggestion = issues[index].suggestion
+    if issueReason == CASE_MISSING {
+        for j in 0..caseCount(issueExpected) {
+            armMark[issueActual + j] = savedCoverage[index * CASE_LIMIT + j] ? 1.0f64 : 0.0f64
+        }
+    }
     return failure
 }
 
@@ -1049,6 +1077,11 @@ fn saveIssue() {
     issues[issueCount].expected = issueExpected
     issues[issueCount].actual = issueActual
     issues[issueCount].suggestion = issueSuggestion
+    if issueReason == CASE_MISSING {
+        for j in 0..caseCount(issueExpected) {
+            savedCoverage[issueCount * CASE_LIMIT + j] = armMark[issueActual + j] != 0
+        }
+    }
     issueCount += 1
 }
 
@@ -1068,11 +1101,14 @@ fn remainingIssues(first: int) {
     callGraph = false
     optimizeLevel = 0
     wasmLevel = 0
+    var reported = routine[first].key
     for i in first + 1..functions {
         if issueCount == ISSUE_LIMIT {
             break
         }
-        if testBuild && i >= trialBase || tok[routine[i].key].start >= originalSize ||
+        // Numeric specializations share one source declaration.
+        if routine[i].key == reported || testBuild && i >= trialBase ||
+            tok[routine[i].key].start >= originalSize ||
             routine[i].reserve != 0 || routine[i].motion != 0 || dispatches != 0 && dispatchRole[i] != 0 {
             continue
         }
@@ -1094,6 +1130,7 @@ fn remainingIssues(first: int) {
                 break
             }
             saveIssue()
+            reported = routine[i].key
         }
     }
     selectDiagnostic(0)

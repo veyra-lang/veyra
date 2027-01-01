@@ -1,0 +1,202 @@
+// An update is one compilation of an isolated test runner. Only the
+// primary file may receive edits. Positions are original UTF-8 byte
+// offsets, so the host need not reformat declarations or comments.
+const SNAPSHOT_LIMIT = 1024
+const SNAPSHOT = 2617
+field snapshot[SNAPSHOT_LIMIT] { start: int, end: int, ty: int, prior: int }
+state requestSnapshot = -1
+state snapshotStart = -1
+state snapshots = 0
+state snapshotCursor = 0
+
+pub fn captureSnapshots(first: int) -> int {
+    if first < 0 || first >= SOURCE_LIMIT {
+        return -TARGET
+    }
+    requestSnapshot = first
+    return 0
+}
+
+pub fn snapshotField(i: int, part: int) -> int {
+    if i < 0 || i >= snapshots {
+        return -1
+    }
+    return part == 0 ? snapshot[i].start : part == 1 ? snapshot[i].end :
+    part == 2 ? snapshot[i].ty : snapshot[i].prior
+}
+
+fn snapshotTag(t: int) -> bool =
+    tok[t].kind == WORD && tokenLength(t) == 6 && textAt(source, tok[t].start, "expect") &&
+    trialToken(t) && lookup(t) == 0
+
+fn snapshotControl(i: int) -> int = testGlobal(3 + i * 2)
+
+fn snapshotName(n: int) {
+    if (n & 1) == 0 {
+        append(writeText(output, used, "$expect"))
+    } else {
+        append(writeText(output, used, "$seen"))
+    }
+    decimal(n >> 1)
+}
+
+fn describeSnapshots() {
+    if snapshotStart < 0 {
+        return
+    }
+    append(writeText(output, used, ",\"snapshots\":["))
+    for i in 0..snapshots {
+        comma(i)
+        append(writeText(output, used, "{\"start\":"))
+        decimal(snapshot[i].start)
+        append(writeText(output, used, ",\"end\":"))
+        decimal(snapshot[i].end)
+        append(writeText(output, used, ",\"ty\":"))
+        jsonType(snapshot[i].ty)
+        if snapshot[i].start != snapshot[i].end {
+            append(writeText(output, used, ",\"prior\":"))
+            let prior = snapshot[i].prior
+            if prior == -2147483648 {
+                append(writeText(output, used, "-2147483648"))
+            } else {
+                decimal(prior)
+            }
+        }
+        put(125)
+    }
+    put(93)
+}
+
+fn reportExpectation(t: int, actual: int, expected: int, ty: int) {
+    let x = allocate(ty)
+    let y = allocate(ty)
+    writeLocal(x, emit(actual))
+    writeLocal(y, emit(expected))
+    let failed = binary(NE, ty, readLocal(x), readLocal(y))
+    beginIf(failed, VOID)
+    if nativeCode {
+        if locatedProgram() {
+            append(writeText(output, used, "vy_fail(5,"))
+            cRuntimeSite(t)
+            append(writeText(output, used, ",\"actual, expected\","))
+            reg(x)
+            put(44)
+            reg(y)
+            append(writeText(output, used, ",2);"))
+        } else {
+            append(writeText(output, used, "stop(5);"))
+        }
+    } else {
+        if traceActive {
+            traceTrap(traceSite(t, 3003, 0, EQ, ty), x, y, ty)
+        } else if runFlag >= 0 {
+            runSite(t, 3003)
+        }
+        put(0)
+    }
+    endIf()
+}
+
+fn expectation() {
+    let t = cursor
+    cursor += 1
+    nodes = 0
+    let start = cursor
+    let q = expression(0)
+    if failure != 0 {
+        return
+    }
+    let hasValue = tree[q].tag == EQ
+    let x = hasValue ? tree[q].x : q
+    let y = hasValue ? tree[q].y : 0
+    let ty = checkValue(x, INTEGER)
+    if failure != 0 {
+        return
+    }
+    if ty != INT && ty != BOOL {
+        explainAt(SNAPSHOT, t, EXPECT_TYPE)
+        return
+    }
+    let update = snapshotStart >= 0 && tok[t].start >= snapshotStart
+    let end = tokenEnd(cursor - 1)
+    var from = end
+    var prior = 0
+    if hasValue {
+        let first = tree[q].spot + 1
+        // Only replace a plain literal. Never erase a call, user assertion
+        // or comment within an expression on the right of ==.
+        if first >= cursor || cursor != first + 1 && !(cursor == first + 2 &&
+                tok[first].kind == 45 && tokenEnd(first) == tok[first + 1].start) ||
+            tok[cursor - 1].kind != NUM && tok[cursor - 1].kind != TRUE &&
+            tok[cursor - 1].kind != FALSE {
+            explainAt(SNAPSHOT, first, EXPECT_LITERAL)
+            return
+        }
+        from = tok[first].start
+        checkValue(y, ty)
+        if failure != 0 || !tree[y].folded {
+            explainAt(SNAPSHOT, first, EXPECT_LITERAL)
+            return
+        }
+        prior = int(tree[y].value)
+    } else if !update {
+        explainAt(SNAPSHOT, start, EXPECT_MISSING)
+        return
+    }
+    if planning {
+        return
+    }
+    if checkingTrial {
+        if update {
+            let index = FUNCTION_LIMIT - 1 - running
+            if loopDepth != 0 || index < 0 || index >= trials || trialInfo[index].count != 0 {
+                explainAt(SNAPSHOT, t, EXPECT_REPEAT)
+                return
+            }
+            if snapshots == SNAPSHOT_LIMIT {
+                failAt(LIMIT, t)
+                return
+            }
+            snapshot[snapshots].start = from - snapshotStart
+            snapshot[snapshots].end = end - snapshotStart
+            snapshot[snapshots].ty = ty
+            snapshot[snapshots].prior = prior
+            snapshots += 1
+        }
+        return
+    }
+    countAssertion(t)
+    if !update {
+        reportExpectation(t, x, y, ty)
+        return
+    }
+    let i = snapshotCursor
+    if i >= snapshots || snapshot[i].end != end - snapshotStart {
+        failAt(TARGET, t)
+        return
+    }
+    snapshotCursor += 1
+    let result = emit(x)
+    if nativeCode {
+        append(writeText(output, used, "vt_values["))
+        decimal(i)
+        append(writeText(output, used, "]="))
+        reg(result)
+        append(writeText(output, used, ";vt_seen["))
+        decimal(i)
+        append(writeText(output, used, "]++;"))
+    } else {
+        setFaultFlag(snapshotControl(i))
+        intLiteral(1)
+        setFaultFlag(snapshotControl(i) + 1)
+    }
+}
+
+fn cSnapshotRunner() {
+    append(writeText(output, used, "int main(void){if(!vt_count){fputs(\"No tests to update.\\n\",stderr);return 1;}"))
+    append(writeText(output, used, "for(int i=0;i<vt_count;i++){vt_run(vt_cases[i].run);if(vt_code){"))
+    append(writeText(output, used, "vy_report(stderr);fputc(10,stderr);return 1;}}for(int i=0;i<"))
+    decimal(snapshots)
+    append(writeText(output, used, ";i++){if(vt_seen[i]!=1){fputs(\"Each snapshot must run once.\\n\",stderr);return 1;}"))
+    append(writeText(output, used, "printf(\"%d\\n\",vt_values[i]);}return fflush(stdout)!=0;}\n"))
+}

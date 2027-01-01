@@ -164,6 +164,14 @@ static int launch(const wchar_t *tool, const wchar_t *const *args, int report) {
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};
     startup.cb = sizeof(startup);
+    if (!report && snapshot_stream) {
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        startup.hStdOutput = (HANDLE)_get_osfhandle(_fileno(snapshot_stream));
+        if (!SetHandleInformation(startup.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
+            return 1;
+    }
     if (!CreateProcessW(tool, command, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process)) {
         io_failure("Cannot run", tool, GetLastError());
         return 1;

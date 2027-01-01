@@ -104,6 +104,16 @@ test "assertion" { assert false }
                 assert row[key] == clean[key], (row, clean)
         assert [d["line"] for d in found] == [1, 2, 1, 2, 3], found
         assert [d["file"] for d in found] == [files[0]]*2 + [files[1]]*3
+        enum_issues = issues(write("cases.vey", """enum Route { North, West, East }
+fn a(r:Route) -> int = match r { Route.North => 0, Route.West => 1 }
+fn b(r:Route) -> int = match r { Route.East => 0 }
+fn pick<T: number>(x:T) -> T = missingNumber
+fn other() -> int = missingOther
+"""))
+        assert len(enum_issues) == 4, enum_issues
+        assert "Route.East" in enum_issues[0]["message"] and "North" not in enum_issues[0]["message"]
+        assert "Route.North" in enum_issues[1]["message"] and "East" not in enum_issues[1]["message"]
+        assert "missingNumber" in enum_issues[2]["message"] and "missingOther" in enum_issues[3]["message"]
         many = write("many.vey", "\n".join(f"fn fail{i}() -> int = missing{i}" for i in range(25)))
         assert [d["line"] for d in issues(many)] == list(range(1, 21))
         assert len(run("check", many, code=1).stderr.splitlines()) == 20

@@ -49,6 +49,7 @@ static void usage(FILE *stream) {
           "  --show NAME        Print a declared big integer after a native run\n"
           "  --scalar           Emit portable WebAssembly without SIMD\n"
           "  --no-opt           Disable loop and index optimizations\n"
+          "  --update           Preview test snapshots. Add -o NEW.vey to save a new copy\n"
           "  --checked          Stop on integer overflow (default for run and test)\n"
           "  --cpu native       Target this CPU for --native or --lib builds\n"
           "  --metadata         Include a veyra custom section in WebAssembly\n"
@@ -346,6 +347,7 @@ static int publish(const char *path, size_t n, int native, const char *cache) {
     return ok ? 0 : 1;
 }
 
+#include "host/snapshots.h"
 #include "host/library.h"
 
 /* The program is only executed for explicitly requested run and test commands.
@@ -374,6 +376,8 @@ static int execute(size_t bytes, const char *cache, char **args, int argc) {
             command[j + 1] = args[j];
         pid_t child = fork();
         if (child == 0) {
+            if (snapshot_stream && dup2(fileno(snapshot_stream), STDOUT_FILENO) < 0)
+                _exit(127);
             execv(program, command);
             perror("veyra run");
             _exit(127);
@@ -458,7 +462,8 @@ static int cli(int argc, char **argv) {
     const char *prefix = NULL, *show = NULL;
     int tests = test, args = 0, max_set = 0, budget_set = 0, mode = 0;
     char *values[129];
-    int atomic_call = 0;
+    int atomic_call = 0, update = 0;
+    const SnapshotChar *snapshot_path = NULL;
     for (int i = 2; i < argc; ++i) {
         const char *a = argv[i];
         if (!strcmp(a, "-o") && !dest && i + 1 < argc)
@@ -510,7 +515,9 @@ static int cli(int argc, char **argv) {
                  !strcmp(argv[i + 1], "native")) {
             cpu_native = 1;
             ++i;
-        } else if (!strcmp(a, "--checked") && !checked)
+        } else if (!strcmp(a, "--update") && test && !update)
+            update = 1;
+        else if (!strcmp(a, "--checked") && !checked)
             checked = 1;
         else if (!strcmp(a, "--json") && !json)
             json = 1;
@@ -550,6 +557,10 @@ static int cli(int argc, char **argv) {
         target = inspect ? (native ? INSPECT_C : INSPECT) : WASM;
         native = 0;
     }
+    if (update) {
+        snapshot_path = dest;
+        dest = NULL;
+    }
     if (run || (test && !dest)) {
         if (dest || target >= 0 || (run && (json || tests)))
             goto invalid;
@@ -572,7 +583,7 @@ static int cli(int argc, char **argv) {
         target = tests || checked ? METADATA : WASM;
     if (tests && target == WASM && !check)
         goto invalid;
-    if (test && !dest && json)
+    if (test && !dest && json && !update)
         values[args++] = "--json";
     units[count++].path = src;
     for (int j = 0; j < count; ++j)
@@ -628,6 +639,8 @@ static int cli(int argc, char **argv) {
         if (vx_traceUnit((int32_t)bytes, (int32_t)units[j].start))
             return diagnostic(8020, units[j].start, length);
     }
+    if (update && (units[count-1].path != src ||
+                   vx_captureSnapshots((int32_t)units[count-1].start))) return 2;
     int32_t n = atomic_call ? vx_compileAtomic((int32_t)length, target, maximum)
                             : vx_compile((int32_t)length, target, maximum);
     if (n < 0)
@@ -635,6 +648,28 @@ static int cli(int argc, char **argv) {
     if (n == 0 || n > OUTPUT_SIZE) {
         fputs("Internal compiler failure.\n", stderr);
         return 1;
+    }
+    if (update) {
+        if (!begin_snapshots()) return 1;
+        int result = execute((size_t)n, cache, values, 0);
+        if (!result && !make_proposal(length)) {
+            fputs("Invalid or oversized snapshot update.\n", stderr);
+            result = 1;
+        }
+        end_snapshots();
+        if (result) return result;
+        if (edit_count) {
+            n = vx_compile((int32_t)proposal_size, PROGRAM, maximum);
+            if (n < 0) return diagnostic(-n, (size_t)vx_errorOffset(), proposal_size);
+            if (n == 0 || n > OUTPUT_SIZE || !begin_snapshots()) return 1;
+            result = execute((size_t)n, cache, values, 0);
+            end_snapshots();
+            if (result) {
+                fputs("Updated expectations failed verification. No file written.\n", stderr);
+                return result;
+            }
+        }
+        return report_proposal(snapshot_path);
     }
     if (run || (test && !dest))
         return execute((size_t)n, cache, values, args);
