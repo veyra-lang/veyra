@@ -167,6 +167,20 @@ test "reset" { assert main() == 25 }
     a, b = [c.instance(target.read_bytes()) for _ in range(2)]
     ensure([vm["main"](c.store) for vm in (a, a, b)] == [25, 55, 25], "Leaked state")
     before = leaf.read_bytes()
+    # Focus and patch use the same file graph as run. Any dependency
+    # change invalidates the receipt, including a comment-only edit.
+    query = [driver, "focus", app, "main", "--json"]
+    receipt = json.loads(cli(*query))
+    ensure(receipt["revision"] == json.loads(cli(*query, "--with", leaf, "--with", helper))["revision"],
+           "A repeated import affected the receipt")
+    body = folder / "edit.vey"
+    body.write_text("= sell(2) + sell(3) + price(1) + sold + 0")
+    request = [driver, "patch", app, "main", "--base", receipt["revision"], "--json",
+               "--replacement", body]
+    ensure(json.loads(cli(*request))["ok"], "Cannot verify the resolved project")
+    leaf.write_bytes(before + b"\n// a later edit")
+    ensure(json.loads(cli(*request, expected=1))["diagnostic"]["code"] == "A1006", "Stale receipt")
+    leaf.write_bytes(before)
     cli(driver, "build", app, "-o", leaf, expected=2)
     ensure(leaf.read_bytes() == before, "Overwrote a dependency")
 

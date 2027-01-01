@@ -323,7 +323,7 @@ int wmain(int argc, wchar_t **argv) {
     }
     if (trace && target < 0)
         target = METADATA;
-    checked = checked || run || test;
+    checked = checked || run || test || (tests && mode != 3);
     if ((cpu_native && (!build || (!native && target != LIBRARY))) ||
         (build && !dest) || (test && dest && target != METADATA && target != PROGRAM) ||
         (entry && (target != PROGRAM || tests)) || (cache && (!native || !*cache)) ||

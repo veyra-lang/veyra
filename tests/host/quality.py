@@ -48,6 +48,16 @@ pub fn main() -> int { heal(20) heal(20) return heal(20) }
             run("build", heal, *bad, "-o", "bad", code=2)
             assert not (root / "bad").exists()
 
+        # Edits must pass the same checked tests even if the release
+        # artifact would give the wrapping result expected by a test.
+        demo = write("increment.vey", 'pub fn main(n:int)->int=n +% 1\n'
+                     'test "wrap" { assert main(2147483647)==-2147483648 }')
+        receipt = json.loads(run("focus", demo, "main", "--json").stdout)
+        update = write("proposal.vey", "= n + 1")
+        problem = json.loads(run("patch", demo, "main", "--base", receipt["revision"],
+                                 "--replacement", update, "-o", "unsafe.vey", "--json", code=1).stdout)
+        assert problem["diagnostic"]["code"] == "V3009" and not (root / "unsafe.vey").exists()
+
         # A failing helper is in another file. Count UTF-16 code units, not bytes.
         get = "fn get(i: int) -> int = /*🌿*/ a[i]"
         src = write('bag"λ.vey', 'buffer a: int[4]\r\n' + get + '\r\n')

@@ -188,7 +188,24 @@ static int agent_input(Edit *e) {
     }
     if (e->tests && (!agent_read(e->tests, input, 196608, &n) ||
                      n == 0 || vx_agentSet(5, (int32_t)n))) return 0;
+    const char *target = e->path[count - 1];
     for (int i = 0; i < count; ++i) {
+        if (i) {
+            if (e->size > INPUT_SIZE - 3) return 0;
+            memcpy(input + e->size, "\n;\n", 3);
+            e->size += 3;
+        }
+        units[i] = (Unit){e->path[i], e->size};
+        if (!agent_read(e->path[i], input + e->size, INPUT_SIZE - e->size, &n)) return 0;
+        e->size += n;
+    }
+    /* Resolve before taking the receipt. A dependency-only edit must
+       invalidate an old patch, even when the target is byte-identical. */
+    if (resolve_imports(&e->size)) return -1;
+    if (count > AGENT_UNITS || units[count-1].path != target) return 0;
+    memcpy(e->original, input, e->size);
+    for (int i = 0; i < count; ++i) {
+        e->path[i] = units[i].path;
         const char *name = agent_basename(e->path[i]);
         size_t bytes = strlen(name);
         if (!bytes || bytes > 255 || !agent_text((const uint8_t *)name, bytes)) return 0;
@@ -196,16 +213,12 @@ static int agent_input(Edit *e) {
             if ((unsigned char)name[j] < 32 || name[j] == 127 || name[j] == '\\') return 0;
         for (int k = 0; k < i; ++k)
             if (!strcmp(name, units[k].path)) return 0;
-        if (i) {
-            if (e->size > INPUT_SIZE - 3) return 0;
-            memcpy(e->original + e->size, "\n;\n", 3);
-            e->size += 3;
-        }
-        units[i] = (Unit){name, e->size};
-        if (!agent_read(e->path[i], e->original + e->size, INPUT_SIZE - e->size, &n)) return 0;
+        units[i].path = name;
+        size_t start = units[i].start;
+        n = (i + 1 == count ? e->size : units[i+1].start - 3) - start;
+        if (!agent_text(e->original + start, n)) return 0;
         memcpy(input, name, bytes);
         if (vx_agentFile((int32_t)bytes, (int32_t)n)) return 0;
-        e->size += n;
     }
     e->primary = units[count - 1].start;
     memcpy(input, e->original, e->size);
@@ -339,9 +352,9 @@ done:
 /* Return zero on success, a compiler error if the program failed to build,
    or -1 on a budget or process failure. */
 static int agent_suite(const Edit *e, size_t length, int level, int start, int tests,
-                       AgentEvent *events) {
+                       AgentEvent *events, int checked) {
     if (tests > AGENT_TESTS || start > tests || length > INPUT_SIZE) return -1;
-    if (vx_tracing(0) || vx_configure(level, e->budget, 1)) return -1;
+    if (vx_tracing(0) || vx_configure(level, e->budget, 1) || vx_integerChecks(checked)) return -1;
     int bytes = vx_compile((int32_t)length, PROGRAM, e->maximum);
     if (bytes < 0) return -bytes;
     if (!bytes || bytes > OUTPUT_SIZE) return -1;
@@ -366,6 +379,7 @@ static int agent_failed(AgentEvent event, const char *phase, int index, size_t l
     case 7: code = 3006; reason = "Empty random range."; break;
     case 8: code = 3007; reason = "Large integer limit or invalid divisor."; break;
     case 9: code = 3008; reason = "Call depth exceeded."; break;
+    case 10: code = 3009; reason = "Integer result out of range."; break;
     }
     int line = event.line;
     if (length && line > 0) {
@@ -417,7 +431,7 @@ static int agent_focus(Edit *e) {
             AgentEvent event = {0, 0};
             int bytes = n - body;
             memcpy(input, text + body, (size_t)bytes);
-            int err = agent_suite(e, (size_t)bytes, 0, 0, kind == 2, &event);
+            int err = agent_suite(e, (size_t)bytes, 0, 0, kind == 2, &event, 1);
             if (err || event.code) {
                 if (mode == 0) {
                     mode = 1;
@@ -473,7 +487,7 @@ static int agent_patch(Edit *e) {
     for (int level = 0; level <= 2; level += 2) {
         memcpy(input, e->original, e->primary);
         memcpy(input + e->primary, e->result, e->prepared);
-        int code = agent_suite(e, end, level, 0, total, events);
+        int code = agent_suite(e, end, level, 0, total, events, 1);
         if (code) return agent_build_error(code, end);
         for (int i = 0; i < total; ++i)
             if (events[i].code)
@@ -485,10 +499,22 @@ static int agent_patch(Edit *e) {
         if (extra > INPUT_SIZE - e->size) return agent_reject(9003, e->size);
         memcpy(input, e->original, e->size);
         memcpy(input + e->size, e->result + appended - e->primary, extra);
-        int code = agent_suite(e, e->size + extra, 0, original, total, events);
+        int code = agent_suite(e, e->size + extra, 0, original, total, events, 1);
         if (code) return agent_build_error(code, e->size + extra);
+        AgentEvent previous[AGENT_TESTS];
+        int compared = 0;
         for (int i = original; i < total; ++i) {
-            if (events[i].code == 5) ++distinguished;
+            if (events[i].code == 10 && !compared) {
+                /* Only an assertion on the previous wrapping result
+                   establishes a difference. A trap by itself cannot. */
+                memcpy(input, e->original, e->size);
+                memcpy(input + e->size, e->result + appended - e->primary, extra);
+                code = agent_suite(e, e->size + extra, 0, original, total, previous, 0);
+                if (code) return agent_build_error(code, e->size + extra);
+                compared = 1;
+            }
+            if (events[i].code == 5 || (events[i].code == 10 && previous[i].code == 5))
+                ++distinguished;
             else if (events[i].code) ++unresolved;
         }
     }
@@ -539,10 +565,13 @@ static int agent_cli(int argc, char **argv) {
     int result;
     if (!agent_options(argc, argv, e))
         result = agent_error(1001, "input", "Use focus FILE [FUNCTION] or patch FILE FUNCTION --base HASH --replacement FILE.");
-    else if (!agent_input(e))
-        result = agent_error(1001, "input", "Use distinct regular UTF-8 files within the 2 MiB source limit.");
-    else
-        result = e->patch ? agent_patch(e) : agent_focus(e);
+    else {
+        int ok = agent_input(e);
+        if (ok < 0) result = 1; /* The resolver already printed the diagnostic. */
+        else if (!ok)
+            result = agent_error(1001, "input", "Use distinct regular UTF-8 files within the 2 MiB source limit.");
+        else result = e->patch ? agent_patch(e) : agent_focus(e);
+    }
     free(e);
     return result;
 }
