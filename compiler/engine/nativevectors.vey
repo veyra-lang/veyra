@@ -47,8 +47,8 @@ fn cvValue(id: int, step: int, grid: bool) -> bool {
             return false
         }
     } else if op == LOAD {
-        if column[x].shift != 2 || column[x].ty != INT ||
-            double(vFirst) + double(y) < 0 ||
+        if (column[x].shift != 2 && !(checkedBuild && column[x].shift == 0)) ||
+            column[x].ty != INT || double(vFirst) + double(y) < 0 ||
             double(vEnd) + double(y) > double(column[x].count) {
             return false
         }
@@ -82,6 +82,23 @@ fn cvValue(id: int, step: int, grid: bool) -> bool {
         put(43)
         cvName(y)
         append(writeText(output, used, "[0],16);\n"))
+        return true
+    }
+    if op == LOAD && column[x].shift == 0 {
+        append(writeText(output, used, "=(V){"))
+        for k in 0..4 {
+            if k != 0 {
+                put(44)
+            }
+            put(97)
+            decimal(x)
+            append(writeText(output, used, "[(U)"))
+            reg(vIndex)
+            append(writeText(output, used, "+(U)"))
+            decimal(y + k)
+            put(93)
+        }
+        append(writeText(output, used, "};\n"))
         return true
     }
     if op == LOAD {
@@ -174,6 +191,84 @@ fn cvValue(id: int, step: int, grid: bool) -> bool {
     }
     append(writeText(output, used, ";\n"))
     return true
+}
+
+// Give C the same input proof as Wasm. Compute only unsigned, pure
+// values in a tentative group. Advance the original induction slot
+// only after all four results are committed. Other compilers and
+// inputs outside the proved domain use the original scalar checks.
+fn nativeCheckedRows(start: int) {
+    if vExtent >= 0 || checkedTerms < 3 || windowEdges || windowGuard >= 0 ||
+        !checkedMap() || !directInterior() || !vectorSafe() || historyRead != 0 ||
+        vTerms > 112 || vSteps > 24 {
+        return
+    }
+    planInputGuard()
+    if inputLimit == 0 {
+        return
+    }
+    let previous = used
+    gridPrologue()
+    append(writeText(output, used, "for(;"))
+    reg(vIndex)
+    put(60)
+    decimal(vEnd - ((vEnd - vFirst) & 3))
+    put(59)
+    reg(vIndex)
+    append(writeText(output, used, "+=4){\n"))
+    for i in 1..=vTerms {
+        cvSeen[i] = false
+    }
+    for i in 0..vSteps {
+        let root = vStep[i].root
+        if !cvValue(root, i, true) {
+            used = previous
+            return
+        }
+        append(writeText(output, used, "V "))
+        cvSlot(i)
+        put(61)
+        cvName(root)
+        append(writeText(output, used, ";\n"))
+    }
+    let pos = windowStore == 0 ? 0 : vTerm[windowStore].y
+    if pos != 0 && !cvValue(pos, vSteps, true) {
+        used = previous
+        return
+    }
+    append(writeText(output, used, "V cap={0};\n"))
+    for i in 1..=vTerms {
+        if !cvSeen[i] && (protectedInput[i] || vectorCheck[i].status != 0) {
+            used = previous
+            return
+        }
+        if protectedInput[i] {
+            append(writeText(output, used, "cap|=("))
+            cvName(i)
+            append(writeText(output, used, "^(V)((S)"))
+            cvName(i)
+            append(writeText(output, used, "<0))-(V)((S)"))
+            cvName(i)
+            append(writeText(output, used, "<0);\n"))
+        }
+    }
+    append(writeText(output, used, "if((cap[0]|cap[1]|cap[2]|cap[3])>"))
+    decimal(inputLimit)
+    append(writeText(output, used, ")break;\nmemcpy(a"))
+    decimal(vWrite)
+    put(43)
+    if pos == 0 {
+        reg(vIndex)
+    } else {
+        cvName(pos)
+        append(writeText(output, used, "[0]"))
+    }
+    append(writeText(output, used, ",&"))
+    cvSlot(vSteps - 1)
+    append(writeText(output, used, ",16);\n}}\n#endif\n"))
+    if !fpReplace(start, previous, locals, true) {
+        return
+    }
 }
 
 fn cvCarryStart() {

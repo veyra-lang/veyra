@@ -27,6 +27,13 @@ fn checkedLoop(idx: int, first: int, end: int, inclusive: bool) {
     optLoop[depth].slot = idx
     optLoop[depth].low = low
     optLoop[depth].high = inclusive ? stop : stop - 1
+    if nativeCode {
+        if wasmLevel >= 2 && first >= 0 && end != UNKNOWN_BOUND &&
+            optLoop[depth].high < 2147483647 && currentFlow < 0 && afActive == 0 {
+            vectorOpen(idx, first, optLoop[depth].high + 1)
+        }
+        return
+    }
     if wasmLevel >= 2 {
         optLoop[depth].head = following(cursor + 1)
         lagRange(idx, first, end, inclusive)
@@ -67,21 +74,98 @@ fn singleCounterWrite(key: int, spot: int) -> bool {
     return true
 }
 
+// Several unit increments can belong to distinct arms of a single
+// loop. Count every site as taken on every pass. No nested or second
+// loop is allowed, so even a write just outside the loop is covered.
+fn unitCounterWrites(key: int) -> int {
+    let end = routine[running].end
+    if loopDepth != 1 || key <= 0 || end - key > 768 || tok[key - 1].kind != VAR {
+        return 0
+    }
+    var heads = 0
+    var writes = 0
+    for t in key + 1..end {
+        let tag = tok[t].kind
+        if tag == FOR {
+            heads += 1
+        }
+        if tag == WHILE || tag == EACH || tag == REPEAT || heads > 1 {
+            return 0
+        }
+        if tag == WORD && same(key, t) {
+            let next = tok[following(t + 1)].kind
+            if next == 125 || next == 43 || next == 45 || next == 42 ||
+                next == 38 || next == 124 || next == 94 {
+                continue
+            }
+            if t + 3 > end || tok[t + 1].kind != UPDATE + 43 || tok[t + 2].kind != NUM ||
+                tokenLength(t + 2) != 1 || byte(tok[t + 2].start) != 49 ||
+                tok[following(t + 3)].kind != 125 {
+                return 0
+            }
+            writes += 1
+        }
+    }
+    return heads == 1 ? writes : 0
+}
+
+// A mutable flag with only literal 0 or 1 as definitions may feed a
+// counted sum. Reject ambiguous uses rather than trusting the initializer.
+fn checkedFlag(q: int) -> bool {
+    if (!checkedRanges() && !nativeCheckFacts()) || !sweepLocal(q) {
+        return false
+    }
+    let key = symbol[tree[q].x].key
+    let end = routine[running].end
+    if key <= 0 || end - key > 768 || tok[key - 1].kind != VAR {
+        return false
+    }
+    for i in key..end {
+        if tok[i].kind != WORD || !same(i, key) {
+            continue
+        }
+        let next = tok[following(i + 1)].kind
+        if i != key && (i == tree[q].spot || next == 125 || next == 43 ||
+                next == 45 || next == 42 || next == 38 || next == 124 || next == 94 ||
+                (next == WORD && (extent[i + 1] & 128) != 0)) {
+            continue
+        }
+        if i + 3 > end || tok[i + 1].kind != 61 || tok[i + 2].kind != NUM ||
+            tokenLength(i + 2) != 1 || byte(tok[i + 2].start) < 48 || byte(tok[i + 2].start) > 49 ||
+            (tok[i + 3].kind != 59 && tok[i + 3].kind != 125 && tok[i + 3].kind != IF) {
+            return false
+        }
+    }
+    return proofExact(0.0f64, 1.0f64)
+}
+
 // Branches, breaks and zero trips can only reduce the number of steps.
 // A local initialized inside an outer loop starts over on each pass.
 // All accepted integer endpoints and products are exact in binary64.
 fn checkedCounter(target: int, op: int, rhs: int) -> bool {
-    if loopDepth == 0 || !sweepLocal(target) || !checkedRange(rhs) {
+    if loopDepth == 0 || !sweepLocal(target) || (!checkedRange(rhs) && !checkedFlag(rhs)) {
         return false
     }
     let sym = tree[target].x
     let id = symbol[sym].home
     let k = id & 63
-    if optCache[k].epoch != optEpoch || optCache[k].slot != id ||
-        !singleCounterWrite(symbol[sym].key, tree[target].spot) {
+    if optCache[k].epoch != optEpoch || optCache[k].slot != id {
         return false
     }
     var trips = 1.0f64
+    if !singleCounterWrite(symbol[sym].key, tree[target].spot) {
+        // The declaration must precede this loop. Otherwise an earlier
+        // inner loop can have incremented the local many times already.
+        if op != UPDATE + 43 || proofLow != 1 || proofHigh != 1 ||
+            loopDepth != 1 || optLoop[0].slot <= id {
+            return false
+        }
+        let writes = unitCounterWrites(symbol[sym].key)
+        if writes < 2 {
+            return false
+        }
+        trips = double(writes)
+    }
     for depth in 0..loopDepth {
         if optLoop[depth].slot < 0 {
             return false
@@ -107,9 +191,12 @@ state checkedTerms = 0
 state checkedBranch = false
 state emittedChecks = 0
 state overflowMask = -1
+state inputLimit = 0
+state guardInputs = 0
+mask protectedInput[VECTOR_TERMS]
 
 fn protectVectorTerm(spot: int, op: int) -> bool {
-    if (op != 43 && op != 45 && op != ABS && op != NEG) || checkedTerms >= 6 || spot <= 0 {
+    if (op != 43 && op != 45 && op != 42 && op != ABS && op != NEG) || checkedTerms >= 24 || spot <= 0 {
         return false
     }
     var found = 0
@@ -166,6 +253,84 @@ fn checkedMap() -> bool {
     return prefixSlot >= 0 && prefixSlot == last - 1 &&
         vStep[prefixSlot].dest >= 0 && vStep[prefixSlot].dest < vIndex &&
         windowInputs(prefixSlot)
+}
+
+// An input bound can prove several linked operations at once. Include
+// intermediate expressions, even those computed in a separate binding.
+// A negative answer means unknown. Arithmetic below 2^31 is exact here.
+fn termMagnitude(id: int, bound: int) -> double {
+    if id == 0 || proofBudget == 0 {
+        return -1.0f64
+    }
+    proofBudget -= 1
+    let tag = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    if tag == NUM {
+        return abs(double(x))
+    }
+    if tag == V_SLOT && vStep[x].dest > vIndex && vStep[x].reduce == 0 {
+        return termMagnitude(vStep[x].root, bound)
+    }
+    if tag == LOAD || tag == V_AFFINE {
+        if column[x].ty != INT {
+            return -1.0f64
+        }
+        if column[x].shift == 0 {
+            return 255.0f64
+        }
+        if !protectedInput[id] {
+            protectedInput[id] = true
+            guardInputs += 1
+        }
+        return double(bound)
+    }
+    if tag == 38 && vTerm[y].op == NUM && vTerm[y].x >= 0 {
+        return double(vTerm[y].x)
+    }
+    if tag != ABS && tag != NEG && tag != 43 && tag != 45 && tag != 42 {
+        return -1.0f64
+    }
+    let a = termMagnitude(x, bound)
+    if tag == ABS || tag == NEG {
+        return a > 2147483647.0f64 ? -1.0f64 : a
+    }
+    let b = termMagnitude(y, bound)
+    if a < 0 || b < 0 {
+        return -1.0f64
+    }
+    let result = tag == 42 ? a * b : a + b
+    return result <= 2147483647.0f64 ? result : -1.0f64
+}
+
+// Bounds one less than a power of two can be checked with the bitwise
+// OR of absolute values. INT_MIN has magnitude 2^31 when read unsigned.
+fn inputGuard(bound: int) -> bool {
+    guardInputs = 0
+    proofBudget = 512
+    for i in 1..=vTerms {
+        protectedInput[i] = false
+    }
+    for i in 1..=vTerms {
+        if vectorCheck[i].status == 1 && termMagnitude(i, bound) < 0 {
+            return false
+        }
+    }
+    return guardInputs > 0 && guardInputs <= 16
+}
+
+fn planInputGuard() {
+    if checkedTerms < 3 || vWrite < 0 || vReductions != 0 || historyRead != 0 ||
+        windowEdges || windowGuard >= 0 || vExtent >= 0 || activePredicate != 0 {
+        return
+    }
+    if inputGuard(1048575) {
+        inputLimit = 1048575
+    } else if inputGuard(32767) {
+        inputLimit = 32767
+    } else {
+        guardInputs = 0
+    }
 }
 
 // For a monotone sum or difference, a bound on the accumulated step
@@ -242,6 +407,10 @@ fn checkedVectorSum(term: int) {
         vectorCheck[term].status = 2
     }
     let op = vTerm[term].op
+    if op == 42 {
+        checkedVectorProduct(term)
+        return
+    }
     if op == ABS || op == NEG {
         checkedVectorUnary(term, op)
         return
@@ -268,6 +437,53 @@ fn checkedVectorSum(term: int) {
     localGet(sum)
     simdOp(81)
     simdOp(78)
+    appendOverflowMask()
+}
+
+// Doubling changes sign exactly on overflow. For two general factors
+// check that each signed 64-bit product is the sign extension of its
+// low half. Keep the low lanes on the stack for the normal computation.
+fn checkedVectorProduct(term: int) {
+    let left = vTerm[term].x
+    let right = vTerm[term].y
+    let twice = vTerm[left].op == NUM && vTerm[left].x == 2
+    let a = allocate(VECTOR_LOCAL)
+    let value = allocate(VECTOR_LOCAL)
+    vectorValue(twice ? right : left)
+    put(0x22)
+    unsigned(a)
+    if twice || vTerm[right].op == NUM && vTerm[right].x == 2 {
+        localGet(a)
+        simdOp(174)
+        put(0x22)
+        unsigned(value)
+        localGet(a)
+        localGet(value)
+        simdOp(81)
+    } else {
+        let b = allocate(VECTOR_LOCAL)
+        vectorValue(right)
+        put(0x22)
+        unsigned(b)
+        simdOp(181)
+        put(0x22)
+        unsigned(value)
+        for half in 0..2 {
+            localGet(a)
+            localGet(b)
+            simdOp(220 + half)
+        }
+        simdOp(13)
+        for i in 0..4 {
+            for j in 0..4 {
+                put(i * 8 + 4 + j)
+            }
+        }
+        localGet(value)
+        intLiteral(31)
+        simdOp(172)
+        simdOp(56)
+    }
     appendOverflowMask()
 }
 

@@ -176,9 +176,24 @@ fn vectorQuotient(d: int, k: int, remainder: bool) {
 }
 
 fn vectorValue(id: int) {
-    if checkedTerms != 0 && vectorCheck[id].status != 0 {
-        checkedVectorSum(id)
+    if inputLimit != 0 && protectedInput[id] {
+        protectedInput[id] = false
+        guardInputs -= 1
+        vectorValue(id)
+        duplicate(VECTOR_LOCAL)
+        simdOp(160)
+        appendOverflowMask()
         return
+    }
+    if checkedTerms != 0 && vectorCheck[id].status != 0 {
+        if inputLimit == 0 {
+            checkedVectorSum(id)
+            return
+        }
+        if vectorCheck[id].status == 1 {
+            vectorCheck[id].status = 2
+            emittedChecks += 1
+        }
     }
     let tag = vTerm[id].op
     let x = vTerm[id].x
@@ -478,7 +493,15 @@ fn vectorPass(tail: int) {
             vectorValue(countMask ? vTerm[term].x : term)
             if overflowMask >= 0 && (write || op != 0) {
                 localGet(overflowMask)
-                retryGroup()
+                if inputLimit != 0 {
+                    vectorConstant(inputLimit)
+                    simdOp(60)
+                    simdOp(83)
+                    put(0x0d)
+                    put(1)
+                } else {
+                    retryGroup()
+                }
             }
             if tail != 0 && op != 0 {
                 let identity = op == MIN ? 2147483647 : op == MAX ? -2147483648 :
@@ -618,7 +641,9 @@ fn vectorFinish() {
     }
     let start = optLoop[loopDepth - 1].mark
     if nativeCode {
-        if vExtent >= 0 {
+        if checkedBuild {
+            nativeCheckedRows(start)
+        } else if vExtent >= 0 {
             nativeBoundary(start)
         } else if !gridCode(start) {
             nativeSelection(start)
@@ -728,6 +753,7 @@ fn vectorFinish() {
             }
             if checkedTerms != 0 {
                 vBlocks = 1
+                planInputGuard()
             }
             stop = vFirst + span - span % (4 * vBlocks)
             vectorCode(stop)
@@ -740,7 +766,7 @@ fn vectorFinish() {
         put(0x0b)
     }
     let length = used - scalarEnd
-    if length > 4096 || checkedTerms != emittedChecks {
+    if length > 4096 || checkedTerms != emittedChecks || guardInputs != 0 {
         used = scalarEnd
         locals = savedLocals
         return

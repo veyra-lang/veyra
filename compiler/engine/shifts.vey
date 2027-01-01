@@ -3,6 +3,7 @@
 // endpoints are proved in bounds, one load suffices for each comparison.
 const OPT_SHIFT = 1 << 27
 state shiftPredicate = 0
+state shiftFloor = -1
 state shiftValue = 0
 state shiftReversed = false
 state shiftEntry = false
@@ -91,6 +92,7 @@ fn beginShift(a: int, b: int, token: int) {
     shiftValue = symbol[tree[other].x].home
     shiftPredicate = tree[b].tag
     downLimit = -1
+    shiftFloor = -1
     if tree[amount].folded {
         if tree[amount].ty != INT || tree[amount].value == 2147483647 {
             return
@@ -99,8 +101,17 @@ fn beginShift(a: int, b: int, token: int) {
         if downLower <= 0 {
             return
         }
+    } else if tree[a].tag == 62 {
+        // A boundary can differ from the step. Moving a whole cell by
+        // one never touches the previous block when p > floor.
+        if !sweepLocal(amount) || tree[amount].x == sweepKey ||
+            !proveRange(amount) || proofLow < 0 || proofHigh > 536870911 {
+            return
+        }
+        shiftFloor = symbol[tree[amount].x].home
+        downLower = 1
     } else {
-        if tree[a].tag != GE || !sweepLocal(amount) || tree[amount].x == sweepKey {
+        if !sweepLocal(amount) || tree[amount].x == sweepKey {
             return
         }
         downLimit = symbol[tree[amount].x].home
@@ -108,13 +119,13 @@ fn beginShift(a: int, b: int, token: int) {
     if !shiftRead(cell) {
         return
     }
-    shiftEntry = loopDepth > 0 && shiftWhile == token && shiftCopy == sweepSlot &&
+    shiftEntry = shiftFloor < 0 && loopDepth > 0 && shiftWhile == token && shiftCopy == sweepSlot &&
         sweepHigh < column[shiftColumn].count && shiftSaved != downLimit &&
         shiftSource == optLoop[loopDepth - 1].slot &&
         ((downLimit < 0 && sweepLow >= downLower) ||
             (downLimit >= 0 && optLoop[loopDepth - 1].input == downLimit &&
                 optLoop[loopDepth - 1].low > 0))
-    if !shiftEntry && (nativeCode || downLimit >= 0) {
+    if !shiftEntry && (nativeCode && shiftFloor < 0 || downLimit >= 0) {
         return
     }
     sweepMode = OPT_SHIFT
@@ -180,6 +191,14 @@ fn shiftFixed() {
     let index = allocate(INT)
     let item = allocate(INT)
     let stride = downLower * 4
+    var floor = -1
+    if shiftFloor >= 0 {
+        floor = allocate(INT)
+        localGet(shiftFloor)
+        intLiteral(2)
+        put(0x74)
+        localSet(floor)
+    }
     localGet(sweepSlot)
     intLiteral(2)
     put(0x74)
@@ -193,7 +212,11 @@ fn shiftFixed() {
     put(0x6b)
     put(0x22)
     unsigned(index)
-    intLiteral(0)
+    if floor >= 0 {
+        localGet(floor)
+    } else {
+        intLiteral(0)
+    }
     put(0x48)
     leaveIf(0)
     shiftPointerTest(index, item)
@@ -314,7 +337,22 @@ fn finishShift() {
         shiftParent = loopDepth - 1
         shiftFlow = optFlow
     }
-    if downLimit < 0 && !nativeCode && !shiftWhole {
+    if nativeCode && shiftFloor >= 0 && !shiftWhole {
+        used = shiftMark
+        let index = allocate(INT)
+        let item = allocate(INT)
+        append(writeText(output, used, "while("))
+        reg(sweepSlot)
+        put(62)
+        reg(shiftFloor)
+        append(writeText(output, used, "){"))
+        leaveIf(unary(33, BOOL, BOOL, shiftTest(index, item)))
+        shiftMove(index, item)
+        put(125)
+        proofSpan(0, sweepHigh)
+        cacheRange(sweepSlot)
+        recordOptimization(OPT_SHIFT | OPT_BOUNDS)
+    } else if downLimit < 0 && !nativeCode && !shiftWhole {
         emitShift(false)
     }
 }

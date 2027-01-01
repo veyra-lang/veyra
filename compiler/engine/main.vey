@@ -284,12 +284,12 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
     else {
         mark = wasmHeader()
         resetInline()
-        if extendedProgram && requestedWasm > 0 {
-            // Resolve every global before a caller can shadow a name
-            // while looking ahead at a later function.
-            for i in 0..functions {
-                ordinaryBodies[i] = ordinaryBody(i)
-            }
+    }
+    if extendedProgram && requestedWasm > 0 {
+        // Both targets can optimize an ordinary function. Resolve all
+        // globals before a caller can shadow a name in a later function.
+        for i in 0..functions {
+            ordinaryBodies[i] = ordinaryBody(i)
         }
     }
     for i in 0..functions {
@@ -300,7 +300,7 @@ fn compilePass(length: int, target: int, maximum: int) -> int {
             (!traceActive || dispatchRole[i] < 0) {
             computeFunction(i)
         }
-        else if extendedProgram && requestedWasm > 0 && !nativeCode && ordinaryBodies[i] {
+        else if extendedProgram && requestedWasm > 0 && ordinaryBodies[i] {
             wasmLevel = requestedWasm
             optimizeLevel = checkedBuild ? 0 : requestedWasm
             functionBody(i)

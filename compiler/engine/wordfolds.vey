@@ -9,6 +9,9 @@ state wordLower = 0
 state wordUpper = 0
 state wordIndex = 0
 state wordSlot = -1
+state wordLocal = -1
+state wordValue = 0
+state wordUsed = false
 state wordSigned = false
 state wordSumCheck = false
 state wordA = 0
@@ -39,6 +42,9 @@ fn wordRange(idx: int, first: int, end: int, inclusive: bool) {
     wordLower = first
     wordUpper = end + int(inclusive)
     wordSlot = -1
+    wordLocal = -1
+    wordValue = 0
+    wordUsed = false
 }
 
 fn wordInterval(id: int, low: int, high: int) -> int {
@@ -87,8 +93,8 @@ fn wordWindow(q: int, col: int) -> int {
 }
 
 // Restrict input trees to bounded, pure integer expressions. A byte
-// load is unsigned. All memory ranges and i32 arithmetic including
-// intermediate operations must be safe before entering this loop.
+// load is unsigned. Prove every memory access. A checked sum or difference
+// that cannot be proved safe can fall back at the first affected group.
 fn wordInput(q: int) -> int {
     if q == 0 || tree[q].ty != INT || tree[q].action != 0 || vTerms >= 32 {
         return 0
@@ -101,6 +107,10 @@ fn wordInput(q: int) -> int {
         return wordInterval(vectorNode(NUM, n, 0, 0), n, n)
     }
     if tag == READ && symbol[x].kind == LOCAL {
+        if symbol[x].home == wordLocal {
+            wordUsed = true
+            return wordValue
+        }
         if vectorCounter(q) {
             return wordInterval(vectorNode(V_INDEX, 0, 0, 0), vFirst, vEnd - 1)
         }
@@ -142,9 +152,35 @@ fn wordInput(q: int) -> int {
     let lo = double(vTerm[b].low)
     let hi = double(vTerm[b].high)
     if !(tag == 43 ? proofExact(low + lo, high + hi) : proofExact(low - hi, high - lo)) {
-        return 0
+        if checksInteger(tree[q].spot) {
+            if checkedTerms != 0 || id == 0 || vTerm[id].op != tag {
+                return 0
+            }
+            checkedTerms = 1
+            vectorCheck[id].status = 1
+        }
+        return wordInterval(id, -2147483648, 2147483647)
     }
     return wordInterval(id, proofLow, proofHigh)
+}
+
+// Retain the typed term before the next expression reuses the tree.
+// A second binding, a mutable value or an unused definition keeps the
+// original loop, including its faults and any observable effects.
+fn wordBinding(slot: int, q: int, mutable: bool) {
+    if wordLocal >= 0 || mutable || tree[q].ty != INT || failure != 0 {
+        wordDepth = 0
+        return
+    }
+    vectorOpen(wordIndex, wordLower, wordUpper)
+    vectorDepth = 0
+    wordValue = wordInput(q)
+    if wordValue == 0 {
+        wordDepth = 0
+        return
+    }
+    wordLocal = slot
+    wordHead = following(cursor)
 }
 
 fn wordFactor(q: int, ty: int) -> int {
@@ -172,12 +208,14 @@ fn planWordFold(left: int, op: int, operator: int, rhs: int) {
         tree[rhs].action != 0 || tree[rhs].folded || tok[following(cursor)].kind != 125 {
         return
     }
-    vectorOpen(wordIndex, wordLower, wordUpper)
-    vectorDepth = 0
+    if wordLocal < 0 {
+        vectorOpen(wordIndex, wordLower, wordUpper)
+        vectorDepth = 0
+    }
     let product = tree[rhs].tag == 42
     wordA = wordFactor(product ? tree[rhs].x : rhs, ty)
     wordB = product ? wordFactor(tree[rhs].y, ty) : 0
-    if wordA == 0 || product && wordB == 0 || vTerms > 32 {
+    if wordA == 0 || product && wordB == 0 || vTerms > 32 || wordLocal >= 0 && !wordUsed {
         return
     }
     wordSigned = ty == I64
@@ -227,7 +265,7 @@ fn wordLanes(low: int, high: int, a: int, b: int) {
     vectorValue(wordA)
     localSet(a)
     checkFactor(a, wordLimitA)
-    if wordB != 0 {
+    if wordB != 0 && wordB != wordA {
         vectorValue(wordB)
         localSet(b)
         checkFactor(b, wordLimitB)
@@ -239,7 +277,7 @@ fn wordLanes(low: int, high: int, a: int, b: int) {
         if wordB == 0 {
             simdOp(199 + half)
         } else {
-            localGet(b)
+            localGet(wordA == wordB ? a : b)
             simdOp(220 + half)
         }
         simdOp(206)
@@ -308,7 +346,7 @@ fn finishWordFold() {
         endIf()
     }
     let length = used - end
-    if wordSumCheck || wordLimitA >= 0 || wordLimitB >= 0 || stop != vEnd {
+    if wordSumCheck || wordLimitA >= 0 || wordLimitB >= 0 || stop != vEnd || checkedTerms != 0 {
         for i in 0..length {
             vTail[i] = output[end + i]
         }

@@ -15,6 +15,10 @@ state byteTests = 0
 state byteFlag = -1
 state byteInvert = false
 state byteReady = false
+state byteMapped = false
+state byteFirst = 0
+state byteBodyEnd = 0
+state byteChanged = false
 
 fn byteRange(idx: int, first: int, end: int, inclusive: bool) {
     if first < 0 || end <= first || end == 2147483647 || end - first < 128 ||
@@ -36,9 +40,25 @@ fn byteRange(idx: int, first: int, end: int, inclusive: bool) {
     byteTests = 0
     byteFlag = -1
     byteReady = false
+    byteMapped = false
+    byteChanged = false
+    byteFirst = first
+    byteBodyEnd = 0
 }
 
-fn byteBinding(slot: int, q: int, mutable: bool) {
+fn byteBinding(slot: int, expr: int, mutable: bool) {
+    var q = expr
+    let op = tree[q].tag
+    if (op == SHR || op == USHR || op == 38) && tree[q].action == 0 {
+        let bits = tree[q].y
+        if !tree[bits].folded || tree[bits].ty != INT ||
+            tree[bits].value < 0 || tree[bits].value > (op == 38 ? 255.0f64 : 7.0f64) {
+            byteDepth = 0
+            return
+        }
+        byteMapped = true
+        q = tree[q].x
+    }
     if failure != 0 || mutable || byteColumn >= 0 || tree[q].tag != LOAD ||
         tree[q].ty != INT || tree[q].action != 0 || tree[q].z != 0 ||
         !lagLocal(tree[q].x, byteIndex) {
@@ -103,6 +123,20 @@ fn byteCondition(q: int) {
         byteDepth = 0
         return
     }
+    if tree[q].tag == NE && tree[q].action == 0 && byteTests == 0 && byteFlag < 0 {
+        let a = tree[q].x
+        let b = tree[q].y
+        let other = lagLocal(a, byteLocal) ? b : lagLocal(b, byteLocal) ? a : 0
+        if other != 0 && (tree[other].folded ||
+                (sweepLocal(other) && symbol[tree[other].x].home < byteIndex)) {
+            byteChanged = true
+            return
+        }
+    }
+    if byteMapped || byteChanged {
+        byteDepth = 0
+        return
+    }
     let slot = byteBoolean(q)
     if slot >= 0 && byteFlag < 0 {
         byteFlag = slot
@@ -121,20 +155,85 @@ fn byteBranchEnd() {
     }
     byteNext = peek() == ELSE ? cursor + 1 : following(cursor)
     byteReady = peek() != ELSE && tok[byteNext].kind == 125
+    if byteChanged && !byteReady {
+        byteDepth = 0
+    }
     if !byteReady && tok[byteNext].kind != IF {
         byteDepth = 0
+    }
+}
+
+// When a key changes often, searching a whole block for the next
+// transition does more work than the comparison. Clone short bodies
+// in source order. Preserve the block surrounding each body and keep
+// exactly one exit test at the known remainder, even for odd lengths.
+fn unrollByteChanges() {
+    let size = byteBodyEnd - byteMark
+    if size <= 0 || size > 224 || byteBodyEnd > used || output[byteMark] != 2 ||
+        output[byteBodyEnd - 1] != 0x0b || used > outputRoom - 2048 {
+        return
+    }
+    for i in 0..size {
+        vTail[i] = output[byteMark + i]
+    }
+    used = optLoop[loopDepth - 1].mark
+    let copies = size <= 136 ? 4 : 2
+    let last = (byteStop - byteFirst - 1) % copies
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    for i in 0..copies {
+        for j in 0..size {
+            put(vTail[j])
+        }
+        lagAdvance(byteIndex, 1)
+        if i == last {
+            localGet(byteIndex)
+            intLiteral(byteStop)
+            put(0x46)
+            leaveIf(0)
+        }
+    }
+    put(0x0c)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    if reportOptimizations {
+        optKinds[running] |= OPT_SHORT
     }
 }
 
 fn finishByteScan() {
     let active = loopDepth == byteDepth && byteReady && cursor == byteNext + 1
     byteDepth = 0
-    if !active || byteColumn < 0 || byteTests == 0 || vectorDepth != 0 ||
+    if !active || byteColumn < 0 || byteTests == 0 && !byteChanged || vectorDepth != 0 ||
         fpDepth != 0 || seriesDepth != 0 || sweepDepth != 0 || guardDepth != 0 ||
         failure != 0 || locals == LOCAL_LIMIT || byteMark >= used || used > outputRoom - 1024 {
         return
     }
+    if byteChanged {
+        unrollByteChanges()
+        return
+    }
     let finish = used
+    probeByteBlock()
+    let size = used - finish
+    for i in 0..size {
+        vTail[i] = output[finish + i]
+    }
+    for i in 0..finish - byteMark {
+        output[used - i - 1] = output[finish - i - 1]
+    }
+    for i in 0..size {
+        output[byteMark + i] = vTail[i]
+    }
+    if reportOptimizations {
+        skippedBytes[running] = true
+    }
+}
+
+fn probeByteBlock() {
     let reg = allocate(VECTOR_LOCAL)
     // Probe only at aligned boundaries. A dense block gets one probe,
     // not another overlapping scan on every following byte.
@@ -176,17 +275,4 @@ fn finishByteScan() {
     put(2)
     endIf()
     endIf()
-    let size = used - finish
-    for i in 0..size {
-        vTail[i] = output[finish + i]
-    }
-    for i in 0..finish - byteMark {
-        output[used - i - 1] = output[finish - i - 1]
-    }
-    for i in 0..size {
-        output[byteMark + i] = vTail[i]
-    }
-    if reportOptimizations {
-        skippedBytes[running] = true
-    }
 }

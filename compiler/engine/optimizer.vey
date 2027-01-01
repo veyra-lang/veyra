@@ -34,9 +34,15 @@ fn checkedRanges() -> bool =
     checkedBuild && !nativeCode && (wasmLevel > 0 || wordPass()) && meterBudget == 0 &&
     !checkingTrial && !planning && !checkingKernel && failure == 0
 
+// Reuse scalar range proofs in C without admitting Wasm rewrites.
+fn nativeCheckFacts() -> bool =
+    checkedBuild && nativeCode && requestedLevel > 0 && meterBudget == 0 &&
+    traceMode == 0 && !nativeLines && !checkingTrial && !planning &&
+    !checkingKernel && failure == 0
+
 fn checkedRange(q: int) -> bool {
     proofBudget = 64
-    return checkedRanges() && proofTree(q)
+    return (checkedRanges() || nativeCheckFacts()) && proofTree(q)
 }
 
 // Whole-row updates preserve statement order. Close speculative loop
@@ -357,7 +363,7 @@ fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
     if wasmLevel == 0 && requestedLevel >= 2 && wordPass() {
         wordRange(idx, first, end, inclusive)
     }
-    if checkedRanges() {
+    if checkedRanges() || nativeCheckFacts() {
         checkedLoop(idx, first, end, inclusive)
         return
     }

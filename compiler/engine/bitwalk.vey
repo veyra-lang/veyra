@@ -9,7 +9,7 @@ state walkDestination = 0
 fn beginBitWalk(q: int) {
     let at = tree[q].x
     let edge = tree[q].y
-    if nativeCode || optimizeLevel < 2 || !sweepLocal(at) ||
+    if optimizeLevel < 2 || !sweepLocal(at) ||
         !symbol[tree[at].x].mutable || !eventLiteral(edge) {
         return
     }
@@ -20,8 +20,23 @@ fn beginBitWalk(q: int) {
             return
         }
         sweepHigh = int(tree[edge].value)
+        if nativeCode && (sweepHigh & (sweepHigh - 1)) != 0 {
+            return
+        }
     } else if tree[q].tag != 62 || tree[edge].value != 0 {
         return
+    } else if nativeCode {
+        // A descending store is handled by the reverse-vector planner.
+        // Reserve this path only for an update of a scalar local.
+        if peek() != 123 || cursor + 1 >= total {
+            return
+        }
+        let first = following(cursor + 1)
+        if first + 1 >= total || tok[first].kind != WORD || tok[first + 1].kind < UPDATE ||
+            !proveRange(at) {
+            return
+        }
+        sweepHigh = proofHigh
     }
     sweepKey = tree[at].x
     sweepSlot = symbol[sweepKey].home
@@ -40,6 +55,9 @@ fn walkValue(left: int, op: int, rhs: int) -> bool {
             return false
         }
         sweepColumn = tree[rhs].y
+        if nativeCode && sweepHigh >= column[sweepColumn].count {
+            return false
+        }
         walkDestination = symbol[tree[left].x].home
         return true
     }
@@ -89,16 +107,141 @@ fn walkAction(left: int, op: int, rhs: int) {
     }
 }
 
+// For a power of two H and 0 < p < H, the distance H-p has the
+// same lowest set bit as p. Clearing it decreases the distance by
+// exactly the amount that the original walk would add to p. Visit
+// the endpoint once, last, and leave the original post-loop cursor.
+fn lastBitWalk(value: int) {
+    let distance = allocate(INT)
+    let endpoint = sweepHigh << 2
+    intLiteral(sweepHigh)
+    localGet(sweepSlot)
+    put(0x6b)
+    intLiteral(2)
+    put(0x74)
+    put(0x22)
+    unsigned(distance)
+    beginIf(0, VOID)
+    put(3)
+    put(0x40)
+    intLiteral(endpoint)
+    localGet(distance)
+    put(0x6b)
+    duplicate(INT)
+    wasmAccess(sweepColumn, false)
+    localGet(value)
+    wasmBinary(walkOp, INT)
+    wasmAccess(sweepColumn, true)
+    localGet(distance)
+    localGet(distance)
+    intLiteral(1)
+    put(0x6b)
+    put(0x71)
+    put(0x22)
+    unsigned(distance)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    endIf()
+    intLiteral(endpoint)
+    intLiteral(endpoint)
+    wasmAccess(sweepColumn, false)
+    localGet(value)
+    wasmBinary(walkOp, INT)
+    wasmAccess(sweepColumn, true)
+    intLiteral(sweepHigh * 2)
+    localSet(sweepSlot)
+}
+
+// The initial scalar check proves the first access. Clearing a bit
+// strictly decreases the index or leaves it at zero. A skipped read
+// of element zero contributes the operation's identity.
+fn readWalkGroup() {
+    let identity = walkOp == 38 ? -1 : walkOp == 42 ? 1 :
+    walkOp == MAX ? -2147483648 : walkOp == MIN ? 2147483647 : 0
+    for i in 0..2 {
+        localGet(walkDestination)
+        localGet(sweepSlot)
+        wasmAccess(sweepColumn, false)
+        if i != 0 {
+            intLiteral(identity)
+            localGet(sweepSlot)
+            put(0x1b)
+        }
+        wasmBinary(walkOp, INT)
+        localSet(walkDestination)
+        localGet(sweepSlot)
+        localGet(sweepSlot)
+        intLiteral(1)
+        put(0x6b)
+        put(0x71)
+        localSet(sweepSlot)
+    }
+    localGet(sweepSlot)
+}
+
+fn nativeWalk() {
+    let limit = intValue(walkGrows ? sweepHigh : 0)
+    beginIf(binary(walkGrows ? LE : 62, INT, sweepSlot, limit), VOID)
+    let delta = walkGrows ? downScalar(downRoot) : -1
+    var cursorSlot = sweepSlot
+    if walkGrows {
+        cursorSlot = allocate(INT)
+        writeLocal(cursorSlot, binary(45, INT, limit, sweepSlot))
+    }
+    append(writeText(output, used, "while("))
+    reg(cursorSlot)
+    append(writeText(output, used, "){"))
+    if walkGrows {
+        let pos = binary(45, INT, limit, cursorSlot)
+        let value = loadCell(sweepColumn, pos)
+        storeCell(sweepColumn, pos, binary(walkOp, INT, value, delta))
+    } else {
+        let value = loadCell(sweepColumn, cursorSlot)
+        writeLocal(walkDestination, binary(walkOp, INT, walkDestination, value))
+    }
+    writeLocal(cursorSlot, binary(38, INT, cursorSlot, numberOp(45, cursorSlot, 1)))
+    if !walkGrows && (walkOp == 43 || walkOp == 45 || walkOp == 124 || walkOp == 94) {
+        // An all-zero mask leaves a completed walk unchanged.
+        let value = loadCell(sweepColumn, cursorSlot)
+        let alive = binary(62, INT, cursorSlot, limit)
+        let maskValue = binary(45, INT, limit, alive)
+        let item = binary(38, INT, value, maskValue)
+        writeLocal(walkDestination, binary(walkOp, INT, walkDestination, item))
+        writeLocal(cursorSlot, binary(38, INT, cursorSlot, numberOp(45, cursorSlot, 1)))
+    }
+    put(125)
+    if walkGrows {
+        let value = loadCell(sweepColumn, limit)
+        storeCell(sweepColumn, limit, binary(walkOp, INT, value, delta))
+        writeLocal(sweepSlot, intValue(sweepHigh * 2))
+    }
+    endIf()
+}
+
 fn finishBitWalk() {
     if sweepSteps != 2 {
         return
     }
     used = optLoop[loopDepth - 1].mark
+    if nativeCode {
+        nativeWalk()
+        recordOptimization(OPT_BOUNDS)
+        recordExtendedOptimization(MORE_BIT_STEP)
+        return
+    }
     var value = 0
     if walkGrows {
         beginIf(numberOp(LE, readLocal(sweepSlot), sweepHigh), VOID)
         value = allocate(INT)
         writeLocal(value, downScalar(downRoot))
+        if (sweepHigh & (sweepHigh - 1)) == 0 && sweepHigh <= 268435456 {
+            lastBitWalk(value)
+            endIf()
+            recordOptimization(OPT_BOUNDS)
+            recordExtendedOptimization(MORE_BIT_STEP)
+            return
+        }
     } else {
         beginIf(numberOp(62, readLocal(sweepSlot), 0), VOID)
         beginIf(numberOp(GE, readLocal(sweepSlot), column[sweepColumn].count), VOID)
@@ -132,18 +275,7 @@ fn finishBitWalk() {
         intLiteral(sweepHigh << 2)
         put(0x4d)
     } else {
-        localGet(walkDestination)
-        localGet(sweepSlot)
-        wasmAccess(sweepColumn, false)
-        wasmBinary(walkOp, INT)
-        localSet(walkDestination)
-        localGet(sweepSlot)
-        localGet(sweepSlot)
-        intLiteral(1)
-        put(0x6b)
-        put(0x71)
-        put(0x22)
-        unsigned(sweepSlot)
+        readWalkGroup()
     }
     put(0x0d)
     put(0)
