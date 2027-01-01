@@ -4,6 +4,8 @@
 // fresh locals in evaluation order. Every check keeps its place.
 const KEPT_LIMIT = 65_536
 const KEPT_FUNCTION = 64
+const KEPT_HOT = 112
+const HOT_LIMIT = 1024
 const KEPT_COLD = 10
 const KEPT_TOKENS = 12
 const KEPT_LOCALS = 64
@@ -23,10 +25,13 @@ state keptBytes = 0
 state savedTypes = 0
 state inlinedCalls = 0
 state inlineRoom = 0
+state hotRoom = 0
+buffer keptLoop: byte[FUNCTION_LIMIT]
 state inlineSite = 0
 state nestedBodies = 0
 
 fn resetInline() {
+    hotRoom = HOT_LIMIT
     keptSize = 0
     keptTypes = 0
     keptBytes = 0
@@ -46,7 +51,7 @@ fn keepBody() {
     keeper[running].stage = 2
     var last = codeSize - 1
     let slots = parameterSlots(running)
-    if last > KEPT_FUNCTION || locals > KEPT_LOCALS || keptSize + last > KEPT_LIMIT ||
+    if last > KEPT_HOT || locals > KEPT_LOCALS || keptSize + last > KEPT_LIMIT ||
         keptTypes + locals > KEPT_LIMIT || keptBytes + last * 9 > KEPT_LIMIT ||
         routine[running].motion != 0 || routine[running].reserve != 0 {
         return
@@ -57,13 +62,23 @@ fn keepBody() {
             last -= 1
         }
     }
+    // A single bounded-size loop can be valuable inside another loop.
+    // Only retain leaf bodies: inlining must never duplicate a call tree.
+    var loops = 0
+    var calls = false
     for i in 0..last {
         let op = code[i].op
-        if op == CODE_LOOP || op == 0x10 && code[i].a == running + imports ||
+        loops += int(op == CODE_LOOP)
+        calls = calls || op == 0x10
+        if loops > 1 || op == 0x10 && code[i].a == running + imports ||
             op == CODE_SIMD + 12 || op == CODE_SIMD + 13 {
             return
         }
     }
+    if (loops > 0 || last > KEPT_FUNCTION) && calls {
+        return
+    }
+    keptLoop[running] = loops
     // A copy in a loop does not start from zeroed locals.
     for i in slots..locals {
         localUses[i] = 0
@@ -439,13 +454,24 @@ fn findPending(call: int) -> bool {
     return true
 }
 
-fn copyable(i: int, limit: int) -> bool {
+fn copyable(i: int, loops: int, limit: int, again: bool) -> bool {
     let id = code[i].a - imports
-    return code[i].op == 0x10 && id >= 0 && id < functions && id != running &&
-        keeper[id].stage == 1 && keeper[id].count <= limit
+    if code[i].op != 0x10 || id < 0 || id >= functions || id == running ||
+        keeper[id].stage != 1 || keeper[id].count > limit {
+        return false
+    }
+    let count = keeper[id].count
+    let leafLoop = keptLoop[id] != 0
+    if again && !leafLoop {
+        return false
+    }
+    if leafLoop || count > KEPT_FUNCTION {
+        return loops > 0 && count <= hotRoom
+    }
+    return loops > 0 || count <= KEPT_COLD
 }
 
-fn copyableCalls() -> bool {
+fn copyableCalls(again: bool = false) -> bool {
     var loops = 0
     for i in 0..codeSize {
         let op = code[i].op
@@ -453,7 +479,7 @@ fn copyableCalls() -> bool {
             loops += 1
         } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
             loops -= 1
-        } else if copyable(i, loops > 0 ? KEPT_FUNCTION : KEPT_COLD) {
+        } else if copyable(i, loops, KEPT_HOT, again) {
             return true
         }
     }
@@ -464,6 +490,21 @@ fn inlineBody() -> bool {
     if wasmLevel < 2 || !prepareCallees() || !copyableCalls() {
         return true
     }
+    // A copied wrapper may expose another tiny helper to the caller's
+    // loop. Give it one more pass within the original per-function budget.
+    inlineRoom = 3000
+    let before = inlinedCalls
+    if !inlinePass(false) {
+        return false
+    }
+    return inlinedCalls == before || inlineRoom <= 0 || hotRoom <= 0 ||
+        !copyableCalls(true) || inlinePass(true)
+}
+
+fn inlinePass(again: bool) -> bool {
+    if inlineRoom <= 0 {
+        return true
+    }
     if !measureCode() {
         return false
     }
@@ -471,16 +512,19 @@ fn inlineBody() -> bool {
     var loops = 0
     countLocals()
     drafted = 0
-    inlineRoom = 3000
     for i in 0..codeSize {
         let op = code[i].op
         if op == CODE_LOOP {
             loops += 1
         } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
             loops -= 1
-        } else if copyable(i, min(inlineRoom, loops > 0 ? KEPT_FUNCTION : KEPT_COLD)) &&
+        } else if copyable(i, loops, inlineRoom, again) &&
             locals < LOCAL_LIMIT / 2 && codeSize < CODE_LIMIT / 2 && findPending(i) {
-            placeCall(code[i].a - imports)
+            let id = code[i].a - imports
+            if keptLoop[id] != 0 || keeper[id].count > KEPT_FUNCTION {
+                hotRoom -= keeper[id].count
+            }
+            placeCall(id)
             continue
         }
         placeCopy(i)
