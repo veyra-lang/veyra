@@ -5,6 +5,7 @@
 const KEPT_LIMIT = 65_536
 const KEPT_FUNCTION = 64
 const KEPT_HOT = 112
+const KEPT_ACTION = 480
 const HOT_LIMIT = 1024
 const KEPT_COLD = 10
 const KEPT_TOKENS = 12
@@ -27,6 +28,7 @@ state inlinedCalls = 0
 state inlineRoom = 0
 state hotRoom = 0
 buffer keptLoop: byte[FUNCTION_LIMIT]
+mask finalResult[FUNCTION_LIMIT]
 state inlineSite = 0
 state nestedBodies = 0
 
@@ -39,6 +41,7 @@ fn resetInline() {
     nestedBodies = 0
     for i in 0..functions {
         keeper[i].stage = 0
+        copiedBody[i] = false
     }
 }
 
@@ -51,31 +54,49 @@ fn keepBody() {
     keeper[running].stage = 2
     var last = codeSize - 1
     let slots = parameterSlots(running)
-    if last > KEPT_HOT || locals > KEPT_LOCALS || keptSize + last > KEPT_LIMIT ||
+    let action = last > KEPT_HOT && last <= KEPT_ACTION &&
+        routine[running].arity == 1 && routine[running].result == VOID &&
+        param[routine[running].first].ty == INT
+    if last > KEPT_HOT && !action || locals > KEPT_LOCALS || keptSize + last > KEPT_LIMIT ||
         keptTypes + locals > KEPT_LIMIT || keptBytes + last * 9 > KEPT_LIMIT ||
         routine[running].motion != 0 || routine[running].reserve != 0 {
         return
     }
+    finalResult[running] = false
     if last > 0 && code[last - 1].op == 0 {
         last -= 1
         if last > 0 && code[last - 1].op == 0x0f && code[last - 1].labels == 0 {
+            finalResult[running] = true
             last -= 1
         }
     }
     // A single bounded-size loop can be valuable inside another loop.
-    // Only retain leaf bodies: inlining must never duplicate a call tree.
+    // Large actions can retain a single small call. A recursive edge
+    // or another large action would multiply the expansion cost.
     var loops = 0
     var calls = false
+    var actions = 0
     for i in 0..last {
         let op = code[i].op
         loops += int(op == CODE_LOOP)
         calls = calls || op == 0x10
+        if action && op == 0x10 {
+            let id = code[i].a - imports
+            if id < 0 || id >= functions || routine[id].result != VOID ||
+                keeper[id].stage != 1 || keeper[id].count > KEPT_FUNCTION {
+                return
+            }
+            actions += 1
+        }
+        if action && (op == 0x0f || (op == CODE_SET || op == CODE_TEE) && code[i].a == 0) {
+            return
+        }
         if loops > 1 || op == 0x10 && code[i].a == running + imports ||
             op == CODE_SIMD + 12 || op == CODE_SIMD + 13 {
             return
         }
     }
-    if (loops > 0 || last > KEPT_FUNCTION) && calls {
+    if action ? actions > 1 : (loops > 0 || last > KEPT_FUNCTION) && calls {
         return
     }
     keptLoop[running] = loops
@@ -214,7 +235,8 @@ fn prepareCallees() -> bool {
             let id = code[i].a - imports
             any = true
             if id < functions && id != running && keeper[id].stage == 0 &&
-                (loops > 0 || routine[id].end - routine[id].body <= KEPT_TOKENS) {
+                (loops > 0 || routine[id].end - routine[id].body <= KEPT_TOKENS ||
+                    i > 0 && code[i - 1].op == 0x41 && routine[id].short && routine[id].end - routine[id].body <= 40) {
                 next = id
                 break
             }
@@ -352,6 +374,7 @@ fn placeCall(id: int) {
     }
     inlineSite = first
     inlinedCalls += 1
+    copiedBody[id] = true
     inlineRoom -= keeper[id].count
     if structuredReturns(first, last) {
         placeCallee(first, last, base, result)
@@ -457,18 +480,25 @@ fn findPending(call: int) -> bool {
 fn copyable(i: int, loops: int, limit: int, again: bool) -> bool {
     let id = code[i].a - imports
     if code[i].op != 0x10 || id < 0 || id >= functions || id == running ||
-        keeper[id].stage != 1 || keeper[id].count > limit {
+        routine[id].result >= RECORD_BASE || keeper[id].stage != 1 || keeper[id].count > limit {
         return false
     }
     let count = keeper[id].count
     let leafLoop = keptLoop[id] != 0
+    if count > KEPT_HOT {
+        return !again && loops == 0 && leafLoop && count <= hotRoom &&
+            routine[id].result == VOID && routine[id].arity == 1 &&
+            i > 0 && code[i - 1].op == CODE_GET && id < running
+    }
     if again && !leafLoop {
         return false
     }
     if leafLoop || count > KEPT_FUNCTION {
         return loops > 0 && count <= hotRoom
     }
-    return loops > 0 || count <= KEPT_COLD
+    return loops > 0 || count <= KEPT_COLD + int(meteredSpeed) ||
+        count <= 24 && i > 0 && code[i - 1].op == 0x41 && routine[id].short &&
+        (routine[id].result == REAL || routine[id].result == DOUBLE)
 }
 
 fn copyableCalls(again: bool = false) -> bool {
@@ -479,7 +509,7 @@ fn copyableCalls(again: bool = false) -> bool {
             loops += 1
         } else if op == CODE_END && code[code[i].a].op == CODE_LOOP {
             loops -= 1
-        } else if copyable(i, loops, KEPT_HOT, again) {
+        } else if copyable(i, loops, KEPT_ACTION, again) {
             return true
         }
     }
@@ -487,7 +517,13 @@ fn copyableCalls(again: bool = false) -> bool {
 }
 
 fn inlineBody() -> bool {
-    if wasmLevel < 2 || !prepareCallees() || !copyableCalls() {
+    if wasmLevel < 2 || !prepareCallees() {
+        return true
+    }
+    if !copyRecordResults() {
+        return false
+    }
+    if !copyableCalls() {
         return true
     }
     // A copied wrapper may expose another tiny helper to the caller's
@@ -530,4 +566,59 @@ fn inlinePass(again: bool) -> bool {
         placeCopy(i)
     }
     return inlinedCalls == before || commitDraft() && measureCode()
+}
+
+// A direct multi-result return already produces its fields in stack
+// order. Copy an eligible leaf before the scalar stack analysis. The
+// caller retains its original field captures, drops and pending values.
+fn copyRecordResults() -> bool {
+    let before = inlinedCalls
+    var room = 512
+    var active = false
+    for i in 0..codeSize {
+        let id = code[i].a - imports
+        if code[i].op != 0x10 || id < 0 || id >= functions || id == running ||
+            routine[id].result < RECORD_BASE || keeper[id].stage != 1 ||
+            keptLoop[id] != 0 || keeper[id].count > room || !finalResult[id] ||
+            locals + keeper[id].slots >= LOCAL_LIMIT || codeSize > CODE_LIMIT - 1024 {
+            if active {
+                placeCopy(i)
+            }
+            continue
+        }
+        let first = keeper[id].first
+        let last = first + keeper[id].count
+        if returnsAt(first, last) {
+            if active {
+                placeCopy(i)
+            }
+            continue
+        }
+        if !active {
+            active = true
+            countLocals()
+            drafted = 0
+            for j in 0..i {
+                placeCopy(j)
+            }
+        }
+        let base = locals
+        for j in 0..keeper[id].slots {
+            localType[base + j] = keptType[keeper[id].types + j]
+        }
+        locals += keeper[id].slots
+        var k = parameterSlots(id)
+        while k > 0 {
+            k -= 1
+            place(CODE_SET, base + k, 0, 0)
+        }
+        inlineSite = first
+        for j in first..last {
+            placeKept(j, base)
+        }
+        inlinedCalls += 1
+        copiedBody[id] = true
+        room -= keeper[id].count
+    }
+    return before == inlinedCalls || commitDraft()
 }

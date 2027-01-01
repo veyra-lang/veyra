@@ -136,6 +136,22 @@ A [checked range](../compiler/engine/listproofs.vey) may scan complete rows for 
 
 Native library recovery jumps handle synchronous language errors. On Darwin the generated C uses the paired `_setjmp` and `_longjmp` entry points. Veyra leaves the signal mask alone. Compile with `-DVY_SAVE_SIGNAL_MASK` to use the regular C pair there.
 
+### Compact Wasm and short actions
+
+[Wasm signatures](../compiler/engine/wasm.vey) can share a type index after records, hidden arguments and results have been flattened. The encoder checks every byte of a candidate before reuse. Import and function indices stay fixed. The [section tests](../tests/host/compact.py) include 130 definitions with two distinct signatures and several compiler configurations on one instance.
+
+A [small function](../compiler/engine/inline.vey) can leave the fields of its direct return on the stack in declaration order. Early record returns keep their calls. The [loop copier](../compiler/engine/copies.vey) may expand a short top-level loop with floating arithmetic or a specialized action. Cold integer loops keep their branches. Only unreachable private copies can [lose their old bodies](../compiler/engine/residual.vey).
+
+A [cached cell](../compiler/engine/registers.vey) has a constant, aligned address in an allocated column. Stores still reach memory immediately. A call or a write that could overlap refreshes cached values. State variables keep their host-visible stores even when the next read uses a local. The [action tests](../tests/host/actions.py) check memory, signed zero, global state, branch exits and traps.
+
+### Bounded execution
+
+Level 3 keeps each [budget charge](../compiler/engine/meter.vey) and its optional fault site together through scalar Wasm optimization. Copying a function also copies its entry charge. A loop still pays for each entered iteration. An unknown charge sequence, including variable-size fill and scratch initialization, keeps the original body. Tracing stays on the reference path. [Metered controls](../tests/host/metered.py) check exhaustion, arithmetic and bounds failures, visible writes and source locations across budgets.
+
+For a [checked bit walk](../compiler/engine/checkedwalk.vey), an increasing positive cursor can at most double on each update. A checked store that could overflow resumes the original loop at that cell. For a descending query the compiler accumulates in 64 bits with a bias of 2³¹. Any nonzero upper half at any step requires a scalar replay. A later subtraction cannot cancel a previous failure. [Cross-target controls](../tests/host/stride_native.py) cover intermediate overflow, short walks and partial writes.
+
+On AArch64 with Clang 14 or later, a [guarded pair of divisions](../compiler/engine/divisions.vey) may use a scoped floating-point directive. This keeps division inside the branch in short scalar neighbor loops with two dependent accumulators. General array reductions remain eligible for automatic vectorization. No reciprocal approximation or fast-math flag is introduced.
+
 ## Design choices
 
 | Question | Current decision | Cost to check | How to check it |

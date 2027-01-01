@@ -44,12 +44,42 @@ def sizes(data):
     return bodies, segments
 
 
+def type_count(data):
+    ensure(data[8] == 1, "type section")
+    _, pos = integer(data, 9)
+    return integer(data, pos)[0]
+
+
+def signatures(c):
+    # 130 definitions cross the type and function count LEB boundaries.
+    # Flattened records may share signatures. Results still distinguish them.
+    source = ('struct R { x: real, y: int }\n' +
+              '\n'.join(f'pub fn testSig{i}(a: real, b: int) -> int = b + {i}'
+                        for i in range(128)) +
+              '\npub fn fieldOf(r: R) -> int = r.y\n'
+              'pub fn takePair(r: R) -> R = r\n')
+    baseline = c.build(source, 0)
+    ensure(type_count(baseline) == 130, 'unoptimized signatures')
+    for level in (1, 2, 3):
+        image = c.build(source, level, 1000 if level == 3 else 0)
+        ensure(type_count(image) == 2, 'duplicate signatures')
+        vm = c.instance(image)
+        for i in range(128):
+            ensure(vm[f'testSig{i}'](c.store, 0.5, -7) == i-7, ('bad index', i))
+        ensure(vm['fieldOf'](c.store, 1.0, 17) == 17, 'record input')
+        ensure(tuple(vm['takePair'](c.store, 0.125, -3)) == (0.125, -3), 'record output')
+        other = c.build('pub fn sq(x: real) -> real = x*x', 2)
+        ensure(type_count(other) == 1, 'stale signature')
+    ensure(c.build(source, 0) == baseline, 'previous options leaked')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
     module = parser.parse_args().build_dir / "veyra.wasm"
     bodies, _ = sizes(module.read_bytes())
     c = Compiler(module)
+    signatures(c)
     # Small functions have a one-byte prefix. A large variety of local
     # types requires a backward move, even in a tiny function.
     counts = [0, 1, 2, 8, 12, 15, 16, 18, 19, 20, 21, 22, 24, 31, 64, 200, 3200]

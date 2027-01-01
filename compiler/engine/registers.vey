@@ -1,0 +1,377 @@
+// Keep a private register copy only while it describes the current cell.
+// A write is visible immediately, including on a later trap. Never read
+// a dynamic column eagerly, and never carry a copy across shared workers.
+field retained[24] { address: int, slot: int, reads: int, writes: int }
+state savedCells = 0
+state actionCopies = 0
+mask retainedCells[FUNCTION_LIMIT]
+mask loopState[FUNCTION_LIMIT]
+
+fn retainedId(addr: int) -> int {
+    for j in 0..savedCells {
+        if retained[j].address == addr {
+            return j
+        }
+    }
+    return -1
+}
+
+fn retainAddress(addr: int, write: bool) {
+    var j = retainedId(addr)
+    if j < 0 {
+        if savedCells == 24 {
+            return
+        }
+        j = savedCells
+        savedCells += 1
+        retained[j].address = addr
+        retained[j].reads = 0
+        retained[j].writes = 0
+    }
+    if write {
+        retained[j].writes += 1
+    } else {
+        retained[j].reads += 1
+    }
+}
+
+fn safeRegisters() -> bool =
+    wasmLevel >= 2 && !poolProgram && workerCount <= 1 && !checkingKernel && !rangeBody &&
+    !scratchSyntax && !planning && !traceActive && (meterBudget == 0 || meteredSpeed) && failure == 0 &&
+    codeSize < CODE_LIMIT / 2 && locals < LOCAL_LIMIT - 128 && used < outputRoom - 65536
+
+// Only exact, constant f32 addresses in ordinary allocated columns. A
+// tee attached to a store address is kept, including any later uses.
+fn fixedCell(i: int) -> int {
+    let store = code[i].op == 0x38
+    if i < 1 || !store && code[i].op != 0x2a {
+        return -1
+    }
+    var at = code[i].first
+    var stop = store ? code[i - 1].first : i
+    if !store && at > 0 && code[at].op == CODE_GET &&
+        code[at - 1].op == CODE_TEE && code[at - 1].a == code[at].a {
+        stop = at - 1
+        at = code[stop].first
+    }
+    if at < 0 || at >= stop || stop > i || code[at].op != 0x41 {
+        return -1
+    }
+    if store && code[stop - 1].op == CODE_TEE {
+        stop -= 1
+    }
+    var bytes = code[at].a
+    if stop == at + 3 && code[at + 1].op == 0x41 && code[at + 1].a == 2 &&
+        code[at + 2].op == 0x74 {
+        bytes = bytes << 2
+    } else if stop != at + 1 {
+        return -1
+    }
+    if bytes < 0 || (bytes & 3) != 0 || code[i].a < 0 || bytes > 2147483643 - code[i].a {
+        return -1
+    }
+    for j in 0..columns {
+        if column[j].offset == code[i].a && column[j].ty == REAL &&
+            column[j].shift == 2 && column[j].flex == 0 && bytes / 4 < column[j].count {
+            return code[i].a + bytes
+        }
+    }
+    return -1
+}
+
+fn reloadCells() {
+    for j in 0..savedCells {
+        place(0x41, 0, 0, 0)
+        place(0x2a, retained[j].address, 2, 0)
+        place(CODE_SET, retained[j].slot, 0, 0)
+    }
+}
+
+fn carryCells() -> bool {
+    if !safeRegisters() || columns > 256 || !measureCode() {
+        return true
+    }
+    savedCells = 0
+    var depth = 0
+    var begin = 0
+    var outer = 0
+    var last = -1
+    for i in 0..codeSize {
+        let op = code[i].op
+        if depth == 0 {
+            outer = i
+        }
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            depth += 1
+        } else if op == CODE_END {
+            depth -= 1
+        }
+        codeFlag[i] = -1
+        let addr = fixedCell(i)
+        if addr < 0 {
+            continue
+        }
+        if op == 0x2a {
+            if last < 0 {
+                begin = min(code[i].first, outer)
+            }
+            last = i
+        }
+        retainAddress(addr, op == 0x38)
+        codeFlag[i] = addr
+    }
+    var count = 0
+    var high = 0
+    for j in 0..savedCells {
+        if retained[j].reads >= 2 && retained[j].writes > 0 {
+            high = max(high, retained[j].address + 3)
+            retained[count].address = retained[j].address
+            count += 1
+        }
+    }
+    if count < 2 || last <= begin {
+        return true
+    }
+    savedCells = count
+    while last > begin && (code[last].op != 0x2a || codeFlag[last] < 0 ||
+            retainedId(codeFlag[last]) < 0) {
+        last -= 1
+    }
+    if last <= begin {
+        return true
+    }
+    var refresh = 0
+    for i in begin..=last {
+        let op = code[i].op
+        if op == CODE_LOOP || op >= CODE_BULK + 8 {
+            return true
+        }
+        if op == 0x10 || op >= 0x36 && op <= 0x3e && codeFlag[i] < 0 &&
+            (code[i].a < 0 || code[i].a <= high) {
+            refresh += 1
+        }
+    }
+    if refresh * count > 80 {
+        return true
+    }
+    for j in 0..count {
+        retained[j].slot = allocate(REAL)
+    }
+    countLocals()
+    drafted = 0
+    for i in 0..codeSize {
+        if i < begin || i > last {
+            placeCopy(i)
+            continue
+        }
+        if i == begin {
+            reloadCells()
+        }
+        let op = code[i].op
+        if codeFlag[i] >= 0 {
+            let j = retainedId(codeFlag[i])
+            if j >= 0 {
+                if op == 0x2a {
+                    // Remove just the constant address on the stack.
+                    drafted -= i - code[i].first
+                    place(CODE_GET, retained[j].slot, 0, 0)
+                    continue
+                }
+                place(CODE_TEE, retained[j].slot, 0, 0)
+            }
+        }
+        placeCopy(i)
+        if op == 0x10 || op >= 0x36 && op <= 0x3e && codeFlag[i] < 0 &&
+            (code[i].a < 0 || code[i].a <= high) {
+            reloadCells()
+        }
+    }
+    if !commitDraft() || !measureCode() {
+        return false
+    }
+    if reportOptimizations {
+        retainedCells[running] = true
+    }
+    return true
+}
+
+// Refresh the entry value on each new invocation of a loop. A back edge
+// skips that initial read. Writing both copies is required because a
+// subsequent trap exposes state even before normal loop exit.
+fn carryLoopState() -> int {
+    if !safeRegisters() || states == 0 {
+        return 0
+    }
+    var changed = 0
+    countLocals()
+    drafted = 0
+    var stop = -1
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op == CODE_LOOP && i >= stop && code[i].link - i < 384 &&
+            locals < LOCAL_LIMIT - 24 && changed < 32 {
+            savedCells = 0
+            for k in i + 1..code[i].link {
+                let kind = code[k].op
+                if kind == 0x10 || kind == CODE_LOOP {
+                    savedCells = 0
+                    break
+                }
+                let id = code[k].a
+                if (kind == 0x23 || kind == 0x24) && id >= 0 && id < states &&
+                    symbol[globals[id]].ty == REAL {
+                    retainAddress(id, kind == 0x24)
+                }
+            }
+            for j in 0..savedCells {
+                retained[j].slot = -1
+                if retained[j].reads > 0 && retained[j].writes > 0 {
+                    let slot = allocate(REAL)
+                    retained[j].slot = slot
+                    place(0x23, retained[j].address, 0, 0)
+                    place(CODE_SET, slot, 0, 0)
+                    stop = code[i].link
+                    changed += 1
+                }
+            }
+        }
+        if i < stop && (op == 0x23 || op == 0x24) {
+            let j = retainedId(code[i].a)
+            if j >= 0 && retained[j].slot >= 0 {
+                if op == 0x23 {
+                    place(CODE_GET, retained[j].slot, 0, 0)
+                    continue
+                }
+                place(CODE_TEE, retained[j].slot, 0, 0)
+            }
+        }
+        placeCopy(i)
+    }
+    if changed > 0 {
+        if !commitDraft() || !measureCode() {
+            return -1
+        }
+        if reportOptimizations {
+            loopState[running] = true
+        }
+    }
+    return changed
+}
+
+// A store at function depth zero dominates every later instruction
+// reached in the same activation. Capture the actual stored scalar,
+// including signed zero. Writes go through to the host immediately.
+// A nested call can alter exported state, so refresh on its return.
+field forwardedState[24] { id: int, begin: int, last: int, slot: int }
+state forwardedCount = 0
+
+fn forwardedSlot(id: int) -> int {
+    for j in 0..forwardedCount {
+        if forwardedState[j].id == id {
+            return j
+        }
+    }
+    return -1
+}
+
+fn refreshState(call: int, id: int) -> bool {
+    let callee = call - imports
+    if callee < 0 || callee >= functions || keeper[callee].stage != 1 ||
+        keeper[callee].count > KEPT_FUNCTION {
+        return true
+    }
+    let at = keeper[callee].first
+    for j in at..at + keeper[callee].count {
+        if kept[j].op == 0x10 || kept[j].op == 0x24 && kept[j].a == id {
+            return true
+        }
+    }
+    return false
+}
+
+fn forwardState() -> int {
+    if !safeRegisters() || states == 0 {
+        return 0
+    }
+    forwardedCount = 0
+    var depth = 0
+    var calls = 0
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            depth += 1
+        } else if op == CODE_END {
+            depth -= 1
+        } else if op == 0x10 {
+            calls += 1
+        } else if op == 0x24 && depth == 0 && forwardedCount < 24 {
+            let id = code[i].a
+            if id >= 0 && id < states && symbol[globals[id]].ty == REAL &&
+                forwardedSlot(id) < 0 {
+                forwardedState[forwardedCount].id = id
+                forwardedState[forwardedCount].begin = i
+                forwardedState[forwardedCount].last = i
+                forwardedCount += 1
+            }
+        } else if op == 0x23 {
+            let k = forwardedSlot(code[i].a)
+            if k >= 0 {
+                forwardedState[k].last = i
+            }
+        }
+    }
+    var count = 0
+    for j in 0..forwardedCount {
+        if forwardedState[j].last > forwardedState[j].begin {
+            forwardedState[count].id = forwardedState[j].id
+            forwardedState[count].begin = forwardedState[j].begin
+            forwardedState[count].last = forwardedState[j].last
+            count += 1
+        }
+    }
+    if count == 0 || count * calls > 72 {
+        return 0
+    }
+    forwardedCount = count
+    for j in 0..count {
+        forwardedState[j].slot = allocate(REAL)
+    }
+    countLocals()
+    drafted = 0
+    depth = 0
+    for i in 0..codeSize {
+        let op = code[i].op
+        if op >= CODE_BLOCK && op <= CODE_IF {
+            depth += 1
+        } else if op == CODE_END {
+            depth -= 1
+        }
+        if op == 0x23 || op == 0x24 {
+            let j = forwardedSlot(code[i].a)
+            if j >= 0 && i >= forwardedState[j].begin {
+                if op == 0x23 {
+                    place(CODE_GET, forwardedState[j].slot, 0, 0)
+                    continue
+                }
+                place(CODE_TEE, forwardedState[j].slot, 0, 0)
+            }
+        }
+        placeCopy(i)
+        if op == 0x10 {
+            for j in 0..count {
+                if i > forwardedState[j].begin && (i < forwardedState[j].last || depth > 0) &&
+                    refreshState(code[i].a, forwardedState[j].id) {
+                    place(0x23, forwardedState[j].id, 0, 0)
+                    place(CODE_SET, forwardedState[j].slot, 0, 0)
+                }
+            }
+        }
+    }
+    if !commitDraft() || !measureCode() {
+        return -1
+    }
+    if reportOptimizations {
+        loopState[running] = true
+    }
+    return count
+}

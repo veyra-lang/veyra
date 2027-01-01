@@ -171,15 +171,71 @@ fn wasmValues(ty: int) {
     }
 }
 
+// Type indices are distinct from function indices. Keep imported types
+// at their agreed positions and reuse identical signatures for definitions.
+// Compare the bytes after flattening records and implicit parameters.
+// Four probes bound work on clusters. A miss simply writes another type.
+buffer wasmSignature: int[FUNCTION_LIMIT]
+field typeEntry[256] { begin: int, width: int, id: int }
+
+fn shareSignature(first: int, next: int) -> int {
+    let width = used - first
+    if failure != 0 || width <= 0 {
+        return next
+    }
+    var slot = 0
+    for j in first..used {
+        slot = (slot * 37 + output[j]) & 255
+    }
+    for step in 0..4 {
+        let pos = (slot + step) & 255
+        if typeEntry[pos].width == 0 {
+            typeEntry[pos].begin = first
+            typeEntry[pos].width = width
+            typeEntry[pos].id = next
+            break
+        }
+        if typeEntry[pos].width == width {
+            var sameBytes = true
+            let prior = typeEntry[pos].begin
+            for j in 0..width {
+                if output[first + j] != output[prior + j] {
+                    sameBytes = false
+                    break
+                }
+            }
+            if sameBytes {
+                used = first
+                return typeEntry[pos].id
+            }
+        }
+    }
+    return next
+}
+
 fn wasmHeader() -> int {
     little(0x6d736100)
     little(1)
     let created = functions + int(presetFills > 0)
     if created != 0 || traceActive {
         findImports()
-        let types = section(1, imports + created)
+        let share = functions >= 2 && requestedLevel != 0 &&
+            (meterBudget == 0 || meteredSpeed) && !traceActive
+        put(1)
+        let types = reserve()
+        let count = used
+        var next = imports
+        if share {
+            reserve()
+            for j in 0..256 {
+                typeEntry[j].width = 0
+            }
+        } else {
+            unsigned(imports + created)
+        }
         mathTypes()
         for i in 0..functions {
+            let begin = used
             put(0x60)
             let slots = parameterSlots(i)
             unsigned(slots)
@@ -194,17 +250,29 @@ fn wasmHeader() -> int {
             if result != VOID {
                 wasmValues(result)
             }
+            let signature = share ? shareSignature(begin, next) : next
+            wasmSignature[i] = signature
+            next += int(signature == next)
         }
         if presetFills > 0 {
             put(0x60)
             put(0)
             put(0)
         }
+        if share && failure == 0 {
+            let size = used - count - 4
+            used = count
+            unsigned(next + int(presetFills > 0))
+            compactTail(count + 4, size)
+        }
         patch(types)
         mathImports()
         let fns = section(3, created)
-        for i in 0..created {
-            unsigned(imports + i)
+        for i in 0..functions {
+            unsigned(wasmSignature[i])
+        }
+        if presetFills > 0 {
+            unsigned(next)
         }
         patch(fns)
     }
@@ -328,6 +396,7 @@ fn wasmFinish(mark: int) {
         put(wasmType(localType[i]))
         i = j
     }
+    currentBody = used
     used += bytes
 }
 

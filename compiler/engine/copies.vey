@@ -1,4 +1,4 @@
-// Write out a loop of a few known steps that runs inside another loop.
+// Write out a few known steps inside a loop, or at most four at top level.
 // Each copy reads its step as a constant. Exits keep their targets, and
 // the outer loop then has a straight body that other passes can use.
 const COPY_LIMIT = 480
@@ -13,6 +13,7 @@ state copyStart = 0
 state copyCount = 0
 state copyFirst = 0
 state copyLast = 0
+state copyAction = false
 
 fn countedLoop(at: int) -> bool {
     let z = code[at].link
@@ -57,6 +58,10 @@ fn countedLoop(at: int) -> bool {
     // each copy then has branches of its own. That is worth more room.
     var split = false
     var loops = false
+    // At function depth zero duplicating branches and cold calls costs
+    // more space than it saves. Require actual floating-point arithmetic
+    // or a retained action which can specialize the index.
+    copyAction = false
     for i in copyFirst..last {
         let op = code[i].op
         if op >= CODE_SIMD ||
@@ -64,6 +69,13 @@ fn countedLoop(at: int) -> bool {
             return false
         }
         loops = loops || op == CODE_LOOP
+        copyAction = copyAction || op >= 0x92 && op <= 0x95 || op >= 0xa0 && op <= 0xa3
+        if op == 0x10 && i > copyFirst && code[i - 1].op == CODE_GET &&
+            code[i - 1].a == step {
+            let id = code[i].a - imports
+            copyAction = copyAction || id >= 0 && id < functions &&
+                keeper[id].stage == 1 && keeper[id].count > KEPT_HOT
+        }
         split = split || op == CODE_GET && code[i].a == step && code[i + 1].op == 0x41 &&
             integerTest(code[i + 2].op)
     }
@@ -77,7 +89,7 @@ fn innerCounts() -> bool {
     for i in 0..codeSize {
         let op = code[i].op
         if op == CODE_LOOP {
-            if loops > 0 && countedLoop(i) {
+            if countedLoop(i) && (loops > 0 || copyAction && copyCount <= 4) {
                 return true
             }
             loops += 1
@@ -100,15 +112,24 @@ fn copyShortLoops() -> bool {
     var i = 0
     while i < codeSize {
         let op = code[i].op
-        if op == CODE_LOOP && loops > 0 && countedLoop(i) {
+        if op == CODE_LOOP && countedLoop(i) && (loops > 0 || copyAction && copyCount <= 4) {
             let step = code[i - 4].a
             let z = code[i].link
             copyRoom -= (copyLast - copyFirst) * copyCount
             copiedLoops += 1
             for k in 0..copyCount {
+                var skip = -1
                 for j in copyFirst..copyLast {
+                    if j == skip {
+                        continue
+                    }
                     if code[j].op == CODE_GET && code[j].a == step {
-                        place(0x41, copyStart + k, 0, 0)
+                        if j + 1 < copyLast && code[j + 1].op == 0x10 &&
+                            specializeAction(code[j + 1].a - imports, copyStart + k) {
+                            skip = j + 1
+                        } else {
+                            place(0x41, copyStart + k, 0, 0)
+                        }
                     } else {
                         placeCopy(j)
                     }
@@ -128,4 +149,34 @@ fn copyShortLoops() -> bool {
         i += 1
     }
     return copiedLoops == before || commitDraft() && measureCode()
+}
+
+fn specializeAction(id: int, value: int) -> bool {
+    if id < 0 || id >= functions || id == running || keeper[id].stage != 1 ||
+        keeper[id].count <= KEPT_HOT || keeper[id].count > KEPT_ACTION ||
+        locals + keeper[id].slots >= LOCAL_LIMIT || codeSize > CODE_LIMIT / 2 ||
+        routine[id].arity != 1 || routine[id].result != VOID ||
+        param[routine[id].first].ty != INT || keptLoop[id] != 0 ||
+        keeper[id].count > copyRoom {
+        return false
+    }
+    let first = keeper[id].first
+    let base = locals
+    for j in 0..keeper[id].slots {
+        localType[base + j] = keptType[keeper[id].types + j]
+    }
+    locals += keeper[id].slots
+    inlineSite = first
+    for j in first..first + keeper[id].count {
+        if kept[j].op == CODE_GET && kept[j].a == 0 {
+            place(0x41, value, 0, 0)
+        } else {
+            placeKept(j, base)
+        }
+    }
+    copyRoom -= keeper[id].count
+    actionCopies += 1
+    copiedBody[id] = true
+    inlinedCalls += 1
+    return true
 }

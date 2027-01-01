@@ -22,17 +22,25 @@ fn debit(t: int = 0) {
         }
         return
     }
+    debitTest()
+    if traceActive {
+        traceTrap(traceSite(traceSpot, 3004))
+    } else if runFlag >= 0 {
+        runSite(t == 0 ? cursor : t, 3004)
+    }
+    debitCommit()
+}
+
+fn debitTest() {
     put(0x23)
     unsigned(states)
     intLiteral(0)
     put(0x4c)
     put(0x04)
     put(0x40)
-    if traceActive {
-        traceTrap(traceSite(traceSpot, 3004))
-    } else if runFlag >= 0 {
-        runSite(t == 0 ? cursor : t, 3004)
-    }
+}
+
+fn debitCommit() {
     put(0x00)
     put(0x0b)
     put(0x23)
@@ -41,6 +49,47 @@ fn debit(t: int = 0) {
     put(0x6b)
     put(0x24)
     unsigned(states)
+}
+
+// Only the compiler can name $fuel. Decode the exact check, optional
+// diagnostic and decrement as one side effect. A new or unrecognized
+// layout leaves the entire original body intact. No public opcode is
+// assigned to this internal instruction.
+const CODE_DEBIT = 0x1d
+
+fn readDebit(i: int) -> bool {
+    if codeByte() != 0x41 || codeNumber(true) != 0 || codeByte() != 0x4c ||
+        codeByte() != 4 || codeByte() != 0x40 {
+        return false
+    }
+    var site = 0
+    if runFlag >= 0 {
+        if codeByte() != 0x41 {
+            return false
+        }
+        site = codeNumber(true)
+        if site <= 0 || codeByte() != 0x24 || codeNumber(false) != runFlag {
+            return false
+        }
+    }
+    if codeByte() != 0 || codeByte() != CODE_END ||
+        codeByte() != 0x23 || codeNumber(false) != states ||
+        codeByte() != 0x41 || codeNumber(true) != 1 ||
+        codeByte() != 0x6b || codeByte() != 0x24 || codeNumber(false) != states {
+        return false
+    }
+    code[i].op = CODE_DEBIT
+    code[i].a = site
+    return true
+}
+
+fn writeDebit(site: int) {
+    debitTest()
+    if site != 0 {
+        intLiteral(site)
+        setFaultFlag(runFlag)
+    }
+    debitCommit()
 }
 
 fn testGlobal(n: int) -> int = states + int(meterBudget > 0) + n

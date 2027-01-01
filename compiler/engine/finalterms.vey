@@ -1,0 +1,115 @@
+// A copied loop exposes constant addresses, comparisons and branch
+// outcomes. Fold only adjacent pure i32 operands in this final pass.
+// Trapping operations, shifts on other widths and floating point values
+// keep the original instructions. The bootstrap subset uses ordinary
+// wrapping build arithmetic for i32.add/sub/mul, including in C.
+fn compactBinary(op: int, x: int, y: int) -> int {
+    if op == 0x6a {
+        return x + y
+    }
+    if op == 0x6b {
+        return x - y
+    }
+    if op == 0x6c {
+        return x * y
+    }
+    if op == 0x71 {
+        return x & y
+    }
+    if op == 0x72 {
+        return x | y
+    }
+    if op == 0x73 {
+        return x ^ y
+    }
+    if op == 0x74 {
+        return x << y
+    }
+    if op == 0x75 {
+        return x >> y
+    }
+    if op == 0x76 {
+        return x >>> y
+    }
+    if op == 0x46 {
+        return int(x == y)
+    }
+    if op == 0x47 {
+        return int(x != y)
+    }
+    let a = (op & 1) == 0 ? x : x ^ -2147483648
+    let b = (op & 1) == 0 ? y : y ^ -2147483648
+    if op <= 0x49 {
+        return int(a < b)
+    }
+    if op <= 0x4b {
+        return int(a > b)
+    }
+    if op <= 0x4d {
+        return int(a <= b)
+    }
+    return int(a >= b)
+}
+
+fn compactTerms() -> bool {
+    var changed = false
+    countLocals()
+    drafted = 0
+    var i = 0
+    while i < codeSize {
+        let op = code[i].op
+        let a = code[i].a
+        if drafted > 0 && draft[drafted - 1].op == 0x41 {
+            let y = draft[drafted - 1].a
+            if drafted > 1 && draft[drafted - 2].op == 0x41 &&
+                (op >= 0x6a && op <= 0x6c || op >= 0x71 && op <= 0x76 ||
+                    op >= 0x46 && op <= 0x4f) {
+                let x = draft[drafted - 2].a
+                draft[drafted - 2].a = compactBinary(op, x, y)
+                drafted -= 1
+                changed = true
+                i += 1
+                continue
+            }
+            if op == 0x45 {
+                draft[drafted - 1].a = int(y == 0)
+                i += 1
+                changed = true
+                continue
+            }
+            if op == CODE_BR_IF && y == 0 {
+                drafted -= 1
+                i += 1
+                changed = true
+                continue
+            }
+            if op == CODE_BR_IF && drafted > 1 && draft[drafted - 2].op == CODE_BLOCK &&
+                code[a].op == CODE_BLOCK &&
+                code[a].b == 0x40 && code[a].moved == drafted - 2 {
+                // The only path into this block jumps straight to its end.
+                drafted -= 2
+                i = code[a].link + 1
+                changed = true
+                continue
+            }
+            if op == CODE_IF && y == 0 && code[i].b == 0x40 && code[code[i].link].op == CODE_END {
+                drafted -= 1
+                i = code[i].link + 1
+                changed = true
+                continue
+            }
+        }
+        if op == CODE_SET && localUses[a] == 0 && drafted > 0 {
+            let prev = draft[drafted - 1].op
+            if prev == 0x41 || prev == 0x43 || prev == 0x44 || prev == CODE_GET || prev == 0x23 {
+                drafted -= 1
+                changed = true
+                i += 1
+                continue
+            }
+        }
+        placeCopy(i)
+        i += 1
+    }
+    return !changed || commitDraft() && measureCode()
+}

@@ -38,6 +38,8 @@ fn directDirective(i: int) -> bool {
     }
     return textAt(output, i, "#if defined(__clang__) || defined(__GNUC__)\n") ||
         textAt(output, i, "#ifdef __clang__\n") || textAt(output, i, "#endif\n") ||
+        textAt(output, i, "#if defined(__clang__) && __clang_major__ >= 14 && !defined(__FAST_MATH__) && defined(__aarch64__)\n") ||
+        textAt(output, i, "#pragma clang fp exceptions(maytrap)\n") ||
         textAt(output, i, "#pragma clang loop unroll(full)\n") ||
         textAt(output, i, "#pragma clang loop unroll_count(4)\n")
 }
@@ -119,9 +121,20 @@ fn plainBody(start: int) -> bool {
     // Generated function applications have an ASCII name followed by '('.
     // There are no indirect C calls in emitted function bodies. The scan
     // excludes the function signature and the unreachable fallthrough trap.
+    var normal = true
     for i in start..used {
         let ch = output[i]
-        if ch == 35 && !directDirective(i) || ch == 92 || ch == 34 || ch == 39 {
+        if !normal {
+            normal = ch == 10
+            continue
+        }
+        // A validated preprocessor line can contain parentheses. Only
+        // skip its contents after matching the entire line through LF.
+        if ch == 35 && directDirective(i) {
+            normal = false
+            continue
+        }
+        if ch == 35 || ch == 92 || ch == 34 || ch == 39 {
             return false
         }
         if i + 1 < used {

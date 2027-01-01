@@ -9,22 +9,24 @@ state walkDestination = 0
 fn beginBitWalk(q: int) {
     let at = tree[q].x
     let edge = tree[q].y
-    if optimizeLevel < 2 || !sweepLocal(at) ||
+    if requestedLevel < 2 || !sweepLocal(at) ||
         !symbol[tree[at].x].mutable || !eventLiteral(edge) {
         return
     }
     walkGrows = tree[q].tag == LE
     if walkGrows {
         if tree[edge].value < 1 || tree[edge].value > 1073741823 ||
-            !proveRange(at) || proofLow < 1 {
+            !checkedBuild && (!proveRange(at) || proofLow < 1) {
             return
         }
         sweepHigh = int(tree[edge].value)
-        if nativeCode && (sweepHigh & (sweepHigh - 1)) != 0 {
+        if nativeCode && !checkedBuild && (sweepHigh & (sweepHigh - 1)) != 0 {
             return
         }
     } else if tree[q].tag != 62 || tree[edge].value != 0 {
         return
+    } else if checkedBuild {
+        sweepHigh = 0
     } else if nativeCode {
         // A descending store is handled by the reverse-vector planner.
         // Reserve this path only for an update of a scalar local.
@@ -46,7 +48,7 @@ fn beginBitWalk(q: int) {
 
 fn walkValue(left: int, op: int, rhs: int) -> bool {
     walkOp = op - UPDATE
-    if !vectorReduction(walkOp) {
+    if !vectorReduction(walkOp) || checkedBuild && walkOp != 43 {
         return false
     }
     if !walkGrows {
@@ -66,6 +68,13 @@ fn walkValue(left: int, op: int, rhs: int) -> bool {
         return false
     }
     sweepColumn = tree[left].y
+    if checkedBuild {
+        if !eventLiteral(rhs) || tree[rhs].value == 0 {
+            return false
+        }
+        walkDelta = int(tree[rhs].value)
+        return true
+    }
     downTerms = 0
     downLimit = -1
     downLower = 0
@@ -221,6 +230,10 @@ fn nativeWalk() {
 
 fn finishBitWalk() {
     if sweepSteps != 2 {
+        return
+    }
+    if checkedBuild {
+        checkedWalkPrefix()
         return
     }
     used = optLoop[loopDepth - 1].mark

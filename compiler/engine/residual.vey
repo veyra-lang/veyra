@@ -1,0 +1,78 @@
+// Function indices are part of the module interface. Keep indices and
+// signatures stable, shrinking a copied private body only when no path
+// from an export can still reach it. There are no tables or indirect
+// calls in this subset. Quit on an unknown instruction or body layout.
+field finished[FUNCTION_LIMIT] { head: int, first: int, end: int, live: bool }
+buffer visitFunction: int[FUNCTION_LIMIT]
+mask copiedBody[FUNCTION_LIMIT]
+state currentBody = 0
+
+fn compactCalls() {
+    if requestedLevel < 2 || traceActive || meterBudget != 0 && !meteredSpeed || testBuild ||
+        extendedProgram || dispatches != 0 || presetFills != 0 ||
+        workerCount > 1 || functions == 0 || functions > 512 || failure != 0 {
+        return
+    }
+    var count = 0
+    var retainedBytes = 0
+    for id in 0..functions {
+        let head = finished[id].head
+        let pos = finished[id].first
+        let end = finished[id].end
+        if pos <= head || pos >= end || end > used ||
+            id > 0 && finished[id - 1].end != head {
+            return
+        }
+        finished[id].live = routine[id].exposed
+        if routine[id].exposed {
+            visitFunction[count] = id
+            count += 1
+        } else if copiedBody[id] {
+            retainedBytes += end - pos
+        }
+    }
+    if retainedBytes < 64 || count == 0 || finished[functions - 1].end != used {
+        return
+    }
+    var next = 0
+    while next < count {
+        let id = visitFunction[next]
+        next += 1
+        if !decodeBody(finished[id].first, finished[id].end) {
+            return
+        }
+        for k in 0..codeSize {
+            if code[k].op == 0x10 {
+                let target = code[k].a - imports
+                if target >= functions {
+                    return
+                }
+                if target >= 0 && !finished[target].live {
+                    finished[target].live = true
+                    visitFunction[count] = target
+                    count += 1
+                }
+            }
+        }
+    }
+    var at = finished[0].head
+    for id in 0..functions {
+        let start = finished[id].head
+        let end = finished[id].end
+        if !finished[id].live && copiedBody[id] && end - start > 4 {
+            output[at] = 3
+            output[at + 1] = 0
+            output[at + 2] = 0
+            output[at + 3] = 11
+            at += 4
+        } else if at == start {
+            at = end
+        } else {
+            for j in start..end {
+                output[at] = output[j]
+                at += 1
+            }
+        }
+    }
+    used = at
+}

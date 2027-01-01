@@ -1,0 +1,206 @@
+// A checked walk may start at any signed cursor. Run a prefix only while
+// both the address and the update are safe. Its first refused iteration
+// stays untouched for the original loop, including its exact fault site.
+state walkDelta = 0
+mask checkedWalks[FUNCTION_LIMIT]
+
+fn checkedWalkAddress() -> int {
+    if nativeCode {
+        return sweepSlot
+    }
+    localGet(sweepSlot)
+    intLiteral(2)
+    put(0x74)
+    return 0
+}
+
+fn exitWalk(testValue: int) {
+    if nativeCode {
+        append(writeText(output, used, "if("))
+        reg(testValue)
+        append(writeText(output, used, ")break;"))
+    } else {
+        put(CODE_BR_IF)
+        put(1)
+    }
+}
+
+fn checkedWalkStep() {
+    let entry = allocate(INT)
+    writeLocal(entry, loadCell(sweepColumn, checkedWalkAddress()))
+    let high = walkDelta > 0
+    let edge = (high ? 2147483647 : -2147483648) - walkDelta
+    exitWalk(numberOp(high ? 62 : 60, readLocal(entry), edge))
+    let addr = checkedWalkAddress()
+    storeCell(sweepColumn, addr, numberOp(43, readLocal(entry), walkDelta))
+    let a = readLocal(sweepSlot)
+    let b = readLocal(sweepSlot)
+    let neg = binary(45, INT, intValue(0), readLocal(sweepSlot))
+    writeLocal(sweepSlot, binary(43, INT, a, binary(38, INT, b, neg)))
+}
+
+// The same biased sum as wideWalkQuery. p is positive throughout the loop.
+fn nativeWalkQuery() {
+    append(writeText(output, used, "I at="))
+    reg(sweepSlot)
+    append(writeText(output, used, ";int64_t accum=2147483648LL+"))
+    reg(walkDestination)
+    append(writeText(output, used, ";uint64_t high=0;do{"))
+    for i in 0..2 {
+        append(writeText(output, used, "accum+="))
+        if i != 0 {
+            append(writeText(output, used, "at?"))
+        }
+        put(97)
+        decimal(sweepColumn)
+        append(writeText(output, used, "[at]"))
+        if i != 0 {
+            append(writeText(output, used, ":0"))
+        }
+        append(writeText(output, used, ";high|=(uint64_t)accum;at&=at-1;"))
+    }
+    append(writeText(output, used, "}while(at);if(high<=UINT32_MAX){"))
+    reg(walkDestination)
+    append(writeText(output, used, "=(I)(accum-2147483648LL);"))
+    reg(sweepSlot)
+    append(writeText(output, used, "=0;}"))
+}
+
+fn beginWalkGuard(limit: int) {
+    if nativeCode {
+        append(writeText(output, used, "if((U)"))
+        reg(sweepSlot)
+        append(writeText(output, used, "-1U<"))
+        decimal(limit)
+        append(writeText(output, used, "U){"))
+    } else {
+        localGet(sweepSlot)
+        intLiteral(1)
+        put(0x6b)
+        intLiteral(limit)
+        put(0x49)
+        if !walkGrows {
+            // One set bit means exactly one read. Use the scalar path.
+            localGet(sweepSlot)
+            localGet(sweepSlot)
+            intLiteral(1)
+            put(0x6b)
+            put(0x71)
+            intLiteral(0)
+            put(0x47)
+            put(0x71)
+        }
+        beginIf(0, VOID)
+    }
+}
+
+fn checkedWalkPrefix() {
+    let start = optLoop[loopDepth - 1].mark
+    let end = used
+    if start < 0 || start >= end || end - start > 4096 || used > outputRoom - 16384 {
+        return
+    }
+    let limit = walkGrows ? sweepHigh : column[sweepColumn].count - 1
+    beginWalkGuard(limit)
+    if walkGrows {
+        if nativeCode {
+            append(writeText(output, used, "do{"))
+        } else {
+            put(CODE_LOOP)
+            put(0x40)
+        }
+        checkedWalkStep()
+        let again = numberOp(LE, readLocal(sweepSlot), limit)
+        if nativeCode {
+            append(writeText(output, used, "if(!"))
+            reg(again)
+            append(writeText(output, used, ")break;}while(1);"))
+        } else {
+            put(CODE_BR_IF)
+            put(0)
+            put(CODE_END)
+        }
+    } else if !nativeCode {
+        wideWalkQuery()
+    } else {
+        nativeWalkQuery()
+    }
+    endIf()
+    if failure != 0 {
+        return
+    }
+    for i in start..end {
+        put(output[i])
+    }
+    let length = used - end
+    used = start
+    compactTail(end, length)
+    if reportOptimizations {
+        checkedWalks[running] = true
+    }
+}
+
+// Bias the running sum by 2^31. Every signed i32 prefix must then
+// lie in the unsigned 32-bit range. Accumulate its upper bits as we
+// go, so a later cancellation can never erase an earlier overflow.
+// A positive i32 cursor has at most 31 set bits. Even summing a full
+// signed word on every visit cannot overflow this i64 accumulator.
+fn wideWalkQuery() {
+    let pos = allocate(INT)
+    let accum = allocate(I64)
+    let outside = allocate(I64)
+    localGet(sweepSlot)
+    intLiteral(2)
+    put(0x74)
+    localSet(pos)
+    localGet(walkDestination)
+    intLiteral(-2147483648)
+    put(0x73)
+    put(0xad)
+    localSet(accum)
+    intLiteral(0)
+    put(0xad)
+    localSet(outside)
+    put(CODE_LOOP)
+    put(0x40)
+    localGet(outside)
+    for i in 0..4 {
+        localGet(accum)
+        localGet(pos)
+        wasmAccess(sweepColumn, false)
+        if i != 0 {
+            intLiteral(0)
+            localGet(pos)
+            put(0x1b)
+        }
+        put(0xac)
+        put(0x7c)
+        put(CODE_TEE)
+        unsigned(accum)
+        put(0x84)
+        localGet(pos)
+        localGet(pos)
+        intLiteral(1)
+        put(0x6b)
+        put(0x71)
+        localSet(pos)
+    }
+    localSet(outside)
+    localGet(pos)
+    put(CODE_BR_IF)
+    put(0)
+    put(CODE_END)
+    localGet(outside)
+    intLiteral(-1)
+    put(0xad)
+    put(0x58)
+    beginIf(0, VOID)
+    localGet(accum)
+    put(0xa7)
+    intLiteral(-2147483648)
+    put(0x73)
+    localSet(walkDestination)
+    intLiteral(0)
+    localSet(sweepSlot)
+    endIf()
+}

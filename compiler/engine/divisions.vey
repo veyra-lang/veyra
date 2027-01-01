@@ -1,0 +1,140 @@
+// Clang can turn a short conditional update into two unconditional
+// floating-point divisions and a pair of selects. Keep both divisions
+// under their common nonzero guard. No operand or expression is changed.
+state divideArm = false
+mask guardedDivisions[FUNCTION_LIMIT]
+state fractionX = -1
+state fractionY = -1
+
+// This is a latency optimization for two chains of dependent divides.
+// Applying it to independent array maps can prevent outer vectorization.
+fn fractionPair(a: int, b: int, x: int, y: int) {
+    fractionX = -1
+    if loopDepth != 0 || tree[x].tag != 47 || tree[y].tag != 47 ||
+        tree[x].ty != REAL || tree[y].ty != REAL {
+        return
+    }
+    let left = tree[a].x
+    let right = tree[b].x
+    if symbol[left].kind != LOCAL || symbol[right].kind != LOCAL ||
+        tree[tree[x].x].tag != READ || tree[tree[x].x].x != left ||
+        tree[tree[y].x].tag != READ || tree[tree[y].x].x != right ||
+        tree[tree[x].y].tag != READ || tree[tree[y].y].tag != READ ||
+        tree[tree[x].y].x != tree[tree[y].y].x {
+        return
+    }
+    fractionX = symbol[left].home
+    fractionY = symbol[right].home
+}
+
+fn excludesZero(q: int, divisor: int) -> bool {
+    let tag = tree[q].tag
+    if tag == LAND {
+        return excludesZero(tree[q].x, divisor) || excludesZero(tree[q].y, divisor)
+    }
+    if !compare(tag) {
+        return false
+    }
+    var x = tree[q].x
+    var y = tree[q].y
+    let reverse = tree[x].folded
+    if reverse {
+        x = tree[q].y
+        y = tree[q].x
+    }
+    if tree[x].tag != READ || tree[x].x != divisor || !tree[y].folded {
+        return false
+    }
+    let value = tree[y].value
+    if tag == NE {
+        return value == 0
+    }
+    if reverse ? tag == 60 : tag == 62 {
+        return value >= 0
+    }
+    if reverse ? tag == 62 : tag == 60 {
+        return value <= 0
+    }
+    return false
+}
+
+// Do not pessimize large vectorizable reductions. Only short, scalar
+// neighbor loops that explicitly skip one argument are eligible.
+fn skipsArgument(q: int, idx: int) -> bool {
+    if tree[q].tag == LAND {
+        return skipsArgument(tree[q].x, idx) || skipsArgument(tree[q].y, idx)
+    }
+    if tree[q].tag != NE {
+        return false
+    }
+    let x = tree[q].x
+    let y = tree[q].y
+    if tree[x].tag != READ || tree[y].tag != READ {
+        return false
+    }
+    let a = tree[x].x
+    let b = tree[y].x
+    return symbol[a].kind == LOCAL && symbol[b].kind == LOCAL &&
+        (symbol[a].home == idx && symbol[b].home < routine[running].arity ||
+            symbol[b].home == idx && symbol[a].home < routine[running].arity)
+}
+
+fn pairedDivision(conditionRoot: int) -> bool {
+    if fractionX < 0 || !nativeCode || requestedLevel < 2 || meterBudget != 0 || nativeLines ||
+        traceMode != 0 || checkingTrial || checkingKernel || planning || loopDepth != 1 ||
+        afActive != 0 || failure != 0 || peek() != 123 || outputRoom - used < 1024 {
+        return false
+    }
+    let idx = optLoop[0].slot
+    // With a skipped index a pair offers only one possible contribution.
+    if idx < 0 || optLoop[0].low < 0 || optLoop[0].high - optLoop[0].low < 2 ||
+        optLoop[0].high - optLoop[0].low >= 4 ||
+        !skipsArgument(conditionRoot, idx) {
+        return false
+    }
+    var guarded = 0
+    var first = -1
+    var dest = -1
+    for i in cursor + 1..min(cursor + 97, total - 1) {
+        let tag = tok[i].kind
+        if tag == 125 || tag == 123 || tag == LET || tag == VAR {
+            return false
+        }
+        if tag == UPDATE + 43 || tag == UPDATE + 45 {
+            if tok[i - 1].kind != WORD {
+                return false
+            }
+            let nameId = lookup(i - 1)
+            if nameId == 0 || symbol[nameId].kind != LOCAL {
+                return false
+            }
+            dest = symbol[nameId].home
+            if dest != fractionX && dest != fractionY {
+                return false
+            }
+        }
+        if tag == 47 && dest >= 0 && tok[i + 1].kind == WORD {
+            let s = lookup(i + 1)
+            if s == 0 || symbol[s].kind != LOCAL || symbol[s].mutable ||
+                symbol[s].ty != REAL && symbol[s].ty != DOUBLE ||
+                !excludesZero(conditionRoot, s) {
+                continue
+            }
+            if guarded == s && first != dest {
+                return true
+            }
+            first = dest
+            guarded = s
+            dest = -1
+        }
+    }
+    return false
+}
+
+fn protectDivisions() {
+    append(writeText(output, used, "\n#if defined(__clang__) && __clang_major__ >= 14 && !defined(__FAST_MATH__) && defined(__aarch64__)\n"))
+    append(writeText(output, used, "#pragma clang fp exceptions(maytrap)\n#endif\n"))
+    if reportOptimizations {
+        guardedDivisions[running] = true
+    }
+}

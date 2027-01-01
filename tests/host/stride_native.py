@@ -136,6 +136,116 @@ pub fn read(seed: int) -> int {
     }
     return n ^ p
 }
+pub fn positive(seed: int) -> int {
+    var p = (seed & 511) + 1
+    while p <= 256 {
+        out[p] += 1
+        p += p & (-p)
+    }
+    return p
+}
+pub fn bumped(seed: int) -> int {
+    var p = (seed & 127) + 1
+    while p <= 361 {
+        out[p] += -1000000000
+        p = p + (p & (-p))
+    }
+    return p
+}
+pub fn veryLarge(seed: int) -> int {
+    var p = (seed & 15) + 1
+    while p <= 127 {
+        out[p] += -2147483648
+        p += p & (-p)
+    }
+    return p
+}
+pub fn customStart(seed: int) -> int {
+    var p = seed == 0 ? -1 : seed
+    while p <= 75 {
+        out[p] += 2147483647
+        p += p & (-p)
+    }
+    return p
+}
+pub fn accumulate(seed: int) -> int {
+    var p = seed
+    var total = a[0]
+    while p > 0 {
+        total += out[p]
+        p &= p - 1
+    }
+    return total ^ p
+}
+pub fn sumBack(seed: int) -> int {
+    var p = 7
+    var total = seed
+    out[7] = 1
+    out[6] = -1
+    out[4] = 0
+    while p > 0 {
+        total += out[p]
+        p -= p & -p
+    }
+    return total ^ p
+}
+pub fn fillBack(seed: int) -> int {
+    var p = 1
+    out[1] = seed
+    out[2] = 1
+    out[4] = 2147483647
+    out[8] = 0
+    while p <= 16 {
+        out[p] += 1
+        p += p & -p
+    }
+    return p
+}
+pub fn skipChange(seed: int) -> int {
+    var p = seed & 511
+    var n = 0
+    while p > 0 {
+        n += out[p]
+        if p == 5 { n += 1 }
+        p &= p - 1
+    }
+    return n ^ p
+}
+pub fn otherStep(seed: int) -> int {
+    var p = seed & 511
+    var n = seed
+    while p > 0 {
+        n += out[p]
+        p -= 7
+    }
+    return n ^ p
+}
+pub fn changingCursor(seed: int) -> int {
+    var p = seed & 511
+    while p > 0 {
+        p += out[p]
+        p &= p - 1
+        break
+    }
+    return p
+}
+pub fn unmarkedNeighbor(seed: int) -> int {
+    var p = (seed & 511) + 1
+    while p <= 23 {
+        out[p] += a[1] * seed
+        p += p & (-p)
+    }
+    return p
+}
+pub fn modulo(seed: int) -> int {
+    var p = seed & 511
+    var n = seed
+    while p > 0 {
+        n +%= out[p]
+        p &= p - 1
+    }
+    return n ^ p
+}
 pub fn ranged(seed: int) -> int {
     var p = seed & 511
     var n = 1
@@ -183,7 +293,9 @@ pub fn counts(seed: int) -> int {
 """
 NAMES = ['combine', 'diagonal', 'mixed', 'unsafeOverlap', 'discarded', 'add',
          'addUneven', 'read', 'ranged', 'randomRead', 'drag', 'innerUpdates', 'counts',
-         'beforeMap', 'afterMap', 'moveUp', 'mixedInput', 'twoStages']
+         'beforeMap', 'afterMap', 'moveUp', 'mixedInput', 'twoStages',
+         'positive', 'bumped', 'veryLarge', 'customStart', 'accumulate', 'sumBack',
+         'fillBack', 'skipChange', 'otherStep', 'changingCursor', 'unmarkedNeighbor', 'modulo']
 
 CLIENT = r"""
 typedef int (*op)(vy_state *,int32_t,int32_t *);
@@ -265,6 +377,30 @@ def test(c, cc, flags=None):
                           if obj['kind'] == 'checked-plane'}
                 ensure(fields == {'diagonal', 'twoStages'}, ('grid proof', fields))
                 ensure(unit.count(b'U planeBits') == 3, 'unexpected native plane guard')
+                for target in (4, 5):
+                    optimized = json.loads(c.build(PROGRAM, 2, target=target))
+                    fields = {e['fn'] for e in optimized['optimizations']
+                              if e['kind'] == 'checked-bit-step'}
+                    ensure(fields == {'read', 'positive', 'bumped', 'veryLarge',
+                                      'customStart', 'accumulate', 'sumBack', 'fillBack', 'modulo'},
+                           (target, 'checked walks', sorted(fields)))
+                # The next addition would restore the starting value but cannot undo
+                # an earlier overflow. Keep writes preceding the failure.
+                for vm, meta in profiles:
+                    for case, arg in [('sumBack', HIGH), ('fillBack', 7)]:
+                        vm['$integerFault'].set_value(s, 0)
+                        try:
+                            vm[case](s, arg)
+                            raise AssertionError((case, 'missing overflow'))
+                        except wasmtime.Trap:
+                            tag = vm['$integerFault'].value(s)
+                            ensure(tag > 0 and meta['integerFaults'][tag-1]['fn'] == case, case)
+                            ensure(vm['$faultLeft'].value(s) == HIGH, 'first overflow')
+                            ensure(vm['$faultRight'].value(s) == 1, 'increment')
+                            if case == 'fillBack':
+                                view = vm['memory'].read(s, 4096, 4096 + 36)
+                                cells = struct.unpack('<9i', view)
+                                ensure([cells[i] for i in (1,2,4,8)] == [8,2,HIGH,0], cells)
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp)
                 (path/'run.c').write_bytes(unit + b'\n' + client.encode())

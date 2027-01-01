@@ -1,7 +1,8 @@
 // The last step before a WebAssembly function receives its local list.
 // Every earlier plan has already been committed, so this step sees each
 // loop in its final form. The original bytes stay in place until a
-// complete replacement exists. A budget, a trace or --no-opt skips it.
+// complete replacement exists. Tracing and --no-opt skip this step.
+// Budgeted code requires explicit selection of the scalar metered profile.
 const OPT_ACCESS_BASE = 1 << 20
 
 fn boundsTest(i: int) -> bool =
@@ -144,7 +145,11 @@ fn polishBody(start: int) -> bool {
     parameterTypes(running, 0)
     let calls = inlinedCalls
     let loops = copiedLoops
-    if !decodeBody(start, used) || !inlineBody() || !measureCode() || !copyShortLoops() {
+    if !decodeBody(start, used) || !inlineBody() || !measureCode() {
+        return false
+    }
+    let actions = actionCopies
+    if !copyShortLoops() {
         return false
     }
     reshapes = 0
@@ -176,7 +181,7 @@ fn polishBody(start: int) -> bool {
     }
     let loads = carriedLoads
     let spread = laneLoops
-    if !laneBody() {
+    if meterBudget == 0 && !laneBody() {
         return false
     }
     let lifted = liftLoopFloats()
@@ -187,9 +192,23 @@ fn polishBody(start: int) -> bool {
     for i in 0..codeSize {
         lanes += int(laneConversion(code[i].op))
     }
+    if actionCopies != actions && !carryCells() {
+        return false
+    }
+    let forwarded = forwardState()
+    if forwarded < 0 {
+        return false
+    }
+    let carriedState = carryLoopState()
+    if carriedState < 0 {
+        return false
+    }
     let copied = inlinedCalls - calls
     let written = copiedLoops - loops
-    if lifted + reshapes + chosen + provedChecks + folded + turned + lanes + copied + written + laneLoops - spread + carriedLoads - loads == 0 {
+    if (written != 0 || copied != 0) && (!measureCode() || !compactTerms() || !compactTerms()) {
+        return false
+    }
+    if forwarded + carriedState + lifted + reshapes + chosen + provedChecks + folded + turned + lanes + copied + written + laneLoops - spread + carriedLoads - loads == 0 {
         keepBody()
         return false
     }
@@ -209,7 +228,7 @@ fn polishBody(start: int) -> bool {
 }
 
 fn finishBody(start: int) {
-    if wasmLevel == 0 || meterBudget != 0 || checkingTrial || failure != 0 ||
+    if wasmLevel == 0 || meterBudget != 0 && !meteredSpeed || checkingTrial || failure != 0 ||
         planning || checkingKernel || traceActive || used <= start || used > outputRoom - 65536 {
         return
     }

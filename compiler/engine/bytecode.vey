@@ -144,6 +144,10 @@ fn decodeBody(start: int, end: int) -> bool {
             code[i].a = code[open].op == CODE_ELSE ? code[open].a : open
         } else if op >= CODE_GET && op <= 0x24 || op == 0x10 {
             code[i].a = codeNumber(false)
+            if meteredSpeed && (op == 0x23 || op == 0x24) && code[i].a == states &&
+                (op == 0x24 || !readDebit(i)) {
+                return false
+            }
         } else if op == 0x41 {
             code[i].a = codeNumber(true)
         } else if memoryOp(op) {
@@ -194,7 +198,8 @@ fn callShape(id: int) -> bool {
         return id < mathCount && stackUse(builtinArity(builtin(mathNames[id])), 1)
     }
     let q = id - imports
-    return q < functions && stackUse(parameterSlots(q), int(routine[q].result != VOID))
+    return q < functions && routine[q].result < RECORD_BASE &&
+        stackUse(parameterSlots(q), int(routine[q].result != VOID))
 }
 
 // Control instructions other than a conditional branch are handled by
@@ -239,7 +244,7 @@ fn stackShape(i: int) -> bool {
     if op == 0x10 {
         return callShape(code[i].a)
     }
-    if op == 1 {
+    if op == 1 || op == CODE_DEBIT {
         return stackUse(0, 0)
     }
     if op >= 0x67 && op <= 0x69 || op >= 0x79 && op <= 0x7b ||
@@ -425,6 +430,21 @@ fn commitDraft() -> bool {
         code[i].b = draft[i].b
         code[i].at = draft[i].at
         code[i].link = 0
+        code[i].labels = 0
+        // A rewrite may move labels between stack analyses. Only accept
+        // jumps to a still-open block. Its else arm shares the original
+        // label. A failed draft leaves the unmodified function in output.
+        if op == CODE_BR || op == CODE_BR_IF {
+            let dest = code[i].a
+            if dest < 0 || dest >= i || code[dest].op < CODE_BLOCK || code[dest].op > CODE_IF {
+                return false
+            }
+            let next = code[dest].link
+            if next != 0 && (code[next].op != CODE_ELSE || code[next].link != 0) {
+                return false
+            }
+            code[dest].labels += 1
+        }
         if op >= CODE_BLOCK && op <= CODE_IF {
             if frames == FRAME_LIMIT {
                 return false
@@ -432,9 +452,14 @@ fn commitDraft() -> bool {
             frame[frames].open = i
             frames += 1
         } else if op == CODE_ELSE {
+            if frames == 0 || code[frame[frames - 1].open].op != CODE_IF {
+                return false
+            }
             code[i].a = frame[frames - 1].open
             code[frame[frames - 1].open].link = i
             frame[frames - 1].open = i
+        } else if op == CODE_END && frames == 0 && i + 1 < codeSize {
+            return false
         } else if op == CODE_END && frames > 0 {
             frames -= 1
             let open = frame[frames].open
@@ -452,7 +477,7 @@ fn commitDraft() -> bool {
 const OPT_LANE_CONVERSION = 1 << 29
 
 fn laneConversion(op: int) -> bool =
-    wasmLevel > 1 && (op == CODE_BULK || op == CODE_BULK + 2)
+    wasmLevel > 1 && meterBudget == 0 && (op == CODE_BULK || op == CODE_BULK + 2)
 
 fn putLaneConversion(wide: bool) {
     put(0xfd)
@@ -466,6 +491,10 @@ fn putLaneConversion(wide: bool) {
 
 fn encodeOne(i: int) {
     let op = code[i].op
+    if op == CODE_DEBIT {
+        writeDebit(code[i].a)
+        return
+    }
     if copiedBytes(op) != 0 {
         let start = code[i].at
         for j in start..start + code[i].b {

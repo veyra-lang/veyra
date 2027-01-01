@@ -10,6 +10,7 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     nodes = 0
     let q = expression(0)
     checkValue(q, want)
+    divideArm = nativeCode && tok[token].kind == IF && pairedDivision(q)
     if listDepth != 0 {
         listValue(q)
         if listDepth != 0 {
@@ -176,6 +177,9 @@ fn pair(a: int) {
     }
     checkValue(x, left)
     checkValue(y, right)
+    if nativeCode && failure == 0 {
+        fractionPair(a, b, x, y)
+    }
     let one = allocate(left)
     let two = allocate(right)
     writeLocal(one, emit(x))
@@ -475,6 +479,9 @@ fn branch(tag: int) -> bool {
     }
     beginMerge(tag)
     beginIf(condition, VOID)
+    if tag == IF && divideArm {
+        protectDivisions()
+    }
     if guardDepth != 0 && filterCount > 0 && guardBranches == 1 {
         filterNesting = nesting
         filterArm = used
