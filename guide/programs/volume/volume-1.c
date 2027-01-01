@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -46,7 +53,7 @@ _Alignas(16) I data8[729];
 #define a8 (ctx->data8)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -935,89 +942,89 @@ return NULL;}
 int vy_call_Reef_inside(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f0(ctx,v0,v1,v2);return 0;}
 int vy_call_Reef_index(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f1(ctx,v0,v1,v2);return 0;}
 int vy_call_Reef_chunkId(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f2(ctx,v0,v1,v2);return 0;}
 int vy_call_Reef_get(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f3(ctx,v0,v1,v2);return 0;}
 int vy_call_Reef_material(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f4(ctx,v0,v1,v2);return 0;}
 int vy_call_Reef_markAll(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f6(ctx);return 0;}
 int vy_call_Reef_detail(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f7(ctx,v0);return 0;}
 int vy_call_Reef_set(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, float v3, int32_t v4, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f9(ctx,v0,v1,v2,v3,v4);return 0;}
 int vy_call_Reef_clear(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f10(ctx);return 0;}
 int vy_call_Reef_sample(vy_state *ctx, float v0, float v1, float v2, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f11(ctx,v0,v1,v2);return 0;}
 int vy_call_Reef_ray(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, float v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f12(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Reef_ball(vy_state *ctx, float v0, float v1, float v2, float v3, int32_t v4, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f14(ctx,v0,v1,v2,v3,v4);return 0;}
 int vy_call_Reef_carve(vy_state *ctx, float v0, float v1, float v2, float v3, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f15(ctx,v0,v1,v2,v3);return 0;}
 int vy_call_Reef_paint(vy_state *ctx, float v0, float v1, float v2, float v3, int32_t v4, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f16(ctx,v0,v1,v2,v3,v4);return 0;}
 int vy_call_Reef_stroke(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, float v6, int32_t v7, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f17(ctx,v0,v1,v2,v3,v4,v5,v6,v7);return 0;}
 int vy_call_Reef_tunnel(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, float v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f18(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Reef_mesh(vy_state *ctx, int32_t v0, int32_t v1, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f21(ctx,v0,v1);return 0;}
 int vy_call_main(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f22(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042volumes\042:[{\042name\042:\042Reef\042,\042kind\042:\042volume\042,\042width\042:48,\042height\042:32,\042depth\042:32,\042side\042:8,\042chunks\042:96,\042chunkX\042:6,\042chunkY\042:4,\042chunkZ\042:4,\042palette\042:[\042air\042,\042limestone\042,\042moss\042]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Reef_mesh\042,\042kind\042:\042proved-bounds\042}],\042memory\042:327680,\042arrays\042:[{\042name\042:\042Reef_density\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:49152,\042offset\042:0,\042bytes\042:196608},{\042name\042:\042Reef_cells\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:49152,\042offset\042:196608,\042bytes\042:49152},{\042name\042:\042Reef_dirty\042,\042ty\042:\042bool\042,\042kind\042:\042mask\042,\042size\042:96,\042offset\042:245760,\042bytes\042:16},{\042name\042:\042Reef_filled\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:96,\042offset\042:245776,\042bytes\042:384},{\042name\042:\042Reef_positions\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:2187,\042offset\042:246160,\042bytes\042:8748},{\042name\042:\042Reef_normals\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:2187,\042offset\042:254912,\042bytes\042:8748},{\042name\042:\042Reef_materials\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:729,\042offset\042:263664,\042bytes\042:729},{\042name\042:\042Reef_indices\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:10368,\042offset\042:264400,\042bytes\042:41472},{\042name\042:\042Reef_cache\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:729,\042offset\042:305872,\042bytes\042:2916}],\042globals\042:[{\042name\042:\042Reef_solid\042,\042ty\042:\042int\042},{\042name\042:\042Reef_vertices\042,\042ty\042:\042int\042},{\042name\042:\042Reef_triangles\042,\042ty\042:\042int\042},{\042name\042:\042Reef_hitX\042,\042ty\042:\042real\042},{\042name\042:\042Reef_hitY\042,\042ty\042:\042real\042},{\042name\042:\042Reef_hitZ\042,\042ty\042:\042real\042},{\042name\042:\042Reef_distance\042,\042ty\042:\042real\042},{\042name\042:\042Reef_spacing\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:308769,\042alignment\042:19,\042pages\042:5,\042unused\042:18892,\042globals\042:32},\042functions\042:[{\042name\042:\042Reef_inside\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_index\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_chunkId\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_get\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_material\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_markAll\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Reef_detail\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042step\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_set\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042value\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042,\042default\042:1}]},{\042name\042:\042Reef_clear\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Reef_sample\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_ray\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042},{\042name\042:\042limit\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_ball\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042,\042default\042:1}]},{\042name\042:\042Reef_carve\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_paint\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_stroke\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042bx\042,\042type\042:\042real\042},{\042name\042:\042by\042,\042type\042:\042real\042},{\042name\042:\042bz\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042,\042default\042:1}]},{\042name\042:\042Reef_tunnel\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042bx\042,\042type\042:\042real\042},{\042name\042:\042by\042,\042type\042:\042real\042},{\042name\042:\042bz\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_mesh\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042chunk\042,\042type\042:\042int\042},{\042name\042:\042style\042,\042type\042:\042int\042,\042default\042:2}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Reef_inside\042,\042cName\042:\042vy_call_Reef_inside\042},{\042name\042:\042Reef_index\042,\042cName\042:\042vy_call_Reef_index\042},{\042name\042:\042Reef_chunkId\042,\042cName\042:\042vy_call_Reef_chunkId\042},{\042name\042:\042Reef_get\042,\042cName\042:\042vy_call_Reef_get\042},{\042name\042:\042Reef_material\042,\042cName\042:\042vy_call_Reef_material\042},{\042name\042:\042Reef_markAll\042,\042cName\042:\042vy_call_Reef_markAll\042},{\042name\042:\042Reef_detail\042,\042cName\042:\042vy_call_Reef_detail\042},{\042name\042:\042Reef_set\042,\042cName\042:\042vy_call_Reef_set\042},{\042name\042:\042Reef_clear\042,\042cName\042:\042vy_call_Reef_clear\042},{\042name\042:\042Reef_sample\042,\042cName\042:\042vy_call_Reef_sample\042},{\042name\042:\042Reef_ray\042,\042cName\042:\042vy_call_Reef_ray\042},{\042name\042:\042Reef_ball\042,\042cName\042:\042vy_call_Reef_ball\042},{\042name\042:\042Reef_carve\042,\042cName\042:\042vy_call_Reef_carve\042},{\042name\042:\042Reef_paint\042,\042cName\042:\042vy_call_Reef_paint\042},{\042name\042:\042Reef_stroke\042,\042cName\042:\042vy_call_Reef_stroke\042},{\042name\042:\042Reef_tunnel\042,\042cName\042:\042vy_call_Reef_tunnel\042},{\042name\042:\042Reef_mesh\042,\042cName\042:\042vy_call_Reef_mesh\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042volumes\042:[{\042name\042:\042Reef\042,\042kind\042:\042volume\042,\042width\042:48,\042height\042:32,\042depth\042:32,\042side\042:8,\042chunks\042:96,\042chunkX\042:6,\042chunkY\042:4,\042chunkZ\042:4,\042palette\042:[\042air\042,\042limestone\042,\042moss\042]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Reef_mesh\042,\042kind\042:\042proved-bounds\042}],\042memory\042:327680,\042arrays\042:[{\042name\042:\042Reef_density\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:49152,\042offset\042:0,\042bytes\042:196608},{\042name\042:\042Reef_cells\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:49152,\042offset\042:196608,\042bytes\042:49152},{\042name\042:\042Reef_dirty\042,\042ty\042:\042bool\042,\042kind\042:\042mask\042,\042size\042:96,\042offset\042:245760,\042bytes\042:16},{\042name\042:\042Reef_filled\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:96,\042offset\042:245776,\042bytes\042:384},{\042name\042:\042Reef_positions\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:2187,\042offset\042:246160,\042bytes\042:8748},{\042name\042:\042Reef_normals\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:2187,\042offset\042:254912,\042bytes\042:8748},{\042name\042:\042Reef_materials\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:729,\042offset\042:263664,\042bytes\042:729},{\042name\042:\042Reef_indices\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:10368,\042offset\042:264400,\042bytes\042:41472},{\042name\042:\042Reef_cache\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:729,\042offset\042:305872,\042bytes\042:2916}],\042globals\042:[{\042name\042:\042Reef_solid\042,\042ty\042:\042int\042},{\042name\042:\042Reef_vertices\042,\042ty\042:\042int\042},{\042name\042:\042Reef_triangles\042,\042ty\042:\042int\042},{\042name\042:\042Reef_hitX\042,\042ty\042:\042real\042},{\042name\042:\042Reef_hitY\042,\042ty\042:\042real\042},{\042name\042:\042Reef_hitZ\042,\042ty\042:\042real\042},{\042name\042:\042Reef_distance\042,\042ty\042:\042real\042},{\042name\042:\042Reef_spacing\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:308769,\042alignment\042:19,\042pages\042:5,\042unused\042:18892,\042globals\042:32},\042functions\042:[{\042name\042:\042Reef_inside\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_index\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_chunkId\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_get\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_material\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_markAll\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Reef_detail\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042step\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_set\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042value\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042,\042default\042:1}]},{\042name\042:\042Reef_clear\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Reef_sample\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_ray\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042},{\042name\042:\042limit\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_ball\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042,\042default\042:1}]},{\042name\042:\042Reef_carve\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_paint\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Reef_stroke\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042bx\042,\042type\042:\042real\042},{\042name\042:\042by\042,\042type\042:\042real\042},{\042name\042:\042bz\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042},{\042name\042:\042id\042,\042type\042:\042int\042,\042default\042:1}]},{\042name\042:\042Reef_tunnel\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042y\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042bx\042,\042type\042:\042real\042},{\042name\042:\042by\042,\042type\042:\042real\042},{\042name\042:\042bz\042,\042type\042:\042real\042},{\042name\042:\042r\042,\042type\042:\042real\042}]},{\042name\042:\042Reef_mesh\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042chunk\042,\042type\042:\042int\042},{\042name\042:\042style\042,\042type\042:\042int\042,\042default\042:2}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Reef_inside\042,\042cName\042:\042vy_call_Reef_inside\042},{\042name\042:\042Reef_index\042,\042cName\042:\042vy_call_Reef_index\042},{\042name\042:\042Reef_chunkId\042,\042cName\042:\042vy_call_Reef_chunkId\042},{\042name\042:\042Reef_get\042,\042cName\042:\042vy_call_Reef_get\042},{\042name\042:\042Reef_material\042,\042cName\042:\042vy_call_Reef_material\042},{\042name\042:\042Reef_markAll\042,\042cName\042:\042vy_call_Reef_markAll\042},{\042name\042:\042Reef_detail\042,\042cName\042:\042vy_call_Reef_detail\042},{\042name\042:\042Reef_set\042,\042cName\042:\042vy_call_Reef_set\042},{\042name\042:\042Reef_clear\042,\042cName\042:\042vy_call_Reef_clear\042},{\042name\042:\042Reef_sample\042,\042cName\042:\042vy_call_Reef_sample\042},{\042name\042:\042Reef_ray\042,\042cName\042:\042vy_call_Reef_ray\042},{\042name\042:\042Reef_ball\042,\042cName\042:\042vy_call_Reef_ball\042},{\042name\042:\042Reef_carve\042,\042cName\042:\042vy_call_Reef_carve\042},{\042name\042:\042Reef_paint\042,\042cName\042:\042vy_call_Reef_paint\042},{\042name\042:\042Reef_stroke\042,\042cName\042:\042vy_call_Reef_stroke\042},{\042name\042:\042Reef_tunnel\042,\042cName\042:\042vy_call_Reef_tunnel\042},{\042name\042:\042Reef_mesh\042,\042cName\042:\042vy_call_Reef_mesh\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-F3+7VGgU77FmMoAoAwhLCFBRFdl2t4YMkw/peYJ03Sw='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Debugging and tests · Guide · Veyra</title><meta name="description" content="Reproduce a failed write and read structured diagnostics."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/debugging.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Debugging and tests · Guide · Veyra"><meta property="og:description" content="Reproduce a failed write and read structured diagnostics."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -803,7 +803,7 @@ html:has(#guide-preview[open]) {
     <span class="lit-keyword" data-v="assert">assert</span> <span data-v="buffer" data-context="distance · 8 slots">distance</span>[<span class="lit-value">2</span>] == <span class="lit-value">3</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/walk.wasm" class="compiled-file" download>walk.wasm</a><span>620 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/walk.wasm" class="compiled-file" download>walk.wasm</a><span>639 bytes</span></div>
         
         
         <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
@@ -813,19 +813,19 @@ html:has(#guide-preview[open]) {
     <p>65,536 bytes of linear memory · 1 exported function</p>
     <pre tabindex="0">walk(count: int) → int</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 86 80 80 00 01 60 01</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/debugging/walk.c">C source (.c)</a><a download href="programs/debugging/walk.h">Header (.h)</a></div>
   </details>
       </div>
       
     </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra check walk.vey
-npx veyra test walk.vey --both
-npx veyra debug walk.vey walk 9 --trace 3</code></pre></div><p>The buffer has eight entries. At the ninth write the debugger reports <code>V3001</code>, index 8, length 8 and the name <code>distance</code>. The earlier writes have already happened. At this point <code>total</code> is 36 and the new local <code>step</code> is 9.</p>
-<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra debug walk.vey walk 9 --break 8
-npx veyra debug walk.vey walk 9 --break 8 --skip 3
-npx veyra debug walk.vey walk 9 --step 27 --json
-npx veyra debug walk.vey walk 8</code></pre></div><p>The first command pauses before the first write. The second skips the first three statement events. The third replays to an exact event. With an argument of eight the program returns 36. If callers need arbitrary lengths, choose an explicit policy for overflow instead of silently clipping an input.</p>
+npx veyra <span class="lit-keyword">test</span> walk.vey --both
+npx veyra debug walk.vey walk <span class="lit-value">9</span> --trace <span class="lit-value">3</span></code></pre></div><p>The buffer has eight entries. At the ninth write the debugger reports <code>V3001</code>, index 8, length 8 and the name <code>distance</code>. The earlier writes have already happened. At this point <code>total</code> is 36 and the new local <code>step</code> is 9.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra debug walk.vey walk <span class="lit-value">9</span> --<span class="lit-keyword">break</span> <span class="lit-value">8</span>
+npx veyra debug walk.vey walk <span class="lit-value">9</span> --<span class="lit-keyword">break</span> <span class="lit-value">8</span> --skip <span class="lit-value">3</span>
+npx veyra debug walk.vey walk <span class="lit-value">9</span> --step <span class="lit-value">27</span> --json
+npx veyra debug walk.vey walk <span class="lit-value">8</span></code></pre></div><p>The first command pauses before the first write. The second skips the first three statement events. The third replays to an exact event. With an argument of eight the program returns 36. If callers need arbitrary lengths, choose an explicit policy for overflow instead of silently clipping an input.</p>
 <p><a href="../lab/index.html#debug">Run this example in the browser</a>. Back and Step replay a fresh instance. Previous host mutations, clocks and random input supplied outside the program must be recreated by the caller.</p>
 <h2 id="embedded-tests">Embedded tests</h2><p>A test gets a fresh instance. A failed <code>assert</code> stops that test. For a direct comparison, a debug build reports both evaluated operands when the checker has retained the comparison in the program. It does not evaluate a function with side effects twice.</p>
 <section class="listing" data-example="debugging-2">
@@ -845,7 +845,7 @@ npx veyra debug walk.vey walk 8</code></pre></div><p>The first command pauses be
     <span class="lit-keyword" data-v="assert">assert</span> <span data-v="state" data-context="sum">sum</span> == <span class="lit-value">0</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/balance.wasm" class="compiled-file" download>balance.wasm</a><span>359 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/balance.wasm" class="compiled-file" download>balance.wasm</a><span>339 bytes</span></div>
         
         
         <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
@@ -855,7 +855,7 @@ npx veyra debug walk.vey walk 8</code></pre></div><p>The first command pauses be
     <p>No linear memory · 0 exported functions</p>
     
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 86 80 80 00 01 60 01</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/debugging/balance.c">C source (.c)</a><a download href="programs/debugging/balance.h">Header (.h)</a></div>
   </details>
@@ -879,7 +879,7 @@ npx veyra debug walk.vey walk 8</code></pre></div><p>The first command pauses be
     }
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/clamp.wasm" class="compiled-file" download>clamp.wasm</a><span>429 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/clamp.wasm" class="compiled-file" download>clamp.wasm</a><span>412 bytes</span></div>
         
         
         <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
@@ -889,14 +889,14 @@ npx veyra debug walk.vey walk 8</code></pre></div><p>The first command pauses be
     <p>No linear memory · 1 exported function</p>
     <pre tabindex="0">clampByte(n: int) → int</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 86 80 80 00 01 60 01</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/debugging/clamp.c">C source (.c)</a><a download href="programs/debugging/clamp.h">Header (.h)</a></div>
   </details>
       </div>
       
-    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra test byte.vey --both --coverage
-npx veyra test byte.vey --coverage --json</code></pre></div><p><code>samples</code> supplies 1 to 16 immutable signed integer inputs per trial. The count is a literal from 1 through 65,536. The optional seed is an integer from zero through 2,147,483,647 and defaults to 1. The first eight trials rotate through 0, 1, −1, both signed limits, 31, 32 and 255. Later values depend on the seed, argument position and trial number. To sample an index in a 256-entry table, use <code>n &amp; 255</code>.</p>
+    </section><div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>npx veyra <span class="lit-keyword">test</span> <span class="lit-type">byte</span>.vey --both --coverage
+npx veyra <span class="lit-keyword">test</span> <span class="lit-type">byte</span>.vey --coverage --json</code></pre></div><p><code>samples</code> supplies 1 to 16 immutable signed integer inputs per trial. The count is a literal from 1 through 65,536. The optional seed is an integer from zero through 2,147,483,647 and defaults to 1. The first eight trials rotate through 0, 1, −1, both signed limits, 31, 32 and 255. Later values depend on the seed, argument position and trial number. To sample an index in a 256-entry table, use <code>n &amp; 255</code>.</p>
 <p>All trials in a single test run as a loop in the same instance. Reset any state that should be independent between trials. Use <code>continue</code> to skip an input. An early <code>return</code> or a <code>break</code> from the generated trial loop is a compile error. A <code>break</code> inside an explicit nested loop is allowed. A failed assertion stops the test. Change the first upper bound from 255 to 256 to see the failure on trial 3, with <code>n</code> equal to 2,147,483,647. The debug report includes the zero-based <code>$sample</code> index and the visible inputs at the failed assertion. Try the <a href="../lab/index.html#properties/failure">failing version</a>. The smaller input, 256, is the first value just outside the byte range.</p>
 <h2 id="turn-a-failure-into-a-regression-test">Turn a failure into a regression test</h2><p>Click <strong>See a verified example</strong>. <strong>Trace this case</strong> runs the reproduced failure with a timeline. <strong>Add test to editor</strong> appends the checked test to your source. Change the limit back to 255. Both the generated inputs and the concrete test should now pass.</p>
 <section class="listing" data-example="debugging-4">
@@ -907,7 +907,7 @@ npx veyra test byte.vey --coverage --json</code></pre></div><p><code>samples</co
     <span class="lit-keyword" data-v="assert">assert</span> <span class="lit-call" data-v="fn" data-context="clampByte(n: int) → int">clampByte</span>(n) == <span class="lit-value">255</span>
 }</code></pre></div>
       <div class="build-product">
-        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/debugging-4.wasm" class="compiled-file" download>debugging-4.wasm</a><span>429 bytes</span></div>
+        <div class="file-line"><b>Compiler output</b><a href="programs/debugging/debugging-4.wasm" class="compiled-file" download>debugging-4.wasm</a><span>412 bytes</span></div>
         
         
         <p>This module exposes functions or data for a host application. It has no zero-argument main entry.</p>
@@ -917,7 +917,7 @@ npx veyra test byte.vey --coverage --json</code></pre></div><p><code>samples</co
     <p>No linear memory · 1 exported function</p>
     <pre tabindex="0">clampByte(n: int) → int</pre>
     <p>First 16 bytes, shown in hexadecimal</p>
-    <samp>00 61 73 6d 01 00 00 00 01 86 80 80 00 01 60 01</samp>
+    <samp>00 61 73 6d 01 00 00 00 01 06 01 60 01 7f 01 7f</samp>
     <p>The native build starts from the same checked source. Download the compiler’s C11 library output and its header.</p>
     <div class="row"><a download href="programs/debugging/debugging-4.c">C source (.c)</a><a download href="programs/debugging/debugging-4.h">Header (.h)</a></div>
   </details>
@@ -928,6 +928,9 @@ npx veyra test byte.vey --coverage --json</code></pre></div><p><code>samples</co
 <p>The command line prints the test after the diagnostic. With <code>--json</code>, read <code>records[i].replay</code>. Its <code>original</code> and <code>values</code> fields retain both inputs, <code>isolated</code> distinguishes a single case from a prefix, and <code>source</code> is the proposed test. Use <code>--no-shrink</code> for one pass. A report without a replay has no verified example. The <a href="first-project.html">assistant review</a> applies the same check to failed proposals.</p>
 <h2 id="read-the-coverage-report">Read the coverage report</h2><p><code>--coverage</code> counts how often user statements in the debug module are reached. It excludes test bodies and generated helpers. Statements on one line may have different columns. A statement that traps after entry is reached. A covered conditional can still have an untested branch. The report lists each site with file, function, line, column and hit count. The second, optimised pass of <code>--both</code> adds no hits.</p>
 <p>For a programmatic session, enable <code>vm.inspector.watch({coverage: true})</code> on a debug build before calling the entry point. Read <code>vm.inspector.coverage()</code> afterwards. A new watch resets the counters. Release builds have no callback for this feature.</p>
+<h2 id="review-test-snapshots">Review test snapshots</h2><p>Use <code>expect cost(3) == 9</code> for an exact integer or boolean check. To record the initial answer, omit the comparison and run <code>veyra test prices.vey --update</code>. The preview identifies the file, source line and old and new literal. With <code>--json</code>, changes include the original UTF-8 byte range. To review a checked copy, use <code>veyra test prices.vey --update -o reviewed.vey</code> beside the original.</p>
+<p>Only the primary source can receive edits. Existing files, comments, assertions and dependencies stay intact. A snapshot must run exactly once in an update. Use <code>assert</code> for loops, sampled tests, computed expectations and approximate float comparisons. A failed assertion or a failed rerun prevents writing the proposed file. Review each changed value before accepting it.</p>
+<p>A source check with independent broken functions reports the first reliable error in each body, up to 20. A failure to parse the declarations can prevent recovery. In JavaScript, the first diagnostic carries an array of <code>related</code> diagnostics. In CLI JSON, read the <code>diagnostics</code> array.</p>
 <h2 id="errors-worth-handling">Errors worth handling</h2><div class="wide-table" tabindex="0"><table>
 <thead>
 <tr>
@@ -963,8 +966,8 @@ npx veyra test byte.vey --coverage --json</code></pre></div><p><code>samples</co
 </tr>
 <tr>
 <td>V3001</td>
-<td>Dynamic bounds failure</td>
-<td>Inspect <code>buffer</code>, <code>index</code> and <code>length</code></td>
+<td>Invalid element, range or case</td>
+<td>Inspect <code>buffer</code> and <code>index</code>/<code>length</code>, <code>start</code>/<code>end</code> for a fill, or <code>tag</code>/<code>caseCount</code> for an invalid enum</td>
 </tr>
 <tr>
 <td>V3002</td>
@@ -985,6 +988,11 @@ npx veyra test byte.vey --coverage --json</code></pre></div><p><code>samples</co
 <td>V3004</td>
 <td>Budget exhausted</td>
 <td>Check termination before raising the limit</td>
+</tr>
+<tr>
+<td>V3009</td>
+<td>Checked arithmetic exceeded the type range</td>
+<td>Inspect the operation and operands. Use wrapping only for intentional modular arithmetic.</td>
 </tr>
 </tbody></table>
 </div><h2 id="inspect-an-instance-programmatically">Inspect an instance programmatically</h2><div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { readFileSync } <span class="lit-keyword">from</span> <span class="lit-value">'node:fs'</span>
@@ -1007,7 +1015,7 @@ try {
           <a href="assistants.html"><small>Next</small>Editors and assistants</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#compare-inputs-before-editing">Compare inputs before editing</a><a href="#find-a-failed-write">Find a failed write</a><a href="#embedded-tests">Embedded tests</a><a href="#generate-repeatable-inputs">Generate repeatable inputs</a><a href="#turn-a-failure-into-a-regression-test">Turn a failure into a regression test</a><a href="#read-the-coverage-report">Read the coverage report</a><a href="#errors-worth-handling">Errors worth handling</a><a href="#inspect-an-instance-programmatically">Inspect an instance programmatically</a></nav>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#compare-inputs-before-editing">Compare inputs before editing</a><a href="#find-a-failed-write">Find a failed write</a><a href="#embedded-tests">Embedded tests</a><a href="#generate-repeatable-inputs">Generate repeatable inputs</a><a href="#turn-a-failure-into-a-regression-test">Turn a failure into a regression test</a><a href="#read-the-coverage-report">Read the coverage report</a><a href="#review-test-snapshots">Review test snapshots</a><a href="#errors-worth-handling">Errors worth handling</a><a href="#inspect-an-instance-programmatically">Inspect an instance programmatically</a></nav>
         <a href="../lab/index.html#debug" class="try-chapter" data-guide-demo aria-haspopup="dialog">Find the bad index</a>
         <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/debugging.md">Read Markdown</a></aside>
       </div><dialog id="guide-preview" aria-labelledby="preview-title">
@@ -1018,8 +1026,8 @@ try {
   </div>
   <div id="preview-host"></div>
 </dialog></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.1 · Preview</small></div>
-<nav aria-label="Project links"><a href="../cookbook/index.html">Cookbook</a><a href="../install/index.html">Install 0.2.1</a><a href="../mark/index.html">Motion</a><a href="https://github.com/veyra-lang/veyra/releases">Releases</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MIT</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.4.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../cookbook/index.html">Cookbook</a><a href="../install/index.html">Install 0.4.0</a><a href="../mark/index.html">Motion</a><a href="https://github.com/veyra-lang/veyra/releases">Releases</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MIT</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -1061,4 +1069,4 @@ try {
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("AGFzbQEAAAABs4CAAAhgAXwBfGABfAF8YAN9fX0BfWABfQF9YAd/fX19fX19AGADf399AGAEf319fQBgAn99AAKXgIAAAgRtYXRoA2NvcwAABG1hdGgDc2luAAEDh4CAAAYCAwQFBgcFhICAAAEBAQEGkYCAAAJ9AUMAAAAAC30BQwAAAAALB6+AgAAGBm1lbW9yeQIABWRlcHRoAwAEc2lkZQMBBHBvc2UABQR0aWxlAAYFb3JiaXQABwqMkYAABrOAgAABAX0gACABkyACIAGTlUMAAAAAl0MAAIA/liEDIAMgA5RDAABAQEMAAABAIAOUk5QPAAu4gIAAAQJ9IABDAAAAAJdDAACAP5YhAUMAAIA/QwAAgD8gAZMiAiAClEMAAIA/Q83MPEAgAZSTlJMPAAvlgIAAAQJ/IABBAmwiB0EITwRAAAsgB0ECdCAFIAO7EAC2IAGUIAO7EAG2IAKUkyAElJI4AgAgAEECbEEBaiIIQQhPBEAACyAIQQJ0IAYgA7sQAbYgAZQgA7sQALYgApSSIASUkjgCAAvNjIAADRR9An8BfQF/AX0BfwF9AX8OfQF/AX0BfwJ9IAJDAAAAAJdDAACAP5YhAyABsiEEIARDkgoGQJQhBSADQwrXIz0gBEO8dBM9lJJDzcxMPyAEQ7x0kz2UkhACIQYgBSEHQ83MlEAhCEMAAKhBIQlDAADgwSEKQwAAAAAkAEMAAIA/JAEgAEECRgRAIANDCtejPUPD9Wg/EAIhCyAHQ80HGUBDAACAPyALk5STIQcgCEMAAIA/Q2Zm5j5D2w9JQCALlLsQAbaUkpQhCCAJIAuUIQkLIABBA0YEQCADQ76fmj6TIARDf2q8PJSTQ5qZGT+VEAMhDCAHQwAAgD8gDJNDTVGlP5STIQcgCCAMlCEIIAkgDJQhCQsgAEEGRgRAIANDXI9CPiAEQ28SAz2UkkPhelQ/IARDCtcjPZSSEAIhDSAHQzX6Dj9DAACAPyANk5STIQcgCEMAAIA/Q2ZmJkBDAACAPyANkyIOIA6UlJKUIQggCSAFQ9sPyT+TuxAAtkMAANhDlEMAAIA/IA2TIg8gD5SUkiEJIAogBUPbD8k/k7sQAbZDAADYQ5RDAACAPyANkyIQIBCUlJIhCgsgAEEHRgRAIANDj8L1PZMgBEMCK4c9lJND7FE4P5UQAyERIAdDUHfWPkMAAIA/IBGTlJMhByAIIBGUIQggCkMAAIA/IBGTQwAANUOUkiEKCyAAQQhGBEAgA0PsUbg+Q8P1aD8QAiESQ7n85EBDAACAPyADkyIUIBSUlCETIAcgE5IhB0MAAIA/IBKTQwAANEOUIRVDAACoQSASlCAVIAUgE5K7EAC2lJIhCSAKIBVDj8L1PpQgBSATkrsQAbaUkiEKIAggEpQhCCAFIBOSuxABtiQACyAAQQlGBEAgA0O4HoU+k0MK1yM/lRADIRYgB0MAAIA/IBaTQ60a5j+UkyEHIAggFpQhCAtBACEXQQQhGAJAA0AgFyAYTg0BAkAgFyEaIBpBAEYEfUMAAKDABSAaQQFGBH1DAACAwAUgGkECRgR9QwAAYEEFQwAA4EALCwshGSAXIRwgHEEARgR9QwAAoMAFIBxBAUYEfUMAAKDBBSAcQQJGBH1DAACowQVDAACgwAsLCyEbIABBAEYEQCAXIR4gHkEARgR9QwAAAAAFIB5BAUYEfUPNzMw9BSAeQQJGBH1Dj8J1PgVDCtcjPgsLCyEdIANDuB6FPSAElJMgHZND9igcP5UQAyEfIANDzczMPUOHFlk9IASUkkP2KBw/Q65HYT0gBJSSEAIhICAFuxAAtiAZlCAFuxABtiAblJMhISAFuxABtiAZlCAFuxAAtiAblJIhIkMAAAzEIB1DAABmRJSSISNDAABowiAEQwAAWEKUkiAXQQBGBH9BAQUgF0EDRgsEfUMAAABBBUMAAADBC5IhJCAXQQJsQQJ0ICMhJSAlQwAAqEFDzcyUQCAhlJIgJZMgH5SSOAIAIBdBAmxBAWpBAnRDAADgwSAkISYgJkPNzJRAICKUICaTICCUkpJDAABwQUPbD0lAICCUuxABtpSTOAIADAELIABBAUYEQCADQwrXozxDj8L1PSAElJJDw/UoP0OPwvU9IASUkhACQ65HYT1D2w9JQCADQ7geBT9DzczMPSAElJJDuklMP0PNzMw9IASUkhAClLsQAbaUkiEnQwAAgD8gJ5MgAUEBRgR9Q/wiLcAFQ/wiLUALlCEoIBtDAACgQJIgKLsQAbaUISlDAACwQkMAALBCICmTlSEqIBkgKpQhGSAbQwAAoECSICi7EAC2lCAqlEMAAKBAICeUkyEbICi7EAC2JAEgKSQAIBcgGSAbIAVDAACAPyAnk0Njggo/lJNDzcyUQEM9Ctc+Q+F6FD8gJ5SSlEMAAKhBICeUQwAA4MEQBAwBCyAAQQJGBEAgA0OPwvU9Q1K4Xj8QAiErIBchLSAtQQBGBH1DAAAAAAUgLUEBRgR9QwAAEMEFIC1BAkYEfUPNzJhBBUMAAAAACwsLISwgFyEvIC9BAEYEfUMAAAAABSAvQQFGBH1DAAAMwgUgL0ECRgR9QwAAMMEFQwAAAAALCwshLiAsITAgMCAZIDCTICuUkiEZIC4hMSAxIBsgMZMgK5SSIRsLIBcgGSAbIAcgCCAJIAoQBAsgF0EBaiEXDAALCwuygYAAAQN9IABBzwVsQYkBakHZAG+yQwAAskKVIQQgASAEQxSuxz6UQ4Xr0T4gBEMK16M+lJIQAiEFQwAAgD8gBZMhBkEAQQJ0IAIgBiACQ3sUrj+UIARDAAAAP5NDAABKQ5SSlJI4AgBBAUECdCADIAZDAACaQiAEQwAAS0OUkpSTIAZDzczMPpQgA5SSOAIAQQJBAnQgBTgCAEEDQQJ0IAVD2w9JQJS7EAG2QwAA4ECUOAIAC6SBgAABBX0gAUMAAAAAl0MAAIA/liECQ7n85EBDAACAPyACkyIEIASUlCEDIACyQ5IKBkCUIAOSIQVDAACAPyACQ+xRuD5Dw/VoPxACk0MAADRDlCEGQQBBAnRDAACoQSACQ+xRuD5Dw/VoPxAClCAGIAW7EAC2lJI4AgBBAUECdEMAAODBQ4/C9T4gBpQgBbsQAbaUkjgCAEECQQJ0IAW7EAG2OAIACw==")</script></body></html>
+})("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")</script></body></html>

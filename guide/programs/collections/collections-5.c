@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -20,7 +27,7 @@ I *data0;
 #define a0 (ctx->data0)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -135,11 +142,17 @@ static I f9(VState *ctx){
 I v0;v0=256;ctx->site=6;ctx->row=3;ctx->col=28;I v1;v1=f0(ctx,v0);ctx->site=0;return v1;stop(4);}
 static I f10(VState *ctx,I v0){
 ctx->site=6;ctx->row=6;ctx->col=5;f2(ctx);ctx->site=0;
-I v1;I v2;I v3;v3=0;v1=v3;I v4;v4=0;I v5;v5=high(v0,v4);I v6;v6=256;I v7;v7=low(v5,v6);v2=v7;for(;;){
+I v1;I v2;I v3;v3=0;v1=v3;I v4;v4=0;I v5;v5=high(v0,v4);I v6;v6=256;I v7;v7=low(v5,v6);v2=v7;if(!(v1>=0&&v1<v2&&(U)g0<=(U)g1&&(U)g1<=4096&&(v2-v1)<=(g1-g0)/1))for(;;){
 I v8;v8=v1>=v2;if(v8)break;
 {ctx->site=6;ctx->row=8;ctx->col=9;f3(ctx,v1);ctx->site=0;
 }next1:;
 I v9;v9=1;I v10;v10=(I)((U)v1+v9);v1=v10;}
+else{I *restrict listData=a0;I listUsed=g0;for(;;){
+I v8;v8=v1>=v2;if(v8)break;
+{listData[listUsed++]=v1;
+}listNext1:;
+I v9;v9=1;I v10;v10=(I)((U)v1+v9);v1=v10;}
+g0=listUsed;}
 
 I v11;v11=g0;return v11;
 stop(4);}
@@ -165,11 +178,11 @@ return NULL;}
 int vy_call_prepare(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f9(ctx);return 0;}
 int vy_call_frame(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f10(ctx,v0);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042collections\042:[{\042name\042:\042events\042,\042kind\042:\042list\042,\042type\042:\042int\042,\042capacity\042:4096,\042storage\042:\042_seq_events_data\042,\042count\042:\042_seq_events_length\042,\042room\042:\042_seq_events_room\042,\042start\042:\042_seq_events_start\042,\042reserve\042:\042_seq_events_reserve\042}],\042growth\042:{\042start\042:0,\042maximum\042:16384,\042maximumPages\042:1},\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:0,\042arrays\042:[{\042name\042:\042_seq_events_data\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:4096,\042offset\042:0,\042bytes\042:16384,\042flex\042:{\042start\042:\042_seq_events_start\042,\042room\042:\042_seq_events_room\042,\042step\042:4,\042index\042:0}}],\042globals\042:[{\042name\042:\042_seq_events_length\042,\042ty\042:\042int\042},{\042name\042:\042_seq_events_room\042,\042ty\042:\042int\042},{\042name\042:\042_seq_events_start\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:12},\042functions\042:[{\042name\042:\042prepare\042,\042result\042:\042bool\042,\042params\042:[]},{\042name\042:\042frame\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042n\042,\042type\042:\042int\042}]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042prepare\042,\042cName\042:\042vy_call_prepare\042},{\042name\042:\042frame\042,\042cName\042:\042vy_call_frame\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042collections\042:[{\042name\042:\042events\042,\042kind\042:\042list\042,\042type\042:\042int\042,\042capacity\042:4096,\042storage\042:\042_seq_events_data\042,\042count\042:\042_seq_events_length\042,\042room\042:\042_seq_events_room\042,\042start\042:\042_seq_events_start\042,\042reserve\042:\042_seq_events_reserve\042}],\042growth\042:{\042start\042:0,\042maximum\042:16384,\042maximumPages\042:1},\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042frame\042,\042kind\042:\042native-list-range\042}],\042memory\042:0,\042arrays\042:[{\042name\042:\042_seq_events_data\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:4096,\042offset\042:0,\042bytes\042:16384,\042flex\042:{\042start\042:\042_seq_events_start\042,\042room\042:\042_seq_events_room\042,\042step\042:4,\042index\042:0}}],\042globals\042:[{\042name\042:\042_seq_events_length\042,\042ty\042:\042int\042},{\042name\042:\042_seq_events_room\042,\042ty\042:\042int\042},{\042name\042:\042_seq_events_start\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:12},\042functions\042:[{\042name\042:\042prepare\042,\042result\042:\042bool\042,\042params\042:[]},{\042name\042:\042frame\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042n\042,\042type\042:\042int\042}]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042prepare\042,\042cName\042:\042vy_call_prepare\042},{\042name\042:\042frame\042,\042cName\042:\042vy_call_frame\042}]}}";}

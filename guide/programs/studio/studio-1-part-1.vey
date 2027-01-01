@@ -89,12 +89,127 @@ fn solid(kind: int) -> bool = kind == FLOOR || kind == DOOR || kind == WALL
 
 fn sensor(kind: int) -> bool = kind >= LIGHT && kind <= SWITCH
 
+// Scenes without transforms keep the original axis-aligned controller.
+// The compiler sizes these tables to the authored scene. Each basis is
+// the full world linear map. The world origin can move every tick.
+const HAS_BASIS = false
+const FRAME_COUNT = 1
+const PLANE_COUNT = 1
+
+field stageBasis[FRAME_COUNT] {
+    present: bool,
+    xx: real, xy: real, xz: real,
+    yx: real, yy: real, yz: real,
+    zx: real, zy: real, zz: real,
+    ox: real, oy: real, oz: real,
+    rx: real, ry: real, rz: real,
+    first: int, end: int
+}
+field stageHull[PLANE_COUNT] {
+    x: real, y: real, z: real, extent: real
+}
+
+fn stageSetBasis(i: int, xx: real, xy: real, xz: real,
+    yx: real, yy: real, yz: real, zx: real, zy: real, zz: real) {
+    stageBasis[i].present = true
+    stageBasis[i].xx = xx
+    stageBasis[i].xy = xy
+    stageBasis[i].xz = xz
+    stageBasis[i].yx = yx
+    stageBasis[i].yy = yy
+    stageBasis[i].yz = yz
+    stageBasis[i].zx = zx
+    stageBasis[i].zy = zy
+    stageBasis[i].zz = zz
+}
+
+fn stageSetEnvelope(i: int, ox: real, oy: real, oz: real, rx: real, ry: real, rz: real,
+    first: int, end: int) {
+    stageBasis[i].ox = ox
+    stageBasis[i].oy = oy
+    stageBasis[i].oz = oz
+    stageBasis[i].rx = rx + BODY_RADIUS
+    stageBasis[i].ry = ry + BODY_HEIGHT * 0.5
+    stageBasis[i].rz = rz + BODY_RADIUS
+    stageBasis[i].first = first
+    stageBasis[i].end = end
+}
+
+fn stageSetPlane(i: int, x: real, y: real, z: real, extent: real) {
+    stageHull[i].x = x
+    stageHull[i].y = y
+    stageHull[i].z = z
+    stageHull[i].extent = extent
+}
+
+fn stageInheritPose(i: int, p: int) {
+    let x = item[i].x
+    let y = item[i].y
+    let z = item[i].z
+    item[i].x = item[p].x + stageBasis[p].xx * x +
+        stageBasis[p].yx * y + stageBasis[p].zx * z
+    item[i].y = item[p].y + stageBasis[p].xy * x +
+        stageBasis[p].yy * y + stageBasis[p].zy * z
+    item[i].z = item[p].z + stageBasis[p].xz * x +
+        stageBasis[p].yz * y + stageBasis[p].zz * z
+}
+
+// Clip a line parallel to one sweep axis against the obstacle expanded
+// by the upright player's half extents. The two outputs are world-space
+// positions of the player's feet. Reject empty corners of rotated boxes
+// and edge contacts parallel to the motion, including in the side view.
+state stageCutLow = 0.0
+state stageCutHigh = 0.0
+
+fn stageSectionAt(i: int, axis: int, x: real, y: real, z: real) -> bool {
+    let cx = item[i].x + stageBasis[i].ox
+    let cy = item[i].y + stageBasis[i].oy - BODY_HEIGHT * 0.5
+    let cz = item[i].z + stageBasis[i].oz
+    let dx = axis == 1 ? 0.0 : x - cx
+    let dy = axis == 2 ? 0.0 : y - cy
+    let dz = axis == 3 || sideView ? 0.0 : z - cz
+    if abs(dx) >= stageBasis[i].rx - EPS || abs(dy) >= stageBasis[i].ry - EPS ||
+        abs(dz) >= stageBasis[i].rz - EPS {
+        return false
+    }
+    let origin = axis == 1 ? cx : axis == 2 ? cy : cz
+    let radius = axis == 1 ? stageBasis[i].rx : axis == 2 ?
+        stageBasis[i].ry : stageBasis[i].rz
+    var a = -radius
+    var b = radius
+    for j in stageBasis[i].first..stageBasis[i].end {
+        let normal = axis == 1 ? stageHull[j].x : axis == 2 ?
+            stageHull[j].y : stageHull[j].z
+        let offset = stageHull[j].x * dx + stageHull[j].y * dy + stageHull[j].z * dz
+        let reach = stageHull[j].extent
+        if abs(normal) < 0.0000001 {
+            if abs(offset) >= reach - EPS {
+                return false
+            }
+        } else {
+            let left = (-reach - offset) / normal
+            let right = (reach - offset) / normal
+            a = max(a, min(left, right))
+            b = min(b, max(left, right))
+            if a >= b - EPS {
+                return false
+            }
+        }
+    }
+    stageCutLow = origin + a
+    stageCutHigh = origin + b
+    return true
+}
+
+fn stageCutY(i: int, x: real, z: real) -> bool = stageSectionAt(i, 2, x, 0.0, z)
+
 fn transform(i: int) {
     let parent = item[i].parent
     var x = item[i].localX
     var y = item[i].localY
     var z = item[i].localZ
-    if parent >= 0 {
+    let framed = HAS_BASIS && parent >= 0 && stageBasis[parent].present
+    if parent >= 0 && !framed {
         x += item[parent].x
         y += item[parent].y
         z += item[parent].z
@@ -117,6 +232,9 @@ fn transform(i: int) {
     item[i].z = z
     if item[i].axis == 4 {
         followPath(i, tick)
+    }
+    if framed {
+        stageInheritPose(i, parent)
     }
 }
 
@@ -199,12 +317,47 @@ fn returnHome() {
     coyote = 0
 }
 
+// A marker may sit exactly on a slope. Its centre rests on the point
+// surface, while a full player must stand higher to clear the uphill edge.
+fn stagePivotOnFace(i: int, x: real, y: real, z: real) -> bool {
+    let dx = x - item[i].x - stageBasis[i].ox
+    let dy = y - item[i].y - stageBasis[i].oy
+    let dz = sideView ? 0.0 : z - item[i].z - stageBasis[i].oz
+    let height = stageBasis[i].ry - BODY_HEIGHT * 0.5
+    if abs(dx) > stageBasis[i].rx - BODY_RADIUS + EPS || abs(dy) > height + EPS ||
+        abs(dz) > stageBasis[i].rz - BODY_RADIUS + EPS {
+        return false
+    }
+    var upper = dy >= height - EPS
+    for j in stageBasis[i].first..stageBasis[i].end {
+        let reach = stageHull[j].extent - abs(stageHull[j].y) * BODY_HEIGHT * 0.5 -
+            (abs(stageHull[j].x) + abs(stageHull[j].z)) * BODY_RADIUS
+        let d = stageHull[j].x * dx + stageHull[j].y * dy + stageHull[j].z * dz
+        if abs(d) > reach + EPS {
+            return false
+        }
+        if stageHull[j].y * d > 0.0 && abs(d) >= reach - EPS {
+            upper = true
+        }
+    }
+    return upper
+}
+
 // A checkpoint can be on a moving platform. Remember its support so a
 // moving floor cannot materialise inside the player on a later respawn.
 fn rememberSupport() {
     homeDeck = -1
     for k in 0..solidCount {
         let i = solids[k]
+        if HAS_BASIS && stageBasis[i].present {
+            if item[i].enabled && stageCutY(i, item[home].x, item[home].z) &&
+                (abs(item[home].y - stageCutHigh) < EPS ||
+                    stagePivotOnFace(i, item[home].x, item[home].y, item[home].z)) {
+                homeDeck = i
+                return
+            }
+            continue
+        }
         if item[i].enabled && abs(item[home].y - top(i)) < EPS &&
             abs(item[home].x - item[i].x) < reachX(i) - EPS &&
             (sideView || abs(item[home].z - item[i].z) < reachZ(i) - EPS) {
@@ -216,12 +369,23 @@ fn rememberSupport() {
 
 fn respawn() {
     returnHome()
-    if homeDeck >= 0 && item[homeDeck].enabled && closeX(homeDeck) && closeZ(homeDeck) {
-        playerY = top(homeDeck)
+    if homeDeck >= 0 && item[homeDeck].enabled {
+        if HAS_BASIS && stageBasis[homeDeck].present {
+            if stageCutY(homeDeck, playerX, playerZ) {
+                playerY = stageCutHigh
+                ride = homeDeck
+            }
+        } else if closeX(homeDeck) && closeZ(homeDeck) {
+            playerY = top(homeDeck)
+        }
     }
     for k in 0..solidCount {
         let i = solids[k]
-        if closeX(i) && closeZ(i) && solidAt(i) {
+        let filled = HAS_BASIS && stageBasis[i].present ?
+            item[i].enabled && stageCutY(i, playerX, playerZ) &&
+            playerY > stageCutLow + EPS && playerY < stageCutHigh - EPS :
+            closeX(i) && closeZ(i) && solidAt(i)
+        if filled {
             waitingForRoom = true
             item[playerId].enabled = false
             playerY = fallLimit - 2.0
@@ -267,6 +431,11 @@ pub fn start() {
     waitingForRoom = false
     rememberSupport()
     returnHome()
+    if HAS_BASIS && homeDeck >= 0 && stageBasis[homeDeck].present &&
+        stageCutY(homeDeck, playerX, playerZ) {
+        playerY = stageCutHigh
+        ride = homeDeck
+    }
     onStart()
 }
 
@@ -301,6 +470,18 @@ fn moveX(distance: real) -> bool {
     var high = 1000000000.0
     for k in 0..solidCount {
         let i = solids[k]
+        if HAS_BASIS && stageBasis[i].present {
+            if item[i].enabled && ride != i &&
+                stageSectionAt(i, 1, 0.0, playerY +
+                    item[i].rise, playerZ + item[i].shiftZ) {
+                if playerX <= stageCutLow - item[i].shiftX + EPS {
+                    high = min(high, stageCutLow)
+                } else if playerX >= stageCutHigh - item[i].shiftX - EPS {
+                    low = max(low, stageCutHigh)
+                }
+            }
+            continue
+        }
         if !oldCloseZ(i) || !wasSolidAt(i) {
             continue
         }
@@ -329,6 +510,17 @@ fn moveZ(distance: real) -> bool {
     var high = 1000000000.0
     for k in 0..solidCount {
         let i = solids[k]
+        if HAS_BASIS && stageBasis[i].present {
+            if item[i].enabled && ride != i &&
+                stageSectionAt(i, 3, playerX, playerY + item[i].rise, 0.0) {
+                if playerZ <= stageCutLow - item[i].shiftZ + EPS {
+                    high = min(high, stageCutLow)
+                } else if playerZ >= stageCutHigh - item[i].shiftZ - EPS {
+                    low = max(low, stageCutHigh)
+                }
+            }
+            continue
+        }
         if !closeX(i) || !wasSolidAt(i) {
             continue
         }
@@ -354,6 +546,7 @@ fn moveZ(distance: real) -> bool {
 
 fn moveY(distance: real) -> bool {
     let wasGrounded = grounded
+    let previousRide = ride
     grounded = false
     ride = -1
     var low = -1000000000.0
@@ -361,6 +554,19 @@ fn moveY(distance: real) -> bool {
     var support = -1
     for k in 0..solidCount {
         let i = solids[k]
+        if HAS_BASIS && stageBasis[i].present {
+            if item[i].enabled && stageCutY(i, playerX, playerZ) {
+                if i == previousRide || playerY >= stageCutHigh - item[i].rise - EPS {
+                    if stageCutHigh > low {
+                        low = stageCutHigh
+                        support = i
+                    }
+                } else if playerY <= stageCutLow - item[i].rise + EPS {
+                    high = min(high, stageCutLow)
+                }
+            }
+            continue
+        }
         if !item[i].enabled || !closeX(i) || !closeZ(i) {
             continue
         }
@@ -380,7 +586,11 @@ fn moveY(distance: real) -> bool {
     }
     let goal = playerY + distance
     playerY = min(high, max(low, goal))
-    if support >= 0 && goal <= low + EPS {
+    // Stay on a descending surface within one short step. A jump, a
+    // missing support or a sharp drop immediately releases the player.
+    let slope = HAS_BASIS && support >= 0 && support == previousRide &&
+        stageBasis[support].present && vy <= 0.0 && low >= playerY - 0.2
+    if support >= 0 && (goal <= low + EPS || slope) {
         playerY = low
         ride = support
         grounded = true
@@ -395,10 +605,23 @@ fn moveY(distance: real) -> bool {
     return true
 }
 
-fn touches(i: int) -> bool =
-    closeX(i) && closeZ(i) &&
-    playerY + BODY_HEIGHT >= item[i].y - 0.06 &&
-    playerY <= item[i].y + item[i].height + EPS
+fn touches(i: int) -> bool {
+    if HAS_BASIS && stageBasis[i].present {
+        return stageCutY(i, playerX, playerZ) && playerY >= stageCutLow - 0.06 &&
+            playerY <= stageCutHigh + EPS
+    }
+    return closeX(i) && closeZ(i) &&
+        playerY + BODY_HEIGHT >= item[i].y - 0.06 &&
+        playerY <= item[i].y + item[i].height + EPS
+}
+
+fn stageOverPad(i: int) -> bool {
+    if HAS_BASIS && stageBasis[i].present {
+        return stageCutY(i, playerX, playerZ) &&
+            playerY >= stageCutLow + BODY_HEIGHT - 0.08
+    }
+    return playerY >= item[i].y - 0.08
+}
 
 fn interact() {
     var blocked = false
@@ -418,7 +641,7 @@ fn interact() {
         } else if kind == HAZARD && shield == 0 {
             lose()
             return
-        } else if kind == PAD && vy <= 0.0 && playerY >= item[i].y - 0.08 {
+        } else if kind == PAD && vy <= 0.0 && stageOverPad(i) {
             vy = max(jumpSpeed, item[i].force)
             grounded = false
             coyote = 0

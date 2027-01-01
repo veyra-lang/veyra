@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -36,7 +43,7 @@ _Alignas(16) F data11[1];
 #define a11 (ctx->data11)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -283,41 +290,41 @@ void *vy_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;
 return NULL;}
 int vy_call_Dial_seed(vy_state *ctx, int32_t v0){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f0(ctx,v0);return 0;}
 int vy_call_Dial_predict(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f1(ctx);return 0;}
 int vy_call_Dial_loss(vy_state *ctx, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f2(ctx);return 0;}
 int vy_call_Dial_backward(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f3(ctx);return 0;}
 int vy_call_Dial_step(vy_state *ctx, float v0, float v1){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f4(ctx,v0,v1);return 0;}
 int vy_call_Dial_train(vy_state *ctx, float v0, float v1, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f5(ctx,v0,v1);return 0;}
 int vy_call_Dial_pack(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f6(ctx);return 0;}
 int vy_call_Dial_predict8(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f7(ctx);return 0;}
 int vy_call_main(vy_state *ctx, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f8(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[{\042name\042:\042Dial\042,\042input\042:1,\042layers\042:[{\042width\042:1,\042act\042:\042linear\042}],\042weights\042:1,\042biases\042:1,\042parameters\042:2}],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Dial_seed\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_predict\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_loss\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_backward\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_backward\042,\042kind\042:\042unroll\042},{\042fn\042:\042Dial_step\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_pack\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_pack\042,\042kind\042:\042unroll\042},{\042fn\042:\042Dial_predict8\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Dial_input\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:0,\042bytes\042:4},{\042name\042:\042Dial_output\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:16,\042bytes\042:4},{\042name\042:\042Dial_target\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:32,\042bytes\042:4},{\042name\042:\042Dial_weights\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:48,\042bytes\042:4},{\042name\042:\042Dial_bias\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:64,\042bytes\042:4},{\042name\042:\042Dial_grad\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:80,\042bytes\042:4},{\042name\042:\042Dial_gradBias\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:96,\042bytes\042:4},{\042name\042:\042Dial_velocity\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:2,\042offset\042:112,\042bytes\042:8},{\042name\042:\042Dial_packed\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:128,\042bytes\042:4},{\042name\042:\042Dial_scales\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:144,\042bytes\042:4},{\042name\042:\042Dial_frozenBias\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:160,\042bytes\042:4},{\042name\042:\042Dial_d0\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:176,\042bytes\042:4}],\042globals\042:[],\042footprint\042:{\042payload\042:52,\042alignment\042:128,\042pages\042:1,\042unused\042:65356,\042globals\042:0},\042functions\042:[{\042name\042:\042Dial_seed\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042seed\042,\042type\042:\042int\042}]},{\042name\042:\042Dial_predict\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Dial_loss\042,\042result\042:\042real\042,\042params\042:[]},{\042name\042:\042Dial_backward\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Dial_step\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042rate\042,\042type\042:\042real\042},{\042name\042:\042momentum\042,\042type\042:\042real\042,\042default\042:0}]},{\042name\042:\042Dial_train\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042rate\042,\042type\042:\042real\042},{\042name\042:\042momentum\042,\042type\042:\042real\042,\042default\042:0}]},{\042name\042:\042Dial_pack\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Dial_predict8\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Dial_seed\042,\042cName\042:\042vy_call_Dial_seed\042},{\042name\042:\042Dial_predict\042,\042cName\042:\042vy_call_Dial_predict\042},{\042name\042:\042Dial_loss\042,\042cName\042:\042vy_call_Dial_loss\042},{\042name\042:\042Dial_backward\042,\042cName\042:\042vy_call_Dial_backward\042},{\042name\042:\042Dial_step\042,\042cName\042:\042vy_call_Dial_step\042},{\042name\042:\042Dial_train\042,\042cName\042:\042vy_call_Dial_train\042},{\042name\042:\042Dial_pack\042,\042cName\042:\042vy_call_Dial_pack\042},{\042name\042:\042Dial_predict8\042,\042cName\042:\042vy_call_Dial_predict8\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[{\042name\042:\042Dial\042,\042input\042:1,\042layers\042:[{\042width\042:1,\042act\042:\042linear\042}],\042weights\042:1,\042biases\042:1,\042parameters\042:2}],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Dial_seed\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_predict\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_loss\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_backward\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_backward\042,\042kind\042:\042unroll\042},{\042fn\042:\042Dial_step\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_pack\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Dial_pack\042,\042kind\042:\042unroll\042},{\042fn\042:\042Dial_predict8\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Dial_input\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:0,\042bytes\042:4},{\042name\042:\042Dial_output\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:16,\042bytes\042:4},{\042name\042:\042Dial_target\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:32,\042bytes\042:4},{\042name\042:\042Dial_weights\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:48,\042bytes\042:4},{\042name\042:\042Dial_bias\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:64,\042bytes\042:4},{\042name\042:\042Dial_grad\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:80,\042bytes\042:4},{\042name\042:\042Dial_gradBias\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:96,\042bytes\042:4},{\042name\042:\042Dial_velocity\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:2,\042offset\042:112,\042bytes\042:8},{\042name\042:\042Dial_packed\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:128,\042bytes\042:4},{\042name\042:\042Dial_scales\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:144,\042bytes\042:4},{\042name\042:\042Dial_frozenBias\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:160,\042bytes\042:4},{\042name\042:\042Dial_d0\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:176,\042bytes\042:4}],\042globals\042:[],\042footprint\042:{\042payload\042:52,\042alignment\042:128,\042pages\042:1,\042unused\042:65356,\042globals\042:0},\042functions\042:[{\042name\042:\042Dial_seed\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042seed\042,\042type\042:\042int\042}]},{\042name\042:\042Dial_predict\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Dial_loss\042,\042result\042:\042real\042,\042params\042:[]},{\042name\042:\042Dial_backward\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Dial_step\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042rate\042,\042type\042:\042real\042},{\042name\042:\042momentum\042,\042type\042:\042real\042,\042default\042:0}]},{\042name\042:\042Dial_train\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042rate\042,\042type\042:\042real\042},{\042name\042:\042momentum\042,\042type\042:\042real\042,\042default\042:0}]},{\042name\042:\042Dial_pack\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Dial_predict8\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Dial_seed\042,\042cName\042:\042vy_call_Dial_seed\042},{\042name\042:\042Dial_predict\042,\042cName\042:\042vy_call_Dial_predict\042},{\042name\042:\042Dial_loss\042,\042cName\042:\042vy_call_Dial_loss\042},{\042name\042:\042Dial_backward\042,\042cName\042:\042vy_call_Dial_backward\042},{\042name\042:\042Dial_step\042,\042cName\042:\042vy_call_Dial_step\042},{\042name\042:\042Dial_train\042,\042cName\042:\042vy_call_Dial_train\042},{\042name\042:\042Dial_pack\042,\042cName\042:\042vy_call_Dial_pack\042},{\042name\042:\042Dial_predict8\042,\042cName\042:\042vy_call_Dial_predict8\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

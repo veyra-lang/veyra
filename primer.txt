@@ -1,9 +1,11 @@
-Veyra 0.2.1 is an AI-native programming language for games, numerical kernels and local models. Use veyra check --json to inspect diagnostics and declared memory before running a program. It is open source under the MIT licence: https://veyra-lang.github.io/veyra/LICENSE.txt
+Veyra 0.4.0 is an AI-native programming language for games, numerical kernels and local models. Use veyra check --json to inspect diagnostics and declared memory before running a program. It is open source under the MIT licence: https://veyra-lang.github.io/veyra/LICENSE.txt
 
-Veyra 0.2. Write one .vey file. Each listing below stands alone.
+Veyra 0.4. Each listing below stands alone.
 Use typed functions, state, list, ring, UTF-8 text and fixed buffers. Declare
 capacities at compile time. Use tryPush or tryAppend to handle full storage.
-No object heap, imports, implicit I/O or inline JavaScript.
+Import local modules with import Market from "market.vey" { sell }.
+The host supplies files. Run and test check integer arithmetic by default.
+Write +%, -% or *% where wrapping is part of the algorithm.
 Use pub for host entry points. The host supplies rendering and I/O. Use vm.call
 for defaults and vm.arrays["bodies.x"] for a zero-copy view. Write a test.
 Check with veyra check file.vey --json, then veyra test file.vey --coverage --json.
@@ -183,6 +185,65 @@ pub fn main() -> int {
     label.set("Score ")
     label.appendInt(events.last())
     return label.len
+}
+
+## records
+struct Point { x: real, y: real }
+struct Actor { pos: Point, hp: int }
+state hero = Actor(pos: Point(x: 0.0, y: 0.0), hp: 5)
+pub fn step(delta: Point) -> Actor {
+    hero = Actor(..hero, pos: hero.pos + delta)
+    return hero
+}
+test "a step" {
+    let after = step(Point(x: 3.0, y: 4.0))
+    assert length(after.pos) == 5.0
+    expect after.hp == 5
+}
+
+## choices
+enum Phase { Menu, Play, Won(score: int) }
+fn value(p: Phase) -> int = match p {
+    .Menu | .Play => 0,
+    .Won(n) if n > 10 => 2,
+    .Won(_) => 1
+}
+fn band(i: int) -> int = match i { 1..5 => 1, 5..=9 => 2, else => 0 }
+test "a result" { assert value(.Won(12)) == 2 && band(5) == 2 }
+
+## option
+buffer keys = [4, 9]
+fn find(k: int) -> int? {
+    for i in 0..keys.len { if keys[i] == k { return i } }
+    return none
+}
+pub fn present(k: int) -> bool {
+    guard let i = find(k) else { return false }
+    return keys[i] == k
+}
+test "lookup" { assert present(4) && !present(6) }
+
+## words
+buffer ids: u64[1]
+pub fn put(n: int) {
+    ids[0] = u64(n) + 9007199254740992
+}
+test "last bit" { put(1) assert ids[0] == 9007199254740993 }
+
+## modules
+module Market {
+    state sold = 0
+    pub fn sell(n: int) -> int { sold += n return sold }
+}
+import Market { sell }
+test "private state" { expect sell(2) == 2 expect sell(3) == 5 }
+
+## numbers
+fn larger<T: number>(a: T, b: T) -> T = max(a, b)
+test "specialization" {
+    assert larger(4, 5) == 5
+    assert larger(2.0f64, 1.0f64) == 2.0f64
+    assert double(0.1) == 0.1f64
 }
 
 ## bytes

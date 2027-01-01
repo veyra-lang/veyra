@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -46,7 +53,7 @@ _Alignas(16) I data4[6144];
 #define a4 (ctx->data4)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -770,103 +777,103 @@ return NULL;}
 int vy_call_Pit_inside(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f0(ctx,v0,v1,v2);return 0;}
 int vy_call_Pit_index(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f1(ctx,v0,v1,v2);return 0;}
 int vy_call_Pit_get(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f2(ctx,v0,v1,v2);return 0;}
 int vy_call_Pit_chunkId(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f3(ctx,v0,v1,v2);return 0;}
 int vy_call_Pit_set(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f5(ctx,v0,v1,v2,v3);return 0;}
 int vy_call_Pit_markAll(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f6(ctx);return 0;}
 int vy_call_Pit_rebuild(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f7(ctx);return 0;}
 int vy_call_Pit_replace(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f8(ctx,v0,v1,v2,v3,v4,v5,v6,v7);return 0;}
 int vy_call_Pit_fill(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f9(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Pit_ball(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f10(ctx,v0,v1,v2,v3,v4);return 0;}
 int vy_call_Pit_line(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f11(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Pit_count(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f12(ctx,v0);return 0;}
 int vy_call_Pit_top(vy_state *ctx, int32_t v0, int32_t v1, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f13(ctx,v0,v1);return 0;}
 int vy_call_Pit_neighbors(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f14(ctx,v0,v1,v2);return 0;}
 int vy_call_Pit_overlaps(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f15(ctx,v0,v1,v2,v3,v4,v5);return 0;}
 int vy_call_Pit_noise(vy_state *ctx, float v0, float v1, int32_t v2, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f17(ctx,v0,v1,v2);return 0;}
 int vy_call_Pit_pick(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, float v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f18(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Pit_mesh(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f19(ctx,v0);return 0;}
 int vy_call_remove(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f20(ctx);return 0;}
 int vy_call_place(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f21(ctx,v0,v1,v2,v3,v4,v5);return 0;}
 int vy_call_main(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f22(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[{\042name\042:\042Pit\042,\042width\042:16,\042height\042:16,\042depth\042:16,\042side\042:8,\042chunks\042:8,\042chunkX\042:2,\042chunkY\042:2,\042chunkZ\042:2,\042palette\042:[\042air\042,\042stone\042,\042torch\042,\042slate\042,\042ore\042]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Pit_rebuild\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Pit_count\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Pit_mesh\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Pit_cells\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:4096,\042offset\042:0,\042bytes\042:4096},{\042name\042:\042Pit_dirty\042,\042ty\042:\042bool\042,\042kind\042:\042mask\042,\042size\042:8,\042offset\042:4096,\042bytes\042:16},{\042name\042:\042Pit_filled\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:8,\042offset\042:4112,\042bytes\042:32},{\042name\042:\042Pit_plane\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:64,\042offset\042:4144,\042bytes\042:256},{\042name\042:\042Pit_faces\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:6144,\042offset\042:4400,\042bytes\042:24576}],\042globals\042:[{\042name\042:\042Pit_solid\042,\042ty\042:\042int\042},{\042name\042:\042Pit_hitX\042,\042ty\042:\042int\042},{\042name\042:\042Pit_hitY\042,\042ty\042:\042int\042},{\042name\042:\042Pit_hitZ\042,\042ty\042:\042int\042},{\042name\042:\042Pit_nx\042,\042ty\042:\042int\042},{\042name\042:\042Pit_ny\042,\042ty\042:\042int\042},{\042name\042:\042Pit_nz\042,\042ty\042:\042int\042},{\042name\042:\042Pit_distance\042,\042ty\042:\042real\042},{\042name\042:\042lit\042,\042ty\042:\042bool\042},{\042name\042:\042x\042,\042ty\042:\042int\042},{\042name\042:\042y\042,\042ty\042:\042int\042},{\042name\042:\042z\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:28961,\042alignment\042:15,\042pages\042:1,\042unused\042:36560,\042globals\042:48},\042functions\042:[{\042name\042:\042Pit_inside\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_index\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_get\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_chunkId\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_set\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_markAll\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Pit_rebuild\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Pit_replace\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042old\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_fill\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_ball\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042r\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_line\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_count\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_top\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_neighbors\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_overlaps\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042real\042},{\042name\042:\042y0\042,\042type\042:\042real\042},{\042name\042:\042z0\042,\042type\042:\042real\042},{\042name\042:\042x1\042,\042type\042:\042real\042},{\042name\042:\042y1\042,\042type\042:\042real\042},{\042name\042:\042z1\042,\042type\042:\042real\042}]},{\042name\042:\042Pit_noise\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042seed\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_pick\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042ox\042,\042type\042:\042real\042},{\042name\042:\042oy\042,\042type\042:\042real\042},{\042name\042:\042oz\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042},{\042name\042:\042reach\042,\042type\042:\042real\042}]},{\042name\042:\042Pit_mesh\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042chunk\042,\042type\042:\042int\042}]},{\042name\042:\042remove\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042place\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042ox\042,\042type\042:\042real\042},{\042name\042:\042oy\042,\042type\042:\042real\042},{\042name\042:\042oz\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Pit_inside\042,\042cName\042:\042vy_call_Pit_inside\042},{\042name\042:\042Pit_index\042,\042cName\042:\042vy_call_Pit_index\042},{\042name\042:\042Pit_get\042,\042cName\042:\042vy_call_Pit_get\042},{\042name\042:\042Pit_chunkId\042,\042cName\042:\042vy_call_Pit_chunkId\042},{\042name\042:\042Pit_set\042,\042cName\042:\042vy_call_Pit_set\042},{\042name\042:\042Pit_markAll\042,\042cName\042:\042vy_call_Pit_markAll\042},{\042name\042:\042Pit_rebuild\042,\042cName\042:\042vy_call_Pit_rebuild\042},{\042name\042:\042Pit_replace\042,\042cName\042:\042vy_call_Pit_replace\042},{\042name\042:\042Pit_fill\042,\042cName\042:\042vy_call_Pit_fill\042},{\042name\042:\042Pit_ball\042,\042cName\042:\042vy_call_Pit_ball\042},{\042name\042:\042Pit_line\042,\042cName\042:\042vy_call_Pit_line\042},{\042name\042:\042Pit_count\042,\042cName\042:\042vy_call_Pit_count\042},{\042name\042:\042Pit_top\042,\042cName\042:\042vy_call_Pit_top\042},{\042name\042:\042Pit_neighbors\042,\042cName\042:\042vy_call_Pit_neighbors\042},{\042name\042:\042Pit_overlaps\042,\042cName\042:\042vy_call_Pit_overlaps\042},{\042name\042:\042Pit_noise\042,\042cName\042:\042vy_call_Pit_noise\042},{\042name\042:\042Pit_pick\042,\042cName\042:\042vy_call_Pit_pick\042},{\042name\042:\042Pit_mesh\042,\042cName\042:\042vy_call_Pit_mesh\042},{\042name\042:\042remove\042,\042cName\042:\042vy_call_remove\042},{\042name\042:\042place\042,\042cName\042:\042vy_call_place\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[{\042name\042:\042Pit\042,\042width\042:16,\042height\042:16,\042depth\042:16,\042side\042:8,\042chunks\042:8,\042chunkX\042:2,\042chunkY\042:2,\042chunkZ\042:2,\042palette\042:[\042air\042,\042stone\042,\042torch\042,\042slate\042,\042ore\042]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Pit_rebuild\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Pit_count\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Pit_mesh\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Pit_cells\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:4096,\042offset\042:0,\042bytes\042:4096},{\042name\042:\042Pit_dirty\042,\042ty\042:\042bool\042,\042kind\042:\042mask\042,\042size\042:8,\042offset\042:4096,\042bytes\042:16},{\042name\042:\042Pit_filled\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:8,\042offset\042:4112,\042bytes\042:32},{\042name\042:\042Pit_plane\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:64,\042offset\042:4144,\042bytes\042:256},{\042name\042:\042Pit_faces\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:6144,\042offset\042:4400,\042bytes\042:24576}],\042globals\042:[{\042name\042:\042Pit_solid\042,\042ty\042:\042int\042},{\042name\042:\042Pit_hitX\042,\042ty\042:\042int\042},{\042name\042:\042Pit_hitY\042,\042ty\042:\042int\042},{\042name\042:\042Pit_hitZ\042,\042ty\042:\042int\042},{\042name\042:\042Pit_nx\042,\042ty\042:\042int\042},{\042name\042:\042Pit_ny\042,\042ty\042:\042int\042},{\042name\042:\042Pit_nz\042,\042ty\042:\042int\042},{\042name\042:\042Pit_distance\042,\042ty\042:\042real\042},{\042name\042:\042lit\042,\042ty\042:\042bool\042},{\042name\042:\042x\042,\042ty\042:\042int\042},{\042name\042:\042y\042,\042ty\042:\042int\042},{\042name\042:\042z\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:28961,\042alignment\042:15,\042pages\042:1,\042unused\042:36560,\042globals\042:48},\042functions\042:[{\042name\042:\042Pit_inside\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_index\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_get\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_chunkId\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_set\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_markAll\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Pit_rebuild\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Pit_replace\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042old\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_fill\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_ball\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042r\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_line\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_count\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_top\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_neighbors\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_overlaps\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042real\042},{\042name\042:\042y0\042,\042type\042:\042real\042},{\042name\042:\042z0\042,\042type\042:\042real\042},{\042name\042:\042x1\042,\042type\042:\042real\042},{\042name\042:\042y1\042,\042type\042:\042real\042},{\042name\042:\042z1\042,\042type\042:\042real\042}]},{\042name\042:\042Pit_noise\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042seed\042,\042type\042:\042int\042}]},{\042name\042:\042Pit_pick\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042ox\042,\042type\042:\042real\042},{\042name\042:\042oy\042,\042type\042:\042real\042},{\042name\042:\042oz\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042},{\042name\042:\042reach\042,\042type\042:\042real\042}]},{\042name\042:\042Pit_mesh\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042chunk\042,\042type\042:\042int\042}]},{\042name\042:\042remove\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042place\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042ox\042,\042type\042:\042real\042},{\042name\042:\042oy\042,\042type\042:\042real\042},{\042name\042:\042oz\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Pit_inside\042,\042cName\042:\042vy_call_Pit_inside\042},{\042name\042:\042Pit_index\042,\042cName\042:\042vy_call_Pit_index\042},{\042name\042:\042Pit_get\042,\042cName\042:\042vy_call_Pit_get\042},{\042name\042:\042Pit_chunkId\042,\042cName\042:\042vy_call_Pit_chunkId\042},{\042name\042:\042Pit_set\042,\042cName\042:\042vy_call_Pit_set\042},{\042name\042:\042Pit_markAll\042,\042cName\042:\042vy_call_Pit_markAll\042},{\042name\042:\042Pit_rebuild\042,\042cName\042:\042vy_call_Pit_rebuild\042},{\042name\042:\042Pit_replace\042,\042cName\042:\042vy_call_Pit_replace\042},{\042name\042:\042Pit_fill\042,\042cName\042:\042vy_call_Pit_fill\042},{\042name\042:\042Pit_ball\042,\042cName\042:\042vy_call_Pit_ball\042},{\042name\042:\042Pit_line\042,\042cName\042:\042vy_call_Pit_line\042},{\042name\042:\042Pit_count\042,\042cName\042:\042vy_call_Pit_count\042},{\042name\042:\042Pit_top\042,\042cName\042:\042vy_call_Pit_top\042},{\042name\042:\042Pit_neighbors\042,\042cName\042:\042vy_call_Pit_neighbors\042},{\042name\042:\042Pit_overlaps\042,\042cName\042:\042vy_call_Pit_overlaps\042},{\042name\042:\042Pit_noise\042,\042cName\042:\042vy_call_Pit_noise\042},{\042name\042:\042Pit_pick\042,\042cName\042:\042vy_call_Pit_pick\042},{\042name\042:\042Pit_mesh\042,\042cName\042:\042vy_call_Pit_mesh\042},{\042name\042:\042remove\042,\042cName\042:\042vy_call_remove\042},{\042name\042:\042place\042,\042cName\042:\042vy_call_place\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

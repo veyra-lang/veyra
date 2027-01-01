@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Fw4DV/GPTayc+9B3pZhCoYPxu9U5czQxPMOKOE6I3U0='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-F3+7VGgU77FmMoAoAwhLCFBRFdl2t4YMkw/peYJ03Sw='; script-src-attr 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edit one function · Guide · Veyra</title><meta name="description" content="Choose a function, include only the declarations it needs and check an edit against the original tests."><meta name="theme-color" content="#f8f6ef"><link rel="canonical" href="https://veyra-lang.github.io/veyra/guide/agent-context.html"><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-4%201%2046%2046%22%20fill%3D%22%23fa5023%22%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(120%2024%2024)%22%2F%3E%3Cpath%20d%3D%22M19%2019Q20%204%2038%203L31%2019Z%22%20transform%3D%22rotate(240%2024%2024)%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:title" content="Edit one function · Guide · Veyra"><meta property="og:description" content="Choose a function, include only the declarations it needs and check an edit against the original tests."><meta property="og:type" content="website"><meta property="og:image" content="https://veyra-lang.github.io/veyra/assets/share.png">
 <link rel="stylesheet" href="../assets/site.css"><style>.book {
@@ -783,18 +783,18 @@ html:has(#guide-preview[open]) {
 </ol>
 <p>The examples use hand-written answers. The page runs a compiler and tests in a local worker. You decide whether to copy the request and share it with another tool. Comments and names from your files may be sensitive. Inspect the text before sending it anywhere. Your edits last until you close the tab. Save a copy first.</p>
 <h2 id="use-the-command-line">Use the command line</h2><p>Use the installed <code>veyra</code> executable or the standalone POSIX compiler built with <code>make</code>. The latter uses a C11 toolchain for checks that execute tests. The following example runs from a checkout. First look for a function, then select it by name.</p>
-<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>veyra focus examples/pilot.vey --goal &quot;Change the gate mark&quot;
-veyra focus examples/pilot.vey mark --goal &quot;Give the gate one extra unit&quot;</code></pre></div><p>The first line of the second answer starts with <code>Base</code>. Keep its 64 hexadecimal characters. They identify the target and the exact ordered, named source files, including comments. A change to a dependency invalidates the revision even when the edited function still looks identical.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>veyra focus examples/pilot.vey --goal <span class="lit-value">&quot;Change the gate mark&quot;</span>
+veyra focus examples/pilot.vey mark --goal <span class="lit-value">&quot;Give the gate one extra unit&quot;</span></code></pre></div><p>The first line of the second answer starts with <code>Base</code>. Keep its 64 hexadecimal characters. They identify the target and the exact ordered, named source files, including comments. A change to a dependency invalidates the revision even when the edited function still looks identical.</p>
 <p>Put <code>abs(delta) &lt;= OPENING + 1.0</code> in <code>answer.txt</code> and the following extra test in <code>gate.vey</code>.</p>
 <div class="snippet"><div class="snippet-top"><span>Reference text</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">test</span> <span class="lit-value">&quot;gate tolerance&quot;</span> {
     <span class="lit-keyword">assert</span> <span class="lit-call">mark</span>(<span class="lit-value">14.5</span>) == <span class="lit-value">1</span>
     <span class="lit-keyword">assert</span> <span class="lit-call">mark</span>(-<span class="lit-value">15.1</span>) == -<span class="lit-value">1</span>
     <span class="lit-keyword">assert</span> <span class="lit-call">mark</span>(<span class="lit-value">15.1</span>) == -<span class="lit-value">2</span>
 }</code></pre></div><p>Replace <code>HASH</code> with the saved revision. The first call writes nothing to the project. The second saves a separate file after checking the edit.</p>
-<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>veyra patch examples/pilot.vey mark --base HASH --find &quot;abs(delta) &lt;= OPENING&quot; --replacement answer.txt --tests gate.vey
-veyra patch examples/pilot.vey mark --base HASH --find &quot;abs(delta) &lt;= OPENING&quot; --replacement answer.txt --tests gate.vey -o wider.vey
-veyra test wider.vey</code></pre></div><p>An existing output file is refused. When using <code>--find</code>, match one exact span of complete tokens inside the function body. The command removes a single terminal newline from the replacement file for this mode. Omit <code>--find</code> to supply a new block starting with <code>{</code> or an expression starting with <code>=</code>. A complete function is also accepted if its signature matches. Add only <code>test</code> declarations in the test file. The compiler checks every top-level boundary again.</p>
-<p>Pass earlier files with repeated <code>--with FILE</code> in build order to both commands. Use distinct file names. Only the main file is editable. Command-line output from <code>-o</code> contains just the updated main file, so keep its dependencies. The browser combines the built-in bridge example with its shared physics source for a single-file download.</p>
+<div class="snippet"><div class="snippet-top"><span>Terminal commands</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code>veyra patch examples/pilot.vey mark --base HASH --find <span class="lit-value">&quot;abs(delta) &lt;= OPENING&quot;</span> --replacement answer.txt --tests gate.vey
+veyra patch examples/pilot.vey mark --base HASH --find <span class="lit-value">&quot;abs(delta) &lt;= OPENING&quot;</span> --replacement answer.txt --tests gate.vey -o wider.vey
+veyra <span class="lit-keyword">test</span> wider.vey</code></pre></div><p>An existing output file is refused. When using <code>--find</code>, match one exact span of complete tokens inside the function body. The command removes a single terminal newline from the replacement file for this mode. Omit <code>--find</code> to supply a new block starting with <code>{</code> or an expression starting with <code>=</code>. A complete function is also accepted if its signature matches. Add only <code>test</code> declarations in the test file. The compiler checks every top-level boundary again.</p>
+<p>Relative file imports are part of the source revision in both commands. For explicit units pass earlier files with repeated <code>--with FILE</code> in build order. Use distinct file names. Only the main file is editable. Command-line output from <code>-o</code> contains just the updated main file, so keep its dependencies. The browser combines the built-in bridge example with its shared physics source for a single-file download.</p>
 <h2 id="what-gets-selected">What gets selected</h2><p>The compiler resolves names and follows dependencies, including constant dimensions and field definitions. It walks the call graph in reverse to locate the closest test. If several tests are equally close it prefers the shortest. Search ranks up to six local functions using words in the name, body and referenced declarations. This is a lexical search. A vague request may choose the wrong function.</p>
 <div class="wide-table" tabindex="0"><table>
 <thead>
@@ -820,6 +820,112 @@ veyra test wider.vey</code></pre></div><p>An existing output file is refused. Wh
 <p><code>patch</code> tests the full combined source. Every candidate test starts with fresh state. Checks run on a diagnostic build and an optimized build. Added tests also run against the original body. Only an assertion that fails there and passes on the edit counts as <code>distinguished</code>. A trap such as division by zero remains <code>unresolved</code>. Passing both versions demonstrates an invariant. If the original has no tests, the result says so.</p>
 <h2 id="find-a-change-the-tests-missed">Find a change the tests missed</h2><p>Choose <strong>Catch a side effect</strong> on the <a href="../context/index.html">review page</a>. The proposed <code>gust</code> should change velocity without moving the player. A sample answer also increments <code>x</code> by 0.125. The original packet test and the new velocity test both pass.</p>
 <p>The page separately runs <code>anchor(.5, .5, 0, 0)</code> followed by <code>gust()</code> and reads the actual position. It reports 0.625. Choose <strong>Protect position</strong>. The new assertion now rejects the reply with <code>V3003</code> and shows the expected 0.5 and observed 0.625. Remove <code>x += .125</code> and check again. This is a probe for that particular game. When editing another program, add assertions for the effects that must remain unchanged.</p>
+<h2 id="check-the-model-results">Check the model results</h2><p>The <a href="../context/index.html#exam">local evaluation</a> measures 30 changes to real functions, across 17 projects, ten short lessons and three recorded games. The model receives the task and the compiler&#39;s selection of source declarations. It must preserve the signature and pass existing and held-out tests. Only the last condition allows retries. It reuses the first response with examples and permits up to five further attempts with feedback. A failed held-out check reveals no expected value.</p>
+<div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Local 4-bit model</th>
+<th align="right">Task only</th>
+<th align="right">With examples</th>
+<th align="right">With feedback</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Qwen2.5 Coder 1.5B</td>
+<td align="right">0/30</td>
+<td align="right">0/30</td>
+<td align="right">0/30</td>
+</tr>
+<tr>
+<td>Qwen3 4B Instruct 2507</td>
+<td align="right">4/30</td>
+<td align="right">7/30</td>
+<td align="right">9/30</td>
+</tr>
+<tr>
+<td>SmolLM3 3B</td>
+<td align="right">1/30</td>
+<td align="right">0/30</td>
+<td align="right">0/30</td>
+</tr>
+</tbody></table>
+</div><p>One greedy run per condition gives a small sample. A malformed response counts as a failure. The best feedback score was 30%, with 4.6 attempts per task including failures. These scores describe a specific editing protocol. The compiler and verifier can still miss defects outside the tests. The repository contains the prompts, model revisions and answer logs in <code>bench/exam</code>. Run <code>node bench/exam/replay.mjs --current</code> to recheck them locally.</p>
+<h2 id="compare-30-integer-rules">Compare 30 integer rules</h2><p>Choose a language under <strong>Task set</strong> to compare Veyra, Zig and MoonBit on the same expressions. All three get identical goals, the old rule and two integers between 0 and 128. A valid expression must compile to WebAssembly and produce the requested output on 2,116 pairs. After scoring, an independent replay checks accepted expressions on all 16,641 pairs.</p>
+<div class="wide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Local 4-bit model</th>
+<th>Language</th>
+<th align="right">Task only</th>
+<th align="right">With examples</th>
+<th align="right">With feedback</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Qwen2.5 Coder 1.5B</td>
+<td>Veyra</td>
+<td align="right">0</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>Qwen2.5 Coder 1.5B</td>
+<td>Zig</td>
+<td align="right">0</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>Qwen2.5 Coder 1.5B</td>
+<td>MoonBit</td>
+<td align="right">0</td>
+<td align="right">0</td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Qwen3 4B</td>
+<td>Veyra</td>
+<td align="right">18</td>
+<td align="right">11</td>
+<td align="right">18</td>
+</tr>
+<tr>
+<td>Qwen3 4B</td>
+<td>Zig</td>
+<td align="right">6</td>
+<td align="right">6</td>
+<td align="right">14</td>
+</tr>
+<tr>
+<td>Qwen3 4B</td>
+<td>MoonBit</td>
+<td align="right">5</td>
+<td align="right">7</td>
+<td align="right">8</td>
+</tr>
+<tr>
+<td>SmolLM3 3B</td>
+<td>Veyra</td>
+<td align="right">1</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>SmolLM3 3B</td>
+<td>Zig</td>
+<td align="right">2</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>SmolLM3 3B</td>
+<td>MoonBit</td>
+<td align="right">1</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+</tbody></table>
+</div><p>Qwen3 solved seven fewer Veyra expressions when shown the five examples. Feedback brought the count back to 18. The integer tasks measure small, constrained edits. They do not predict performance on a complete game. The <a href="https://github.com/veyra-lang/labs/tree/main/bench/exam">experiment files</a> include the separate project tasks, model settings, recorded answers and offline replay commands.</p>
 <h2 id="count-the-messages">Count the messages</h2><p>The <a href="../context/index.html#study">token study</a> uses the local <code>o200k_base</code> vocabulary. Every task has a known function, a written goal, a human answer and a test. No language model was queried. Counts describe the chosen messages. They cannot establish accuracy, model cost or throughput.</p>
 <div class="wide-table" tabindex="0"><table>
 <thead>
@@ -831,27 +937,27 @@ veyra test wider.vey</code></pre></div><p>An existing output file is refused. Wh
 </thead>
 <tbody><tr>
 <td>Full Veyra rules and dependencies</td>
-<td align="right">66,781</td>
-<td align="right">3,460</td>
+<td align="right">90,207</td>
+<td align="right">3,454</td>
 </tr>
 <tr>
 <td>Target with ten lines on each side and first direct test</td>
-<td align="right">5,558</td>
-<td align="right">3,104</td>
+<td align="right">5,805</td>
+<td align="right">3,098</td>
 </tr>
 <tr>
 <td>Nearby lines plus hand-selected declarations</td>
-<td align="right">5,971</td>
-<td align="right">3,154</td>
+<td align="right">6,218</td>
+<td align="right">3,148</td>
 </tr>
 <tr>
 <td>Compiler-selected prompt</td>
-<td align="right">4,690</td>
-<td align="right">3,160</td>
+<td align="right">4,907</td>
+<td align="right">3,194</td>
 </tr>
 </tbody></table>
-</div><p>In the flight example the full prompt has 6,247 tokens and the focused prompt has 155. A tiny file can be cheaper to send whole. On the ten short tutorials, nearby source used 56 fewer tokens than focus. On the 17 projects, the smaller compiler prompts retained all 42 items in a hand-selected checklist. Nearby lines contained 12. This measures exact text coverage, which is only one part of a useful answer.</p>
-<p>Across the 17 projects, adding the same hand-written reply and final verdict to each prompt gives 70,360, 9,137, 9,550 and 8,269 tokens in table order. Those totals isolate the prompt choice. A separate <a href="mcp.html">MCP</a> replay counted 11,854 tokens with the user goals, complete tool arguments, each result once and two failed attempts. Discovering two tools adds 513 tokens for their definitions if the client needs them. All nine definitions take 1,983. The transport carries a second compatibility copy. The <a href="https://github.com/veyra-lang/labs/tree/main/bench/prompts">study scripts and records</a> explain all counts.</p>
+</div><p>In the flight example the full prompt has 6,247 tokens and the focused prompt has 155. A tiny file can be cheaper to send whole. On the ten short tutorials, nearby source used 96 fewer tokens than focus. On the 17 projects, the smaller compiler prompts retained all 42 items in a hand-selected checklist. Nearby lines contained 12. This measures exact text coverage, which is only one part of a useful answer.</p>
+<p>Across the 17 projects, adding the same hand-written reply and final verdict to each prompt gives 93,786, 9,384, 9,797 and 8,486 tokens in table order. Those totals isolate the prompt choice. A separate <a href="mcp.html">MCP</a> replay counted 12,086 tokens with the user goals, complete tool arguments, each result once and two failed attempts. Discovering two tools adds 513 tokens for their definitions if the client needs them. All nine definitions take 1,983. The transport carries a second compatibility copy. The <a href="https://github.com/veyra-lang/labs/tree/main/bench/prompts">study scripts and records</a> explain all counts.</p>
 <h2 id="integrate-the-checks">Integrate the checks</h2><p><code>@veyra-lang/veyra/context</code> exports asynchronous <code>focus</code> and <code>patchFunction</code>. The JavaScript adapter loads the packaged <code>veyrac.wasm</code> in Node. Browser hosts can pass a compiler built by <code>createCompiler</code> from <code>@veyra-lang/veyra/compiler</code> as <code>options.compiler</code>. Run user code in a dedicated worker with cancellation.</p>
 <div class="snippet"><div class="snippet-top"><span>JavaScript · code you write</span><button type="button" data-copy>Copy</button></div><pre tabindex="0"><code><span class="lit-keyword">import</span> { focus, patchFunction } <span class="lit-keyword">from</span> <span class="lit-value">'@veyra-lang/veyra/context'</span>
 
@@ -882,7 +988,7 @@ console.<span class="lit-call">log</span>(check.checks.distinguished)</code></pr
           <a href="upgrading.html"><small>Next</small>Upgrading a project</a>
         </nav>
       </article>
-      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#use-the-command-line">Use the command line</a><a href="#what-gets-selected">What gets selected</a><a href="#find-a-change-the-tests-missed">Find a change the tests missed</a><a href="#count-the-messages">Count the messages</a><a href="#integrate-the-checks">Integrate the checks</a><a href="#limits">Limits</a></nav>
+      <aside class="onpage"><h2>On this page</h2><nav aria-label="Sections"><a href="#use-the-command-line">Use the command line</a><a href="#what-gets-selected">What gets selected</a><a href="#find-a-change-the-tests-missed">Find a change the tests missed</a><a href="#check-the-model-results">Check the model results</a><a href="#compare-30-integer-rules">Compare 30 integer rules</a><a href="#count-the-messages">Count the messages</a><a href="#integrate-the-checks">Integrate the checks</a><a href="#limits">Limits</a></nav>
         <a href="../context/index.html" class="try-chapter" data-guide-demo aria-haspopup="dialog">Check a change</a>
         <a class="edit" href="https://github.com/veyra-lang/labs/blob/main/manual/agent-context.md">Read Markdown</a></aside>
       </div><dialog id="guide-preview" aria-labelledby="preview-title">
@@ -893,8 +999,8 @@ console.<span class="lit-call">log</span>(check.checks.distinguished)</code></pr
   </div>
   <div id="preview-host"></div>
 </dialog></main>
-<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.2.1 · Preview</small></div>
-<nav aria-label="Project links"><a href="../cookbook/index.html">Cookbook</a><a href="../install/index.html">Install 0.2.1</a><a href="../mark/index.html">Motion</a><a href="https://github.com/veyra-lang/veyra/releases">Releases</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MIT</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
+<footer class="frame site-footer"><div><a class="wordmark" href="../index.html"><svg data-sails aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-4 1 46 46" fill="currentColor"><path d="M19 19Q20 4 38 3L31 19Z"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(120 24 24)"/><path d="M19 19Q20 4 38 3L31 19Z" transform="rotate(240 24 24)"/></svg>VEYRA</a><small>0.4.0 · Preview</small></div>
+<nav aria-label="Project links"><a href="../cookbook/index.html">Cookbook</a><a href="../install/index.html">Install 0.4.0</a><a href="../mark/index.html">Motion</a><a href="https://github.com/veyra-lang/veyra/releases">Releases</a><a href="../llms.txt">llms.txt</a><a href="../LICENSE.txt">MIT</a><a href="../assets/fonts.txt">Fonts</a><a class="git" href="https://github.com/veyra-lang/veyra">GitHub</a></nav></footer>
 <script src="../assets/site.js"></script><script>(function smallMark(encoded) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let wasm, p
@@ -936,4 +1042,4 @@ console.<span class="lit-call">log</span>(check.checks.distinguished)</code></pr
     trigger.addEventListener('focusin', play)
     if (node.hasAttribute('data-intro')) play()
   }
-})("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")</script></body></html>
+})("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")</script></body></html>

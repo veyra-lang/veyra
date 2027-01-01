@@ -1,7 +1,17 @@
-fn close(a: double, b: double, tol: double = 1e-8f64) -> bool =
-    abs(a - b) <= tol * max(1.0, abs(b))
+buffer bytes: byte[5] = [104, 101, 108, 108, 111]
+buffer digest: u64[1]
 
-test "mixed absolute and relative tolerance" {
-    assert close(1.0, 1.0 + 1e-10f64)
-    assert !close(1.0, 1.01)
+fn hash64(input: byte[]) -> u64 {
+    var h = u64(0xcbf29ce484222325)
+    for b in input {
+        h ^= u64(b)
+        h *%= 0x100000001b3
+    }
+    return h
+}
+
+test "FNV-1a" {
+    digest[0] = hash64(bytes)
+    assert digest[0] == 0xa430d84680aabd0b
+    assert double(0.1) == 0.1f64
 }

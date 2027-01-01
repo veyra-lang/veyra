@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -38,7 +45,7 @@ _Alignas(16) I data4[6144];
 #define a4 (ctx->data4)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -723,94 +730,94 @@ return NULL;}
 int vy_call_Land_inside(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f0(ctx,v0,v1,v2);return 0;}
 int vy_call_Land_index(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f1(ctx,v0,v1,v2);return 0;}
 int vy_call_Land_get(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f2(ctx,v0,v1,v2);return 0;}
 int vy_call_Land_chunkId(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f3(ctx,v0,v1,v2);return 0;}
 int vy_call_Land_set(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f5(ctx,v0,v1,v2,v3);return 0;}
 int vy_call_Land_markAll(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f6(ctx);return 0;}
 int vy_call_Land_rebuild(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f7(ctx);return 0;}
 int vy_call_Land_replace(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f8(ctx,v0,v1,v2,v3,v4,v5,v6,v7);return 0;}
 int vy_call_Land_fill(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f9(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Land_ball(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f10(ctx,v0,v1,v2,v3,v4);return 0;}
 int vy_call_Land_line(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f11(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Land_count(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f12(ctx,v0);return 0;}
 int vy_call_Land_top(vy_state *ctx, int32_t v0, int32_t v1, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f13(ctx,v0,v1);return 0;}
 int vy_call_Land_neighbors(vy_state *ctx, int32_t v0, int32_t v1, int32_t v2, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f14(ctx,v0,v1,v2);return 0;}
 int vy_call_Land_overlaps(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f15(ctx,v0,v1,v2,v3,v4,v5);return 0;}
 int vy_call_Land_noise(vy_state *ctx, float v0, float v1, int32_t v2, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f17(ctx,v0,v1,v2);return 0;}
 int vy_call_Land_pick(vy_state *ctx, float v0, float v1, float v2, float v3, float v4, float v5, float v6, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f18(ctx,v0,v1,v2,v3,v4,v5,v6);return 0;}
 int vy_call_Land_mesh(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f19(ctx,v0);return 0;}
 int vy_call_main(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f20(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[{\042name\042:\042Land\042,\042width\042:32,\042height\042:16,\042depth\042:32,\042side\042:8,\042chunks\042:32,\042chunkX\042:4,\042chunkY\042:2,\042chunkZ\042:4,\042palette\042:[\042air\042,\042rock\042,\042grass\042,\042copper\042]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Land_rebuild\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Land_count\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Land_mesh\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Land_cells\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:16384,\042offset\042:0,\042bytes\042:16384},{\042name\042:\042Land_dirty\042,\042ty\042:\042bool\042,\042kind\042:\042mask\042,\042size\042:32,\042offset\042:16384,\042bytes\042:16},{\042name\042:\042Land_filled\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:16400,\042bytes\042:128},{\042name\042:\042Land_plane\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:64,\042offset\042:16528,\042bytes\042:256},{\042name\042:\042Land_faces\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:6144,\042offset\042:16784,\042bytes\042:24576}],\042globals\042:[{\042name\042:\042Land_solid\042,\042ty\042:\042int\042},{\042name\042:\042Land_hitX\042,\042ty\042:\042int\042},{\042name\042:\042Land_hitY\042,\042ty\042:\042int\042},{\042name\042:\042Land_hitZ\042,\042ty\042:\042int\042},{\042name\042:\042Land_nx\042,\042ty\042:\042int\042},{\042name\042:\042Land_ny\042,\042ty\042:\042int\042},{\042name\042:\042Land_nz\042,\042ty\042:\042int\042},{\042name\042:\042Land_distance\042,\042ty\042:\042real\042}],\042footprint\042:{\042payload\042:41348,\042alignment\042:12,\042pages\042:1,\042unused\042:24176,\042globals\042:32},\042functions\042:[{\042name\042:\042Land_inside\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_index\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_get\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_chunkId\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_set\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_markAll\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Land_rebuild\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Land_replace\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042old\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_fill\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_ball\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042r\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_line\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_count\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_top\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_neighbors\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_overlaps\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042real\042},{\042name\042:\042y0\042,\042type\042:\042real\042},{\042name\042:\042z0\042,\042type\042:\042real\042},{\042name\042:\042x1\042,\042type\042:\042real\042},{\042name\042:\042y1\042,\042type\042:\042real\042},{\042name\042:\042z1\042,\042type\042:\042real\042}]},{\042name\042:\042Land_noise\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042seed\042,\042type\042:\042int\042}]},{\042name\042:\042Land_pick\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042ox\042,\042type\042:\042real\042},{\042name\042:\042oy\042,\042type\042:\042real\042},{\042name\042:\042oz\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042},{\042name\042:\042reach\042,\042type\042:\042real\042}]},{\042name\042:\042Land_mesh\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042chunk\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Land_inside\042,\042cName\042:\042vy_call_Land_inside\042},{\042name\042:\042Land_index\042,\042cName\042:\042vy_call_Land_index\042},{\042name\042:\042Land_get\042,\042cName\042:\042vy_call_Land_get\042},{\042name\042:\042Land_chunkId\042,\042cName\042:\042vy_call_Land_chunkId\042},{\042name\042:\042Land_set\042,\042cName\042:\042vy_call_Land_set\042},{\042name\042:\042Land_markAll\042,\042cName\042:\042vy_call_Land_markAll\042},{\042name\042:\042Land_rebuild\042,\042cName\042:\042vy_call_Land_rebuild\042},{\042name\042:\042Land_replace\042,\042cName\042:\042vy_call_Land_replace\042},{\042name\042:\042Land_fill\042,\042cName\042:\042vy_call_Land_fill\042},{\042name\042:\042Land_ball\042,\042cName\042:\042vy_call_Land_ball\042},{\042name\042:\042Land_line\042,\042cName\042:\042vy_call_Land_line\042},{\042name\042:\042Land_count\042,\042cName\042:\042vy_call_Land_count\042},{\042name\042:\042Land_top\042,\042cName\042:\042vy_call_Land_top\042},{\042name\042:\042Land_neighbors\042,\042cName\042:\042vy_call_Land_neighbors\042},{\042name\042:\042Land_overlaps\042,\042cName\042:\042vy_call_Land_overlaps\042},{\042name\042:\042Land_noise\042,\042cName\042:\042vy_call_Land_noise\042},{\042name\042:\042Land_pick\042,\042cName\042:\042vy_call_Land_pick\042},{\042name\042:\042Land_mesh\042,\042cName\042:\042vy_call_Land_mesh\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[{\042name\042:\042Land\042,\042width\042:32,\042height\042:16,\042depth\042:32,\042side\042:8,\042chunks\042:32,\042chunkX\042:4,\042chunkY\042:2,\042chunkZ\042:4,\042palette\042:[\042air\042,\042rock\042,\042grass\042,\042copper\042]}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042Land_rebuild\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Land_count\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042Land_mesh\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Land_cells\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:16384,\042offset\042:0,\042bytes\042:16384},{\042name\042:\042Land_dirty\042,\042ty\042:\042bool\042,\042kind\042:\042mask\042,\042size\042:32,\042offset\042:16384,\042bytes\042:16},{\042name\042:\042Land_filled\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:32,\042offset\042:16400,\042bytes\042:128},{\042name\042:\042Land_plane\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:64,\042offset\042:16528,\042bytes\042:256},{\042name\042:\042Land_faces\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:6144,\042offset\042:16784,\042bytes\042:24576}],\042globals\042:[{\042name\042:\042Land_solid\042,\042ty\042:\042int\042},{\042name\042:\042Land_hitX\042,\042ty\042:\042int\042},{\042name\042:\042Land_hitY\042,\042ty\042:\042int\042},{\042name\042:\042Land_hitZ\042,\042ty\042:\042int\042},{\042name\042:\042Land_nx\042,\042ty\042:\042int\042},{\042name\042:\042Land_ny\042,\042ty\042:\042int\042},{\042name\042:\042Land_nz\042,\042ty\042:\042int\042},{\042name\042:\042Land_distance\042,\042ty\042:\042real\042}],\042footprint\042:{\042payload\042:41348,\042alignment\042:12,\042pages\042:1,\042unused\042:24176,\042globals\042:32},\042functions\042:[{\042name\042:\042Land_inside\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_index\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_get\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_chunkId\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_set\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_markAll\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Land_rebuild\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042Land_replace\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042old\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_fill\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_ball\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042},{\042name\042:\042r\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_line\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042int\042},{\042name\042:\042y0\042,\042type\042:\042int\042},{\042name\042:\042z0\042,\042type\042:\042int\042},{\042name\042:\042x1\042,\042type\042:\042int\042},{\042name\042:\042y1\042,\042type\042:\042int\042},{\042name\042:\042z1\042,\042type\042:\042int\042},{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_count\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042id\042,\042type\042:\042int\042}]},{\042name\042:\042Land_top\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_neighbors\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042int\042},{\042name\042:\042y\042,\042type\042:\042int\042},{\042name\042:\042z\042,\042type\042:\042int\042}]},{\042name\042:\042Land_overlaps\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042x0\042,\042type\042:\042real\042},{\042name\042:\042y0\042,\042type\042:\042real\042},{\042name\042:\042z0\042,\042type\042:\042real\042},{\042name\042:\042x1\042,\042type\042:\042real\042},{\042name\042:\042y1\042,\042type\042:\042real\042},{\042name\042:\042z1\042,\042type\042:\042real\042}]},{\042name\042:\042Land_noise\042,\042result\042:\042real\042,\042params\042:[{\042name\042:\042x\042,\042type\042:\042real\042},{\042name\042:\042z\042,\042type\042:\042real\042},{\042name\042:\042seed\042,\042type\042:\042int\042}]},{\042name\042:\042Land_pick\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042ox\042,\042type\042:\042real\042},{\042name\042:\042oy\042,\042type\042:\042real\042},{\042name\042:\042oz\042,\042type\042:\042real\042},{\042name\042:\042dx\042,\042type\042:\042real\042},{\042name\042:\042dy\042,\042type\042:\042real\042},{\042name\042:\042dz\042,\042type\042:\042real\042},{\042name\042:\042reach\042,\042type\042:\042real\042}]},{\042name\042:\042Land_mesh\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042chunk\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Land_inside\042,\042cName\042:\042vy_call_Land_inside\042},{\042name\042:\042Land_index\042,\042cName\042:\042vy_call_Land_index\042},{\042name\042:\042Land_get\042,\042cName\042:\042vy_call_Land_get\042},{\042name\042:\042Land_chunkId\042,\042cName\042:\042vy_call_Land_chunkId\042},{\042name\042:\042Land_set\042,\042cName\042:\042vy_call_Land_set\042},{\042name\042:\042Land_markAll\042,\042cName\042:\042vy_call_Land_markAll\042},{\042name\042:\042Land_rebuild\042,\042cName\042:\042vy_call_Land_rebuild\042},{\042name\042:\042Land_replace\042,\042cName\042:\042vy_call_Land_replace\042},{\042name\042:\042Land_fill\042,\042cName\042:\042vy_call_Land_fill\042},{\042name\042:\042Land_ball\042,\042cName\042:\042vy_call_Land_ball\042},{\042name\042:\042Land_line\042,\042cName\042:\042vy_call_Land_line\042},{\042name\042:\042Land_count\042,\042cName\042:\042vy_call_Land_count\042},{\042name\042:\042Land_top\042,\042cName\042:\042vy_call_Land_top\042},{\042name\042:\042Land_neighbors\042,\042cName\042:\042vy_call_Land_neighbors\042},{\042name\042:\042Land_overlaps\042,\042cName\042:\042vy_call_Land_overlaps\042},{\042name\042:\042Land_noise\042,\042cName\042:\042vy_call_Land_noise\042},{\042name\042:\042Land_pick\042,\042cName\042:\042vy_call_Land_pick\042},{\042name\042:\042Land_mesh\042,\042cName\042:\042vy_call_Land_mesh\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

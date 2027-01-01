@@ -7,12 +7,23 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
+_Alignas(16) uint8_t data0[5];
+#define a0 (ctx->data0)
+_Alignas(16) uint64_t data1[1];
+#define a1 (ctx->data1)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -60,12 +71,22 @@ static F vyEvenF(F a){return (F)vyEven(a);}
 #endif
 static I top(U a){return a?__builtin_clz(a):32;}static I bottom(U a){return a?__builtin_ctz(a):32;}
 static I bitsOf(F a){I b;memcpy(&b,&a,4);return b;}static F fromInt(I a){F b;memcpy(&b,&a,4);return b;}
-static I f0(VState *ctx,D v0,D v1,D v2);
-static I f0(VState *ctx,D v0,D v1,D v2){
-D v3;v3=v0-v1;D v4;v4=fabs(v3);D v5;v5=0x1.0000000000000p0;D v6;v6=fabs(v1);D v7;v7=fHigh(v5,v6);D v8;v8=v2*v7;I v9;v9=v4<=v8;return v9;stop(4);}
+static uint64_t f0(VState *ctx,const uint8_t *v0,I v1);
+static uint64_t f0(VState *ctx,const uint8_t *v0,I v1){
+uint64_t v2;uint64_t v3;v3=0xcbf29ce484222325ULL;v2=v3;
+I v4;I v5;I v6;v6=0;v4=v6;v5=v1;for(;;){
+I v7;v7=v4>=v5;if(v7)break;
+I v8;v8=v0[v4];{uint64_t v9;v9=(uint64_t)v8;uint64_t v10;v10=v2^v9;v2=v10;
+uint64_t v11;v11=0x00000100000001b3ULL;uint64_t v12;v12=v2*v11;v2=v12;
+}next1:;
+I v13;v13=1;I v14;v14=(I)((U)v4+v13);v4=v14;}
+
+return v2;
+stop(4);}
 static void releaseData(VState *ctx){
 }
 void vy_reset(VState *ctx){if(!ctx)return;releaseData(ctx);memset(ctx,0,sizeof(*ctx));
+{static const uint8_t elements[]={104,101,108,108,111};memcpy(a0,elements,sizeof elements);}
 }
 VState *vy_new(void){VState *ctx=calloc(1,sizeof *ctx);if(ctx)vy_reset(ctx);return ctx;}
 void vy_free(VState *ctx){if(ctx){releaseData(ctx);free(ctx);}}
@@ -73,7 +94,9 @@ int vy_error_line(const VState *ctx){return ctx?ctx->line:0;}
 int vy_error_column(const VState *ctx){return ctx?ctx->column:0;}
 void *vy_buffer(VState *ctx,const char *name,size_t *bytes){
 if(bytes)*bytes=0;if(!ctx||!name)return NULL;
+if(!strcmp(name,"bytes")){if(bytes)*bytes=sizeof(a0);return a0;}
+if(!strcmp(name,"digest")){if(bytes)*bytes=sizeof(a1);return a1;}
 return NULL;}
 void *vy_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;
 return NULL;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:0,\042arrays\042:[],\042globals\042:[],\042footprint\042:{\042payload\042:0,\042alignment\042:0,\042pages\042:0,\042unused\042:0,\042globals\042:0},\042functions\042:[],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042bytes\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:5,\042offset\042:0,\042bytes\042:5},{\042name\042:\042digest\042,\042ty\042:\042u64\042,\042kind\042:\042buffer\042,\042size\042:1,\042offset\042:16,\042bytes\042:8}],\042globals\042:[],\042footprint\042:{\042payload\042:13,\042alignment\042:11,\042pages\042:1,\042unused\042:65512,\042globals\042:0},\042functions\042:[],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[]}}";}

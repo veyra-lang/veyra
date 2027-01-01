@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -48,7 +55,7 @@ _Alignas(16) F data14[128];
 #define a14 (ctx->data14)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -188,15 +195,15 @@ if(!strcmp(name,"playCount"))return &g2;
 return NULL;}
 int vy_call_playReset(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f6(ctx);return 0;}
 int vy_call_playStep(vy_state *ctx, int32_t v0){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f7(ctx,v0);return 0;}
 int vy_call_main(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f10(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042playEmit\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042playObject.tag\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:0,\042bytes\042:512},{\042name\042:\042playObject.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:512,\042bytes\042:512},{\042name\042:\042playObject.y\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:1024,\042bytes\042:512},{\042name\042:\042playObject.width\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:1536,\042bytes\042:512},{\042name\042:\042playObject.height\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:2048,\042bytes\042:512},{\042name\042:\042playObject.radius\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:2560,\042bytes\042:512},{\042name\042:\042playObject.angle\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:3072,\042bytes\042:512},{\042name\042:\042playObject.value\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:3584,\042bytes\042:512},{\042name\042:\042playMessage.tick\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:4096,\042bytes\042:512},{\042name\042:\042playMessage.kind\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:4608,\042bytes\042:512},{\042name\042:\042playMessage.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:5120,\042bytes\042:512},{\042name\042:\042playMessage.y\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:5632,\042bytes\042:512},{\042name\042:\042playMessage.value\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:6144,\042bytes\042:512},{\042name\042:\042playMessage.dx\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:6656,\042bytes\042:512},{\042name\042:\042playMessage.dy\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:7168,\042bytes\042:512}],\042globals\042:[{\042name\042:\042playTick\042,\042ty\042:\042int\042},{\042name\042:\042playObjects\042,\042ty\042:\042int\042},{\042name\042:\042playCount\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:7680,\042alignment\042:0,\042pages\042:1,\042unused\042:57856,\042globals\042:12},\042functions\042:[{\042name\042:\042playReset\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042playStep\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042command\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042playReset\042,\042cName\042:\042vy_call_playReset\042},{\042name\042:\042playStep\042,\042cName\042:\042vy_call_playStep\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[{\042fn\042:\042playEmit\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042playObject.tag\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:0,\042bytes\042:512},{\042name\042:\042playObject.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:512,\042bytes\042:512},{\042name\042:\042playObject.y\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:1024,\042bytes\042:512},{\042name\042:\042playObject.width\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:1536,\042bytes\042:512},{\042name\042:\042playObject.height\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:2048,\042bytes\042:512},{\042name\042:\042playObject.radius\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:2560,\042bytes\042:512},{\042name\042:\042playObject.angle\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:3072,\042bytes\042:512},{\042name\042:\042playObject.value\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:3584,\042bytes\042:512},{\042name\042:\042playMessage.tick\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:4096,\042bytes\042:512},{\042name\042:\042playMessage.kind\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:4608,\042bytes\042:512},{\042name\042:\042playMessage.x\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:5120,\042bytes\042:512},{\042name\042:\042playMessage.y\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:5632,\042bytes\042:512},{\042name\042:\042playMessage.value\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:6144,\042bytes\042:512},{\042name\042:\042playMessage.dx\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:6656,\042bytes\042:512},{\042name\042:\042playMessage.dy\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042size\042:128,\042offset\042:7168,\042bytes\042:512}],\042globals\042:[{\042name\042:\042playTick\042,\042ty\042:\042int\042},{\042name\042:\042playObjects\042,\042ty\042:\042int\042},{\042name\042:\042playCount\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:7680,\042alignment\042:0,\042pages\042:1,\042unused\042:57856,\042globals\042:12},\042functions\042:[{\042name\042:\042playReset\042,\042result\042:\042void\042,\042params\042:[]},{\042name\042:\042playStep\042,\042result\042:\042void\042,\042params\042:[{\042name\042:\042command\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042playReset\042,\042cName\042:\042vy_call_playReset\042},{\042name\042:\042playStep\042,\042cName\042:\042vy_call_playStep\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

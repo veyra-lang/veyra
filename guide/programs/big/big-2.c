@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -16,7 +23,7 @@ _Alignas(16) uint8_t data1[3];
 #define a1 (ctx->data1)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -523,6 +530,6 @@ return NULL;}
 int vy_call_main(vy_state *ctx, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f0(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042big\042:[{\042name\042:\042amount\042,\042index\042:0,\042precision\042:24,\042offset\042:0,\042span\042:7},{\042name\042:\042share\042,\042index\042:1,\042precision\042:24,\042offset\042:14,\042span\042:7},{\042name\042:\042rest\042,\042index\042:2,\042precision\042:24,\042offset\042:28,\042span\042:7}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042_wide_data\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:80,\042offset\042:0,\042bytes\042:320},{\042name\042:\042_wide_live\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:3,\042offset\042:320,\042bytes\042:3}],\042globals\042:[],\042footprint\042:{\042payload\042:323,\042alignment\042:0,\042pages\042:1,\042unused\042:65213,\042globals\042:0},\042functions\042:[{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042big\042:[{\042name\042:\042amount\042,\042index\042:0,\042precision\042:24,\042offset\042:0,\042span\042:7},{\042name\042:\042share\042,\042index\042:1,\042precision\042:24,\042offset\042:14,\042span\042:7},{\042name\042:\042rest\042,\042index\042:2,\042precision\042:24,\042offset\042:28,\042span\042:7}],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042_wide_data\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042size\042:80,\042offset\042:0,\042bytes\042:320},{\042name\042:\042_wide_live\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:3,\042offset\042:320,\042bytes\042:3}],\042globals\042:[],\042footprint\042:{\042payload\042:323,\042alignment\042:0,\042pages\042:1,\042unused\042:65213,\042globals\042:0},\042functions\042:[{\042name\042:\042main\042,\042result\042:\042int\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

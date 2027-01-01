@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -24,7 +31,7 @@ _Alignas(16) uint8_t data0[20];
 #define a0 (ctx->data0)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -201,16 +208,16 @@ return NULL;}
 int vy_call_Move_pack(vy_state *ctx, int32_t v0, float v1, float v2, int32_t v3, int32_t v4, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f0(ctx,v0,v1,v2,v3,v4);return 0;}
 int vy_call_Move_unpack(vy_state *ctx, int32_t v0, int32_t *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f1(ctx,v0);return 0;}
 int vy_call_main(vy_state *ctx, float *out){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
 if(!out)return 4;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 *out=f2(ctx);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Move_bytes\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:20,\042offset\042:0,\042bytes\042:20}],\042globals\042:[{\042name\042:\042Move_seq\042,\042ty\042:\042int\042},{\042name\042:\042Move_x\042,\042ty\042:\042real\042},{\042name\042:\042Move_y\042,\042ty\042:\042real\042},{\042name\042:\042Move_pressed\042,\042ty\042:\042bool\042},{\042name\042:\042Move_tool\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:20,\042alignment\042:0,\042pages\042:1,\042unused\042:65516,\042globals\042:20},\042functions\042:[{\042name\042:\042Move_pack\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042arg0\042,\042type\042:\042int\042},{\042name\042:\042arg1\042,\042type\042:\042real\042},{\042name\042:\042arg2\042,\042type\042:\042real\042},{\042name\042:\042arg3\042,\042type\042:\042bool\042},{\042name\042:\042arg4\042,\042type\042:\042int\042}]},{\042name\042:\042Move_unpack\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042n\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[{\042name\042:\042Move\042,\042id\042:7,\042nbytes\042:20,\042fields\042:[{\042name\042:\042seq\042,\042ty\042:\042int\042,\042offset\042:6,\042size\042:4},{\042name\042:\042x\042,\042ty\042:\042real\042,\042offset\042:10,\042size\042:4},{\042name\042:\042y\042,\042ty\042:\042real\042,\042offset\042:14,\042size\042:4},{\042name\042:\042pressed\042,\042ty\042:\042bool\042,\042offset\042:18,\042size\042:1},{\042name\042:\042tool\042,\042ty\042:\042byte\042,\042offset\042:19,\042size\042:1}]}],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Move_pack\042,\042cName\042:\042vy_call_Move_pack\042},{\042name\042:\042Move_unpack\042,\042cName\042:\042vy_call_Move_unpack\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042compute\042:[],\042networks\042:[],\042kernels\042:[],\042optimizations\042:[],\042memory\042:65536,\042arrays\042:[{\042name\042:\042Move_bytes\042,\042ty\042:\042int\042,\042kind\042:\042buffer\042,\042storage\042:\042byte\042,\042size\042:20,\042offset\042:0,\042bytes\042:20}],\042globals\042:[{\042name\042:\042Move_seq\042,\042ty\042:\042int\042},{\042name\042:\042Move_x\042,\042ty\042:\042real\042},{\042name\042:\042Move_y\042,\042ty\042:\042real\042},{\042name\042:\042Move_pressed\042,\042ty\042:\042bool\042},{\042name\042:\042Move_tool\042,\042ty\042:\042int\042}],\042footprint\042:{\042payload\042:20,\042alignment\042:0,\042pages\042:1,\042unused\042:65516,\042globals\042:20},\042functions\042:[{\042name\042:\042Move_pack\042,\042result\042:\042int\042,\042params\042:[{\042name\042:\042arg0\042,\042type\042:\042int\042},{\042name\042:\042arg1\042,\042type\042:\042real\042},{\042name\042:\042arg2\042,\042type\042:\042real\042},{\042name\042:\042arg3\042,\042type\042:\042bool\042},{\042name\042:\042arg4\042,\042type\042:\042int\042}]},{\042name\042:\042Move_unpack\042,\042result\042:\042bool\042,\042params\042:[{\042name\042:\042n\042,\042type\042:\042int\042}]},{\042name\042:\042main\042,\042result\042:\042real\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[{\042name\042:\042Move\042,\042id\042:7,\042nbytes\042:20,\042fields\042:[{\042name\042:\042seq\042,\042ty\042:\042int\042,\042offset\042:6,\042size\042:4},{\042name\042:\042x\042,\042ty\042:\042real\042,\042offset\042:10,\042size\042:4},{\042name\042:\042y\042,\042ty\042:\042real\042,\042offset\042:14,\042size\042:4},{\042name\042:\042pressed\042,\042ty\042:\042bool\042,\042offset\042:18,\042size\042:1},{\042name\042:\042tool\042,\042ty\042:\042byte\042,\042offset\042:19,\042size\042:1}]}],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042Move_pack\042,\042cName\042:\042vy_call_Move_pack\042},{\042name\042:\042Move_unpack\042,\042cName\042:\042vy_call_Move_unpack\042},{\042name\042:\042main\042,\042cName\042:\042vy_call_main\042}]}}";}

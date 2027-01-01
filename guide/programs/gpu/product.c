@@ -7,6 +7,13 @@
 typedef int32_t I;typedef uint32_t U;typedef float F;typedef double D;
 _Static_assert(sizeof(F)==4 && sizeof(D)==8 && (-2>>1)==-1,"Unsupported numeric representation");
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)
+#define vy_setjmp _setjmp
+#define vy_longjmp _longjmp
+#else
+#define vy_setjmp setjmp
+#define vy_longjmp longjmp
+#endif
 typedef struct vy_state vy_state;
 typedef vy_state VState;
 struct vy_state {jmp_buf jump;int error,line,column,site,row,col;
@@ -18,7 +25,7 @@ _Alignas(16) F data2[8];
 #define a2 (ctx->data2)
 };
 static _Noreturn void stopped(VState *ctx,int n,int row,int col){
-ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}
+ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}
 static _Noreturn void failed(VState *ctx,int n){
 if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}
 #define stop(n) failed(ctx,n)
@@ -102,16 +109,16 @@ I v17;v17=v13>=v14;if(v17)break;
 {F v18;F v19;v19=0x0.0000000000000p-1022f;v18=v19;
 I v20;I v21;I v22;v22=0;v20=v22;I v23;v23=8;v21=v23;for(;;){
 I v24;v24=v20>=v21;if(v24)break;
-{I v25;v25=indexOf(v2,4);I v26;v26=8;I v27;v27=(I)((U)v25*v26);I v28;v28=(I)((U)v27+v20);F v29;v29=a0[v28];I v30;v30=2;I v31;v31=(I)((U)v20*v30);I v32;v32=(I)((U)v31+v13);F v33;v33=a1[v32];F v34;v34=v29*v33;F v35;v35=v18+v34;v18=v35;
+{I v25;v25=8;I v26;v26=(I)((U)v2*v25);I v27;v27=(I)((U)v26+v20);F v28;v28=a0[v27];I v29;v29=2;I v30;v30=(I)((U)v20*v29);I v31;v31=(I)((U)v30+v13);F v32;v32=a1[v31];F v33;v33=v28*v32;F v34;v34=v18+v33;v18=v34;
 }next6:;
-I v36;v36=1;I v37;v37=(I)((U)v20+v36);v20=v37;}
+I v35;v35=1;I v36;v36=(I)((U)v20+v35);v20=v36;}
 
-I v38;v38=indexOf(v2,4);I v39;v39=2;I v40;v40=(I)((U)v38*v39);I v41;v41=(I)((U)v40+v13);a2[v41]=v18;
+I v37;v37=2;I v38;v38=(I)((U)v2*v37);I v39;v39=(I)((U)v38+v13);a2[v39]=v18;
 }next5:;
-I v42;v42=1;I v43;v43=(I)((U)v13+v42);v13=v43;}
+I v40;v40=1;I v41;v41=(I)((U)v13+v40);v13=v41;}
 
 }next4:;
-I v44;v44=1;I v45;v45=(I)((U)v2+v44);v2=v45;}
+I v42;v42=1;I v43;v43=(I)((U)v2+v42);v2=v43;}
 
 }
 static void releaseData(VState *ctx){
@@ -132,10 +139,10 @@ void *vy_global(VState *ctx,const char *name){if(!ctx||!name)return NULL;
 return NULL;}
 int vy_call_product(vy_state *ctx){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f0(ctx);return 0;}
 int vy_call_u__24_72_61_6e_67_65_30(vy_state *ctx, int32_t v0, int32_t v1){
 if(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;
-if(setjmp(ctx->jump))return ctx->error;
+if(vy_setjmp(ctx->jump))return ctx->error;
 f2(ctx,v0,v1);return 0;}
-const char *vy_manifest(void){return "{\042version\042:\0420.2.1\042,\042worlds\042:[],\042compute\042:[{\042name\042:\042product\042,\042kind\042:\042matmul\042,\042groups\042:[1,1,1],\042reads\042:[\042a\042,\042b\042],\042writes\042:[\042c\042],\042params\042:[],\042range\042:{\042name\042:\042$range0\042,\042cName\042:\042vy_call_u__24_72_61_6e_67_65_30\042,\042axis\042:\042row\042,\042rows\042:4,\042slices\042:[{\042name\042:\042a\042,\042width\042:8,\042read\042:true,\042write\042:false},{\042name\042:\042b\042,\042width\042:0,\042read\042:true,\042write\042:false},{\042name\042:\042c\042,\042width\042:2,\042read\042:false,\042write\042:true}]},\042wgsl\042:\042@group(0) @binding(0) var<storage, read_write> data: array<f32>;\134nvar<workgroup> tileA: array<f32, 64>;\134nvar<workgroup> tileB: array<f32, 64>;\134n@compute @workgroup_size(8,8)\134nfn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {\134n  let row=gid.y;\134n  let col=gid.x;\134n  let i=lid.y*8u + lid.x;\134n  var acc=0.0f;\134n  for(var k=0u; k<8u; k+=8u) {\134n    tileA[i]=0.0f;\134n    tileB[i]=0.0f;\134n    if(row<4u && k+lid.x<8u) {\134n      tileA[i]=data[0u + row * 8u + k + lid.x];\134n    }\134n    if(col<2u && k+lid.y<8u) {\134n      tileB[i]=data[32u + (k + lid.y) * 2u + col];\134n    }\134n    workgroupBarrier();\134n    for(var t=0u; t<8u; t+=1u) {\134n      acc += tileA[lid.y*8u+t] * tileB[t*8u+lid.x];\134n    }\134n    workgroupBarrier();\134n  }\134n  if(row<4u && col<2u) {\134n    data[48u + row * 2u + col] = acc;\134n  }\134n}\042}],\042networks\042:[],\042kernels\042:[\042matmul(a,b,c)\042],\042optimizations\042:[{\042fn\042:\042__vop0\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042$range0\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042a\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042shape\042:[4,8],\042size\042:32,\042offset\042:0,\042bytes\042:128},{\042name\042:\042b\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042shape\042:[8,2],\042size\042:16,\042offset\042:128,\042bytes\042:64},{\042name\042:\042c\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042shape\042:[4,2],\042size\042:8,\042offset\042:192,\042bytes\042:32}],\042globals\042:[],\042footprint\042:{\042payload\042:224,\042alignment\042:0,\042pages\042:1,\042unused\042:65312,\042globals\042:0},\042functions\042:[{\042name\042:\042product\042,\042result\042:\042void\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042product\042,\042cName\042:\042vy_call_product\042}]}}";}
+const char *vy_manifest(void){return "{\042version\042:\0420.4.0\042,\042worlds\042:[],\042compute\042:[{\042name\042:\042product\042,\042kind\042:\042matmul\042,\042groups\042:[1,1,1],\042reads\042:[\042a\042,\042b\042],\042writes\042:[\042c\042],\042params\042:[],\042range\042:{\042name\042:\042$range0\042,\042cName\042:\042vy_call_u__24_72_61_6e_67_65_30\042,\042axis\042:\042row\042,\042rows\042:4,\042slices\042:[{\042name\042:\042a\042,\042width\042:8,\042read\042:true,\042write\042:false},{\042name\042:\042b\042,\042width\042:0,\042read\042:true,\042write\042:false},{\042name\042:\042c\042,\042width\042:2,\042read\042:false,\042write\042:true}]},\042wgsl\042:\042@group(0) @binding(0) var<storage, read_write> data: array<f32>;\134nvar<workgroup> tileA: array<f32, 64>;\134nvar<workgroup> tileB: array<f32, 64>;\134n@compute @workgroup_size(8,8)\134nfn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {\134n  let row=gid.y;\134n  let col=gid.x;\134n  let i=lid.y*8u + lid.x;\134n  var acc=0.0f;\134n  for(var k=0u; k<8u; k+=8u) {\134n    tileA[i]=0.0f;\134n    tileB[i]=0.0f;\134n    if(row<4u && k+lid.x<8u) {\134n      tileA[i]=data[0u + row * 8u + k + lid.x];\134n    }\134n    if(col<2u && k+lid.y<8u) {\134n      tileB[i]=data[32u + (k + lid.y) * 2u + col];\134n    }\134n    workgroupBarrier();\134n    for(var t=0u; t<8u; t+=1u) {\134n      acc += tileA[lid.y*8u+t] * tileB[t*8u+lid.x];\134n    }\134n    workgroupBarrier();\134n  }\134n  if(row<4u && col<2u) {\134n    data[48u + row * 2u + col] = acc;\134n  }\134n}\042}],\042networks\042:[],\042kernels\042:[\042matmul(a,b,c)\042],\042optimizations\042:[{\042fn\042:\042__vop0\042,\042kind\042:\042proved-bounds\042},{\042fn\042:\042$range0\042,\042kind\042:\042proved-bounds\042}],\042memory\042:65536,\042arrays\042:[{\042name\042:\042a\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042shape\042:[4,8],\042size\042:32,\042offset\042:0,\042bytes\042:128},{\042name\042:\042b\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042shape\042:[8,2],\042size\042:16,\042offset\042:128,\042bytes\042:64},{\042name\042:\042c\042,\042ty\042:\042real\042,\042kind\042:\042buffer\042,\042shape\042:[4,2],\042size\042:8,\042offset\042:192,\042bytes\042:32}],\042globals\042:[],\042footprint\042:{\042payload\042:224,\042alignment\042:0,\042pages\042:1,\042unused\042:65312,\042globals\042:0},\042functions\042:[{\042name\042:\042product\042,\042result\042:\042void\042,\042params\042:[]}],\042imports\042:[],\042packets\042:[],\042tests\042:[],\042library\042:{\042abi\042:1,\042prefix\042:\042vy\042,\042functions\042:[{\042name\042:\042product\042,\042cName\042:\042vy_call_product\042}]}}";}
