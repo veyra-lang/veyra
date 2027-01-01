@@ -1,0 +1,62 @@
+// The order is ascending, with NaN after all numbers and both zeros equal.
+// Heapsort is in place, uses constant space and need not preserve ties.
+module Numeric {
+    fn before<T: number>(a: T, b: T) -> bool = a < b || (double(a) == double(a) && double(b) != double(b))
+
+    fn sift<T: number>(a: mut T[], root: int, end: int) {
+        var at = root
+        let value = a[at]
+        while at < end / 2 {
+            var child = at * 2 + 1
+            if child + 1 < end && before(a[child], a[child + 1]) {
+                child += 1
+            }
+            if !before(value, a[child]) {
+                break
+            }
+            a[at] = a[child]
+            at = child
+        }
+        a[at] = value
+    }
+
+    pub fn sort<T: number>(a: mut T[]) {
+        var root = a.len / 2
+        while root > 0 {
+            root -= 1
+            sift(a, root, a.len)
+        }
+        var end = a.len
+        while end > 1 {
+            end -= 1
+            let last = a[end]
+            a[end] = a[0]
+            a[0] = last
+            sift(a, 0, end)
+        }
+    }
+
+    // On sorted input, return the first insertion point in 0..=a.len.
+    pub fn lowerBound<T: number>(a: T[], key: T) -> int {
+        var low = 0
+        var high = a.len
+        while low < high {
+            let mid = low + (high - low) / 2
+            if before(a[mid], key) {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+
+    // Equality has its usual meaning. NaN is never equal to a search key.
+    pub fn findFirst<T: number>(a: T[], key: T) -> int? {
+        let i = lowerBound(a, key)
+        if i < a.len && a[i] == key {
+            return i
+        }
+        return none
+    }
+}

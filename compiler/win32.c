@@ -164,6 +164,7 @@ static int safe_destination(const wchar_t *destination) {
 }
 
 #include "host/library-win32.h"
+#include "host/imports.h"
 
 static int numeric(const wchar_t *raw, int maximum, int *result) {
     if (!*raw || wcsspn(raw, L"0123456789") != wcslen(raw))
@@ -366,6 +367,7 @@ int wmain(int argc, wchar_t **argv) {
         if (status < 0)
             return diagnostic(8002, length, length);
     }
+    if (resolve_imports(&length)) return 1;
     if (dest && !safe_destination(destination))
         return 1;
     int lines = mode == 1 && (target == PROGRAM || target == MODULE);

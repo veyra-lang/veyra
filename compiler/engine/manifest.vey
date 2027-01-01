@@ -198,9 +198,8 @@ fn describeArray(s: int, col: int) -> int {
         }
         put(93)
     }
-    if kind == FIELD && column[col].key == enumScope[0].tag && col == symbol[s].home {
-        append(writeText(output, used, ",\"enum\":"))
-        jsonName(symbol[int(symbol[s].value)].key)
+    if kind == FIELD && symbol[s].value > 0 {
+        describeVariant(int(symbol[s].value), col - symbol[s].home)
     }
     append(writeText(output, used, ",\"size\":"))
     decimal(size)
@@ -313,9 +312,13 @@ fn manifest() {
         comma(i)
         let s = globals[i]
         append(writeText(output, used, "{\"name\":"))
-        jsonName(symbol[s].key)
+        jsonName(globalName[i])
         append(writeText(output, used, ",\"ty\":"))
         jsonType(symbol[s].ty)
+        if stateSlot(s) {
+            let parent = symbol[s].link
+            describeVariant(symbol[parent].home, s - parent - 1)
+        }
         globalsBytes += symbol[s].ty == DOUBLE ? 8 : 4
         put(125)
     }

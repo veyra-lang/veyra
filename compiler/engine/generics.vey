@@ -1,0 +1,94 @@
+// One private numeric parameter. All three instances share the original
+// source tokens, preserving diagnostics and named-argument order. Headers
+// must be concrete before emitting the Wasm type and function sections.
+field generic[FUNCTION_LIMIT] { key: int, ty: int }
+state typeVariable = 0
+state instanceType = 0
+state hasTemplates = false
+
+fn genericToken(t: int) -> bool =
+    typeVariable != 0 && tok[t].kind == WORD && same(t, typeVariable)
+
+fn signature(exposed: bool) {
+    let key = name()
+    if !eat(60) {
+        instanceSignature(key, exposed, true)
+        return
+    }
+    let variable = name()
+    need(58)
+    let constraint = name()
+    need(62)
+    if failure != 0 {
+        return
+    }
+    if exposed || tokenLength(constraint) != 6 || !textAt(source, tok[constraint].start, "number") ||
+        lookup(variable) != 0 || builtin(variable) != 0 || scalarSpelling(variable) {
+        explainAt(TYPE, variable, GENERIC_FORM)
+        return
+    }
+    let start = cursor
+    let base = functions
+    typeVariable = variable
+    hasTemplates = true
+    for i in 0..3 {
+        cursor = start
+        instanceType = i == 0 ? INT : i == 1 ? REAL : DOUBLE
+        instanceSignature(key, false, i == 0)
+        if failure != 0 {
+            break
+        }
+    }
+    typeVariable = 0
+    instanceType = 0
+    if failure == 0 {
+        for i in 0..routine[base].arity {
+            if param[routine[base].first + i].ty != param[routine[base + 1].first + i].ty {
+                return
+            }
+        }
+        explainAt(TYPE, variable, GENERIC_INFER)
+    }
+}
+
+// ordered[] already maps names to argument positions. Typed arguments
+// constrain the instance first, then unsuffixed decimals and integers.
+// The normal call checker still enforces the exact element type, writable
+// view rules, overlap checks, and all ordinary argument diagnostics.
+fn numericInstance(id: int) -> int {
+    if !hasTemplates || generic[id].key == 0 {
+        return id
+    }
+    var ty = INTEGER
+    var hint = INTEGER
+    for i in 0..routine[id].arity {
+        let first = param[routine[id].first + i].ty
+        let arg = ordered[i]
+        if arg == 0 || first == param[routine[id + 1].first + i].ty {
+            continue
+        }
+        var candidate = tree[arg].hint
+        if first < 0 {
+            if tree[arg].tag != STORAGE_REF && tree[arg].tag != SPAN_WINDOW {
+                return explainAt(TYPE, tree[arg].spot, GENERIC_INFER)
+            }
+            let s = spanSource(arg)
+            if !fixedSource(s) {
+                return explainAt(TYPE, tree[arg].spot, GENERIC_INFER)
+            }
+            candidate = -sourceStorage(s)
+        }
+        if candidate == INTEGER || candidate == DECIMAL {
+            hint = max(hint, candidate)
+        } else if (candidate == INT || candidate == REAL || candidate == DOUBLE) &&
+            (ty == INTEGER || ty == candidate) {
+            ty = candidate
+        } else {
+            return explainAt(TYPE, tree[arg].spot, GENERIC_INFER)
+        }
+    }
+    if ty == INTEGER {
+        ty = precision(hint, INTEGER)
+    }
+    return id + (ty == INT ? 0 : ty == REAL ? 1 : 2)
+}

@@ -66,14 +66,23 @@ fn binding(mutable: bool) {
     var layout = 0
     var want = INTEGER
     if eat(58) {
-        if layoutHere() != 0 {
+        if maybeInt != 0 && optionalType(cursor) {
+            layout = maybeInt
+            cursor += 2
+        } else if layoutHere() != 0 {
             layout = structName()
         } else {
             want = scalar(false)
         }
     }
     nodes = 0
-    let q = expressionAfterEqual()
+    need(61)
+    var q = expectedRecord(layout)
+    if isOptional(q) && eat(ELSE) {
+        let spot = cursor - 1
+        let fallback = expression(0)
+        q = node(OPTIONAL_ELSE, spot, q, fallback, 0, INT)
+    }
     if failure != 0 {
         return
     }
@@ -391,6 +400,11 @@ fn branch(tag: int) -> bool {
         return false
     }
     nesting += 1
+    if tag == GUARD && eat(LET) {
+        let done = optionalGuard()
+        nesting -= 1
+        return done
+    }
     if vectorDepth != 0 {
         vectorBranch(tag)
     }
@@ -858,6 +872,11 @@ fn scopedBlock() -> bool {
 
 fn functionBody(id: int) {
     running = id
+    let previousKey = typeVariable
+    let previousType = instanceType
+    typeVariable = hasTemplates && id < functions ? generic[id].key : 0
+    instanceType = typeVariable != 0 ? generic[id].ty : 0
+    let globalsMark = symbols
     if traceActive {
         startDebug(id)
     }
@@ -922,6 +941,8 @@ fn functionBody(id: int) {
     } else {
         wasmFinish(mark)
     }
-    unwind(scope)
+    unwind(globalsMark)
+    typeVariable = previousKey
+    instanceType = previousType
     scope = 0
 }

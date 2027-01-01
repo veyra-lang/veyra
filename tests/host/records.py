@@ -89,7 +89,7 @@ def diagnostics(c, driver, folder):
         (records + "fn get(p:P[])->int=1", 8007, "row index"),
         (records + "fn get(p:P=1)->int=1", 8009, "no default"),
         ("fn get(p:P)->int=p.x struct P{x:int}", 8007, "Declare P before"),
-        (records + "state p:P=1", 8007, "field with a single row"),
+        (records + "state p:P=1", 8007, "type P"),
         (helper + "fn run()->int=id(P(x:1,y:2))", 8007, "whole record"),
         (helper + "fn run()->int=id(Q(x:1,y:2)).x", 8007, "type P"),
         (helper + "fn run()->int=id(3).x", 8007, "type P"),

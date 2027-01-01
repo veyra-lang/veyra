@@ -1,6 +1,5 @@
 // "struct" is contextual. No value or function loses its old name.
-// A declaration stores a token cursor and member count on an ordinary
-// compile-time symbol. Only field instances allocate storage or host names.
+// Declarations describe typed slots. Only instances allocate runtime storage.
 const STRUCT = 403
 
 fn structTag(t: int) -> bool =
@@ -16,41 +15,49 @@ fn scalarSpelling(t: int) -> bool {
         n == 4 && (textAt(source, p, "byte") || textAt(source, p, "void"))
 }
 
-// Both spellings share one layout check. A member always consists of
-// name, colon and scalar type. Between members there is exactly one comma.
-// Comments, whitespace and line breaks do not occupy tokens.
-fn fieldLayout(key: int, count: int, verified: bool) -> int {
+// Anonymous field rows still have scalar columns. Named records can
+// compose earlier, complete layouts, so by-value cycles cannot occur.
+fn fieldLayout(key: int, count: int) -> int {
     need(123)
     let start = cursor
     var width = 0
+    var props = 0
     while failure == 0 && peek() != 125 {
         let prop = name()
-        if width == COLUMN_LIMIT {
-            return failAt(LIMIT, prop)
+        if tokenLength(prop) == 5 && textAt(source, tok[prop].start, "index") {
+            return explainAt(DUPLICATE, prop, MEMBER_INDEX)
         }
-        if !verified {
-            if tokenLength(prop) == 5 && textAt(source, tok[prop].start, "index") {
-                return explainAt(DUPLICATE, prop, MEMBER_INDEX)
-            }
-            for i in 0..width {
-                if same(prop, start + i * 4) {
-                    return explainAt(DUPLICATE, prop, MEMBER_DUPLICATE)
-                }
+        for i in 0..props {
+            if same(prop, start + i * 4) {
+                return explainAt(DUPLICATE, prop, MEMBER_DUPLICATE)
             }
         }
+        props += 1
         need(58)
         if peek() == WORD && tokenLength(cursor) == 4 &&
             textAt(source, tok[cursor].start, "byte") {
             return explainAt(TYPE, cursor, FIELD_BYTE)
         }
-        if layoutHere() != 0 {
+        let child = layoutHere()
+        if child != 0 && (count != 0 || symbol[child].width == 0) {
             return explainAt(TYPE, cursor, MEMBER_SCALAR)
         }
-        let ty = scalar(false)
+        let ty = child == 0 ? scalar(false) : VOID
+        if child != 0 {
+            cursor += 1
+        }
+        if failure != 0 {
+            return 0
+        }
         if count > 0 {
             addColumn(prop, ty, count, false)
+            width += 1
+        } else {
+            width += addComponents(prop, child, ty)
         }
-        width += 1
+        if width > COLUMN_LIMIT {
+            return failAt(LIMIT, prop)
+        }
         if !eat(44) {
             break
         }
@@ -69,8 +76,8 @@ fn structDeclaration() {
         explainAt(DUPLICATE, key, STRUCT_RESERVED)
         return
     }
-    let id = bind(key, STRUCT, VOID, cursor, false)
-    let width = fieldLayout(key, 0, false)
+    let id = bind(key, STRUCT, VOID, components, false)
+    let width = fieldLayout(key, 0)
     if failure == 0 {
         symbol[id].width = width
     }
@@ -103,24 +110,17 @@ fn declareField(key: int) {
     if failure != 0 {
         return
     }
-    if symbol[layout].kind == ENUM {
+    if layout != 0 {
         for i in 0..symbol[layout].width {
             addColumn(memberKey(layout, i), propertyType(layout, i), count, false)
         }
         symbol[s].width = symbol[layout].width
         symbol[s].value = double(layout)
+        if failure == 0 && eat(61) {
+            initializeField(s, key, layout, count)
+        }
         return
     }
-    let next = cursor
-    if layout != 0 {
-        cursor = symbol[layout].home
-    }
-    let width = fieldLayout(key, count, layout != 0)
-    if layout != 0 {
-        cursor = next
-    }
-    if failure == 0 {
-        symbol[s].width = width
-        symbol[s].value = double(layout)
-    }
+    symbol[s].width = fieldLayout(key, count)
+    symbol[s].value = 0.0f64
 }

@@ -1,0 +1,42 @@
+import Numeric { sort, lowerBound, findFirst }
+
+buffer ids = [4, 2, -8, 2, 7, 0, -1]
+buffer px = [1.5, 0.0, -1.0, 3.0, 2.0]
+buffer py = [6.25f64, -1.0f64, 0.10000000000000002f64, 0.1f64]
+
+fn largest<T: number>(items: T[]) -> T {
+    var best = items[0]
+    for v in items {
+        best = max(best, v)
+    }
+    return best
+}
+
+pub fn main() -> int {
+    sort(ids)
+    sort(px)
+    sort(py)
+    guard let a = findFirst(ids, 2) else { return 100 }
+    guard let b = findFirst(px, 1.5) else { return 200 }
+    guard let c = findFirst(py, 0.1) else { return 300 }
+    return a * 100 + b * 10 + c
+}
+
+test "three numeric types, one implementation" {
+    assert main() == 321
+    assert ids[0] == -8 && ids[6] == 7
+    assert px[0] == -1.0 && px[4] == 3.0
+    assert py[1] == 0.1f64 && py[2] > py[1]
+    assert largest(ids) == 7 && largest(px) == 3.0 && largest(py) == 6.25f64
+    assert lowerBound(ids, 99) == ids.len && lowerBound(ids, -10) == 0
+    let fallback = findFirst(ids, 42) else 77
+    assert fallback == 77
+}
+
+test "sort stays inside the window and accepts an empty view" {
+    sort(ids[1..6])
+    sort(px[0..0])
+    assert ids[0] == 4 && ids[6] == -1 && ids[1] == -8 && ids[5] == 7
+    assert lowerBound(px[0..0], 1.5) == 0
+    assert px[0] == 1.5
+}

@@ -1,0 +1,180 @@
+// Arithmetic is structural only after nominal type agreement. No implicit
+// scalar widening, field-name coercion or user-defined dispatch.
+const VECTOR_MATH = 550
+const VECTOR_DOT = 551
+const VECTOR_LENGTH = 552
+const VECTOR_CROSS = 553
+
+fn vectorElement(layout: int) -> int {
+    if layout <= 0 || symbol[layout].kind != STRUCT {
+        return 0
+    }
+    let first = propertyType(layout, 0)
+    if first != REAL && first != DOUBLE {
+        return 0
+    }
+    for i in 0..symbol[layout].width {
+        if propertyType(layout, i) != first || memberChild(layout, i) != 0 {
+            return 0
+        }
+    }
+    return first
+}
+
+// dot also accepts tensors and buffers. Keep the existing slice syntax
+// and the packed dotI8 operation separate from record arithmetic.
+fn recordDotInput(input: int) -> bool {
+    if input != 0 {
+        return aggregate(input)
+    }
+    var p = cursor
+    while p < total && tok[p].kind == 40 {
+        p += 1
+    }
+    if tok[p].kind != WORD {
+        return true
+    }
+    let kind = symbol[lookup(p)].kind
+    return kind != BUFFER && kind != TENSOR && kind != NETWORK
+}
+
+fn vectorCall(t: int, tag: int, input: int, parens: bool) -> int {
+    let left = input != 0 ? input : expression(0)
+    var right = 0
+    if tag != VECTOR_LENGTH {
+        if input == 0 {
+            need(44)
+        }
+        right = expression(0)
+    }
+    if parens {
+        eat(44)
+        need(41)
+    }
+    if failure != 0 {
+        return 0
+    }
+    if !aggregate(left) {
+        return explainAt(TYPE, t, VECTOR_REQUIRED)
+    }
+    let layout = layoutOf(left)
+    let ty = vectorElement(layout)
+    if ty == 0 || tag == VECTOR_CROSS && symbol[layout].width != 3 {
+        return explainAt(TYPE, t, VECTOR_REQUIRED)
+    }
+    return node(tag, t, left, right, 0, tag == VECTOR_CROSS ? tree[left].hint : ty)
+}
+
+fn vectorMath(t: int, op: int, a: int, b: int) -> int {
+    let hint = tree[aggregate(a) ? a : b].hint
+    if wraps(t) || vectorElement(hint - RECORD_BASE) == 0 {
+        return explainAt(TYPE, t, VECTOR_REQUIRED)
+    }
+    return node(VECTOR_MATH, t, a, b, op, hint)
+}
+
+fn checkVector(q: int) {
+    let a = tree[q].x
+    let b = tree[q].y
+    let tag = tree[q].tag
+    let layout = layoutOf(aggregate(a) ? a : b)
+    let ty = vectorElement(layout)
+    if checkingKernel || ty == 0 {
+        explainAt(TYPE, tree[q].spot, VECTOR_REQUIRED)
+        return
+    }
+    let op = tree[q].z
+    if tag == VECTOR_MATH && (op == 42 || op == 47) {
+        if aggregate(a) == aggregate(b) || op == 47 && !aggregate(a) {
+            explainAt(TYPE, tree[q].spot, VECTOR_SCALE)
+            return
+        }
+        validateRecord(aggregate(a) ? a : b, layout)
+        checkValue(aggregate(a) ? b : a, ty)
+        return
+    }
+    validateRecord(a, layout)
+    if b != 0 {
+        validateRecord(b, layout)
+    }
+}
+
+// Evaluate in source order. Snapshots of globals and rows protect the
+// left operand even if the right operand mutates its underlying storage.
+fn vectorOperand(q: int, ty: int) -> int {
+    if aggregate(q) {
+        return borrowRecord(q)
+    }
+    if tree[q].tag == READ && symbol[tree[q].x].kind == LOCAL {
+        return symbol[tree[q].x].home
+    }
+    if nativeCode {
+        return emit(q)
+    }
+    let slot = allocate(ty)
+    writeLocal(slot, emit(q))
+    return slot
+}
+
+fn componentProduct(ty: int, a: int, b: int) -> int =
+    binary(42, ty, readLocal(a), readLocal(b))
+
+// Capture leaves once, in order, before evaluating the arithmetic of
+// each component. This avoids materialising b*k in a+b*k and keeps the
+// multiply and add as distinct rounded operations on both backends.
+fn captureVector(q: int, ty: int) {
+    if tree[q].tag != VECTOR_MATH {
+        tree[q].temporary = vectorOperand(q, ty)
+        return
+    }
+    captureVector(tree[q].x, ty)
+    if tree[q].y != 0 {
+        captureVector(tree[q].y, ty)
+    }
+}
+
+fn vectorLane(q: int, ty: int, i: int) -> int {
+    if tree[q].tag != VECTOR_MATH {
+        return readLocal(tree[q].temporary + (aggregate(q) ? i : 0))
+    }
+    let a = vectorLane(tree[q].x, ty, i)
+    let op = tree[q].z
+    if tree[q].y == 0 {
+        return op == NEG ? unary(NEG, ty, ty, a) : a
+    }
+    let b = vectorLane(tree[q].y, ty, i)
+    return binary(op, ty, a, b)
+}
+
+fn fillVector(q: int, first: int) {
+    let layout = layoutOf(q)
+    let ty = propertyType(layout, 0)
+    if tree[q].tag == VECTOR_CROSS {
+        let a = borrowRecord(tree[q].x)
+        let b = borrowRecord(tree[q].y)
+        for i in 0..3 {
+            let j = (i + 1) % 3
+            let k = (i + 2) % 3
+            let left = componentProduct(ty, a + j, b + k)
+            let right = componentProduct(ty, a + k, b + j)
+            writeLocal(first + i, binary(45, ty, left, right))
+        }
+        return
+    }
+    captureVector(q, ty)
+    for i in 0..symbol[layout].width {
+        writeLocal(first + i, vectorLane(q, ty, i))
+    }
+}
+
+fn reduceVectorValue(q: int) -> int {
+    let ty = tree[q].ty
+    let a = borrowRecord(tree[q].x)
+    let b = tree[q].y == 0 ? a : borrowRecord(tree[q].y)
+    let width = symbol[layoutOf(tree[q].x)].width
+    var sum = componentProduct(ty, a, b)
+    for i in 1..width {
+        sum = binary(43, ty, sum, componentProduct(ty, a + i, b + i))
+    }
+    return tree[q].tag == VECTOR_DOT ? sum : unary(SQRT, ty, ty, sum)
+}

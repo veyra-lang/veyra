@@ -1,0 +1,75 @@
+enum Move { Idle, Walk(speed: real), Wait(ticks: int) }
+struct Position { x: real, y: real }
+struct Body { point: Position, last: Position, move: Move, hp: int, open: bool }
+struct Game { body: Body, money: double }
+
+const START = Position(x: 3.0, y: -0.0)
+const WALK: Move = Move.Walk(speed: 2.0)
+const PLAYER = Body(move: WALK, hp: 20, last: START, open: true, point: Position(..START, x: 7.0))
+const LEVEL = Game(body: PLAYER, money: -0.0f64)
+state game: Game = LEVEL
+state mode = Move.Idle
+buffer players: Body[2] = [PLAYER, Body(..PLAYER, hp: 9, move: Move.Wait(ticks: 31))]
+buffer path: Position[40] = [START; 40]
+buffer queue: Move[3]
+field marks: Game[2]
+
+fn moveValue(m: Move) -> int = match m {
+    Move.Idle => 0,
+    Move.Walk(speed) => int(speed),
+    Move.Wait(ticks) => ticks
+}
+
+fn next() -> int {
+    game.body.hp = 99
+    return 1
+}
+
+fn sum(g: Game, n: int) -> int = g.body.hp + n
+fn get() -> Game = game
+pub fn read() -> int = moveValue(game.body.move)
+pub fn write(i: int) {
+    game = Game(body: Body(..PLAYER, hp: 90), money: double(path[i].x))
+}
+
+test "ordered leaf storage and nested mutation" {
+    assert game == LEVEL && game.body == PLAYER && read() == 2
+    assert 1.0f64 / game.money < 0.0f64
+    assert 1.0 / path[39].y < 0.0
+    game.body.point.y = 5.0
+    game.body.last = game.body.point
+    game.body.point.x += 1.0
+    assert game.body.last.x == 7.0
+    assert get().body.point.x == 8.0
+    assert game.body.last.y == 5.0
+    assert game.body.open
+    assert START.x == 3.0 && PLAYER.point.x == 7.0
+    game.body.move = Move.Wait(ticks: 12)
+    assert read() == 12
+    mode = game.body.move
+    assert mode == Move.Wait(ticks: 12)
+}
+
+test "constant arrays, payloads, and fresh state" {
+    assert game == LEVEL && mode == Move.Idle
+    assert path[39] == START && path.len == 40
+    assert players[0] == PLAYER && players[1].hp == 9
+    assert moveValue(players[1].move) == 31
+    queue[1] = players[1].move
+    assert moveValue(queue[1]) == 31 && queue[0] == Move.Idle
+    players[1].point = Position(x: 1.0, y: 4.0)
+    players[1].last.x = 15.0
+    assert players[1].point.x == 1.0 && players[1].last.x == 15.0
+    marks[0] = game
+    marks[1] = Game(..marks[0], money: 5.0f64)
+    assert marks[1].body.move == WALK
+    assert marks[1].money == 5.0f64
+}
+
+test "whole values are captured before later calls can mutate globals" {
+    assert sum(game, next()) == 21
+    assert game.body.hp == 99
+    game = LEVEL
+    game.body = Body(..game.body, hp: next())
+    assert game.body.hp == 1 && game.body.point.x == 7.0
+}

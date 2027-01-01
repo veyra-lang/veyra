@@ -1,0 +1,119 @@
+// An alternative with bindings would have to supply exactly the same
+// names, types and offsets on each path. Require separate arms for now.
+fn caseChoices(layout: int, base: int, home: int, kind: int) -> int {
+    let mark = symbols
+    var first = 0
+    var tail = 0
+    while failure == 0 {
+        let t = cursor
+        let c = casePattern(layout, base, home, kind)
+        if failure != 0 {
+            return 0
+        }
+        if c < 0 {
+            if first != 0 || peek() == IF || peek() == 124 {
+                return explainAt(SYNTAX, t, MATCH_LAST)
+            }
+            return 0
+        }
+        if (first != 0 || peek() == 124) && symbols != mark {
+            return explainAt(SYNTAX, t, PATTERN_NAMES)
+        }
+        let option = node(CASE_ARM, t, c, 0, 0, INTEGER)
+        if first == 0 {
+            first = option
+        } else {
+            tree[tail].next = option
+        }
+        tail = option
+        if !eat(124) {
+            break
+        }
+    }
+    // A guard can fail. These cases must still be covered below.
+    if peek() == IF {
+        var option = first
+        while option != 0 {
+            armMark[base + tree[option].x] = 0.0f64
+            option = tree[option].next
+        }
+    }
+    return first
+}
+
+fn choiceTest(first: int, saved: int, condition: int) -> int {
+    var option = first
+    var matched = 0
+    while option != 0 {
+        let equal = binary(EQ, INT, readLocal(saved), emitLiteral(INT, double(tree[option].x)))
+        matched = option == first ? equal : binary(124, BOOL, matched, equal)
+        option = tree[option].next
+    }
+    if condition == 0 {
+        return matched
+    }
+    // Only evaluate the guard after a match. Its payload reads now see
+    // the correct variant, and its calls run at most once.
+    let slot = nativeCode ? allocate(BOOL) : 0
+    beginIf(matched, BOOL)
+    let allowed = emit(condition)
+    if nativeCode {
+        writeLocal(slot, allowed)
+    }
+    otherwise()
+    let no = emitLiteral(BOOL, 0.0f64)
+    if nativeCode {
+        writeLocal(slot, no)
+    }
+    endIf()
+    return slot
+}
+
+fn expectedRecord(layout: int) -> int {
+    if layout != 0 && layout == maybeInt {
+        return optionalExpression()
+    }
+    if layout > 0 && symbol[layout].kind == ENUM && peek() == 46 {
+        return caseValue(cursor, layout)
+    }
+    return expression(0)
+}
+
+// Scalar intervals are closed internally. The end of a half-open range
+// is reduced in double precision, so INT_MIN can never wrap to INT_MAX.
+buffer armHigh: double[ARM_STACK]
+
+fn intervalHigh(low: double, end: int, closed: bool, ty: int, t: int) -> double {
+    if end == 0 {
+        return low
+    }
+    if ty != INT {
+        explainAt(TYPE, t, RANGE_INT)
+        return low
+    }
+    checkValue(end, INT)
+    if !tree[end].folded {
+        failAt(CONSTANT, tree[end].spot)
+        return low
+    }
+    let high = tree[end].value - (closed ? 0.0f64 : 1.0f64)
+    if high < low {
+        explainAt(BOUNDS, t, EMPTY_PATTERN)
+    }
+    return high
+}
+
+fn coversDomain(ty: int, covered: double) -> bool =
+    ty == BOOL && covered == 2 || ty == INT && covered == 4294967296.0f64
+
+fn overlaps(a: double, b: double, c: double, d: double) -> bool =
+    a <= d && c <= b || a != a && c != c
+
+fn intervalTest(saved: int, ty: int, low: double, high: double) -> int {
+    if low == high || ty != INT {
+        return binary(EQ, ty, readLocal(saved), emitLiteral(ty, low))
+    }
+    let left = binary(GE, INT, readLocal(saved), emitLiteral(INT, low))
+    let right = binary(LE, INT, readLocal(saved), emitLiteral(INT, high))
+    return binary(38, BOOL, left, right)
+}

@@ -423,6 +423,7 @@ static int looks_like_name(const char *s) {
             first >= 128);
 }
 
+#include "host/imports.h"
 #include "host/agent.h"
 
 static int cli(int argc, char **argv) {
@@ -577,8 +578,6 @@ static int cli(int argc, char **argv) {
     for (int j = 0; j < count; ++j)
         if (!*units[j].path || (!strcmp(units[j].path, "-") && count > 1))
             goto invalid;
-    if (dest && !safe_destination(dest))
-        return 2;
     input = vx_source();
     output = vx_output();
     if (entry) {
@@ -608,6 +607,8 @@ static int cli(int argc, char **argv) {
         return 1;
     if (status < 0)
         return diagnostic(8002, length, length);
+    if (resolve_imports(&length)) return 1;
+    if (dest && !safe_destination(dest)) return 2;
     int lines = mode == 1 && (target == PROGRAM || target == MODULE);
     if (vx_tracing(trace ? 2 : lines ? 3 : 0) ||
         (trace && target != METADATA && target != INSPECT))

@@ -1,0 +1,54 @@
+buffer bag: int[3] = [8, 6, 5]
+state scans = 0
+state fallbacks = 0
+
+fn find(item: int) -> int? {
+    scans += 1
+    for i in 0..bag.len {
+        if bag[i] == item {
+            return i
+        }
+    }
+    return none
+}
+fn present(n: int) -> int? = n
+fn choose(n: int?) -> int {
+    let value = n else 41
+    return value
+}
+fn fallback() -> int {
+    fallbacks += 1
+    return 90
+}
+pub fn take(item: int) -> int {
+    guard let slot = find(item) else { return 30 }
+    return bag[slot]
+}
+test "zero is present, missing is safe, lookup runs once" {
+    assert take(8) == 8 && scans == 1
+    assert take(7) == 30 && scans == 2
+    let first = find(8) else fallback()
+    assert first == 0 && fallbacks == 0
+    let absent = find(77) else fallback()
+    assert absent == 90 && fallbacks == 1
+    assert scans == 4
+}
+test "all signed values survive a private call" {
+    let nothing: int? = none
+    assert choose(nothing) == 41
+    assert choose(present(-2147483648)) == -2147483648
+    assert choose(present(-1)) == -1
+    assert choose(present(2147483647)) == 2147483647
+    var maybe: int? = 7
+    assert choose(maybe) == 7
+    maybe = none
+    assert choose(maybe) == 41
+}
+test "guard let can leave a loop iteration" {
+    var total = 0
+    for i in 4..9 {
+        guard let found = find(i) else { continue }
+        total += bag[found]
+    }
+    assert total == 19 && scans == 5
+}

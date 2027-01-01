@@ -345,8 +345,8 @@ fn fillCase(q: int, first: int) {
 
 // A host can write any number into the column of case numbers. Check it
 // where the row is read, so that a match never sees an unknown case.
-fn checkCase(q: int, slot: int, col: int) {
-    let count = caseCount(layoutOf(q))
+fn checkCase(q: int, slot: int, col: int, layout: int) {
+    let count = caseCount(layout)
     if nativeCode {
         nativeMayTrap = true
         if locatedProgram() {
@@ -443,13 +443,15 @@ fn casePattern(layout: int, base: int, home: int, kind: int) -> int {
         }
         return -1
     }
-    if peek() != WORD || lookup(cursor) != layout {
-        let other = peek() == WORD ? lookup(cursor) : 0
-        return explainAt(symbol[other].kind == ENUM ? TYPE : SYNTAX, spot, CASE_PATTERN, layout)
-    }
-    cursor += 1
     if !eat(46) {
-        return explainAt(SYNTAX, spot, CASE_PATTERN, layout)
+        if peek() != WORD || lookup(cursor) != layout {
+            let other = peek() == WORD ? lookup(cursor) : 0
+            return explainAt(symbol[other].kind == ENUM ? TYPE : SYNTAX, spot, CASE_PATTERN, layout)
+        }
+        cursor += 1
+        if !eat(46) {
+            return explainAt(SYNTAX, spot, CASE_PATTERN, layout)
+        }
     }
     let c = caseNumber(layout, name())
     if failure != 0 {
@@ -533,16 +535,17 @@ fn caseMatch(t: int, key: int) -> int {
         let outer = scope
         let mark = symbols
         scope = mark
-        let c = casePattern(layout, base, key, CASE_LOCAL)
-        fallback = c < 0
+        let choices = caseChoices(layout, base, key, CASE_LOCAL)
+        fallback = choices == 0
+        let condition = eat(IF) ? expression(0) : 0
         need(ARM)
-        let value = expression(0)
+        let value = expectedRecord(layout)
+        unwind(mark)
+        scope = outer
         if failure != 0 {
             return 0
         }
-        unwind(mark)
-        scope = outer
-        let arm = node(CASE_ARM, spot, c + 1, value, 0, INTEGER)
+        let arm = node(CASE_ARM, spot, choices, value, condition, INTEGER)
         hint = combined(hint, tree[value].hint)
         if tail != 0 {
             tree[tail].next = arm
@@ -582,6 +585,9 @@ fn checkCases(q: int, ty: int) -> int {
     validateRecord(tree[q].x, 0)
     var arm = tree[q].y
     while arm != 0 && failure == 0 {
+        if tree[arm].z != 0 {
+            checkValue(tree[arm].z, BOOL)
+        }
         if ty >= RECORD_BASE {
             validateRecord(tree[arm].y, ty - RECORD_BASE)
         } else {
@@ -638,13 +644,17 @@ fn scalarPattern(ty: int, base: int) -> int {
         return 0
     }
     let value = tree[q].value
+    let closed = peek() == INCLUSIVE
+    let end = eat(RANGE) || eat(INCLUSIVE) ? expression(0) : 0
+    let high = intervalHigh(value, end, closed, ty, spot)
     for i in base..enumScope[0].arms {
-        if armMark[i] == value || armMark[i] != armMark[i] && value != value {
+        if overlaps(armMark[i], armHigh[i], value, high) {
             return explainAt(DUPLICATE, spot, ARM_TWICE)
         }
     }
     let at = openArms(1)
     armMark[at] = value
+    armHigh[at] = high
     return at
 }
 
@@ -692,6 +702,7 @@ fn matchStatement() -> bool {
     var leaves = true
     var fallback = false
     var opened = 0
+    var covered = 0.0f64
     while failure == 0 && peek() != 125 {
         if fallback {
             explainAt(SYNTAX, cursor, MATCH_LAST)
@@ -704,8 +715,13 @@ fn matchStatement() -> bool {
         let outer = scope
         let mark = symbols
         scope = mark
-        let c = layout != 0 ? casePattern(layout, base, saved, LOCAL) : scalarPattern(ty, base)
-        fallback = c < 0
+        nodes = 0
+        let c = layout != 0 ? caseChoices(layout, base, saved, LOCAL) : scalarPattern(ty, base)
+        fallback = layout != 0 ? c == 0 : c < 0
+        let condition = layout != 0 && eat(IF) ? expression(0) : 0
+        if condition != 0 {
+            checkValue(condition, BOOL)
+        }
         need(ARM)
         if failure == 0 && peek() != 123 {
             explainAt(SYNTAX, cursor, MATCH_BLOCK)
@@ -714,10 +730,14 @@ fn matchStatement() -> bool {
             return false
         }
         // The last arm needs no test once every other case is excluded.
-        let last = fallback || layout != 0 && missingCases(base, total) == 0
+        if layout == 0 && !fallback {
+            covered += armHigh[c] - armMark[c] + 1.0f64
+        }
+        let last = fallback || (layout != 0 ? missingCases(base, total) == 0 : coversDomain(ty, covered))
         if !last {
-            let value = layout != 0 ? double(c) : armMark[c]
-            beginIf(binary(EQ, ty, readLocal(saved), emitLiteral(ty, value)), VOID)
+            let testValue = layout != 0 ? choiceTest(c, saved, condition) :
+                intervalTest(saved, ty, armMark[c], armHigh[c])
+            beginIf(testValue, VOID)
             opened += 1
             labels += 1
         }
@@ -730,10 +750,13 @@ fn matchStatement() -> bool {
             otherwise()
         }
         eat(44)
+        if last && layout == 0 && peek() != 125 {
+            explainAt(SYNTAX, cursor, MATCH_LAST)
+        }
     }
     if failure == 0 && layout == 0 {
         need(125)
-        if !fallback {
+        if !fallback && !coversDomain(ty, covered) {
             explainAt(CONTROL, t, MATCH_ELSE)
         }
         enumScope[0].arms = base

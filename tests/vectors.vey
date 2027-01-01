@@ -1,0 +1,45 @@
+struct V { x: real, y: real, z: real }
+struct D { x: double, y: double }
+state calls = 0
+state origin = V(x: 1.0, y: 2.0, z: 3.0)
+
+fn once(i: int) -> V {
+    calls = calls * 10 + i
+    return V(x: real(i), y: 1.0, z: 0.0)
+}
+
+fn scaleBy() -> real {
+    calls = calls * 10 + 3
+    origin.x = 20.0
+    return 2.0
+}
+
+pub fn step(k: real) -> real {
+    let v = once(1) + once(2) * k
+    return dot(v, v)
+}
+
+test "vector operands run once in source order" {
+    let a = once(1) + once(2) * scaleBy()
+    assert calls == 123
+    assert a == V(x: 5.0, y: 3.0, z: 0.0)
+    let b = -a + a / 2.0
+    assert b.x == -2.5 && b.y == -1.5
+    assert length(V(x: 3.0, y: 4.0, z: 0.0)) == 5.0
+    let u = V(x: 1.0, y: 0.0, z: 0.0)
+    let v = V(x: 0.0, y: 1.0, z: 0.0)
+    assert cross(u, v).z == 1.0
+    assert dot(u, v) == 0.0
+    assert dot(a - v, u) == 5.0
+}
+
+test "capture persistent values and keep double operations wide" {
+    let a = origin * scaleBy()
+    assert a.x == 2.0 && origin.x == 20.0 && calls == 3
+    let b = scaleBy() * once(1)
+    assert calls == 331 && b.y == 2.0
+    let d = D(x: 0.1, y: 2.0)
+    assert (d + d).x == 0.2f64
+    assert dot(d, d) == 0.1f64 * 0.1f64 + 4.0f64
+    assert length(D(x: 3.0, y: 4.0)) == 5.0f64
+}

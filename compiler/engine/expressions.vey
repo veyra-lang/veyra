@@ -261,10 +261,13 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
     // A generated helper has a private name after the user's source.
     // Report argument errors at the method selected by the user.
     let site = origin == 0 ? t : origin
-    let intrinsic = builtin(t)
+    let intrinsic = genericToken(t) ? CAST_INT + instanceType - INT : builtin(t)
     if intrinsic == DOT {
         if !parens {
             return failAt(ARITY, site)
+        }
+        if tokenLength(t) == 3 && recordDotInput(input) {
+            return vectorCall(t, VECTOR_DOT, input, parens)
         }
         return dotExpression(t, input)
     }
@@ -283,6 +286,16 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
     var id = 0
     if intrinsic == 0 {
         let s = lookup(t)
+        // A value called length (e.g. track length) and length(vector)
+        // can coexist. A user-defined callable still wins.
+        if s == 0 || symbol[s].kind == STATE || symbol[s].kind == CONST || symbol[s].kind == LOCAL {
+            if tokenLength(t) == 6 && textAt(source, tok[t].start, "length") {
+                return vectorCall(t, VECTOR_LENGTH, input, parens)
+            }
+            if parens && tokenLength(t) == 5 && textAt(source, tok[t].start, "cross") {
+                return vectorCall(t, VECTOR_CROSS, input, parens)
+            }
+        }
         if s == 0 {
             return missingName(t, true)
         }
@@ -397,6 +410,7 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
             return explainAt(ARITY, site, MISSING_ARGUMENT, key)
         }
     }
+    id = numericInstance(id)
     return node(CALL, t, head, id, int(named), routine[id].result)
 }
 
@@ -420,7 +434,7 @@ fn reference(t: int) -> int {
     if (kind == BUFFER || kind == TENSOR) && peek() != 46 && peek() != 91 {
         return node(STORAGE_REF, t, s, 0, 0, VOID)
     }
-    if kind == RECORD_LOCAL {
+    if kind == RECORD_LOCAL || (kind == STATE || kind == CONST) && symbol[s].ty >= RECORD_BASE {
         return recordReference(t, s)
     }
     if kind == ENUM {
@@ -478,8 +492,7 @@ fn reference(t: int) -> int {
         if tokenEnd(key) - i == 5 && textAt(source, i, "index") {
             return idx
         }
-        let col = member(symbol[s].width, key)
-        return node(LOAD, t, idx, col, 0, column[col].ty)
+        return recordSelection(t, symbol[s].width, idx, key)
     }
     if kind != BUFFER && kind != FIELD {
         return failAt(TYPE, t)
@@ -507,7 +520,7 @@ fn reference(t: int) -> int {
             return recordRow(t, s, idx)
         }
         need(46)
-        col = member(s, name())
+        return recordSelection(t, s, idx, name())
     }
     return node(LOAD, t, idx, col, 0, column[col].ty)
 }
@@ -536,9 +549,12 @@ fn matchValue(t: int) -> int {
         let spot = cursor
         fallback = fallbackArm()
         let pattern = fallback ? 0 : expression(0)
+        let closed = peek() == INCLUSIVE
+        let end = !fallback && (eat(RANGE) || eat(INCLUSIVE)) ? expression(0) : 0
         need(ARM)
         let value = expression(0)
-        let arm = node(ARM, spot, pattern, value, 0, INTEGER)
+        let arm = node(ARM, spot, pattern, value, end, INTEGER)
+        tree[arm].action = int(closed)
         hint = combined(hint, tree[value].hint)
         if tail != 0 {
             tree[tail].next = arm
@@ -553,7 +569,7 @@ fn matchValue(t: int) -> int {
         }
     }
     need(125)
-    if count < 2 || !fallback {
+    if count == 0 || count == 1 && fallback {
         return explainAt(SYNTAX, t, MATCH_DEFAULT)
     }
     return node(MATCH, t, key, head, count, hint)
@@ -561,8 +577,11 @@ fn matchValue(t: int) -> int {
 
 // A member can follow a returned record or a parenthesized one directly.
 fn atom() -> int {
-    let q = primary()
-    return failure == 0 && peek() == 46 && aggregate(q) && eat(46) ? recordPart(q) : q
+    var q = primary()
+    while failure == 0 && aggregate(q) && eat(46) {
+        q = recordPart(q)
+    }
+    return q
 }
 
 fn primary() -> int {
@@ -612,6 +631,9 @@ fn primary() -> int {
         }
         let x = expression(12)
         let tag = op == 45 ? NEG : op == 43 ? POS : op
+        if (tag == NEG || tag == POS) && aggregate(x) {
+            return vectorMath(t, tag, x, 0)
+        }
         let hint = op == 33 ? BOOL : op == 126 ? INT : tree[x].hint
         return node(tag, t, x, 0, 0, hint)
     }
@@ -670,6 +692,8 @@ fn expression(minimum: int) -> int {
                 q = wideCompare(t, op, q, right)
             } else if (op == EQ || op == NE) && (aggregate(q) || aggregate(right)) {
                 q = recordCompare(t, op, q, right)
+            } else if (aggregate(q) || aggregate(right)) && (op == 43 || op == 45 || op == 42 || op == 47) {
+                q = vectorMath(t, op, q, right)
             } else {
                 q = node(op, t, q, right, 0, hint)
             }

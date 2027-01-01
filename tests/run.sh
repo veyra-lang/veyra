@@ -32,6 +32,9 @@ test "$("$compiler" run examples/replay/courier.vey --with library/replay.vey)" 
 test "$("$compiler" run examples/replay/courier.vey --with library/replay.vey --checked)" = 731
 "$compiler" test tests/wrapping.vey --checked
 "$compiler" test tests/enums.vey --checked
+"$compiler" test tests/host/numeric.vey --with library/numeric.vey
+checked=$((checked+1))
+suites=$((suites+1))
 # The atomic C module is opt-in. The ordinary interface still exits on a trap.
 "$compiler" build examples/host/atomic/shop.vey --module-c --prefix shop --atomic --budget 2000 -o "$1/shop.c"
 "${CC:-cc}" -std=c11 -O2 -ffp-contract=off -fno-math-errno "$1/shop.c" examples/host/atomic/main.c -lm -o "$1/purchase"

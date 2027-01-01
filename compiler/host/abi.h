@@ -14,6 +14,7 @@ extern int32_t vx_traceUnit(int32_t length, int32_t start);
 extern int32_t vx_chooseEntry(int32_t length);
 extern int32_t vx_compile(int32_t length, int32_t target, int32_t maximum);
 extern int32_t vx_compileAtomic(int32_t length, int32_t target, int32_t maximum);
+extern int32_t vx_importPaths(int32_t first, int32_t end);
 extern int32_t vx_errorOffset(void);
 extern int32_t vx_diagnosticCount(void);
 extern int32_t vx_selectDiagnostic(int32_t index);

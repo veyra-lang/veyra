@@ -95,6 +95,12 @@ static const char *message(int n) {
         return "Export pub fn main or select an existing public function with --entry.";
     case 8015:
         return "Invalid number or number outside its type.";
+    case 8021:
+        return "Use a relative .vey file in the source directory.";
+    case 8022:
+        return "Cannot open the imported .vey file. Check the path and avoid symbolic links.";
+    case 8023:
+        return "Cyclic source import. Remove the edge that imports a file already being loaded.";
     case 8016:
         return "Unknown compilation target.";
     default:

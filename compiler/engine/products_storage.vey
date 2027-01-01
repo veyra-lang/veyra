@@ -1,0 +1,231 @@
+// Physical slots are shared by locals, parameters, return values, columns
+// and persistent globals. A top-level member can span several adjacent
+// slots. Only the first slot is addressable by its source-level name.
+field component[NAME_LIMIT] {
+    root: int, key: int, ty: int, child: int, variant: int, payload: int
+}
+state components = 0
+
+fn slotSpelling(owner: int, key: int) -> int {
+    if failure != 0 {
+        return 0
+    }
+    printName(owner)
+    put(46)
+    printName(key)
+    return internalName(owner)
+}
+
+fn memberChild(layout: int, n: int) -> int =
+    symbol[layout].kind == STRUCT ? component[symbol[layout].home + n].child : 0
+
+fn memberEnum(layout: int, n: int) -> int =
+    symbol[layout].kind == ENUM ? layout : component[symbol[layout].home + n].variant
+
+fn payloadIndex(layout: int, n: int) -> int =
+    symbol[layout].kind == ENUM ? n : component[symbol[layout].home + n].payload
+
+fn addComponents(prop: int, child: int, ty: int) -> int {
+    let width = child == 0 ? 1 : symbol[child].width
+    if width == 0 || components > component.len - width {
+        return failAt(LIMIT, prop)
+    }
+    for j in 0..width {
+        let at = components + j
+        component[at].root = j == 0 ? prop : 0
+        component[at].child = j == 0 ? child : 0
+        component[at].key = child == 0 ? prop : slotSpelling(prop, memberKey(child, j))
+        component[at].ty = child == 0 ? ty : propertyType(child, j)
+        component[at].variant = child == 0 ? 0 : memberEnum(child, j)
+        component[at].payload = child == 0 ? 0 : payloadIndex(child, j)
+    }
+    components += width
+    return width
+}
+
+fn recordSlotType(layout: int, n: int) -> int {
+    let child = memberChild(layout, n)
+    return child == 0 ? propertyType(layout, n) : RECORD_BASE + child
+}
+
+fn recordSelection(t: int, owner: int, index: int, key: int) -> int {
+    let root = int(symbol[owner].value)
+    if root == 0 {
+        let col = member(owner, key)
+        return node(LOAD, t, index, col, 0, column[col].ty)
+    }
+    var layout = root
+    var prop = key
+    var offset = 0
+    while failure == 0 {
+        let n = memberNumber(layout, prop)
+        if failure != 0 {
+            return 0
+        }
+        offset += n
+        let child = memberChild(layout, n)
+        if child == 0 {
+            let col = symbol[owner].home + offset
+            return node(LOAD, t, index, col, 0, column[col].ty)
+        }
+        if !eat(46) {
+            return node(RECORD_ROW, t, index, owner, offset, RECORD_BASE + child)
+        }
+        prop = name()
+        layout = child
+    }
+    return 0
+}
+
+fn stateSlot(s: int) -> bool =
+    symbol[s].kind == RECORD_SLOT && symbol[symbol[s].link].kind == STATE
+
+// Retain values outside the expression arena. An initializer uses exactly
+// the same slot order as a runtime constructor, including inactive payloads.
+buffer constantSlot: double[COLUMN_LIMIT]
+
+fn collectRecord(q: int, first: int, depth: int = 0) {
+    if failure != 0 {
+        return
+    }
+    if depth == DEPTH_LIMIT {
+        failAt(LIMIT, tree[q].spot)
+        return
+    }
+    let width = symbol[layoutOf(q)].width
+    let kind = tree[q].tag
+    if kind == RECORD_COPY && symbol[tree[q].x].kind == CONST {
+        for i in 0..width {
+            constantSlot[first + i] = symbol[tree[q].x + tree[q].z + 1 + i].value
+        }
+        return
+    }
+    if kind != RECORD_FORM && kind != CASE_FORM {
+        failAt(CONSTANT, tree[q].spot)
+        return
+    }
+    if kind == RECORD_FORM && tree[q].y != 0 {
+        collectRecord(tree[q].y, first, depth + 1)
+    }
+    if kind == CASE_FORM {
+        constantSlot[first] = double(tree[q].y)
+        for i in 1..width {
+            constantSlot[first + i] = 0.0f64
+        }
+    }
+    var item = tree[q].x
+    while item != 0 && failure == 0 {
+        let target = first + tree[item].argument
+        if aggregate(item) {
+            collectRecord(item, target, depth + 1)
+        } else if tree[item].folded {
+            constantSlot[target] = tree[item].value
+        } else if constantOverflow != 0 {
+            explainAt(CONSTANT, constantOverflow, CONSTANT_RANGE)
+        } else {
+            failAt(CONSTANT, tree[item].spot)
+        }
+        item = tree[item].next
+    }
+}
+
+fn constantRecord(q: int, layout: int) {
+    constantOverflow = 0
+    validateRecord(q, layout)
+    if failure == 0 {
+        collectRecord(q, 0)
+    }
+}
+
+fn persistentRecord(key: int, kind: int, q: int, required: int) {
+    constantRecord(q, required)
+    if failure != 0 {
+        return
+    }
+    let layout = layoutOf(q)
+    let width = symbol[layout].width
+    let id = recordName(key, layout, states, kind == STATE, kind)
+    if failure != 0 {
+        return
+    }
+    for j in 0..width {
+        let slot = id + 1 + j
+        symbol[slot].value = constantSlot[j]
+        if kind == STATE {
+            symbol[slot].key = slotSpelling(key, memberKey(layout, j))
+            globals[states] = slot
+            states += 1
+        }
+    }
+}
+
+// The host can edit case numbers in both mutable globals and columns.
+fn validateStoredTag(q: int, n: int, first: int, col: int) {
+    let layout = layoutOf(q)
+    let variant = memberEnum(layout, n)
+    if variant != 0 && payloadIndex(layout, n) == 0 {
+        checkCase(q, first + n, col, variant)
+    }
+}
+
+fn initializeField(s: int, key: int, layout: int, count: int) {
+    let width = symbol[s].width
+    need(91)
+    let first = presetWords
+    var rows = 0
+    var copies = false
+    while failure == 0 && peek() != 93 {
+        if rows >= count || presetValue.len - first < width {
+            failAt(rows >= count ? INIT_WIDTH : LIMIT, key)
+            return
+        }
+        nodes = 0
+        let q = expression(0)
+        constantRecord(q, layout)
+        if failure != 0 {
+            return
+        }
+        rows += 1
+        if rows == 1 && eat(59) {
+            copies = true
+            rows = int(tree[constantValue(INT)].value)
+        }
+        let stride = copies ? 1 : count
+        if stride > (presetValue.len - first) / width {
+            failAt(LIMIT, key)
+            return
+        }
+        for j in 0..width {
+            presetValue[first + j * stride + (copies ? 0 : rows - 1)] = constantSlot[j]
+        }
+        if copies || !eat(44) {
+            break
+        }
+    }
+    need(93)
+    if failure != 0 || rows != count {
+        failAt(INIT_WIDTH, key)
+        return
+    }
+    let stride = copies ? 1 : count
+    presetWords += stride * width
+    for j in 0..width {
+        let col = symbol[s].home + j
+        preset[presets].col = col
+        preset[presets].first = first + j * stride
+        preset[presets].copies = copies
+        presets += 1
+        column[col].init = presets
+        if copies && count > 32 {
+            presetFills += 1
+        }
+    }
+}
+
+fn describeVariant(layout: int, n: int) {
+    let variant = memberEnum(layout, n)
+    if variant != 0 && payloadIndex(layout, n) == 0 {
+        append(writeText(output, used, ",\"enum\":"))
+        jsonName(symbol[variant].key)
+    }
+}

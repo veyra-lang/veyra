@@ -162,12 +162,12 @@ cd examples/workshop
 
 Only a top-level `pub fn` outside named modules publishes an application entry point. A module API never creates host imports or wrappers. A module can pass a checked read-only or writable buffer to another module's function. The [merchant](../examples/workshop/market.vey) takes `stock: mut int[]`. The [game](../examples/workshop/repair.vey) owns the backing array, chooses the range and records the result. The ordinary bounds, lifetime, mutation and overlap checks still apply.
 
-Keep persistent data, kernels and library extensions at the application level. The host can inspect that storage. Inside named modules use parameters, local buffers, local record values and constants. Two separate structure declarations remain distinct types even when each has the same spelling and members. A renamed import still denotes the original type.
+A module may hold private `state`. Only that block can name it. The host sees qualified names such as `Market.sold` so saving and restoring a simulation includes module data. Keep buffers, kernels and library extensions at the application level. The host can inspect that storage. Inside named modules use parameters, local buffers, local record values and constants. Two separate structure declarations remain distinct types even when each has the same spelling and members. A renamed import still denotes the original type.
 
 ### Files and order
 
 - A name identifies an explicit block. Supply the modules before their importers with `--with`, or place the blocks in the same file. One block per module name. Imports cannot form a cycle and blocks cannot nest. A compilation accepts up to 256 named blocks.
-- Imports select declarations. They never search directories, run initialization code, fetch a package or inspect a process environment. A WebAssembly host sends the same source bytes in dependency order. Separate units with a newline, a semicolon and another newline. The compiler retains original token offsets. Use the existing `traceUnit` registrations for per-file test metadata and debugging.
+- A bare import selects declarations from supplied sources. The file CLI also accepts `import Market from "market.vey" { cost }`. It resolves each path relative to its importer, loads the dependency once and rejects cycles. Use a local .vey file under the importing directory. Parent traversals, symbolic links, URLs and absolute paths are rejected. Imports never fetch packages or run initialization code. A WebAssembly host sends the same source bytes in dependency order. Separate units with a newline, a semicolon and another newline. The compiler retains original token offsets. Use the existing `traceUnit` registrations for per-file test metadata and debugging.
 - Existing files without named blocks still form one application scope. Put each independent library in its own block for privacy. This is a source visibility rule. Anyone with the source, debugger access or direct memory access can inspect implementation details.
 - `--with` supplies source files in both 0.2.1 and 0.3.0. With 0.3.0, place a library inside a named module to give its private helpers their own scope. Supplying two old files with top-level declarations still puts them in the same scope.
 - Use `as` to resolve conflicting names. Place imports before the declarations that use them. If two modules need each other, move their common rules into an earlier module.
@@ -335,6 +335,26 @@ This prints `0.46875`. The original ball stays at height `1.0`. [Run a longer fa
 - **Cost.** A record travels as separate scalars. A call allocates no memory for it, and recursion is safe. One signature can carry at most 1,000 values in each direction.
 - **Private functions only.** An exported function, a kernel and a flow keep scalar signatures. For a host, take the members as parameters or publish a field row. Declare the `struct` above the first signature that names it. A record parameter has no default value. The 0.3.0 downloads accept scalar signatures only. Build from source to use records there.
 
+### Store and update a value
+
+~~~veyra
+struct Point { x: real, y: real }
+struct Actor { pos: Point, hp: int }
+const HOME = Point(x: 2.0, y: 0.0)
+state player = Actor(pos: HOME, hp: 5)
+buffer actors: Actor[2] = [Actor(pos: HOME, hp: 3); 2]
+pub fn advance(k: real) -> real {
+    let delta = Point(x: 2.0, y: 1.0)
+    player.pos = player.pos + delta * k
+    actors[0] = Actor(..player, hp: 7)
+    return dot(actors[0].pos, delta)
+}
+~~~
+
+A nested type must be complete before its parent. Members are stored in declaration order. Hosts see `player.pos.x` as a global and `actors.pos.x` as a column. A fixed buffer of records uses the column layout of a named field. Scalar views and slices still require a single column. Assignment evaluates the entire new value before writing. A copy starts with the expression following `..`, then evaluates the named replacements in source order.
+
+A flat struct with all `real` or all `double` members supports unary signs, addition and subtraction with the same declared type, multiplication by a scalar on either side, and division by a scalar. Use `dot(a, b)`, `length(v)` and, for three members, `cross(a, b)`. Operands run once from left to right. Multiplication and addition round separately. See the [vector tests](../tests/vectors.vey) and the [storage tests](../tests/aggregate-storage.vey).
+
 ## One of several cases
 
 A slime sleeps, wanders or leaps. Only a sleeping slime needs a countdown, and only a leaping one needs an upward speed. An `enum` lists the cases and gives each its own payload. `match` reads the payload of the case that is there.
@@ -380,7 +400,11 @@ slime.vey:5:31  V8010  This match leaves out Mood.Splat. Handle each case or end
 - **Every case.** A match on an enum handles each case or ends with `else`. `_` means the same as `else`. A repeated case and an `else` with nothing left to cover are errors, so adding a case later points at each match that needs a decision.
 - **Constants.** `match key { 0 => 1, 1 => 10, else => 1000 }` chooses by a scalar. Constants cannot cover every value, so the last arm is `else`. One match takes up to 96 arms.
 
+A range `0..5` includes 0 through 4. Use `0..=5` to include 5. Integer ranges cannot overlap. A complete partition of all int values, or both boolean values, needs no default. Group enum cases as `.Up | .Down => true`. Patterns that bind a payload need separate arms. A guard such as `.Done(n) if n > 2 => .Done(n + 1)` runs only after the case matches. It leaves the case open for a later arm. [Example with both kinds of match](../tests/patterns.vey).
+
 ### Return nothing from a lookup
+
+A private helper may return `int?`. Return an ordinary int on success or `none` on failure. Use `guard let slot = find(item) else { return false }` before indexing or `let slot = find(item) else 0` for a lazy default. The two-slot representation keeps every int including -1 and the signed minimum. An explicit enum also works when more cases or payloads are useful. [Lookup tests](../tests/option.vey).
 
 A search can come back empty. A special number such as `-1` is easy to use as an index by mistake. An enum with two cases makes the caller handle both.
 
@@ -412,12 +436,18 @@ This prints `1999`. Key 30 sits in slot 2 and gives 20 points. Key 5 is missing 
 
 - A payload is `int`, `bool`, `real` or `double`. Give it by position or by name, as in a call. Two cases can use the same payload name.
 - An enum value works like a record. Keep it in a local variable or a field row, pass it to a private function and return it. `==` compares the case and the payloads of that case.
-- A zeroed row is the first case with zero payloads. Choose the first case with that in mind. For one persistent value, declare a field with a single row, such as `field phase: Phase[1]`.
+- A zeroed row is the first case with zero payloads. Choose the first case with that in mind. Use `state phase: Phase = .Menu` to specify the starting case explicitly.
 - `field slimes: Mood[4]` stores a column for the case number and one for each payload name. The host reads `slimes.tag`, `slimes.left`, `slimes.dir` and `slimes.rise`. The manifest lists the cases in order under `enums`. A payload that the current case does not use is written as zero. If two payloads share a name with different types, the later column adds its type, such as `value_real`.
 - A host can write any case number. A row with an unknown number stops the program with V3001 when it is read.
-- Exported functions, `state`, `const`, `buffer`, struct members and GPU kernels do not take enum values. In a named module, `pub enum` makes the type and its cases available to an import. The 0.3.0 downloads do not have enums. Build from source to use them.
+- State, constants, fixed buffers and struct members accept enum values. Host entry points and GPU kernels retain their scalar signatures. In a named module, `pub enum` makes the type and its cases available to an import. The 0.3.0 downloads do not have enums. Build from source to use them.
 
 ## One function for several buffers
+
+To sort and search a numeric buffer, include [Numeric](../library/numeric.vey) and import `sort`, `lowerBound` or `findFirst`. A private function can declare one numeric type parameter, as in `fn largest<T: number>(items: T[]) -> T`. The compiler checks and emits three concrete functions for int, real and double. Arguments choose the matching function. Mixed element types, byte views, boolean inputs and generic host exports are rejected. The three copies have a code size cost even if a program calls only one.
+
+~~~sh
+build/veyra test tests/host/numeric.vey --with library/numeric.vey
+~~~
 
 A sound meter reads samples from two tracks. The tracks have different lengths. Give the helper a parameter of type `real[]` and it can read either one. Pass `lead[1..4]` to meter just the middle three samples. The first element inside the helper is then `lead[1]`.
 

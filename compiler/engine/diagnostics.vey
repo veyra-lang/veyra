@@ -114,6 +114,15 @@ const MATCH_ELSE = 108
 const WRAP_INTEGER = 109
 const WRAP_PREFIX = 110
 const CONSTANT_RANGE = 111
+const VECTOR_REQUIRED = 112
+const VECTOR_SCALE = 113
+const PATTERN_NAMES = 114
+const RANGE_INT = 115
+const EMPTY_PATTERN = 116
+const OPTIONAL_NEEDED = 117
+const OPTIONAL_READ = 118
+const GENERIC_FORM = 119
+const GENERIC_INFER = 120
 
 state issueToken = 0
 state issueReason = 0
@@ -440,7 +449,7 @@ fn describeTypeIssue() {
     else if issueReason == RECORD_SCALAR {
         issueName(issueToken)
         append(writeText(output, used, " is a type with several values"))
-        append(writeText(output, used, ". Use it for a field, a local value, a private parameter or a result. Keep one persistent value in a field with a single row."))
+        append(writeText(output, used, ". Use it in a state, constant, buffer, field, local value or private signature. Choose a scalar type here."))
     }
     else if issueReason == CASE_NEEDED {
         issueName(symbol[issueExpected].key)
@@ -566,9 +575,7 @@ fn describeTypeIssue() {
         append(writeText(output, used, "An arm above already handles this value."))
     }
     else if issueReason == MEMBER_SCALAR {
-        append(writeText(output, used, "A member is int, bool, real or double. Keep the "))
-        issueName(issueToken)
-        append(writeText(output, used, " in a field of its own with the same length."))
+        append(writeText(output, used, "Define the nested type before its parent. Use a named struct for a row with nested members."))
     }
     else if issueReason == MATCH_ELSE {
         append(writeText(output, used, "Constants do not cover every value. End the match with else => {}."))
@@ -669,14 +676,14 @@ fn describeIssue() {
         append(writeText(output, used, "This name is already bound here. Choose a different alias with as."))
     }
     else if issueReason == MOD_CONTENT {
-        append(writeText(output, used, "A module can declare functions, constants, structures, enums, imports and tests. Put persistent data in the application and pass it to a function."))
+        append(writeText(output, used, "A module can declare private state, functions, constants, structures, enums, imports and tests. Expose persistent data through functions."))
     }
     else if issueReason == MOD_OUTSIDE {
         issueName(issueToken)
         append(writeText(output, used, " belongs to a different scope. Import a public declaration or pass a value explicitly."))
     }
     else if issueReason == MOD_PATH {
-        append(writeText(output, used, "Import a module by name. Supply source files explicitly before compiling."))
+        append(writeText(output, used, "Import a module by name. Use a relative .vey path after from, without parent directories or a URL."))
     }
     else if issueReason == MOD_LOCAL {
         append(writeText(output, used, "Place an import at the top level or directly inside a named module."))
@@ -785,6 +792,33 @@ fn describeIssue() {
             issueName(moduleBlock[owner].name)
         }
         put(46)
+    }
+    else if issueReason == GENERIC_FORM {
+        append(writeText(output, used, "Declare a private function with one fresh type parameter, as in fn largest<T: number>(a: T[]) -> T."))
+    }
+    else if issueReason == GENERIC_INFER {
+        append(writeText(output, used, "Use the same number type for every T. Pass an int, real or double value or a view of that element type."))
+    }
+    else if issueReason == OPTIONAL_NEEDED {
+        append(writeText(output, used, "A guard let binding needs an int? value. Use guard for a boolean condition."))
+    }
+    else if issueReason == OPTIONAL_READ {
+        append(writeText(output, used, "Unwrap the int? first. Use guard let i = find() else { return } or let i = find() else 0."))
+    }
+    else if issueReason == PATTERN_NAMES {
+        append(writeText(output, used, "Put patterns that bind payload names in separate arms. Use _ to ignore a payload."))
+    }
+    else if issueReason == RANGE_INT {
+        append(writeText(output, used, "Use integer bounds for a range pattern on an int."))
+    }
+    else if issueReason == EMPTY_PATTERN {
+        append(writeText(output, used, "An empty range never matches. Use lo..hi with lo < hi, or lo..=hi to include the end."))
+    }
+    else if issueReason == VECTOR_REQUIRED {
+        append(writeText(output, used, "Use a flat struct with all real or all double members. A cross product needs exactly three members."))
+    }
+    else if issueReason == VECTOR_SCALE {
+        append(writeText(output, used, "Multiply a vector by one scalar or divide a vector by a scalar. Use dot(a, b) for a scalar product."))
     }
     else if issueReason == RECORD_CONTEXT {
         if symbol[issueExpected].kind == ENUM {
@@ -1041,6 +1075,7 @@ fn remainingIssues(first: int) {
         nesting = 0
         checking = 0
         parsing = 0
+        enumScope[0].arms = 0
         nodes = 0
         used = 0
         serial = 0

@@ -12,7 +12,7 @@ fn moduleTag(t: int, boundary: bool = false) -> int {
         return 0
     }
     if boundary && (t + 2 >= sourceTokens ||
-            tok[t + 1].kind != WORD || tok[t + 2].kind != 123) {
+            tok[t + 1].kind != WORD || tok[t + 2].kind != 123 && !fromToken(t + 2)) {
         return 0
     }
     let p = tok[t].start
@@ -113,6 +113,14 @@ fn importNames() {
         return
     }
     let nameToken = name()
+    if fromToken(cursor) {
+        cursor += 1
+        if !validSourcePath(cursor) {
+            explainAt(IMPORT_PATH, cursor, MOD_PATH)
+            return
+        }
+        cursor += 1
+    }
     let owner = findModule(nameToken)
     if owner == 0 {
         explainAt(UNKNOWN, nameToken, MOD_MISSING)
@@ -215,5 +223,110 @@ fn moduleDeclaration() {
     moduleScope[0].reading = 0
     if failure == 0 {
         cursor += 1
+    }
+}
+
+// A bare import never probes the filesystem. A path is explicit, portable
+// and relative to the referring file. Hosts perform I/O and identity checks.
+const IMPORT_PATH = 8021
+
+fn fromToken(t: int) -> bool =
+    tok[t].kind == WORD && tokenLength(t) == 4 && textAt(source, tok[t].start, "from")
+
+fn validSourcePath(t: int) -> bool {
+    if tok[t].kind != STRING {
+        return false
+    }
+    let first = tok[t].start
+    let count = tok[t].hash
+    let end = first + count
+    if count <= 4 || count >= 4096 || characters[end - 4] != 46 || characters[end - 3] != 118 ||
+        characters[end - 2] != 101 || characters[end - 1] != 121 {
+        return false
+    }
+    var start = first
+    for i in first..end {
+        let c = characters[i]
+        if c < 32 || c == 127 || c == 92 || c == 58 {
+            return false
+        }
+        if c == 47 {
+            if start == i || characters[i - 1] == 32 ||
+                characters[i - 1] == 46 && i != start + 1 {
+                return false
+            }
+            start = i + 1
+        }
+    }
+    return end - start > 4
+}
+
+// The native and JavaScript hosts ask the production scanner for the same
+// list. Each entry is an absolute byte offset followed by a NUL-terminated
+// UTF-8 path. Strings, nested comments and function bodies are never imports.
+pub fn importPaths(first: int, end: int) -> int {
+    failure = 0
+    issueCount = 0
+    resetIssue()
+    location = 0
+    used = 0
+    outputRoom = OUTPUT_LIMIT
+    nativeSaved = 0
+    if first < 0 || first > end || end > SOURCE_LIMIT {
+        return -LIMIT
+    }
+    // The previous compilation still owns the token hashes used by unwind.
+    unwind(0)
+    moduleScope[0].count = 0
+    moduleScope[0].reading = 0
+    originalSize = end
+    sourceSize = end
+    total = 0
+    scanFrom(first)
+    if failure != 0 {
+        // Let compile report scanner errors on the combined source.
+        failure = 0
+        resetIssue()
+        return 0
+    }
+    sourceTokens = total
+    var depth = 0
+    var inModule = false
+    for t in 1..total {
+        if tok[t].kind == 123 {
+            if depth == 0 {
+                inModule = t >= 3 && moduleTag(t - 2, true) == 1
+            }
+            depth += 1
+        } else if tok[t].kind == 125 {
+            depth -= 1
+        } else if (depth == 0 || depth == 1 && inModule) && t + 4 < total &&
+            moduleTag(t) == 2 && tok[t + 1].kind == WORD && fromToken(t + 2) &&
+            tok[t + 3].kind == STRING && tok[t + 4].kind == 123 {
+            let key = t + 3
+            if !validSourcePath(key) {
+                explainAt(IMPORT_PATH, key, MOD_PATH)
+                return -IMPORT_PATH
+            }
+            little(tok[key].start)
+            let start = tok[key].start
+            for j in start..start + tok[key].hash {
+                put(characters[j])
+            }
+            put(0)
+        }
+    }
+    return failure != 0 ? -failure : used
+}
+
+// State is private to its declaring module at source level. Hosts still
+// see qualified slots so snapshots can save and restore the whole program.
+buffer globalName: int[NAME_LIMIT]
+fn nameState() {
+    for i in 0..states {
+        let s = globals[i]
+        let key = symbol[s].key
+        let owner = moduleOf(stateSlot(s) ? symbol[symbol[s].link].key : key)
+        globalName[i] = owner == 0 ? key : slotSpelling(moduleBlock[owner].name, key)
     }
 }

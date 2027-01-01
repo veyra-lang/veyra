@@ -33,7 +33,7 @@ fn writeLocal(id: int, value: int) {
 
 fn readSymbol(s: int) -> int {
     let home = symbol[s].home
-    if symbol[s].kind != STATE && symbol[s].kind != STREAM {
+    if symbol[s].kind != STATE && symbol[s].kind != STREAM && !stateSlot(s) {
         return readLocal(home)
     }
     // A host can put any i32 in an exported global. Keep boolean values
@@ -61,7 +61,7 @@ fn readSymbol(s: int) -> int {
 
 fn writeSymbol(s: int, value: int) {
     let home = symbol[s].home
-    if symbol[s].kind != STATE && symbol[s].kind != STREAM {
+    if symbol[s].kind != STATE && symbol[s].kind != STREAM && !stateSlot(s) {
         writeLocal(home, value)
     }
     else if nativeCode {
@@ -402,9 +402,9 @@ fn matchKey(q: int) -> int {
 
 fn armTest(q: int, arm: int, saved: int) -> int {
     if tree[q].tag == CASE_MATCH {
-        return binary(EQ, INT, readLocal(saved), emitLiteral(INT, double(tree[arm].x - 1)))
+        return choiceTest(tree[arm].x, saved, tree[arm].z)
     }
-    return binary(EQ, tree[tree[q].x].ty, readLocal(saved), emit(tree[arm].x))
+    return intervalTest(saved, tree[tree[q].x].ty, tree[tree[arm].x].value, tree[arm].value)
 }
 
 // The last arm is the default or the only case that remains.
@@ -446,6 +446,12 @@ fn emit(q: int) -> int {
     }
     if tag == READ {
         return readSymbol(x)
+    }
+    if tag == OPTIONAL_ELSE {
+        return emitOptionalElse(q)
+    }
+    if tag == VECTOR_DOT || tag == VECTOR_LENGTH {
+        return reduceVectorValue(q)
     }
     if tag == DOT {
         return emitDot(q)

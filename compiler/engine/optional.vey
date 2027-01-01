@@ -1,0 +1,100 @@
+// int? has two private slots. In particular, neither INT_MIN nor -1 is a
+// sentinel. The anonymous layout is shared by all source units in a build.
+const OPTIONAL_ELSE = 554
+state maybeInt = 0
+
+fn optionalType(at: int) -> bool =
+    at + 1 <= sourceTokens && tok[at + 1].kind == 63 && tok[at].kind == WORD &&
+    tokenLength(at) == 3 && textAt(source, tok[at].start, "int")
+
+fn prepareOption() {
+    maybeInt = 0
+    for t in 1..sourceTokens {
+        if tok[t + 1].kind != 63 || !optionalType(t) {
+            continue
+        }
+        used = writeText(output, 0, "int?")
+        let key = internalName(t)
+        let layout = bind(key, STRUCT, VOID, components, false)
+        used = writeText(output, 0, "present")
+        addComponents(internalName(t), 0, BOOL)
+        used = writeText(output, 0, "item")
+        addComponents(internalName(t), 0, INT)
+        if failure == 0 {
+            symbol[layout].width = 2
+            maybeInt = layout
+        }
+        return
+    }
+}
+
+fn optionalExpression() -> int {
+    let t = cursor
+    let empty = peek() == WORD && tokenLength(t) == 4 &&
+        textAt(source, tok[t].start, "none") && lookup(t) == 0
+    var value = 0
+    if empty {
+        cursor += 1
+        value = literal(t, INT, 0.0f64)
+    } else {
+        value = expression(0)
+        if failure != 0 || aggregate(value) {
+            return value
+        }
+    }
+    let present = literal(t, BOOL, empty ? 0.0f64 : 1.0f64)
+    tree[present].next = value
+    tree[value].argument = 1
+    return node(RECORD_FORM, t, present, 0, 0, RECORD_BASE + maybeInt)
+}
+
+fn isOptional(q: int) -> bool = maybeInt > 0 && tree[q].hint == RECORD_BASE + maybeInt
+
+fn optionalGuard() -> bool {
+    let key = name()
+    need(61)
+    nodes = 0
+    let q = expression(0)
+    if !isOptional(q) {
+        explainAt(TYPE, tree[q].spot, OPTIONAL_NEEDED)
+        return false
+    }
+    validateRecord(q, maybeInt)
+    let at = cursor
+    need(ELSE)
+    if failure != 0 {
+        return false
+    }
+    stopLoopPlans()
+    forgetFlow()
+    let first = stageRecord(q)
+    beginIf(unary(33, BOOL, BOOL, readLocal(first)), VOID)
+    labels += 1
+    let leaves = scopedBlock()
+    labels -= 1
+    endIf()
+    forgetFlow()
+    if !leaves {
+        explainAt(CONTROL, at, GUARD_EXIT)
+    }
+    // The binding becomes visible only on the successful continuation.
+    bind(key, LOCAL, INT, first + 1, false)
+    return false
+}
+
+fn emitOptionalElse(q: int) -> int {
+    let first = borrowRecord(tree[q].x)
+    let target = nativeCode ? allocate(INT) : 0
+    beginIf(readLocal(first), INT)
+    let yes = readLocal(first + 1)
+    if nativeCode {
+        writeLocal(target, yes)
+    }
+    otherwise()
+    let no = emit(tree[q].y)
+    if nativeCode {
+        writeLocal(target, no)
+    }
+    endIf()
+    return target
+}

@@ -16,28 +16,22 @@ fn aggregate(q: int) -> bool = tree[q].hint >= RECORD_BASE
 
 fn layoutOf(q: int) -> int = tree[q].hint - RECORD_BASE
 
-// All declarations went through fieldLayout. Each member is a name, a
-// colon and one scalar, followed by a comma unless it is the last one.
 fn memberKey(layout: int, n: int) -> int =
-    symbol[layout].kind == ENUM ? enumMember(layout, n) : symbol[layout].home + 1 + 4 * n
+    symbol[layout].kind == ENUM ? enumMember(layout, n) : component[symbol[layout].home + n].key
 
-fn propertyType(layout: int, n: int) -> int {
-    if symbol[layout].kind == ENUM {
-        return enumMemberType(layout, n)
-    }
-    let saved = cursor
-    cursor = memberKey(layout, n) + 2
-    let ty = scalar(false)
-    cursor = saved
-    return ty
-}
+fn propertyType(layout: int, n: int) -> int =
+    symbol[layout].kind == ENUM ? enumMemberType(layout, n) : component[symbol[layout].home + n].ty
 
 fn memberNumber(layout: int, prop: int) -> int {
+    if layout != 0 && layout == maybeInt {
+        return explainAt(TYPE, prop, OPTIONAL_READ)
+    }
     if symbol[layout].kind == ENUM {
         return explainAt(TYPE, prop, PAYLOAD_READ, layout)
     }
     for i in 0..symbol[layout].width {
-        if same(prop, memberKey(layout, i)) {
+        let root = component[symbol[layout].home + i].root
+        if root != 0 && same(prop, root) {
             return i
         }
     }
@@ -51,6 +45,13 @@ fn constructor(t: int, layout: int) -> int {
     }
     var first = 0
     var last = 0
+    var base = 0
+    if eat(RANGE) {
+        base = expression(0)
+        if peek() != 41 {
+            need(44)
+        }
+    }
     while failure == 0 && peek() != 41 {
         if peek() != WORD || tok[cursor + 1].kind != 58 {
             return explainAt(ARITY, cursor, RECORD_LABEL)
@@ -88,24 +89,34 @@ fn constructor(t: int, layout: int) -> int {
         item = tree[item].next
     }
     for j in 0..width {
-        if ordered[j] == 0 {
+        if base == 0 && ordered[j] == 0 && component[symbol[layout].home + j].root != 0 {
             return explainAt(ARITY, t, RECORD_MISSING, memberKey(layout, j))
         }
     }
-    return node(RECORD_FORM, t, first, 0, 0, RECORD_BASE + layout)
+    return node(RECORD_FORM, t, first, base, 0, RECORD_BASE + layout)
 }
 
 fn recordReference(t: int, s: int) -> int {
-    let layout = symbol[s].home
-    if !eat(46) {
-        return node(RECORD_COPY, t, s, 0, 0, RECORD_BASE + layout)
+    var layout = symbol[s].home
+    var offset = 0
+    while eat(46) && failure == 0 {
+        let at = name()
+        let n = memberNumber(layout, at)
+        if failure != 0 {
+            return 0
+        }
+        offset += n
+        let child = memberChild(layout, n)
+        if child == 0 {
+            let slot = s + 1 + offset
+            if symbol[s].kind == CONST {
+                return literal(at, symbol[slot].ty, symbol[slot].value)
+            }
+            return node(READ, at, slot, 0, 0, symbol[slot].ty)
+        }
+        layout = child
     }
-    let at = name()
-    let slot = s + 1 + memberNumber(layout, at)
-    if failure != 0 {
-        return 0
-    }
-    return node(READ, at, slot, 0, 0, symbol[slot].ty)
+    return node(RECORD_COPY, t, s, 0, offset, RECORD_BASE + layout)
 }
 
 fn recordRow(t: int, owner: int, index: int) -> int {
@@ -124,7 +135,7 @@ fn recordPart(q: int) -> int {
     if failure != 0 {
         return 0
     }
-    return node(RECORD_PART, at, q, slot, 0, propertyType(layout, slot))
+    return node(RECORD_PART, at, q, slot, 0, recordSlotType(layout, slot))
 }
 
 // Equal records have equal members. The operator belongs to the node, so
@@ -149,12 +160,24 @@ fn validateRecord(q: int, required: int) {
     let tag = tree[q].tag
     if tag == RECORD_ROW {
         checkIndex(tree[q].x, column[symbol[tree[q].y].home].count)
+    } else if tag == VECTOR_MATH || tag == VECTOR_CROSS {
+        checkVector(q)
     } else if tag == RECORD_FORM || tag == CASE_FORM {
+        if tag == RECORD_FORM && tree[q].y != 0 {
+            validateRecord(tree[q].y, layout)
+        }
         var item = tree[q].x
         while item != 0 && failure == 0 {
-            checkValue(item, propertyType(layout, tree[item].argument))
+            let ty = recordSlotType(layout, tree[item].argument)
+            if ty >= RECORD_BASE {
+                validateRecord(item, ty - RECORD_BASE)
+            } else {
+                checkValue(item, ty)
+            }
             item = tree[item].next
         }
+    } else if tag == RECORD_PART {
+        validateRecord(tree[q].x, 0)
     } else if tag == CALL {
         checkArguments(q)
     } else if tag == CHOOSE {
@@ -202,7 +225,8 @@ fn stageRecord(q: int) -> int {
 // An argument, a result and a comparison only read their record. A local
 // cannot change inside an expression, so it lends its own slots.
 fn borrowRecord(q: int) -> int =
-    tree[q].tag == RECORD_COPY ? symbol[tree[q].x + 1].home : stageRecord(q)
+    tree[q].tag == RECORD_COPY && symbol[tree[q].x].kind == RECORD_LOCAL ?
+        symbol[tree[q].x + 1 + tree[q].z].home : stageRecord(q)
 
 // Every path writes each slot exactly once. Both sides of a choice share
 // the destination, which is always fresh and never one of the sources.
@@ -212,30 +236,51 @@ fn fillRecord(q: int, first: int) {
     }
     let width = symbol[layoutOf(q)].width
     let tag = tree[q].tag
-    if tag == RECORD_FORM {
+    if tag == VECTOR_MATH || tag == VECTOR_CROSS {
+        fillVector(q, first)
+    } else if tag == RECORD_FORM {
+        if tree[q].y != 0 {
+            fillRecord(tree[q].y, first)
+        }
         var item = tree[q].x
         while item != 0 && failure == 0 {
-            writeLocal(first + tree[item].argument, emit(item))
+            if aggregate(item) {
+                fillRecord(item, first + tree[item].argument)
+            } else {
+                writeLocal(first + tree[item].argument, emit(item))
+            }
             item = tree[item].next
         }
     } else if tag == CASE_FORM {
         fillCase(q, first)
-    } else if tag == RECORD_COPY {
+    } else if tag == RECORD_PART {
+        let base = borrowRecord(tree[q].x) + tree[q].y
         for j in 0..width {
-            writeLocal(first + j, readLocal(symbol[tree[q].x + 1 + j].home))
+            writeLocal(first + j, readLocal(base + j))
+        }
+    } else if tag == RECORD_COPY {
+        let owner = tree[q].x
+        for j in 0..width {
+            let s = owner + 1 + tree[q].z + j
+            if symbol[owner].kind == CONST {
+                writeLocal(first + j, emitLiteral(symbol[s].ty, symbol[s].value))
+            } else {
+                writeLocal(first + j, readSymbol(s))
+                if symbol[owner].kind == STATE {
+                    validateStoredTag(q, j, first, -2 - s)
+                }
+            }
         }
     } else if tag == RECORD_ROW {
         let idx = capturedIndex(q)
         for j in 0..width {
-            let col = symbol[tree[q].y].home + j
+            let col = symbol[tree[q].y].home + tree[q].z + j
             if !nativeCode {
                 localGet(idx)
                 wasmAddress(col, true)
             }
             writeLocal(first + j, loadCell(col, idx))
-            if j == 0 && symbol[layoutOf(q)].kind == ENUM {
-                checkCase(q, first, col)
-            }
+            validateStoredTag(q, j, first, col)
         }
     } else if tag == CALL {
         // Wasm returns one value per member, with the last one on top. C
@@ -292,8 +337,12 @@ fn emitSame(q: int) -> int {
     for i in 0..symbol[layout].width {
         let ty = propertyType(layout, i)
         var one = binary(EQ, ty, readLocal(a + i), readLocal(b + i))
-        if i != 0 && symbol[layout].kind == ENUM {
-            one = samePayload(layout, i, a, one)
+        let variant = memberEnum(layout, i)
+        if variant != 0 {
+            let n = payloadIndex(layout, i)
+            if n != 0 {
+                one = samePayload(variant, n, a + i - n, one)
+            }
         }
         result = i == 0 ? one : binary(38, BOOL, result, one)
     }
@@ -302,7 +351,7 @@ fn emitSame(q: int) -> int {
 
 fn returnRecord(layout: int) {
     nodes = 0
-    let q = expression(0)
+    let q = expectedRecord(layout)
     validateRecord(q, layout)
     if failure != 0 || checkingTrial {
         return
@@ -335,12 +384,12 @@ fn returnRecord(layout: int) {
 // The scope contains one public spelling followed by private scalar slots.
 // Slots are resolved via the owner, never inserted into the name hash table.
 // Their owner link is used for debugger display and scope exit.
-fn recordName(key: int, layout: int, first: int, mutable: bool) -> int {
+fn recordName(key: int, layout: int, first: int, mutable: bool, kind: int = RECORD_LOCAL) -> int {
     let width = symbol[layout].width
     if symbols + 1 + width >= NAME_LIMIT {
         return failAt(LIMIT, key)
     }
-    let id = bind(key, RECORD_LOCAL, VOID, layout, mutable)
+    let id = bind(key, kind, kind == RECORD_LOCAL ? VOID : RECORD_BASE + layout, layout, mutable)
     if failure != 0 {
         return 0
     }
@@ -382,7 +431,7 @@ fn recordBinding(key: int, layout: int, q: int, mutable: bool) {
     }
     if hasMeasures[0] && !mutable && tree[q].tag == RECORD_COPY {
         for i in 1..=symbol[owner].width {
-            nameMeasure[id + i] = nameMeasure[tree[q].x + i]
+            nameMeasure[id + i] = nameMeasure[tree[q].x + tree[q].z + i]
         }
     }
     if hasMeasures[0] && !mutable && tree[q].tag == RECORD_FORM {
@@ -401,7 +450,7 @@ fn recordWrite(q: int, op: int) {
         explainAt(IMMUTABLE, tree[q].spot, RECORD_ASSIGN)
         return
     }
-    let rhs = expression(0)
+    let rhs = expectedRecord(layoutOf(q))
     if failure != 0 {
         return
     }
@@ -420,14 +469,14 @@ fn recordWrite(q: int, op: int) {
     }
     for i in 0..symbol[layoutOf(q)].width {
         if row {
-            let col = symbol[tree[q].y].home + i
+            let col = symbol[tree[q].y].home + tree[q].z + i
             if !nativeCode {
                 localGet(idx)
                 wasmAddress(col, true)
             }
             storeCell(col, idx, readLocal(first + i))
         } else {
-            writeLocal(symbol[tree[q].x + 1 + i].home, readLocal(first + i))
+            writeSymbol(tree[q].x + 1 + tree[q].z + i, readLocal(first + i))
         }
     }
 }
@@ -480,6 +529,13 @@ fn recordParameter(layout: int, exposed: bool, write: bool, key: int) -> int {
 fn resultType(exposed: bool) -> int {
     let layout = layoutHere()
     if layout == 0 {
+        if maybeInt != 0 && optionalType(cursor) {
+            if exposed {
+                return explainAt(TYPE, cursor, RECORD_RESULT, symbol[maybeInt].key)
+            }
+            cursor += 2
+            return RECORD_BASE + maybeInt
+        }
         return scalar(true)
     }
     let t = cursor

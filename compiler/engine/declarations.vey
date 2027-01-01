@@ -37,13 +37,14 @@ fn skipBody(id: int) {
     routine[id].end = cursor
 }
 
-fn signature(exposed: bool) {
+fn instanceSignature(key: int, exposed: bool, declareName: bool) {
     let id = functions
     if id + trials == FUNCTION_LIMIT {
         fail(LIMIT)
         return
     }
-    let key = name()
+    generic[id].key = typeVariable
+    generic[id].ty = instanceType
     let first = parameters
     need(40)
     var optional = false
@@ -77,7 +78,9 @@ fn signature(exposed: bool) {
         explainAt(TYPE, cursor, SPAN_RETURN)
         return
     }
-    bind(key, FN, result, id, false)
+    if declareName {
+        bind(key, FN, result, id, false)
+    }
     routine[id].key = key
     routine[id].reserve = 0
     routine[id].motion = 0
@@ -101,6 +104,10 @@ fn signature(exposed: bool) {
 fn storage(kind: int) {
     let key = name()
     if kind == BUFFER {
+        if peek() == 58 && tok[cursor + 1].kind == WORD && layoutKind(symbol[lookup(cursor + 1)].kind) {
+            declareField(key)
+            return
+        }
         newBuffer(key)
         return
     }
@@ -109,13 +116,29 @@ fn storage(kind: int) {
 
 fn globalValue(kind: int) {
     let key = name()
-    let want = eat(58) ? scalar(false) : INTEGER
+    var layout = 0
+    var want = INTEGER
+    if eat(58) {
+        if maybeInt != 0 && optionalType(cursor) {
+            layout = maybeInt
+            cursor += 2
+        } else if layoutHere() != 0 {
+            layout = structName()
+        } else {
+            want = scalar(false)
+        }
+    }
     need(61)
-    if failure == 0 && layoutHere() != 0 {
-        explainAt(TYPE, cursor, RECORD_SCALAR)
+    nodes = 0
+    let q = expectedRecord(layout)
+    if failure != 0 {
         return
     }
-    let q = constantValue(want)
+    if layout != 0 || aggregate(q) && want == INTEGER {
+        persistentRecord(key, kind, q, layout)
+        return
+    }
+    requireConstant(q, want)
     let s = bind(key, kind, tree[q].ty, states, kind == STATE)
     symbol[s].value = tree[q].value
     if hasMeasures[0] && kind == CONST && s != 0 {
@@ -282,7 +305,7 @@ fn declarations() {
         let kernelFunction = eat(KERNEL)
         let tag = peek()
         if moduleScope[0].reading != 0 && (kernelFunction || tag != FN && tag != CONST &&
-                !structTag(cursor) && !enumTag(cursor) && !(tag == TEST && !exposed)) {
+                !(tag == STATE && !exposed) && !structTag(cursor) && !enumTag(cursor) && !(tag == TEST && !exposed)) {
             explainAt(UNSUPPORTED, cursor, MOD_CONTENT)
             return
         }
