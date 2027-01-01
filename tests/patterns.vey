@@ -63,3 +63,17 @@ test "integer patterns distinguish both types of endpoint" {
     assert num(false) == 0 && num(true) == 1
     assert yes(true) == 1 && yes(false) == 0
 }
+
+enum Control { Pause, Resume }
+struct Screen { mode: Phase }
+fn decode(i: int) -> Phase = match i { 0 => .Menu, 1 => .Playing, else => .Done(i) }
+fn change(input: Control) -> Phase = match input { .Pause => .Paused, .Resume => .Playing }
+fn start(ready: bool) -> Phase = ready ? .Playing : (.Menu)
+
+test "the expected enum follows the result, including named arguments and nested records" {
+    let screen = Screen(mode: .Menu)
+    assert screen.mode == .Menu && decode(1) == .Playing
+    assert decode(7) == .Done(7)
+    assert change(.Pause) == .Paused && change(input: .Resume) == .Playing
+    assert start(false) == .Menu && start(true) == .Playing
+}

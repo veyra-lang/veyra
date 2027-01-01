@@ -355,7 +355,8 @@ fn call(t: int, input: int, parens: bool, origin: int = 0) -> int {
                 sequenceKind(lookup(cursor)) {
                 return explainAt(TYPE, cursor, SPAN_SOURCE, spanElement(param[routine[id].first + arg].ty))
             }
-            let item = expression(0)
+            let ty = intrinsic == 0 && arg < routine[id].arity ? param[routine[id].first + arg].ty : 0
+            let item = ty >= RECORD_BASE ? expectedRecord(ty - RECORD_BASE) : expression(0)
             if failure != 0 {
                 return 0
             }
@@ -535,10 +536,10 @@ fn reference(t: int) -> int {
 fn choice(t: int, testValue: int, yes: int, no: int) -> int =
     node(CHOOSE, t, testValue, yes, no, combined(tree[yes].hint, tree[no].hint))
 
-fn matchValue(t: int) -> int {
+fn matchValue(t: int, expected: int) -> int {
     let key = expression(0)
     if failure == 0 && aggregate(key) {
-        return caseMatch(t, key)
+        return caseMatch(t, key, expected)
     }
     need(123)
     var head = 0
@@ -559,7 +560,7 @@ fn matchValue(t: int) -> int {
         let closed = peek() == INCLUSIVE
         let end = !fallback && (eat(RANGE) || eat(INCLUSIVE)) ? expression(0) : 0
         need(ARM)
-        let value = expression(0)
+        let value = expression(0, expected)
         let arm = node(ARM, spot, pattern, value, end, INTEGER)
         tree[arm].action = int(closed)
         hint = combined(hint, tree[value].hint)
@@ -583,17 +584,22 @@ fn matchValue(t: int) -> int {
 }
 
 // A member can follow a returned record or a parenthesized one directly.
-fn atom() -> int {
-    var q = primary()
+fn atom(expected: int) -> int {
+    var q = primary(expected)
     while failure == 0 && aggregate(q) && eat(46) {
         q = recordPart(q)
     }
     return q
 }
 
-fn primary() -> int {
+fn primary(expected: int) -> int {
     let t = cursor
     let op = peek()
+    // Resolve .Case against the destination, even when a match switches
+    // on a scalar or on a different enum. Never search unrelated enums.
+    if op == 46 && expected > 0 && symbol[expected].kind == ENUM {
+        return caseValue(t, expected)
+    }
     if wideCount != 0 && (eat(BIG_NUMBER) || eat(STRING)) {
         return node(BIG_LITERAL, t, 0, 0, 0, INT)
     }
@@ -628,7 +634,7 @@ fn primary() -> int {
             return referenceValue
         }
         cursor += 1
-        let q = expression(0)
+        let q = expression(0, expected)
         need(41)
         return q
     }
@@ -647,21 +653,21 @@ fn primary() -> int {
     if eat(IF) {
         let condition = expression(0)
         need(123)
-        let yes = expression(0)
+        let yes = expression(0, expected)
         need(125)
         need(ELSE)
         need(123)
-        let no = expression(0)
+        let no = expression(0, expected)
         need(125)
         return choice(t, condition, yes, no)
     }
     if eat(MATCH) {
-        return matchValue(t)
+        return matchValue(t, expected)
     }
     return fail(SYNTAX)
 }
 
-fn expression(minimum: int) -> int {
+fn expression(minimum: int, expected: int = 0) -> int {
     if failure != 0 {
         return 0
     }
@@ -669,7 +675,7 @@ fn expression(minimum: int) -> int {
         return fail(LIMIT)
     }
     parsing += 1
-    var q = atom()
+    var q = atom(expected)
     while failure == 0 {
         let t = cursor
         let op = peek()
@@ -685,7 +691,8 @@ fn expression(minimum: int) -> int {
         if op == PIPE {
             q = pipedCall(q)
         } else {
-            let right = expression(level + 1)
+            let target = (op == EQ || op == NE) && aggregate(q) ? layoutOf(q) : 0
+            let right = expression(level + 1, target)
             var hint = combined(tree[q].hint, tree[right].hint)
             if compare(op) || op == LAND || op == LOR {
                 hint = BOOL
@@ -708,9 +715,9 @@ fn expression(minimum: int) -> int {
         }
     }
     if minimum == 0 && failure == 0 && eat(63) {
-        let yes = expression(0)
+        let yes = expression(0, expected)
         need(58)
-        let no = expression(0)
+        let no = expression(0, expected)
         q = choice(tree[q].spot, q, yes, no)
     }
     parsing -= 1
