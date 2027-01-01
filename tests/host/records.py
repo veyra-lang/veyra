@@ -83,8 +83,8 @@ def diagnostics(c, driver, folder):
     programs.append((records+"pub fn leak()->int=a[0]", 8007, "whole record"))
     helper = records + "fn id(p:P)->P=p "
     programs += [
-        (records + "pub fn get(p:P)->int=p.x", 8007, "each member of P"),
-        (records + "pub fn get()->P=P(x:1,y:2)", 8007, "returns one scalar"),
+        ("enum K{A,B} struct Line{k:K} pub fn get(p:Line)->int=0", 8007, "public struct"),
+        ("enum K{A,B} struct Line{k:K} pub fn get()->Line=Line(k:K.A)", 8007, "public struct"),
         (records + "fn get(p:mut P){}", 8007, "return the changed copy"),
         (records + "fn get(p:P[])->int=1", 8007, "row index"),
         (records + "fn get(p:P=1)->int=1", 8009, "no default"),
@@ -274,6 +274,81 @@ int main(void) {
     subprocess.run([host], check=True, cwd=folder)
 
 
+def public_records(c, driver, folder):
+    fixture = ROOT / "tests/host/ball.vey"
+    source = fixture.read_text()
+    step, main, echo, through = json.loads(c.build(source, 2, target=4))["functions"]
+    ensure([p["name"] for p in step["params"]] ==
+           ["b.pos.x", "b.pos.y", "b.active", "b.hp", "dx", "hits"], step)
+    ensure([p["name"] for p in step["results"]] == ["pos.x", "pos.y", "active", "hp"], step)
+    ensure(step["result"] == main["result"] == echo["result"] == "record", main)
+    ensure("results" not in through and len(through["params"]) == 10, through)
+    for level in (0, 1, 2):
+        vm = c.instance(c.build(source, level))
+        ensure(vm["main"](c.store, 1.0, 2.0, -77, 9) == [1.5, 2.0, 1, 8], level)
+        ensure(vm["echo"](c.store, 4) == 1, level)
+        ensure(vm["through"](c.store, 10, 1.0, 2.0, 0, 9, 1.0, 2.0, 1, 8, 3) == 30, level)
+    flags = []
+    cc = os.environ.get("CC", "cc")
+    compiler = [cc, "cc"] if Path(cc).stem.lower() == "zig" else [cc]
+    if os.name == "nt":
+        flags = ["--cc", cc]
+    for args in [[], ["--entry", "step"], ["--entry", "step", "--debug"]]:
+        p = subprocess.run([driver, "run", fixture, *flags, *args, "1", "2", "4", "9"],
+                           capture_output=True, check=True, text=True)
+        ensure(json.loads(p.stdout) == [1.5, 2.0, True, 8], p)
+    for target, output in [("--lib", "ball.a"), ("--module-c", "module.c")]:
+        subprocess.run([driver, "build", fixture, target, "--checked",
+                        *(flags if target == "--lib" else []), "-o", folder/output],
+                       capture_output=True, check=True)
+    (folder/"host.c").write_text(r"""
+#include "ball.h"
+#include <stdio.h>
+#define CHECK(v) do { if(!(v)) return __LINE__; } while(0)
+int main(void) {
+    vy_state *s=vy_new();
+    CHECK(s);
+    float x=-3;
+    double y=-2;
+    int32_t flag=-1, hp=-4, v=0;
+    int32_t *visits=(int32_t*)vy_global(s,"visits");
+    CHECK(visits && !*visits);
+    int32_t *practice=(int32_t*)vy_global(s,"Practice.visits");
+    CHECK(practice && *practice==17 && practice!=visits);
+    CHECK(vy_call_main(s,1,2,55,9,&x,&y,&flag,NULL)==4);
+    CHECK(!*visits && x==-3 && y==-2 && flag==-1 && hp==-4);
+    CHECK(vy_call_main(s,1,2,55,INT32_MIN,&x,&y,&flag,&hp)!=0);
+    CHECK(*visits==1 && x==-3 && y==-2 && flag==-1 && hp==-4);
+    CHECK(!vy_call_main(s,1,2,55,9,&x,&y,&flag,&hp));
+    CHECK(*visits==2 && x==1.5 && y==2 && flag==1 && hp==8);
+    CHECK(!vy_call_echo(s,-1,&v) && v==1);
+    CHECK(!vy_call_through(s,10,1,2,0,9,1,2,1,8,3,&v) && v==30);
+    puts(vy_manifest());
+    vy_free(s);
+    return 0;
+}
+""")
+    (folder/"raw.c").write_text("""
+#include "module.c"
+int main(void) {
+    return vx_main(1,2,4,9).m3!=8 || vx_echo(-1).m0!=1 ||
+        vx_through(10,1,2,0,9,1,2,1,8,3)!=30;
+}
+""")
+    exe = folder / ("host.exe" if os.name == "nt" else "host")
+    subprocess.run([*compiler, "-std=c11", "raw.c", "-lm", "-o", exe], cwd=folder, check=True)
+    subprocess.run([exe], cwd=folder, check=True)
+    cpp = [cc, "c++"] if len(compiler) == 2 else [os.environ.get("CXX", "c++")]
+    for lang, tool in [("c", compiler), ("c++", cpp)]:
+        name = "host.c" if lang == "c" else "host.cpp"
+        if lang != "c":
+            (folder/name).write_text((folder/"host.c").read_text())
+        subprocess.run([*tool, "-std=c11" if lang == "c" else "-std=c++17",
+                        name, "ball.a", "-lm", "-o", exe], cwd=folder, check=True)
+        report = json.loads(subprocess.check_output([exe], cwd=folder))
+        ensure(report["library"]["abi"] == 2 and report["functions"][0] == step, report)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
@@ -287,6 +362,7 @@ def main():
         scalar_copies(c, driver, Path(temp))
         record_calls(c, driver, Path(temp))
         native_records(driver, Path(temp))
+        public_records(c, driver, Path(temp))
         multicode(c, driver, Path(temp))
     print("Record fields preserve native and Wasm bytes, metadata, graphics and computed layouts.")
 

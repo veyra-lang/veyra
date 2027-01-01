@@ -196,16 +196,27 @@ fn librarySignature(i: int) {
     put(40)
     libraryType()
     append(writeText(output, used, " *ctx"))
+    var slot = 0
     for j in 0..routine[i].arity {
-        append(writeText(output, used, ", "))
-        publicCType(param[routine[i].first + j].ty)
-        put(32)
-        reg(j)
+        let ty = param[routine[i].first + j].ty
+        for k in 0..slotWidth(ty) {
+            append(writeText(output, used, ", "))
+            publicCType(scalarSlot(ty, k))
+            put(32)
+            reg(slot)
+            slot += 1
+        }
     }
-    if routine[i].result != VOID {
-        append(writeText(output, used, ", "))
-        publicCType(routine[i].result)
-        append(writeText(output, used, " *out"))
+    let result = routine[i].result
+    if result != VOID {
+        for j in 0..slotWidth(result) {
+            append(writeText(output, used, ", "))
+            publicCType(scalarSlot(result, j))
+            append(writeText(output, used, " *out"))
+            if result >= RECORD_BASE {
+                decimal(j)
+            }
+        }
     }
     put(41)
 }

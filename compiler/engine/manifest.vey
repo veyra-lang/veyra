@@ -134,15 +134,44 @@ fn jsonDefault(ty: int, v: double) {
     }
 }
 
+fn describeSlots(ty: int, key: int, start: int) {
+    for j in 0..slotWidth(ty) {
+        comma(start + j)
+        append(writeText(output, used, "{\"name\":\""))
+        if key != 0 {
+            printName(key)
+            put(46)
+        }
+        printName(memberKey(ty - RECORD_BASE, j))
+        append(writeText(output, used, "\",\"type\":"))
+        jsonType(scalarSlot(ty, j))
+        put(125)
+    }
+}
+
 fn describeFunction(i: int) {
     append(writeText(output, used, "{\"name\":"))
     jsonName(routine[i].key)
     append(writeText(output, used, ",\"result\":"))
-    jsonType(routine[i].result)
+    let result = routine[i].result
+    if result >= RECORD_BASE {
+        append(writeText(output, used, "\"record\",\"results\":["))
+        describeSlots(result, 0, 0)
+        put(93)
+    } else {
+        jsonType(result)
+    }
     append(writeText(output, used, ",\"params\":["))
+    var index = 0
     for j in 0..routine[i].arity {
         let p = routine[i].first + j
-        comma(j)
+        if param[p].ty >= RECORD_BASE {
+            describeSlots(param[p].ty, param[p].key, index)
+            index += slotWidth(param[p].ty)
+            continue
+        }
+        comma(index)
+        index += 1
         append(writeText(output, used, "{\"name\":"))
         jsonName(param[p].key)
         append(writeText(output, used, ",\"type\":"))

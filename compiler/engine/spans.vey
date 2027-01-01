@@ -53,11 +53,11 @@ fn parameterType(exposed: bool, key: int) -> int {
 fn slotWidth(ty: int) -> int =
     ty >= RECORD_BASE ? symbol[ty - RECORD_BASE].width : 1
 
+fn scalarSlot(ty: int, index: int) -> int =
+    ty >= RECORD_BASE ? propertyType(ty - RECORD_BASE, index) : ty
+
 fn valueSlots(id: int) -> int {
     let count = routine[id].arity
-    if routine[id].exposed {
-        return count
-    }
     var n = 0
     for i in 0..count {
         n += slotWidth(param[routine[id].first + i].ty)
@@ -118,6 +118,14 @@ fn bindParameters(id: int, normalize: bool) {
             length += 1
         } else if ty >= RECORD_BASE {
             recordName(param[p].key, ty - RECORD_BASE, slot, false)
+            if normalize && routine[id].exposed {
+                for j in 0..slotWidth(ty) {
+                    if scalarSlot(ty, j) == BOOL {
+                        let value = unary(33, BOOL, BOOL, readLocal(slot + j))
+                        writeLocal(slot + j, unary(33, BOOL, BOOL, value))
+                    }
+                }
+            }
         } else {
             bind(param[p].key, LOCAL, ty, slot, false)
             if normalize && ty == BOOL {

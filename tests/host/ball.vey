@@ -1,0 +1,28 @@
+struct Position { x: real, y: double }
+struct Ball { pos: Position, active: bool, hp: int }
+struct Switch { on: bool }
+
+module Practice {
+    state visits = 17
+    pub fn total() -> int = visits
+}
+
+state visits = 0
+pub fn step(b: Ball, dx: real = 0.5, hits: int = 1) -> Ball {
+    visits += 1
+    let pos = Position(..b.pos, x: b.pos.x + dx)
+    return Ball(..b, pos: pos, hp: b.hp - hits)
+}
+pub fn main(b: Ball) -> Ball = step(b)
+pub fn echo(s: Switch) -> Switch = s
+pub fn through(a: int, b: Ball, c: Ball, delta: int = 0) -> int =
+    a + b.hp + c.hp + delta
+
+test "public record values are ordinary Veyra copies" {
+    let b = Ball(pos: Position(x: 1.0, y: 2.0), active: true, hp: 9)
+    let c = main(b)
+    assert c.hp == 8 && b.hp == 9 && c.active
+    assert c.pos.x == 1.5 && c.pos.y == b.pos.y
+    assert through(10, b, c) == 27
+    assert echo(Switch(on: false)).on == false
+}

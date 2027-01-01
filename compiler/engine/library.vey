@@ -182,7 +182,7 @@ fn libraryAccessors() {
         }
         append(writeText(output, used, "if(!strcmp(name,"))
         let mark = used
-        printName(symbol[s].key)
+        printName(globalName[i])
         cTrialString(mark)
         append(writeText(output, used, "))return &g"))
         decimal(i)
@@ -251,7 +251,15 @@ fn libraryLeaf(id: int) -> bool {
 fn libraryWrapper(id: int) {
     librarySignature(id)
     append(writeText(output, used, "{\nif(!ctx)return 4;ctx->line=ctx->column=ctx->site=ctx->error=0;\n"))
-    if routine[id].result != VOID {
+    let result = routine[id].result
+    if result >= RECORD_BASE {
+        for j in 0..slotWidth(result) {
+            append(writeText(output, used, "if(!out"))
+            decimal(j)
+            append(writeText(output, used, ")return 4;\n"))
+        }
+    }
+    else if result != VOID {
         append(writeText(output, used, "if(!out)return 4;\n"))
     }
     if meterBudget > 0 {
@@ -269,21 +277,45 @@ fn libraryWrapper(id: int) {
     } else {
         append(writeText(output, used, "if(setjmp(ctx->jump))return ctx->error;\n"))
     }
-    if routine[id].result != VOID {
+    if result >= RECORD_BASE {
+        cType(result)
+        append(writeText(output, used, " value="))
+    }
+    else if result != VOID {
         append(writeText(output, used, "*out="))
     }
     put(102)
     decimal(id)
     append(writeText(output, used, "(ctx"))
-    for j in 0..routine[id].arity {
+    for j in 0..valueSlots(id) {
         put(44)
         reg(j)
     }
-    append(writeText(output, used, ");return 0;}\n"))
+    append(writeText(output, used, ");"))
+    if result >= RECORD_BASE {
+        // Publish only after the entire call has succeeded.
+        for j in 0..slotWidth(result) {
+            append(writeText(output, used, "*out"))
+            decimal(j)
+            append(writeText(output, used, "=value.m"))
+            decimal(j)
+            put(59)
+        }
+    }
+    append(writeText(output, used, "return 0;}\n"))
 }
 
 fn describeLibrary() {
-    append(writeText(output, used, ",\"library\":{\"abi\":1,\"prefix\":\""))
+    var version = 1
+    for i in 0..functions {
+        if routine[i].exposed && (routine[i].result >= RECORD_BASE || takesRecord(i)) {
+            version = 2
+            break
+        }
+    }
+    append(writeText(output, used, ",\"library\":{\"abi\":"))
+    decimal(version)
+    append(writeText(output, used, ",\"prefix\":\""))
     prefixName()
     append(writeText(output, used, "\",\"functions\":["))
     var count = 0

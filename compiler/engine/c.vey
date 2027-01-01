@@ -204,7 +204,7 @@ fn cSignature(id: int, exposed: bool, definition: bool = false) {
             if ty < 0 {
                 spanPointer(ty)
             } else {
-                cType(ty >= RECORD_BASE ? propertyType(ty - RECORD_BASE, k) : ty)
+                cType(scalarSlot(ty, k))
                 put(32)
             }
             reg(slot)
@@ -438,7 +438,7 @@ fn cModule() {
             put(102)
             decimal(i)
             put(40)
-            for j in 0..routine[i].arity {
+            for j in 0..valueSlots(i) {
                 if j != 0 {
                     put(44)
                 }
@@ -447,6 +447,59 @@ fn cModule() {
             append(writeText(output, used, ");}\n"))
         }
     }
+}
+
+fn cArgument(p: int, kind: int, index: int) {
+    comma(index)
+    if param[p].optional {
+        append(writeText(output, used, "n>"))
+        decimal(index + 1)
+        put(63)
+    }
+    if kind == INT || kind == BOOL {
+        append(writeText(output, used, "argInt(a["))
+    }
+    else {
+        append(writeText(output, used, "argReal(a["))
+    }
+    decimal(index + 1)
+    put(93)
+    if kind == REAL || kind == DOUBLE {
+        put(44)
+        put(kind == REAL ? 49 : 48)
+    }
+    put(41)
+    if param[p].optional {
+        put(58)
+        cLiteral(kind, param[p].value)
+    }
+}
+
+fn cPrintRecord(ty: int) {
+    append(writeText(output, used, "putchar('[');"))
+    for j in 0..slotWidth(ty) {
+        if j != 0 {
+            append(writeText(output, used, "putchar(',');"))
+        }
+        let kind = scalarSlot(ty, j)
+        if kind == BOOL {
+            append(writeText(output, used, "fputs(result.m"))
+            decimal(j)
+            append(writeText(output, used, "?\"true\":\"false\",stdout);"))
+        } else {
+            if kind == INT {
+                append(writeText(output, used, "printf(\"%d\",(int)result.m"))
+            }
+            else if kind == REAL {
+                append(writeText(output, used, "printf(\"%.9g\",(D)result.m"))
+            } else {
+                append(writeText(output, used, "printf(\"%.17g\",result.m"))
+            }
+            decimal(j)
+            append(writeText(output, used, ");"))
+        }
+    }
+    append(writeText(output, used, "puts(\"]\");"))
 }
 
 fn cMain() {
@@ -466,13 +519,13 @@ fn cMain() {
     var required = 0
     for j in 0..count {
         if !param[first + j].optional {
-            required += 1
+            required += slotWidth(param[first + j].ty)
         }
     }
     append(writeText(output, used, "int main(int n,char **a){if(n<"))
     decimal(required + 1)
     append(writeText(output, used, "||n>"))
-    decimal(count + 1)
+    decimal(valueSlots(entry) + 1)
     append(writeText(output, used, ")bad();"))
     cPresetCall()
     if ty != VOID && shownValue < 0 {
@@ -482,33 +535,13 @@ fn cMain() {
     put(102)
     decimal(entry)
     put(40)
+    var index = 0
     for j in 0..count {
         let p = first + j
         let kind = param[p].ty
-        if j != 0 {
-            put(44)
-        }
-        if param[p].optional {
-            append(writeText(output, used, "n>"))
-            decimal(j + 1)
-            put(63)
-        }
-        if kind == INT || kind == BOOL {
-            append(writeText(output, used, "argInt(a["))
-        }
-        else {
-            append(writeText(output, used, "argReal(a["))
-        }
-        decimal(j + 1)
-        put(93)
-        if kind == REAL || kind == DOUBLE {
-            put(44)
-            put(kind == REAL ? 49 : 48)
-        }
-        put(41)
-        if param[p].optional {
-            put(58)
-            cLiteral(kind, param[p].value)
+        for k in 0..slotWidth(kind) {
+            cArgument(p, scalarSlot(kind, k), index)
+            index += 1
         }
     }
     append(writeText(output, used, ");"))
@@ -516,6 +549,9 @@ fn cMain() {
         cShowDecimal()
         append(writeText(output, used, "return 0;}\n"))
         return
+    }
+    if ty >= RECORD_BASE {
+        cPrintRecord(ty)
     }
     if ty == INT {
         append(writeText(output, used, "printf(\"%d\\n\",(int)result);"))

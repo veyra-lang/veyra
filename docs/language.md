@@ -39,7 +39,7 @@ An unsuffixed decimal in `double(0.1)` is rounded directly to binary64, just lik
 
 ## Exact integer words
 
-Use `i64` for signed 64-bit quantities, `u32` for unsigned 32-bit values and `u64` for unsigned 64-bit values. They work in constants, locals, fixed and local buffers, private functions and their buffer views. Pass words through a named buffer at the host boundary. JavaScript receives a `BigInt64Array`, `Uint32Array` or `BigUint64Array`. Host parameters, results, persistent globals, record members and GPU entry points still use the original scalars.
+Use `i64` for signed 64-bit quantities, `u32` for unsigned 32-bit values and `u64` for unsigned 64-bit values. They work in constants, locals, fixed and local buffers, private functions and their buffer views. Pass words through a named buffer at the host boundary. JavaScript receives a `BigInt64Array`, `Uint32Array` or `BigUint64Array`. Each exported argument or result slot, persistent global, record member and GPU parameter still uses one of the original scalar types.
 
 ~~~veyra
 fn hash64(letters: byte[]) -> u64 {
@@ -351,8 +351,9 @@ This prints `0.46875`. The original ball stays at height `1.0`. [Run a longer fa
 - **By value.** A parameter is a read-only copy. To change it, start with `var next = ball` and return `next`. The function cannot reach the caller's variable or row.
 - **Where it fits.** Use a constructor, a local record, a field row, a call or a choice such as `a.height > b.height ? a : b` as an argument or after `return`. `match` can choose a record too. Read one member of a result with `fall(ball, 0.1).height`.
 - **Equality.** `==` and `!=` compare two records of the same type member by member. A NaN member makes them unequal, as it does for a single number.
-- **Cost.** A record travels as separate scalars. A call allocates no memory for it, and recursion is safe. One signature can carry at most 1,000 values in each direction.
-- **Private functions only.** An exported function, a kernel and a flow keep scalar signatures. For a host, take the members as parameters or publish a field row. Declare the `struct` above the first signature that names it. A record parameter has no default value. The 0.3.0 downloads accept scalar signatures only. Build from source to use records there.
+- **Cost.** A record travels as separate scalars. A call allocates no memory for it, and recursion is safe. Private signatures allow up to 1,000 input and 1,000 result values. Host functions accept up to 128 input slots after expanding any records.
+- **Host functions.** An exported function can take or return a struct made of int, bool, real and double leaves. Declare the type before its first use. A record parameter has no default. A scalar after it can have one. Kernels and flows continue to use real parameters.
+- **Field order.** In [the Ball example](../tests/host/ball.vey), `step(b: Ball, dx: real = 0.5, hits: int = 1)` accepts `b.pos.x`, `b.pos.y`, `b.active`, `b.hp`, then `dx` and `hits`. Run `build/veyra run tests/host/ball.vey step 1 2 true 9` to get `[1.5,2,true,8]`. The [host interface](../compiler/README.md#embed-a-native-library) documents the Wasm and C representations.
 
 ### Store and update a value
 
@@ -458,7 +459,7 @@ This prints `1999`. Key 30 sits in slot 2 and gives 20 points. Key 5 is missing 
 - A zeroed row is the first case with zero payloads. Choose the first case with that in mind. Use `state phase: Phase = .Menu` to specify the starting case explicitly.
 - `field slimes: Mood[4]` stores a column for the case number and one for each payload name. The host reads `slimes.tag`, `slimes.left`, `slimes.dir` and `slimes.rise`. The manifest lists the cases in order under `enums`. A payload that the current case does not use is written as zero. If two payloads share a name with different types, the later column adds its type, such as `value_real`.
 - A host can write any case number. A row with an unknown number stops the program with V3001 when it is read.
-- State, constants, fixed buffers and struct members accept enum values. Host entry points and GPU kernels retain their scalar signatures. In a named module, `pub enum` makes the type and its cases available to an import. The 0.3.0 downloads do not have enums. Build from source to use them.
+- State, constants, fixed buffers and struct members accept enum values. An enum or a struct that contains an enum stays inside Veyra. Use a function that checks host input before constructing the case. In a named module, `pub enum` makes the type and its cases available to an import. The 0.3.0 downloads do not have enums. Build from source to use them.
 
 ## One function for several buffers
 

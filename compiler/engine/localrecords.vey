@@ -1,6 +1,6 @@
 // A local record is a group of typed scalar slots. A whole-row read
 // snapshots one checked index. A write stages every component before
-// touching its destination. No address or public record ABI is needed.
+// touching its destination. No guest address crosses the host boundary.
 // The type of a record is its layout symbol above every scalar type, so an
 // expression hint, a parameter and a result all carry it the same way.
 const RECORD_LOCAL = 404
@@ -497,7 +497,7 @@ fn discardRecord(q: int) {
     }
 }
 
-// Private signatures. A record travels as one parameter per member, in
+// A record travels as one parameter per member, in
 // declaration order at its place in the list. The engine and host limits
 // on parameters and results bound the expanded signature.
 const SIGNATURE_SLOTS = 1000
@@ -512,6 +512,21 @@ fn layoutHere() -> int {
     return layoutKind(symbol[s].kind) ? s : 0
 }
 
+// At a host boundary accept only statically named scalar leaves. A
+// discriminated union would also need validation of every inactive slot.
+fn hostRecord(layout: int) -> bool {
+    if layout == maybeInt || symbol[layout].kind != STRUCT {
+        return false
+    }
+    for j in 0..symbol[layout].width {
+        let ty = propertyType(layout, j)
+        if memberEnum(layout, j) != 0 || ty != INT && ty != BOOL && ty != REAL && ty != DOUBLE {
+            return false
+        }
+    }
+    return true
+}
+
 fn recordParameter(layout: int, exposed: bool, write: bool, key: int) -> int {
     let t = cursor
     cursor += 1
@@ -521,7 +536,7 @@ fn recordParameter(layout: int, exposed: bool, write: bool, key: int) -> int {
     if peek() == 91 {
         return explainAt(TYPE, t, RECORD_VIEW, symbol[layout].key)
     }
-    if exposed {
+    if exposed && !hostRecord(layout) {
         return explainAt(TYPE, key, RECORD_PUBLIC, symbol[layout].key)
     }
     if peek() == 61 {
@@ -544,7 +559,7 @@ fn resultType(exposed: bool) -> int {
     }
     let t = cursor
     cursor += 1
-    if exposed {
+    if exposed && !hostRecord(layout) {
         return explainAt(TYPE, t, RECORD_RESULT, symbol[layout].key)
     }
     if peek() == 91 {
@@ -555,7 +570,11 @@ fn resultType(exposed: bool) -> int {
 
 fn checkSignature(id: int) {
     let result = routine[id].result
-    if parameterSlots(id) > SIGNATURE_SLOTS ||
+    // Both native CLIs accept at most ARITY_LIMIT positional arguments.
+    if routine[id].exposed && parameterSlots(id) > ARITY_LIMIT {
+        explainAt(LIMIT, routine[id].key, RECORD_WIDE, ARITY_LIMIT)
+    }
+    else if parameterSlots(id) > SIGNATURE_SLOTS ||
         result >= RECORD_BASE && symbol[result - RECORD_BASE].width > SIGNATURE_SLOTS {
         explainAt(LIMIT, routine[id].key, RECORD_WIDE, SIGNATURE_SLOTS)
     }
