@@ -1,0 +1,198 @@
+// A linear read / stable compaction can check one interval of live
+// words before entering the loop. Track absolute bounds on all operands.
+// The original checked body is still authoritative on any failed guard.
+// These bounds never enter the general fragment or scalar fact caches.
+const LIST_SPAN = 16777216
+field listFact[64] { slot: int, bound: double }
+buffer listOuter: int[16]
+field listCheck[128] { begin: int, end: int, op: int, x: int, y: int }
+state listProof = false
+state listReads = false
+state listWrites = false
+state listTarget = false
+state listFacts = 0
+state listParams = 0
+state listChecks = 0
+state listReplay = 0
+state listBound = 0.0f64
+
+fn listProofStart() {
+    listProof = checkedBuild && requestedLevel >= 2
+    listReads = false
+    listWrites = false
+    listTarget = false
+    listFacts = 0
+    listParams = 0
+    listChecks = 0
+    listReplay = 0
+}
+
+fn listBoundFor(id: int) -> double {
+    if id == listIndex {
+        return double(LIST_SPAN)
+    }
+    if id < listIndex {
+        for i in 0..listParams {
+            if listOuter[i] == id {
+                return double(LIST_SPAN)
+            }
+        }
+        if listParams == listOuter.len {
+            listProof = false
+        } else {
+            listOuter[listParams] = id
+            listParams += 1
+        }
+        return double(LIST_SPAN)
+    }
+    for i in 0..listFacts {
+        if listFact[i].slot == id {
+            return listFact[i].bound
+        }
+    }
+    listProof = false
+    return 2147483648.0f64
+}
+
+// Inside a row a reassignment may only execute on some paths. Include
+// both values in every later proof. The one permitted escaping mutable
+// cursor is independently bounded by the row width and the entry guard.
+fn listRemember(id: int) {
+    for i in 0..listFacts {
+        if listFact[i].slot == id {
+            listFact[i].bound = max(listFact[i].bound, listBound)
+            return
+        }
+    }
+    if listFacts == 64 {
+        listProof = false
+        return
+    }
+    listFact[listFacts].slot = id
+    listFact[listFacts].bound = listBound
+    listFacts += 1
+}
+
+fn listMagnitude(q: int, a: double, b: double) {
+    let op = tree[q].tag
+    var bound = 2147483648.0f64
+    if op == 43 || op == 45 {
+        bound = a + b
+    } else if op == 42 {
+        bound = a * b
+    } else if op == NEG || op == POS || op == 47 || op == 37 {
+        // Division and remainder keep their zero and signed-limit traps.
+        bound = a
+    } else if op == 126 {
+        bound = a + 1.0f64
+    } else if op == MIN || op == MAX {
+        bound = max(a, b)
+    } else if tree[q].ty == BOOL {
+        bound = 1.0f64
+    } else if op == 38 && eventLiteral(tree[q].y) && tree[tree[q].y].value >= 0 {
+        bound = tree[tree[q].y].value
+    }
+    if (op == 43 || op == 45 || op == 42 || op == NEG) &&
+        checksInteger(tree[q].spot) && bound > 2147483647.0f64 {
+        listProof = false
+    }
+    // A product outside the exact range of a double is already too large
+    // for i32. Its wrapping result can still be masked by a later term.
+    listBound = min(bound, 2147483648.0f64)
+}
+
+fn listCheckedStore(q: int, op: int) {
+    let slot = eventLocal(q)
+    if tree[q].tag == LOAD {
+        listWrites = true
+        if op != 61 {
+            listProof = false
+        }
+    } else if slot < 0 {
+        listProof = false
+    } else if slot >= listIndex {
+        if op != 61 {
+            listProof = false
+        } else {
+            listRemember(slot)
+        }
+    }
+}
+
+fn listCheckSite(begin: int, op: int, x: int, y: int) {
+    let i = listChecks
+    if op != NEG && op != 42 && op != 43 && op != 45 || i == 128 ||
+        begin >= used || i > 0 && listCheck[i - 1].end > begin {
+        listProof = false
+        return
+    }
+    listCheck[i].begin = begin
+    listCheck[i].end = used
+    listCheck[i].op = op
+    listCheck[i].x = x
+    listCheck[i].y = y
+    listChecks += 1
+}
+
+fn listScanGuard() {
+    if listLast > 0 {
+        append(writeText(output, used, "&&(U)"))
+        reg(listCursor)
+        append(writeText(output, used, "<=(U)"))
+        reg(listIndex)
+        put(42)
+        decimal(listReadWidth)
+    }
+    for i in 0..listParams {
+        if listOuter[i] != listCursor || listLast == 0 {
+            append(writeText(output, used, "&&(U)"))
+            reg(listOuter[i])
+            append(writeText(output, used, "+16777216u<33554432u"))
+        }
+    }
+    append(writeText(output, used, ");if(listSafe){U listBits=0;for(U off=(U)"))
+    reg(listIndex)
+    put(42)
+    decimal(listReadWidth)
+    append(writeText(output, used, ";off<(U)"))
+    reg(listEnd)
+    put(42)
+    decimal(listReadWidth)
+    append(writeText(output, used, ";++off)listBits|=(U)a"))
+    decimal(sequence[listId].col)
+    append(writeText(output, used, "[off]+16777216u;listSafe=listBits<33554432u;}\nif(!listSafe)"))
+}
+
+fn listArithmetic(i: int) {
+    let op = listCheck[i].op
+    if op == NEG {
+        append(writeText(output, used, "(I)(0u-"))
+        reg(listCheck[i].x)
+    } else {
+        append(writeText(output, used, "(I)((U)"))
+        reg(listCheck[i].x)
+        put(op)
+        reg(listCheck[i].y)
+    }
+    append(writeText(output, used, ");"))
+}
+
+fn listCopyPart(begin: int, end: int, bias: int) {
+    var first = begin
+    while listProof && listReplay < listChecks &&
+        listCheck[listReplay].begin < end {
+        let i = listReplay
+        listReplay += 1
+        if listCheck[i].begin < first || listCheck[i].end > end {
+            continue
+        }
+        for j in first..listCheck[i].begin {
+            put(output[j + bias])
+        }
+        listArithmetic(i)
+        first = listCheck[i].end
+    }
+    for j in first..end {
+        put(output[j + bias])
+    }
+}

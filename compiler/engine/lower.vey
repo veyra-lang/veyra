@@ -106,6 +106,14 @@ fn addressOf(q: int) -> int {
     put(44)
     decimal(column[col].count)
     append(writeText(output, used, ");"))
+    if listDepth != 0 {
+        if listId >= 0 && col == sequence[listId].col && tree[x].tag == CALL &&
+            tree[x].y == sequence[listId].first + 1 {
+            listAddress(checked, tree[x].x)
+        } else {
+            listDepth = 0
+        }
+    }
     cursorSite(x, col, start, comma)
     return checked
 }
@@ -303,6 +311,9 @@ fn emitCall(q: int) -> int {
             ordered[tree[item].argument] = item
             item = tree[item].next
         }
+        if listDepth != 0 {
+            listSite = used
+        }
         let site = nativeCode && nativeSites && libraryCall(q)
         let caller = nativeCode ? cRuntimeCaller(tree[q].spot) : -1
         if callGraph {
@@ -372,6 +383,13 @@ fn emitCall(q: int) -> int {
             }
             if site {
                 endLibraryCall()
+            }
+            if listDepth != 0 && ty == VOID {
+                if listId >= 0 && id == sequence[listId].first + 3 {
+                    listEdit(listSite, -1, tree[tree[q].x].temporary)
+                } else {
+                    listDepth = 0
+                }
             }
         }
     } else {

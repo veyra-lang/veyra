@@ -59,7 +59,7 @@ The driver checks destination paths against inputs and writes through a staging 
 ./build/veyra build examples/hello.vey --native --incremental build/hello-cache -o build/hello
 ```
 
-Repeat the command to test reuse. The cache holds one local object in a private directory you control. The host checks the preprocessed source, compiler headers, build settings and cached bytes. It always relinks. A changed input can cause a whole-object rebuild. The preprocessing cost can outweigh the saving on a small application. Use a separate trusted cache per project.
+Repeat the command to test reuse. The cache holds one local object in a private directory you control. The host checks the preprocessed source, compiler headers, build settings and cached bytes. It always relinks. A changed input can cause a whole-object rebuild. On POSIX hosts a likely hit lets the linker start in a private directory while the preprocessor checks the current inputs. A different header discards that link and triggers a fresh compilation. A failed preprocessor or a missing program cannot replace the last valid output. Reuse still has a cost on small applications. Use a separate trusted cache per project.
 
 ## Stop on a Veyra source line
 

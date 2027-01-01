@@ -10,6 +10,12 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     nodes = 0
     let q = expression(0)
     checkValue(q, want)
+    if listDepth != 0 {
+        listValue(q)
+        if listDepth != 0 {
+            listCondition(token, q)
+        }
+    }
     if byteDepth != 0 && token == byteNext {
         byteCondition(q)
     }
@@ -50,6 +56,9 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
         }
         scanPrefix(q)
         loopOpen()
+        if nativeCode && sequences > 0 {
+            listTrimCandidate(q)
+        }
         beginBitCount(q, parentVector)
         let testValue = guardValue(q)
         bodyInterval(q)
@@ -123,6 +132,9 @@ fn binding(mutable: bool) {
     if fpDepth != 0 {
         fpAction(id, 0, 61, q)
     }
+    if listDepth != 0 {
+        listBinding(id, q, mutable)
+    }
     optimizerBinding(id, q)
     canReuseCell = firstCellUse(key - 1, 0, q)
     let value = emit(q)
@@ -182,11 +194,15 @@ fn assignmentOrCall() {
     }
     nodes = 0
     if bufferFill() {
+        listDepth = 0
         return
     }
     let q = expression(0)
     if failure != 0 {
         return
+    }
+    if listDepth != 0 && (tree[q].action != 0 || aggregate(q)) {
+        listDepth = 0
     }
     let operator = cursor
     if traceActive {
@@ -198,6 +214,7 @@ fn assignmentOrCall() {
         return
     }
     if eat(44) {
+        listDepth = 0
         pair(q)
         return
     }
@@ -221,6 +238,9 @@ fn assignmentOrCall() {
             return
         }
         let ty = validate(q, INTEGER, true)
+        if listDepth != 0 {
+            listAppend(q)
+        }
         emit(q)
         if !nativeCode && ty != VOID {
             put(0x1a)
@@ -228,6 +248,9 @@ fn assignmentOrCall() {
         return
     }
     cursor += 1
+    if listDepth != 0 && tree[q].tag != LOAD && tree[q].tag != READ {
+        listDepth = 0
+    }
     if aggregate(q) {
         recordWrite(q, op)
         return
@@ -276,6 +299,9 @@ fn assignmentOrCall() {
     }
     if failure != 0 {
         return
+    }
+    if listDepth != 0 {
+        listStore(q, op, rhs)
     }
     if rankDepth != 0 && first == rankNext {
         rankAssignment(q, op, rhs)
@@ -468,6 +494,9 @@ fn branch(tag: int) -> bool {
     if fpDepth != 0 && trajBranch == nesting {
         trajMerge()
     }
+    if listDepth != 0 && nesting == listNesting + 1 && peek() == ELSE {
+        listBandStage = 0
+    }
     var no = false
     if tag == GUARD {
         if !yes {
@@ -489,6 +518,9 @@ fn branch(tag: int) -> bool {
     }
     labels -= 1
     endIf()
+    if listDepth != 0 {
+        listEndCondition()
+    }
     if mergeRoot == nesting {
         finishMerge()
     }
@@ -506,6 +538,7 @@ fn branch(tag: int) -> bool {
 // The innermost Wasm block is the continue destination. All paths through
 // it reach the increment exactly once. The outer block is the break target.
 fn loopOpen() {
+    listTrimId = -1
     optimizerOpen()
     if nativeCode {
         append(writeText(output, used, "for(;;){"))
@@ -557,6 +590,9 @@ fn loopBody() {
     }
     if nativeCode {
         append(writeText(output, used, "}next"))
+        if listDepth != 0 {
+            listEdit(used - 4, -2, 0)
+        }
         decimal(loops[loopDepth - 1].label)
         append(writeText(output, used, ":;"))
         cLayoutBreak()
@@ -615,6 +651,12 @@ fn loopClose() {
     if rankDepth == loopDepth {
         finishRanking()
     }
+    if listTrimId >= 0 {
+        finishListTrim()
+    }
+    if listDepth != 0 {
+        finishListRange()
+    }
     finishRangeFacts()
     if repeatSummary == loopDepth {
         finishRepeatSummary()
@@ -640,6 +682,9 @@ fn jump(exitLoop: bool) {
         }
         else {
             append(writeText(output, used, "goto next"))
+            if listDepth != 0 {
+                listEdit(used - 4, -2, 0)
+            }
             decimal(loops[loopDepth - 1].label)
             put(59)
         }
@@ -759,6 +804,9 @@ fn loop(tag: int) {
         }
         loopOpen()
         optimizerRange(idx, firstValue, endValue, inclusive)
+        if tag == FOR && nativeCode && sequences > 0 {
+            openListRange(idx, end, inclusive)
+        }
         if tag == FOR && wasmLevel >= 2 && !nativeCode {
             rankRange(key, idx, firstValue, endValue, inclusive)
         }
@@ -807,6 +855,9 @@ fn statement() -> bool {
     }
     if checkingKernel && !shaderStatement(tag) {
         return false
+    }
+    if listDepth != 0 {
+        listStatement(tag)
     }
     if guardDepth != 0 {
         guardStatement(tag)

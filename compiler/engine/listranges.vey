@@ -1,0 +1,618 @@
+// An append after reserve still has to work when the reservation is too
+// small. Version one innermost range after seeing every statement. A
+// rejected guard executes the original loop, including its first failing
+// push or read. The optimized path never allocates or changes capacity.
+mask listRanges[FUNCTION_LIMIT]
+field listCut[160] { begin: int, end: int, target: int, arg: int, add: int }
+state listDepth = 0
+state listIndex = 0
+state listEnd = 0
+state listId = -1
+state listAlias = -1
+state listStride = 0
+state listReadWidth = 0
+state listCursor = -1
+state listStep = 0
+state listLast = 0
+state listPushes = 0
+state listCuts = 0
+state listSite = 0
+state listSync = false
+state listBudget = 0
+
+fn openListRange(idx: int, end: int, inclusive: bool) {
+    listDepth = 0
+    if inclusive || failure != 0 || requestedLevel < 1 || meterBudget != 0 ||
+        traceMode != 0 || nativeLines || checkingTrial || planning || checkingKernel ||
+        rangeBody || traceActive || shortDepth != 0 || locatedProgram() || scratchSyntax {
+        return
+    }
+    listDepth = loopDepth
+    listProofStart()
+    listNesting = nesting
+    listBandStage = 0
+    listLinear = requestedLevel >= 2
+    listSeed = idx
+    listOrigin = -1
+    listCheckBase = false
+    listConstant = 0
+    listIndex = idx
+    listEnd = end
+    listId = -1
+    listAlias = -1
+    listStride = 0
+    listReadWidth = 0
+    listCursor = -1
+    listStep = 0
+    listLast = 0
+    listPushes = 0
+    listSync = checkedBuild
+    listCuts = 0
+}
+
+fn listStatement(tag: int) {
+    if tag != LET && tag != WORD {
+        listLinear = false
+    }
+    // An inner loop, pair, user call or aggregate can invalidate the
+    // bound on the number of updates or mutate the underlying storage.
+    if tag != LET && tag != VAR && tag != WORD && tag != IF &&
+        tag != BREAK && tag != CONTINUE {
+        listDepth = 0
+    }
+}
+
+fn listOperation(id: int, op: int) -> bool {
+    if listId < 0 {
+        for i in 0..sequences {
+            if sequence[i].first + op == id && sequence[i].kind == LIST &&
+                sequence[i].ty == INT {
+                listId = i
+                break
+            }
+        }
+    }
+    return listId >= 0 && sequence[listId].first + op == id
+}
+
+fn listFactor(q: int) -> int {
+    if eventLocal(q) == listIndex {
+        return 1
+    }
+    if tree[q].tag == 42 {
+        var x = tree[q].x
+        var y = tree[q].y
+        if eventLiteral(x) {
+            x = tree[q].y
+            y = tree[q].x
+        }
+        if eventLocal(x) == listIndex && eventLiteral(y) &&
+            tree[y].value >= 1 && tree[y].value <= 16777216 {
+            return int(tree[y].value)
+        }
+    }
+    return 0
+}
+
+fn listOffset(q: int) -> int {
+    let y = tree[q].y
+    if tree[q].tag == 43 && eventLiteral(y) && tree[y].value >= 0 &&
+        tree[y].value < 16777216 {
+        return int(tree[y].value)
+    }
+    return -1
+}
+
+fn listCell(q: int) -> bool {
+    let callNode = tree[q].x
+    if tree[q].z != 0 || tree[callNode].tag != CALL ||
+        !listOperation(tree[callNode].y, 1) || tree[q].y != sequence[listId].col ||
+        listPushes > 0 {
+        return false
+    }
+    var base = tree[callNode].x
+    var add = listOffset(base)
+    if add >= 0 {
+        base = tree[base].x
+    } else {
+        add = 0
+    }
+    let slot = eventLocal(base)
+    let stride = slot >= 0 && slot == listAlias ? listStride : listFactor(base)
+    if stride > 0 && add < stride {
+        if listReadWidth != 0 && listReadWidth != stride {
+            listProof = false
+        }
+        listReadWidth = max(listReadWidth, stride)
+        return true
+    }
+    if slot < 0 || slot >= listIndex || listCursor >= 0 && slot != listCursor {
+        return false
+    }
+    if !listTarget {
+        listProof = false
+    }
+    listCursor = slot
+    // Every update on every branch contributes to this upper bound.
+    listLast = max(listLast, listStep + add + 1)
+    return true
+}
+
+fn listPure(q: int) -> bool {
+    if q == 0 || listBudget < 1 || tree[q].ty != INT && tree[q].ty != BOOL {
+        return false
+    }
+    listBudget -= 1
+    let tag = tree[q].tag
+    if tree[q].folded {
+        listBound = abs(tree[q].value)
+        return true
+    }
+    if tag == READ {
+        if symbol[tree[q].x].kind != LOCAL {
+            return false
+        }
+        if listProof {
+            listBound = listBoundFor(symbol[tree[q].x].home)
+        }
+        return true
+    }
+    if tag == LOAD {
+        if !listTarget {
+            listReads = true
+            if listWrites {
+                listProof = false
+            }
+        }
+        listBound = double(LIST_SPAN)
+        return listCell(q)
+    }
+    if tag == NEG || tag == POS || tag == 33 || tag == 126 {
+        if !listPure(tree[q].x) {
+            return false
+        }
+        if listProof {
+            listMagnitude(q, listBound, 0.0f64)
+        }
+        return true
+    }
+    if tag == 47 || tag == 37 {
+        listSync = true
+    }
+    if compare(tag) || vectorReduction(tag) || tag == 47 || tag == 37 ||
+        tag == LAND || tag == LOR || tag == SHL || tag == SHR || tag == USHR {
+        if !listPure(tree[q].x) {
+            return false
+        }
+        let left = listBound
+        if !listPure(tree[q].y) {
+            return false
+        }
+        if listProof {
+            listMagnitude(q, left, listBound)
+        }
+        return true
+    }
+    return false
+}
+
+fn listValue(q: int) {
+    listBudget = 64
+    if failure != 0 || !listPure(q) {
+        listDepth = 0
+    }
+}
+
+fn listBinding(id: int, q: int, mutable: bool) {
+    listValue(q)
+    if listDepth > 0 && listProof {
+        listRemember(id)
+    }
+    if listDepth > 0 && listLinear {
+        listLinear = !mutable && listLinearBinding(id, q)
+    }
+    if listDepth > 0 && !mutable && listAlias < 0 {
+        let stride = listFactor(q)
+        if stride > 0 {
+            listAlias = id
+            listStride = stride
+        }
+    }
+}
+
+fn listStore(q: int, op: int, rhs: int) {
+    listLinear = false
+    if op == UPDATE + 47 || op == UPDATE + 37 {
+        listSync = true
+    }
+    listTarget = true
+    listValue(q)
+    listTarget = false
+    if listDepth == 0 {
+        return
+    }
+    listValue(rhs)
+    if listDepth != 0 && listProof {
+        listCheckedStore(q, op)
+    }
+    let slot = eventLocal(q)
+    if slot < 0 || slot >= listIndex {
+        return
+    }
+    if listCursor >= 0 && listCursor != slot || op != UPDATE + 43 ||
+        !eventLiteral(rhs) || tree[rhs].value < 0 ||
+        tree[rhs].value > double(16777216 - listStep) {
+        listDepth = 0
+        return
+    }
+    listCursor = slot
+    listStep += int(tree[rhs].value)
+}
+
+fn listAppend(q: int) {
+    listProof = false
+    if failure != 0 || tree[q].tag != CALL || !listOperation(tree[q].y, 3) ||
+        tree[q].z != 0 || listReadWidth > 0 || listLast > 0 ||
+        tree[q].x == 0 || tree[tree[q].x].next != 0 {
+        listDepth = 0
+        return
+    }
+    listValue(tree[q].x)
+    if listDepth != 0 && listLinear {
+        listLinear = listLaneValue(listPushes, tree[q].x)
+    }
+    listPushes += 1
+}
+
+// Patch only the code for helper calls and their second, physical index
+// check. Computation of their arguments, including traps, stays in place.
+fn listEdit(begin: int, target: int, arg: int) {
+    let i = listCuts
+    if i >= 160 || begin < optLoop[listDepth - 1].mark || begin >= used ||
+        i > 0 && listCut[i - 1].end > begin {
+        listDepth = 0
+        return
+    }
+    listCut[i].begin = begin
+    listCut[i].end = used
+    listCut[i].target = target
+    listCut[i].add = 0
+    listCut[i].arg = arg
+    listCuts += 1
+}
+
+// The guard gives a stronger index bound than i32 wrapping arithmetic.
+// Keep the offsets wide to let C coalesce adjacent loads and stores.
+fn listAddress(dest: int, index: int) {
+    let add = listOffset(index)
+    let slot = add < 0 ? -1 : eventLocal(tree[index].x)
+    if slot < 0 {
+        listEdit(listSite, dest, tree[index].temporary)
+        return
+    }
+    listEdit(listSite, dest, slot)
+    if listDepth != 0 {
+        listCut[listCuts - 1].add = add
+    }
+}
+
+fn listGlobal(s: int) {
+    put(103)
+    decimal(symbol[s].home)
+}
+
+fn listRoom() {
+    if sequence[listId].flex {
+        listGlobal(sequence[listId].room)
+    } else {
+        decimal(sequence[listId].limit)
+    }
+}
+
+fn listGuard() {
+    let n = sequence[listId].length
+    if listProof {
+        append(writeText(output, used, "{int listSafe=("))
+    } else {
+        append(writeText(output, used, "if(!("))
+    }
+    reg(listIndex)
+    append(writeText(output, used, ">=0&&"))
+    reg(listIndex)
+    put(60)
+    reg(listEnd)
+    append(writeText(output, used, "&&(U)"))
+    listGlobal(n)
+    append(writeText(output, used, "<=(U)"))
+    listRoom()
+    if sequence[listId].flex {
+        append(writeText(output, used, "&&(U)"))
+        listRoom()
+        append(writeText(output, used, "<="))
+        decimal(sequence[listId].limit)
+    }
+    if listPushes > 0 {
+        append(writeText(output, used, "&&("))
+        reg(listEnd)
+        put(45)
+        reg(listIndex)
+        append(writeText(output, used, ")<=("))
+        listRoom()
+        put(45)
+        listGlobal(n)
+        append(writeText(output, used, ")/"))
+        decimal(listPushes)
+    }
+    if listLinear && listCheckBase {
+        append(writeText(output, used, "&&(int64_t)"))
+        listOriginValue()
+        put(43)
+        reg(listEnd)
+        append(writeText(output, used, "-1<=INT32_MAX"))
+    }
+    if listReadWidth > 0 {
+        append(writeText(output, used, "&&"))
+        reg(listEnd)
+        append(writeText(output, used, "<="))
+        listGlobal(n)
+        put(47)
+        decimal(listReadWidth)
+    }
+    if listLast > 0 {
+        append(writeText(output, used, "&&(uint64_t)(U)"))
+        reg(listCursor)
+        append(writeText(output, used, "+(uint64_t)("))
+        reg(listEnd)
+        put(45)
+        reg(listIndex)
+        append(writeText(output, used, "-1)*"))
+        decimal(listStep)
+        put(43)
+        decimal(listLast)
+        append(writeText(output, used, "<=(U)"))
+        listGlobal(n)
+    }
+    if listProof {
+        listScanGuard()
+    } else {
+        append(writeText(output, used, "))"))
+    }
+}
+
+fn listReplacement(i: int) {
+    let dest = listCut[i].target
+    if dest == -2 {
+        append(writeText(output, used, "listNext"))
+    } else if dest == -1 {
+        append(writeText(output, used, "listData[listUsed++]="))
+        reg(listCut[i].arg)
+        put(59)
+        if listSync {
+            listGlobal(sequence[listId].length)
+            append(writeText(output, used, "=listUsed;"))
+        }
+    } else {
+        append(writeText(output, used, "uint64_t "))
+        assign(dest)
+        append(writeText(output, used, "(uint64_t)(U)"))
+        reg(listCut[i].arg)
+        put(43)
+        decimal(listCut[i].add)
+        put(59)
+    }
+}
+
+fn finishListRange() {
+    let level = listDepth
+    listDepth = 0
+    let start = optLoop[level - 1].mark
+    let end = used
+    if failure != 0 || level != loopDepth || listId < 0 ||
+        listPushes + listReadWidth + listLast == 0 || listCuts < 2 ||
+        start < 0 || end - start > 32768 || end + (end - start) * 2 + 8192 >= outputRoom ||
+        listCut[listCuts - 1].end > end || !textAt(output, start, "for(;;){") {
+        return
+    }
+    listLinear = listLinear && listPushes >= 4 && listPushes % 4 == 0 &&
+        listPushes <= 32 && listPushes + 1 == listCuts
+    // All reads in a row must precede any store. A write cursor may
+    // trail the current row but can never reach the next row.
+    listProof = listProof && listReads && listReadWidth > 0 && listPushes == 0 &&
+        listChecks >= 3 && listLast <= listReadWidth && listStep <= listReadWidth &&
+        (listStep == 0 || listLast > 0)
+    listGuard()
+    let prefix = used - end
+    if prefix > vTail.len || failure != 0 {
+        used = end
+        return
+    }
+    for i in 0..prefix {
+        vTail[i] = output[end + i]
+    }
+    for i in 0..end - start {
+        output[used - 1 - i] = output[end - 1 - i]
+    }
+    for i in 0..prefix {
+        output[start + i] = vTail[i]
+    }
+    append(writeText(output, used, "else{"))
+    if listPushes > 0 {
+        append(writeText(output, used, "I *restrict listData=a"))
+        decimal(sequence[listId].col)
+        append(writeText(output, used, ";I listUsed="))
+        listGlobal(sequence[listId].length)
+        put(59)
+    }
+    if listLinear {
+        listVectors()
+    }
+    var from = start
+    for i in 0..listCuts {
+        listCopy(from, listCut[i].begin, prefix)
+        listReplacement(i)
+        from = listCut[i].end
+    }
+    listCopy(from, end, prefix)
+    if listPushes > 0 && !listSync {
+        listGlobal(sequence[listId].length)
+        append(writeText(output, used, "=listUsed;"))
+    }
+    if listLinear {
+        append(writeText(output, used, "\n#endif\n"))
+    }
+    put(125)
+    if listProof {
+        put(125)
+    }
+    cLayoutBreak()
+    if reportOptimizations {
+        listRanges[running] = true
+    }
+}
+
+// A discarded pop has no visible effect on storage, even on a growable
+// list. Only fold the exact one-statement loop, and only when the target
+// and old length are legal. Negative targets must still trap after the
+// last successful pop. The loop's first token is checked by resolved slot.
+state listTrimId = -1
+state listTrimSlot = -1
+
+fn listTrimCandidate(q: int) {
+    if failure != 0 || requestedLevel < 1 || meterBudget != 0 || traceMode != 0 ||
+        nativeLines || checkingTrial || planning || checkingKernel || traceActive ||
+        rangeBody || shortDepth != 0 || locatedProgram() || scratchSyntax ||
+        tree[q].tag != 62 || tree[q].ty != BOOL || peek() != 123 {
+        return
+    }
+    let x = tree[q].x
+    let slot = eventLocal(tree[q].y)
+    let t = following(cursor + 1)
+    if slot < 0 || tree[x].tag != READ || tree[x].action != -1 ||
+        t + 5 > total || tok[t].kind != WORD || !same(tree[x].spot, t) ||
+        tok[t + 1].kind != 46 || tok[t + 2].kind != WORD ||
+        tokenLength(t + 2) != 3 || !textAt(source, tok[t + 2].start, "pop") ||
+        tok[t + 3].kind != 40 || tok[t + 4].kind != 41 ||
+        tok[following(t + 5)].kind != 125 {
+        return
+    }
+    for id in 0..sequences {
+        if sequence[id].kind == LIST && tree[x].x == sequence[id].length {
+            listTrimId = id
+            listTrimSlot = slot
+            break
+        }
+    }
+}
+
+fn finishListTrim() {
+    let id = listTrimId
+    listTrimId = -1
+    let start = optLoop[loopDepth - 1].mark
+    let end = used
+    if failure != 0 || end + 160 >= outputRoom ||
+        !textAt(output, start, "for(;;){") {
+        return
+    }
+    let n = sequence[id].length
+    append(writeText(output, used, "if((U)"))
+    reg(listTrimSlot)
+    append(writeText(output, used, "<=(U)"))
+    listGlobal(n)
+    append(writeText(output, used, "&&(U)"))
+    listGlobal(n)
+    append(writeText(output, used, "<="))
+    decimal(sequence[id].limit)
+    if sequence[id].flex {
+        append(writeText(output, used, "&&"))
+        listGlobal(n)
+        append(writeText(output, used, "<="))
+        listGlobal(sequence[id].room)
+    }
+    put(41)
+    listGlobal(n)
+    put(61)
+    reg(listTrimSlot)
+    append(writeText(output, used, ";else "))
+    cLoopPrefix(start, end, 0)
+    if reportOptimizations {
+        listRanges[running] = true
+    }
+}
+
+// Two adjacent corrections "if t < lo {...} if t > hi {...}" both do
+// nothing inside the closed interval. Outside, always run both original
+// tests in order. The first correction may cross the opposite boundary.
+state listNesting = 0
+state listBandStage = 0
+state listBandSlot = 0
+state listBandStart = 0
+state listBandEnd = 0
+state listBandNext = 0
+state listBandCuts = 0
+state listLower = 0
+state listUpper = 0
+
+fn listCondition(token: int, q: int) {
+    if nesting != listNesting + 1 || listBandStage == 4 || failure != 0 {
+        return
+    }
+    let second = listBandStage == 2 && listBandNext == token
+    listBandStage = 0
+    let tag = tree[q].tag
+    if tok[token].kind != IF || tag != 60 && tag != 62 ||
+        !eventLiteral(tree[q].y) {
+        return
+    }
+    let slot = eventLocal(tree[q].x)
+    if slot < 0 {
+        return
+    }
+    let bound = int(tree[tree[q].y].value)
+    if second && slot == listBandSlot && tag == 62 && bound >= listLower {
+        listUpper = bound
+        listBandStage = 3
+    } else if tag == 60 {
+        listBandStage = 1
+        listBandSlot = slot
+        listLower = bound
+        listBandStart = used
+        listBandCuts = listCuts
+    }
+}
+
+fn listEndCondition() {
+    if nesting != listNesting + 1 || listBandStage == 4 ||
+        listBandStage == 0 || failure != 0 {
+        return
+    }
+    if listCuts != listBandCuts || peek() == ELSE {
+        listBandStage = 0
+    } else if listBandStage == 1 {
+        listBandNext = following(cursor)
+        listBandStage = 2
+    } else if listBandStage == 3 {
+        listBandEnd = used
+        listBandStage = 4
+    }
+}
+
+fn listCopy(begin: int, end: int, bias: int) {
+    var first = begin
+    if listBandStage == 4 && begin <= listBandStart && end >= listBandEnd &&
+        listBandStart < listBandEnd {
+        listCopyPart(first, listBandStart, bias)
+        append(writeText(output, used, "if((U)"))
+        reg(listBandSlot)
+        append(writeText(output, used, "-(U)("))
+        decimal(listLower)
+        append(writeText(output, used, ")>(U)("))
+        decimal(listUpper)
+        append(writeText(output, used, ")-(U)("))
+        decimal(listLower)
+        append(writeText(output, used, ")){\n"))
+        listCopyPart(listBandStart, listBandEnd, bias)
+        put(125)
+        first = listBandEnd
+    }
+    listCopyPart(first, end, bias)
+}

@@ -23,15 +23,20 @@ typedef struct {
     size_t count;
 } Block;
 
-static pid_t cc_start(const char *const argv[]) {
+static pid_t cc_start_with_log(const char *const argv[], int log_fd) {
     pid_t pid = fork();
     if (pid < 0) { perror("fork"); return -1; }
     if (pid == 0) {
+        if (log_fd >= 0 && dup2(log_fd, STDERR_FILENO) < 0) _exit(127);
         execvp(argv[0], (char *const *)argv);
         perror(argv[0]);
         _exit(127);
     }
     return pid;
+}
+
+static pid_t cc_start(const char *const argv[]) {
+    return cc_start_with_log(argv, -1);
 }
 
 static int cc_wait(pid_t pid) {
@@ -86,7 +91,7 @@ static uint64_t object_checksum(Block obj) {
 static uint64_t cache_profile(void) {
     /* Preprocessor flags alone do not distinguish -O2 from -O3. */
     unsigned mode = vy_cc_opt[2] == 's' ? 4u : (unsigned)(vy_cc_opt[2] - '0');
-    return UINT64_C(0x5659434f424a0100) + mode + (cpu_native ? 16u : 0u) +
+    return UINT64_C(0x5659434f424a0100) + mode + (cpu_native ? 16u : 0u) + (vy_threaded ? 32u : 0u) +
            (strcmp(vy_cc_debug, "-g") == 0 ? 8u : 0u);
 }
 
@@ -104,20 +109,34 @@ static int likely_hit(const char *file, uint64_t source) {
     return likely;
 }
 
-static int restore_object(const char *file, Block unit, int fd) {
+/* Copy a candidate into the private staging directory. This does not
+   establish a hit. Keep the exact input from the same snapshot until the
+   new preprocessor has finished, even if another build replaces the cache. */
+static Block stage_candidate(const char *file, uint64_t source, int fd) {
+    if (!likely_hit(file, source)) return (Block){0};
     Block cache = cache_read(file);
     uint64_t head[5];
-    const size_t start = sizeof(head) + unit.count;
-    int match = 0;
-    if (cache.count > start && unit.count) {
+    if (cache.count > sizeof(head)) {
         memcpy(head, cache.bytes, sizeof(head));
-        Block obj = {cache.bytes + start, cache.count - start};
-        match = head[0] == cache_profile() && head[1] == unit.count && head[2] == obj.count &&
-                !memcmp(cache.bytes + sizeof(head), unit.bytes, unit.count) &&
-                head[3] == object_checksum(obj) && write_all(fd, obj.bytes, obj.count);
+        size_t rest = cache.count - sizeof(head);
+        if (head[0] == cache_profile() && head[4] == source &&
+            head[1] && head[1] < rest && head[2] == rest - head[1]) {
+            Block obj = {cache.bytes + sizeof(head) + head[1], head[2]};
+            if (head[3] == object_checksum(obj) && write_all(fd, obj.bytes, obj.count)) {
+                /* Return ownership of the allocation, excluding the object
+                   from the comparison. The header is skipped by matches. */
+                return (Block){cache.bytes, sizeof(head) + head[1]};
+            }
+        }
     }
     free(cache.bytes);
-    return match;
+    return (Block){0};
+}
+
+static int candidate_matches(Block candidate, Block unit) {
+    const size_t start = 5 * sizeof(uint64_t);
+    return unit.count && candidate.count == start + unit.count &&
+           !memcmp(candidate.bytes + start, unit.bytes, unit.count);
 }
 
 static void save_object(const char *file, Block unit, const char *path, uint64_t source) {
@@ -177,9 +196,12 @@ static Block object_input(const char *path, size_t n) {
     return (Block){data, count};
 }
 
-static int finish_native(const char *object, const char *out, const char *symbols) {
+static pid_t start_link(const char *object, const char *out, int log_fd) {
     const char *link[] = {"cc", object, "-o", out, "-lm", vy_threaded ? "-pthread" : NULL, NULL};
-    if (!cc_job(link)) return 0;
+    return cc_start_with_log(link, log_fd);
+}
+
+static int finish_symbols(const char *out, const char *symbols) {
 #ifdef __APPLE__
     /* Resolve the debug map while its only object still exists. */
     if (symbols) {
@@ -187,9 +209,22 @@ static int finish_native(const char *object, const char *out, const char *symbol
         return cc_job(make);
     }
 #else
+    (void)out;
     (void)symbols;
 #endif
     return 1;
+}
+
+static int finish_native(const char *object, const char *out, const char *symbols) {
+    return cc_wait(start_link(object, out, -1)) && finish_symbols(out, symbols);
+}
+
+/* A rejected candidate can have stale linker diagnostics as well. */
+static void replay_link_log(FILE *log) {
+    char chunk[4096];
+    size_t n;
+    rewind(log);
+    while ((n = fread(chunk, 1, sizeof(chunk), log))) fwrite(chunk, 1, n, stderr);
 }
 
 static int cached_native(const char *src, const char *out, const char *dir, size_t n,
@@ -202,7 +237,7 @@ static int cached_native(const char *src, const char *out, const char *dir, size
         return 0;
     }
     int result = 0;
-    Block unit = {0};
+    Block unit = {0}, candidate = {0};
     char *expanded = NULL, *object = NULL;
     const size_t length = strlen(dir) + 32;
     char *cache = malloc(length);
@@ -218,26 +253,48 @@ static int cached_native(const char *src, const char *out, const char *dir, size
     if (fd < 0) goto done;
     const char *compile[] = {"cc", VEYRA_CC_FLAGS, "-x", "c", "-c",
                              src, "-o", object, VEYRA_CC_END};
-    int hit = 0;
-    if (likely_hit(cache, source)) {
-        if (!cc_job(preprocess)) { close(fd); goto done; }
-        unit = object_input(expanded, n);
-        hit = restore_object(cache, unit, fd);
-        if (close(fd)) goto done;
-        if (!hit && !cc_job(compile)) goto done;
+    candidate = stage_candidate(cache, source, fd);
+    if (close(fd)) goto done;
+    pid_t expand = cc_start(preprocess);
+    if (expand < 0) goto done;
+
+    if (candidate.count) {
+        /* out is a private temporary file. Neither the executable nor its
+           debug symbols can leave staging before exact input validation.
+           If the diagnostic buffer is unavailable, link synchronously. */
+        FILE *log = tmpfile();
+        pid_t link = log ? start_link(object, out, fileno(log)) : -1;
+        int ready = cc_wait(expand);
+        if (ready) unit = object_input(expanded, n);
+        int hit = ready && candidate_matches(candidate, unit);
+        int linked = link >= 0 && cc_wait(link);
+        if (log) {
+            if (hit && link >= 0) replay_link_log(log);
+            fclose(log);
+        }
+        if (!ready) goto done;
+        if (hit) {
+            result = link >= 0 ? linked && finish_symbols(out, symbols)
+                               : finish_native(object, out, symbols);
+            result = result && native_output(out);
+            if (result) fputs("veyrac: reused object.\n", stderr);
+            goto done;
+        }
+        /* Even a tool that exits successfully without writing a file
+           must never accidentally publish the rejected candidate. */
+        if ((unlink(out) && errno != ENOENT) || unlink(object)) goto done;
+        if (!cc_job(compile)) goto done;
     } else {
-        /* A new source needs both files. Build them in parallel, then
-           join both children even on failure. Only the linker uses out. */
-        if (close(fd)) goto done;
-        pid_t compiler = cc_start(compile);
-        int ready = cc_job(preprocess);
-        int compiled = cc_wait(compiler);
+        int compiled = cc_job(compile);
+        int ready = cc_wait(expand);
         if (!ready || !compiled) goto done;
         unit = object_input(expanded, n);
     }
-    result = finish_native(object, out, symbols);
-    if (result && !hit) save_object(cache, unit, object, source);
-    if (result) fputs(hit ? "veyrac: reused object.\n" : "veyrac: rebuilt object.\n", stderr);
+    result = finish_native(object, out, symbols) && native_output(out);
+    if (result) {
+        save_object(cache, unit, object, source);
+        fputs("veyrac: rebuilt object.\n", stderr);
+    }
 done:
     if (object) unlink(object);
     if (expanded) unlink(expanded);
@@ -245,6 +302,7 @@ done:
     free(expanded);
     free(cache);
     free(unit.bytes);
+    free(candidate.bytes);
     return result;
 }
 

@@ -76,6 +76,8 @@ fn stopLoopPlans() {
     shiftWhile = -1
     rangeFactDepth = 0
     cursorChecks = 0
+    listDepth = 0
+    listTrimId = -1
 }
 
 fn optimizerStart() {
@@ -84,6 +86,7 @@ fn optimizerStart() {
     if reportOptimizations {
         skippedBytes[running] = false
         rankedRows[running] = false
+        listRanges[running] = false
         wideFolds[running] = false
         changedColumns[running] = 0
         liftedFloats[running] = false
@@ -711,6 +714,13 @@ fn describeOptimizations() {
                 append(writeText(output, used, "{\"fn\":"))
                 jsonName(routine[i].key)
                 append(writeText(output, used, ",\"kind\":\"byte-scan\"}"))
+                count += 1
+            }
+            if listRanges[i] {
+                comma(count)
+                append(writeText(output, used, "{\"fn\":"))
+                jsonName(routine[i].key)
+                append(writeText(output, used, ",\"kind\":\"native-list-range\"}"))
                 count += 1
             }
             if rankedRows[i] {

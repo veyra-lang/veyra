@@ -3,6 +3,11 @@
 // Two threads can run different instances without switching a default state.
 fn libraryState() {
     append(writeText(output, used, "#include <setjmp.h>\n"))
+    // Recovery is synchronous. Darwin's regular setjmp also queries the
+    // process signal mask on every call. Veyra does not change that mask.
+    append(writeText(output, used, "#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE) && !defined(VY_SAVE_SIGNAL_MASK)\n"))
+    append(writeText(output, used, "#define vy_setjmp _setjmp\n#define vy_longjmp _longjmp\n#else\n"))
+    append(writeText(output, used, "#define vy_setjmp setjmp\n#define vy_longjmp longjmp\n#endif\n"))
     libraryTypedef()
     append(writeText(output, used, "typedef "))
     libraryType()
@@ -55,7 +60,7 @@ fn libraryState() {
     }
     append(writeText(output, used, "};\n"))
     append(writeText(output, used, "static _Noreturn void stopped(VState *ctx,int n,int row,int col){\n"))
-    append(writeText(output, used, "ctx->error=n;ctx->line=row;ctx->column=col;longjmp(ctx->jump,1);}\n"))
+    append(writeText(output, used, "ctx->error=n;ctx->line=row;ctx->column=col;vy_longjmp(ctx->jump,1);}\n"))
     append(writeText(output, used, "static _Noreturn void failed(VState *ctx,int n){\n"))
     append(writeText(output, used, "if(n==5&&ctx->site)stopped(ctx,ctx->site,ctx->row,ctx->col);stopped(ctx,n,0,0);}\n"))
     append(writeText(output, used, "#define stop(n) failed(ctx,n)\n"))
@@ -275,7 +280,7 @@ fn libraryWrapper(id: int) {
     } else if noJump[id] == 1 && meterBudget == 0 {
         recordExtendedForFunction(id, MORE_DIRECT_CALL)
     } else {
-        append(writeText(output, used, "if(setjmp(ctx->jump))return ctx->error;\n"))
+        append(writeText(output, used, "if(vy_setjmp(ctx->jump))return ctx->error;\n"))
     }
     if result >= RECORD_BASE {
         cType(result)

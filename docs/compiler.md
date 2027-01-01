@@ -101,6 +101,35 @@ The plan requires bounded reads, private temporaries and one or two disjoint out
 
 A [byte scan](../compiler/engine/bytescan.vey) can bypass sixteen iterations of a classifier if none of the bytes match a branch and any pending local flag is inactive. For example, a quote parser must still consume the byte following an escape at the end of the previous block. A classifier with an unconditional `else`, observable work before the test, or an unproved load keeps its original loop. A block with possible matches also takes the original path. The [scanner tests](../tests/host/byte_scan.py) cover dense data, early returns, escapes, writes to upcoming input and traps. The manifest label is `byte-scan`.
 
+### Native list ranges
+
+The [range planner](../compiler/engine/listranges.vey) records every access to a single integer list. It checks the live length once for indexed reads and writes, or the remaining capacity for appends. A cursor may stay still on a skipped row. Every possible increment counts toward the bound, including increments on mutually exclusive branches. Insufficient space, a change of stride or a call that might change the list can require the original loop. A failed append still leaves earlier items in place. A loop that discards the last items down to a valid length can change the length directly. Discarding items preserves their storage.
+
+For example, four appends inside a single range can describe a stream of groups with different increments.
+
+```veyra
+list pixels: int[] limit 65536
+
+pub fn add(n: int, start: int) -> bool {
+    if n < 0 || n > (pixels.limit - pixels.len) / 4 { return false }
+    if !pixels.reserve(pixels.len + n * 4) { return false }
+    for i in 0..n {
+        let k = start + i
+        pixels.push(k)
+        pixels.push((k *% 17 +% 3) & 255)
+        pixels.push((k *% 23) & 255)
+        pixels.push(255)
+    }
+    return true
+}
+```
+
+The [four-lane emitter](../compiler/engine/listvectors.vey) advances the linear terms in registers and applies the masks to the current values. In a checked build the fast path first establishes that every `start + i` fits. Other expressions retain their scalar checks. The code generated for a target without the required vector support keeps a portable path.
+
+A [checked range](../compiler/engine/listproofs.vey) may scan complete rows for bounded inputs. The proof requires all reads to precede the writes in a row. Every store must land in that row or an earlier one. The compiler propagates absolute bounds through intermediate values, including conditional updates, and keeps division checks. A failed guard runs the original loop before making any changes. The [comparison test](../tests/host/list_ranges.py) covers overflow, capacity, forward overlap, repeated reads and negative truncation targets. Look for `native-list-range` in the native library manifest.
+
+Native library recovery jumps handle synchronous language errors. On Darwin the generated C uses the paired `_setjmp` and `_longjmp` entry points. Veyra leaves the signal mask alone. Compile with `-DVY_SAVE_SIGNAL_MASK` to use the regular C pair there.
+
 ## Design choices
 
 | Question | Current decision | Cost to check | How to check it |

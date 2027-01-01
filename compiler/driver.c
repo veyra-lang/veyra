@@ -170,6 +170,16 @@ static int temporary(const char *path, char **name) {
     return fd;
 }
 
+static int native_output(const char *program) {
+    struct stat produced;
+    if (lstat(program, &produced) || !S_ISREG(produced.st_mode) || produced.st_nlink != 1 ||
+        produced.st_size == 0) {
+        fputs("The C compiler did not produce a regular executable.\n", stderr);
+        return 0;
+    }
+    return 1;
+}
+
 #include "object-cache.h"
 #ifdef __APPLE__
 #include "host/debug-apple.h"
@@ -285,12 +295,7 @@ static int publish_native(const char *path, size_t n, const char *cache, int kee
     }
     if (!compile_native(src, program, cache, n, symbols))
         goto cleanup;
-    struct stat produced;
-    if (lstat(program, &produced) || !S_ISREG(produced.st_mode) || produced.st_nlink != 1 ||
-        produced.st_size == 0) {
-        fputs("The C compiler did not produce a regular executable.\n", stderr);
-        goto cleanup;
-    }
+    if (!native_output(program)) goto cleanup;
     if (!safe_destination(path))
         goto cleanup;
     int status = chmod(program, 0700);

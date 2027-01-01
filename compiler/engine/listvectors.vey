@@ -1,0 +1,191 @@
+// Four consecutive appends can be four components of the same stream.
+// Model each lane as ((base * stride + bias) & mask) + offset in u32.
+// An outer scalar can also be a repeated lane. After initialization the
+// compiler only advances the linear part. Signed arithmetic is never
+// reassociated unless it wraps explicitly or the full range is guarded.
+field listLane[32] { step: int, bias: int, source: int, bits: int, post: int }
+state listLinear = false
+state listSeed = 0
+state listOrigin = -1
+state listConstant = 0
+state listCheckBase = false
+
+fn listLinearBinding(id: int, q: int) -> bool {
+    if listSeed != listIndex || listPushes != 0 {
+        return false
+    }
+    if eventLocal(q) == listIndex {
+        listSeed = id
+        return true
+    }
+    if tree[q].tag != 43 {
+        return false
+    }
+    var a = tree[q].x
+    var b = tree[q].y
+    if eventLocal(b) == listIndex {
+        a = tree[q].y
+        b = tree[q].x
+    }
+    if eventLocal(a) != listIndex {
+        return false
+    }
+    if eventLiteral(b) {
+        listConstant = int(tree[b].value)
+    } else {
+        listOrigin = eventLocal(b)
+        if listOrigin < 0 || listOrigin >= listIndex {
+            return false
+        }
+    }
+    listCheckBase = checksInteger(tree[q].spot)
+    listSeed = id
+    return true
+}
+
+fn listLaneValue(i: int, arg: int) -> bool {
+    if i >= 32 || tree[arg].ty != INT {
+        return false
+    }
+    listLane[i].step = 0
+    listLane[i].bias = 0
+    listLane[i].source = -1
+    listLane[i].bits = -1
+    listLane[i].post = 0
+    if eventLiteral(arg) {
+        listLane[i].bias = int(tree[arg].value)
+        return true
+    }
+    let slot = eventLocal(arg)
+    if slot >= 0 && slot < listIndex {
+        listLane[i].source = slot
+        return true
+    }
+    var q = arg
+    let op = tree[q].tag
+    var adjust = false
+    var checkedPost = false
+    if (op == 43 || op == 45) && tree[tree[q].x].tag == 38 &&
+        eventLiteral(tree[q].y) {
+        let bias = int(tree[tree[q].y].value)
+        if op == 45 && bias == -2147483648 {
+            return false
+        }
+        listLane[i].post = op == 43 ? bias : -bias
+        adjust = true
+        checkedPost = checksInteger(tree[q].spot)
+        q = tree[q].x
+    }
+    if tree[q].tag == 38 && eventLiteral(tree[q].y) {
+        let bits = int(tree[tree[q].y].value)
+        if checkedPost && (bits < 0 ||
+            double(bits) + double(listLane[i].post) > 2147483647.0f64) {
+            return false
+        }
+        listLane[i].bits = bits
+        q = tree[q].x
+    } else if adjust {
+        return false
+    }
+    if (tree[q].tag == 43 || tree[q].tag == 45) && eventLiteral(tree[q].y) {
+        let n = int(tree[tree[q].y].value)
+        if checksInteger(tree[q].spot) || tree[q].tag == 45 && n == -2147483648 {
+            return false
+        }
+        listLane[i].bias = tree[q].tag == 43 ? n : -n
+        q = tree[q].x
+    }
+    if tree[q].tag == 42 && eventLiteral(tree[q].y) {
+        if checksInteger(tree[q].spot) {
+            return false
+        }
+        listLane[i].step = int(tree[tree[q].y].value)
+        q = tree[q].x
+    } else {
+        listLane[i].step = 1
+    }
+    return eventLocal(q) == listSeed
+}
+
+fn listOriginValue() {
+    if listOrigin < 0 {
+        decimal(listConstant)
+    } else {
+        reg(listOrigin)
+    }
+}
+
+fn listVector(first: int, op: int) {
+    append(writeText(output, used, "(ListVec){"))
+    for i in first..first + 4 {
+        comma(i - first)
+        if op == 0 {
+            decimal(listLane[i].step)
+        } else if op == 1 {
+            if listLane[i].source >= 0 {
+                append(writeText(output, used, "(U)"))
+                reg(listLane[i].source)
+            } else {
+                decimal(listLane[i].bias)
+            }
+        } else if op == 2 {
+            decimal(listLane[i].bits)
+        } else {
+            decimal(listLane[i].post)
+        }
+    }
+    put(125)
+}
+
+fn listVectors() {
+    append(writeText(output, used, "\n#if (defined(__clang__) || defined(__GNUC__)) && (defined(__SSE2__) || defined(__ARM_NEON))\n"))
+    append(writeText(output, used, "typedef U ListVec __attribute__((vector_size(16)));\nU listBase=(U)"))
+    listOriginValue()
+    append(writeText(output, used, "+(U)"))
+    reg(listIndex)
+    append(writeText(output, used, ";\n"))
+    let groups = listPushes / 4
+    for i in 0..groups {
+        append(writeText(output, used, "ListVec stream"))
+        decimal(i)
+        put(61)
+        listVector(i * 4, 0)
+        append(writeText(output, used, "*listBase+"))
+        listVector(i * 4, 1)
+        append(writeText(output, used, ";\n"))
+    }
+    if groups <= 4 {
+        append(writeText(output, used, "#ifdef __clang__\n#pragma clang loop unroll_count(4)\n#endif\n"))
+    }
+    append(writeText(output, used, "for(;"))
+    reg(listIndex)
+    put(60)
+    reg(listEnd)
+    put(59)
+    reg(listIndex)
+    append(writeText(output, used, "++){\n"))
+    for i in 0..groups {
+        append(writeText(output, used, "ListVec row"))
+        decimal(i)
+        append(writeText(output, used, "=(stream"))
+        decimal(i)
+        put(38)
+        listVector(i * 4, 2)
+        append(writeText(output, used, ")+"))
+        listVector(i * 4, 3)
+        append(writeText(output, used, ";memcpy(listData+listUsed+"))
+        decimal(i * 4)
+        append(writeText(output, used, ",&row"))
+        decimal(i)
+        append(writeText(output, used, ",16);stream"))
+        decimal(i)
+        append(writeText(output, used, "+="))
+        listVector(i * 4, 0)
+        append(writeText(output, used, ";\n"))
+    }
+    append(writeText(output, used, "listUsed+="))
+    decimal(listPushes)
+    append(writeText(output, used, ";}\n"))
+    listGlobal(sequence[listId].length)
+    append(writeText(output, used, "=listUsed;\n#else\n"))
+}

@@ -73,11 +73,12 @@ test: verify
 audit: test
 	$(PYTHON) -B tests/host/words.py --build-dir "$(BUILD)" --cc "$(CC)"
 	$(PYTHON) -B tests/host/stride_native.py --build-dir "$(BUILD)" --cc "$(CC)"
+	$(PYTHON) -B tests/host/list_ranges.py --build-dir "$(BUILD)" --cc "$(CC)"
 	$(PYTHON) -B tests/host/locations.py --build-dir "$(BUILD)"
 	$(PYTHON) -B tests/host/measures.py --build-dir "$(BUILD)"
 	$(PYTHON) -B tests/host/replay.py --build-dir "$(BUILD)" --cc "$(CC)"
 	$(PYTHON) -B tests/host/atomic.py --build-dir "$(BUILD)" --cc "$(CC)"
-	@for group in diagnostics quality snapshots compact invariants ranking byte_scan product_values library ten workspace buffer_parameters records enums checked transforms writable modules debug scan_limits scan_tokens embedding linkage kernel flow grid population; do \
+	@for group in diagnostics quality cache snapshots compact invariants ranking byte_scan product_values library ten workspace buffer_parameters records enums checked transforms writable modules debug scan_limits scan_tokens embedding linkage kernel flow grid population; do \
 		$(PYTHON) -B tests/host/$$group.py --build-dir "$(BUILD)" || exit 1; \
 	done
 	$(PYTHON) -B tests/host/optimizer.py --build-dir "$(BUILD)" --native --atlas
