@@ -27,7 +27,7 @@ fn scalarProofs() -> bool =
     optimizeLevel > 0 && meterBudget == 0 && !checkingTrial && failure == 0
 
 // Checked Wasm can omit a provably redundant check after evaluating the
-// operands. This does not enable loop rewrites, hoisting or cached loads.
+// operands. A separate guard admits checked row maps with scalar replay.
 // Keep tracing, fuel accounting and extended integer code on their own paths.
 fn checkedRanges() -> bool =
     checkedBuild && !nativeCode && wasmLevel > 0 && meterBudget == 0 &&
@@ -115,9 +115,9 @@ fn proofLocal(s: int) -> bool {
             return proofSpan(optLoop[i].low, optLoop[i].high)
         }
     }
-    // In checked builds use only immutable induction variables. No
-    // assignment facts are recorded or inherited from a previous build.
-    if checkedBuild {
+    // Checked code accepts only immutable locals. A binding is recomputed
+    // each iteration from the current bounds. Writes never refine it.
+    if checkedBuild && symbol[s].mutable {
         return false
     }
     let slot = id & 63
@@ -157,6 +157,14 @@ fn proofTree(q: int) -> bool {
     }
     if tag == CAST_INT && tree[x].ty == BOOL {
         return proofSpan(0, 1)
+    }
+    if tag == CHOOSE && checkedBuild {
+        if !proofTree(y) {
+            return false
+        }
+        let lo = proofLow
+        let hi = proofHigh
+        return proofTree(tree[q].z) && proofSpan(min(lo, proofLow), max(hi, proofHigh))
     }
     if tag == CLZ || tag == CTZ || tag == POPCNT {
         return proofSpan(0, 32)
@@ -285,6 +293,14 @@ fn optimizerAssignment(left: int, op: int, rhs: int) {
 
 fn optimizerBinding(id: int, q: int) {
     if !scalarProofs() {
+        // A mutable initializer is only used by checkedCounter after
+        // ruling out every competing write. proofLocal ignores it.
+        if checkedBuild && checkedRange(q) {
+            cacheRange(id)
+        }
+        if checkedBuild && vectorDepth != 0 {
+            vectorBinding(id, q)
+        }
         return
     }
     if vectorDepth != 0 {
@@ -330,13 +346,7 @@ fn optimizerOpen() {
 
 fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
     if checkedRanges() {
-        if first != UNKNOWN_BOUND && end != UNKNOWN_BOUND &&
-            (first < end || inclusive && first == end) {
-            let depth = loopDepth - 1
-            optLoop[depth].slot = idx
-            optLoop[depth].low = first
-            optLoop[depth].high = inclusive ? end : end - 1
-        }
+        checkedLoop(idx, first, end, inclusive)
         return
     }
     if !scalarProofs() {

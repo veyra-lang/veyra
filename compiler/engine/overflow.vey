@@ -158,6 +158,9 @@ fn checkedBinary(op: int, ty: int, a: int, b: int, t: int) -> int {
     if ty != INT || op != 43 && op != 45 && op != 42 || !checksInteger(t) {
         return binary(op, ty, a, b)
     }
+    if vectorDepth != 0 && !protectVectorTerm(t, op) {
+        vectorDepth = 0
+    }
     let out = allocate(INT)
     if nativeCode {
         assign(out)
@@ -211,6 +214,7 @@ fn checkedUnary(op: int, ty: int, to: int, a: int, t: int) -> int {
     if !cut && (ty != INT || op != NEG && op != ABS) || !checksInteger(t) {
         return unary(op, ty, to, a)
     }
+    vectorDepth = 0
     if nativeCode {
         let out = allocate(INT)
         assign(out)
@@ -248,6 +252,7 @@ fn storedByte(value: int, t: int, operator: int) -> int {
     if !checksInteger(t) || wraps(operator) {
         return value
     }
+    vectorDepth = 0
     if nativeCode {
         let out = allocate(INT)
         assign(out)

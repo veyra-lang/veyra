@@ -44,6 +44,9 @@ fn vectorOpen(id: int, first: int, end: int) {
         return
     }
     vectorDepth = loopDepth
+    checkedTerms = 0
+    emittedChecks = 0
+    overflowMask = -1
     rowUpdate = false
     windowStore = 0
     windowEdges = false
@@ -83,7 +86,7 @@ fn vectorOpen(id: int, first: int, end: int) {
 }
 
 fn vectorStatement(tag: int) {
-    if vectorSpan() != 0 && tag != VAR && tag != LET && tag != WORD {
+    if (checkedBuild || vectorSpan() != 0) && tag != VAR && tag != LET && tag != WORD {
         vectorDepth = 0
         return
     }
@@ -111,6 +114,10 @@ fn vectorNode(op: int, x: int, y: int, z: int) -> int {
         return 0
     }
     vTerms += 1
+    if checkedBuild {
+        vectorCheck[vTerms].spot = 0
+        vectorCheck[vTerms].status = 0
+    }
     vTerm[vTerms].op = op
     vTerm[vTerms].x = x
     vTerm[vTerms].y = y
@@ -426,7 +433,9 @@ fn vectorExpression(q: int) -> int {
         if delta == UNKNOWN_BOUND {
             return vectorAddress(x, y)
         }
-        if !canProveIndex(x, column[y].count) && !warmLoad(delta, column[y].count) {
+        let valid = checkedBuild ? checkedRange(x) && proofLow >= 0 && proofHigh < column[y].count :
+        canProveIndex(x, column[y].count)
+        if !valid && !warmLoad(delta, column[y].count) {
             return 0
         }
         vLoads += 1
@@ -470,7 +479,11 @@ fn vectorExpression(q: int) -> int {
     if vectorOpcode(tag) == 0 {
         return 0
     }
-    return vectorOperator(tag, vectorExpression(x), vectorExpression(y))
+    let term = vectorOperator(tag, vectorExpression(x), vectorExpression(y))
+    if checkedBuild && term != 0 && (tag == 43 || tag == 45) {
+        vectorCheck[term].spot = tree[q].spot
+    }
+    return term
 }
 
 fn vectorAppend(id: int, root: int, reduce: int) {

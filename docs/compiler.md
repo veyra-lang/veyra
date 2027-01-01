@@ -75,6 +75,16 @@ The proof compares resolved columns and induction slots. It handles constant str
 
 This scalar path requires a single store to fixed storage. Calls, mutable views and additional statements can change what the next iteration reads. The compiler declines this path when it cannot rule those effects out. Other loop plans have their own checks. Use `veyra inspect` and `veyra inspect --native` to look for `forward-stores`. The [differential checks](../tests/host/forwarding.py) compare both targets with optimizations disabled, including memory after a fault.
 
+### Checked vector loops
+
+The Wasm emitter can group four integer rows when their reads and writes are independent within that group. A known stride of one allows a whole span to share a pointer. For a clipped window it executes the first and last cells as scalar operations. A test on the outer induction variable can also keep a special first row on the original path. A dependence on a write one, two or three cells earlier rules out the four-lane plan. A distance of four is safe because each group commits before the next starts.
+
+For checked arithmetic a local bound must come from an immutable operand or a proved counter. A local counter may have one additive update site. The compiler bounds all its possible values by multiplying the maximum trip counts of enclosing loops and the largest change per iteration, including either sign. An unknown trip count or an ambiguous second write keeps the check.
+
+The [checked emitter](../compiler/engine/checkedloops.vey) also accepts a straight sequence of private computations ending in a single store or a min/max reduction. It combines the signs of possible overflows in sums and differences across the four lanes. If any operation could overflow, it discards the pending group and runs the original scalar body from that index. A running prefix retains its incoming carry. The first actual failure still reports the original operands and source location, and preceding stores are visible. If any remaining check lacks a matching vector instruction, the compiler retains the scalar body. Tracing and execution budgets keep their original execution order.
+
+The [integer tests](../tests/host/checked.py) exercise each fault position, untaken branches, private values, competing writes and partial stores. The [window examples](../tests/host/optimizer/row-stores.vey) also check boundaries, unaligned starts, and loads from an adjacent row.
+
 ## Design choices
 
 | Question | Current decision | Cost to check | How to check it |

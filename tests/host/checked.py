@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 
@@ -238,6 +239,150 @@ pub fn threshold(n: int) -> int = (n & 32767) * 65539
         checked(c, 0)
 
 
+def checked_rows(c):
+    """Overflow at every lane, including in a discarded value and in the tail."""
+    program = """buffer a: int[65]
+buffer b: int[65]
+buffer out: int[65]
+state visits = 0
+pub fn pairSum() -> int {
+    for i in 0..65 { out[i] = a[i] + b[i] }
+    return out[64]
+}
+pub fn prefixSum() -> int {
+    var carry = 0
+    for i in 0..65 {
+        carry += a[i] & 7
+        out[i] = carry + b[i]
+    }
+    return carry
+}
+pub fn opposite() -> int {
+    for i in 0..65 {
+        let first = a[i] + 1
+        let second = b[i] - 1
+        out[i] = first - second
+    }
+    return out[64]
+}
+pub fn bigDiff() -> int {
+    var best = 0
+    for i in 0..65 {
+        let d = a[i] - b[i]
+        best = max(best, d + 2)
+    }
+    return best
+}
+pub fn maskedArm() -> int {
+    for i in 0..65 { out[i] = i == 7 ? 11 : a[i] + b[i] }
+    return out[7]
+}
+pub fn discarded() -> int {
+    for i in 0..64 { let hidden = a[i] + 1 out[i + 1] = b[i] }
+    return 1
+}
+pub fn twoWrites() -> int {
+    var count = 0
+    for i in 0..65 {
+        if i == 4 { count = 2147483647 }
+        count += 1
+    }
+    return count
+}
+pub fn pairWrite() -> int {
+    var count = 0
+    var other = 1
+    for i in 0..65 {
+        if i == 4 { other, count = 1, 2147483647 }
+        count += 1
+    }
+    return count
+}
+pub fn lastStep() -> int {
+    var count = 2147483583
+    for i in 0..65 { count += 1 }
+    return count
+}
+pub fn tooMany() -> int {
+    var count = 2147483420
+    for i in 0..64 {
+        for j in i + 1..64 {
+            if a[j] >= 0 { count += 1 }
+        }
+    }
+    return count
+}
+pub fn bounded() -> int {
+    var count = -2147479552
+    for i in 0..64 {
+        for j in i + 1..64 {
+            if a[j] >= 0 { count -= 1 }
+        }
+    }
+    return count
+}
+"""
+    s = c.store
+    checked(c, 1)
+    try:
+        profiles = [(c.instance(c.build(program, level, target=3)),
+                     json.loads(c.build(program, level, target=4))) for level in range(3)]
+        plans = {(x['fn'], x['kind']) for x in profiles[2][1]['optimizations']}
+        for name in ('pairSum', 'prefixSum', 'opposite', 'maskedArm'):
+            ensure((name, "i32x4-rows") in plans, (name, "expected checked vector map", plans))
+        ensure(("bigDiff", "i32x4-reduction") in plans, plans)
+        ensure(("discarded", "i32x4-rows") not in plans, plans)
+        tries = faults = 0
+        for name in ('pairSum', 'prefixSum', 'opposite', 'bigDiff', 'maskedArm',
+                     'discarded', 'twoWrites', 'pairWrite', 'lastStep', 'tooMany', 'bounded'):
+            for lane in range(-1, 65 if name in ('pairSum', 'prefixSum', 'opposite',
+                                                 'bigDiff', 'maskedArm', 'discarded') else 0):
+                a, b = [1] * 65, [2] * 65
+                if lane >= 0:
+                    if name == 'prefixSum':
+                        b[lane] = HIGH
+                    elif name == 'opposite':
+                        b[lane] = LOW
+                        if lane < 64:
+                            a[lane+1] = HIGH
+                    elif name == 'bigDiff':
+                        a[lane], b[lane] = LOW, 1
+                    else:
+                        a[lane] = HIGH
+                data = struct.pack("<65i12x65i12x65i", *a, *b, *([-77]*65))
+                outputs = []
+                for vm, meta in profiles:
+                    vm['memory'].write(s, data)
+                    vm['$integerFault'].set_value(s, 0)
+                    try:
+                        result = vm[name](s)
+                    except wasm.Trap as err:
+                        ensure(err.trap_code == wasm.TrapCode.UNREACHABLE, err)
+                        site = vm['$integerFault'].value(s)
+                        ensure(0 < site <= len(meta['integerFaults']), (name, lane, site))
+                        # Each profile numbers its own table after removing proved checks.
+                        info = dict(meta['integerFaults'][site-1])
+                        ensure(info.pop('site') == site, (name, lane, site))
+                        result = (info, vm['$faultLeft'].value(s), vm['$faultRight'].value(s))
+                    outputs.append((result, vm['memory'].read(s)))
+                ensure(outputs[0] == outputs[1] == outputs[2],
+                       (name, lane, [answer for answer, _ in outputs]))
+                expected_fault = (name in ('twoWrites', 'pairWrite', 'lastStep', 'tooMany') or
+                                  lane >= 0 and not (name == 'maskedArm' and lane == 7 or
+                                                     name == 'discarded' and lane == 64))
+                ensure(isinstance(outputs[0][0], tuple) == expected_fault, (name, lane, outputs[0][0]))
+                if expected_fault and name in ('pairSum', 'prefixSum', 'opposite'):
+                    before = list(range(3, 3 + lane)) if name == 'prefixSum' else [
+                        3 if name == 'pairSum' else 1] * lane
+                    ensure(outputs[0][1][544:804] == struct.pack(
+                        "<65i", *(before + [-77] * (65 - lane))), (name, lane, "partial store"))
+                tries += 1
+                faults += int(expected_fault)
+        print("Checked maps", tries, "calls per profile,", faults, "faults")
+    finally:
+        checked(c, 0)
+
+
 def ordinary_builds(c):
     """Without the option, +% is + and nothing else changes."""
     tests = (ROOT / "tests/wrapping.vey").read_text()
@@ -366,6 +511,7 @@ def main():
     c = Compiler(base / "veyra.wasm")
     web(c)
     checked_ranges(c)
+    checked_rows(c)
     ordinary_builds(c)
     with tempfile.TemporaryDirectory(dir=base) as temp:
         constants(c, driver, Path(temp))

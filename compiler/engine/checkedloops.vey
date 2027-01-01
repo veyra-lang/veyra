@@ -1,0 +1,193 @@
+// Bound an induction variable without claiming that all iterations
+// execute. A dynamic endpoint was evaluated once before entering the
+// loop. Only facts about immutable inputs can reach capturedBound.
+fn checkedLoop(idx: int, first: int, end: int, inclusive: bool) {
+    if rangeBody {
+        return
+    }
+    var low = first
+    var stop = end
+    if first == UNKNOWN_BOUND {
+        if capturedBound[idx & 1].slot != idx {
+            return
+        }
+        low = capturedBound[idx & 1].low
+    }
+    if end == UNKNOWN_BOUND {
+        let j = (idx + 1) & 1
+        if capturedBound[j].slot != idx + 1 {
+            return
+        }
+        stop = capturedBound[j].high
+    }
+    if low > stop || low == stop && !inclusive {
+        return
+    }
+    let depth = loopDepth - 1
+    optLoop[depth].slot = idx
+    optLoop[depth].low = low
+    optLoop[depth].high = inclusive ? stop : stop - 1
+    if wasmLevel >= 2 && first >= 0 && end != UNKNOWN_BOUND &&
+        optLoop[depth].high < 2147483647 {
+        vectorOpen(idx, first, optLoop[depth].high + 1)
+        warmAllowed = !inclusive
+    }
+}
+
+// An int local is passed by value. Permit just one additive update
+// site after its declaration. Require every other spelling to end a
+// block or be the left operand of an arithmetic expression. Ambiguous
+// uses (including parallel and parenthesized targets) keep the check.
+fn singleCounterWrite(key: int, spot: int) -> bool {
+    let end = routine[running].end
+    if key <= 0 || spot <= key || end <= spot || end - key > 768 ||
+        tok[key - 1].kind != VAR || !same(key, spot) {
+        return false
+    }
+    for t in key + 1..end {
+        if t != spot && tok[t].kind == WORD && same(key, t) {
+            let next = tok[following(t + 1)].kind
+            if next != 125 && next != 43 && next != 45 && next != 42 &&
+                next != 38 && next != 124 && next != 94 {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// Branches, breaks and zero trips can only reduce the number of steps.
+// A local initialized inside an outer loop starts over on each pass.
+// All accepted integer endpoints and products are exact in binary64.
+fn checkedCounter(target: int, op: int, rhs: int) -> bool {
+    if loopDepth == 0 || !sweepLocal(target) || !checkedRange(rhs) {
+        return false
+    }
+    let sym = tree[target].x
+    let id = symbol[sym].home
+    let k = id & 63
+    if optCache[k].epoch != optEpoch || optCache[k].slot != id ||
+        !singleCounterWrite(symbol[sym].key, tree[target].spot) {
+        return false
+    }
+    var trips = 1.0f64
+    for depth in 0..loopDepth {
+        if optLoop[depth].slot < 0 {
+            return false
+        }
+        if optLoop[depth].slot > id {
+            trips *= double(optLoop[depth].high) - double(optLoop[depth].low) + 1.0f64
+            if trips < 1.0f64 || trips > 2147483647.0f64 {
+                return false
+            }
+        }
+    }
+    let low = op == UPDATE + 43 ? double(proofLow) : -double(proofHigh)
+    let high = op == UPDATE + 43 ? double(proofHigh) : -double(proofLow)
+    return double(optCache[k].low) + min(0.0f64, low) * trips >= -2147483648.0f64 &&
+        double(optCache[k].high) + max(0.0f64, high) * trips <= 2147483647.0f64
+}
+
+// Record every remaining checked operation in the scalar loop. Only a
+// unique typed term may stand in for it. Missing or ambiguous matches,
+// or terms eliminated while computing pointers, keep the scalar code.
+field vectorCheck[VECTOR_TERMS] { spot: int, status: int }
+state checkedTerms = 0
+state emittedChecks = 0
+state overflowMask = -1
+
+fn protectVectorTerm(spot: int, op: int) -> bool {
+    if (op != 43 && op != 45) || checkedTerms >= 6 || spot <= 0 {
+        return false
+    }
+    var found = 0
+    for i in 1..=vTerms {
+        if vectorCheck[i].spot == spot && vTerm[i].op == op {
+            if found != 0 || vectorCheck[i].status != 0 {
+                return false
+            }
+            found = i
+        }
+    }
+    if found == 0 {
+        return false
+    }
+    vectorCheck[found].status = 1
+    checkedTerms += 1
+    return true
+}
+
+// Admit only a final contiguous store, or a single min/max reduction.
+// All previous steps compute private temporaries or an exact prefix.
+// No user-visible store can precede a failing operation in a group.
+fn checkedMap() -> bool {
+    if vBulk != 0 || vExtent >= 0 || rowUpdate || vSteps == 0 ||
+        forwardSecond >= 0 || vCells != 0 || scoreGuards != 0 ||
+        bestIndex >= 0 || runPhase != 0 || warmEnd >= 0 || vCorrected {
+        return false
+    }
+    let last = vSteps - 1
+    if vWrite < 0 {
+        let op = vStep[last].reduce
+        return vReductions == 1 && (op == MIN || op == MAX) && historyRead == 0 &&
+            vStep[last].dest >= 0 && vStep[last].dest < vIndex && windowInputs(last)
+    }
+    if vReductions != 0 || vStep[last].dest != -1 ||
+        column[vWrite].ty != INT || column[vWrite].shift != 2 {
+        return false
+    }
+    if historyRead == 0 {
+        return windowInputs(last)
+    }
+    return prefixSlot >= 0 && prefixSlot == last - 1 &&
+        vStep[prefixSlot].dest >= 0 && vStep[prefixSlot].dest < vIndex &&
+        windowInputs(prefixSlot)
+}
+
+// For addition the result's sign must differ from both operands. For
+// subtraction the first operand must differ from both result and second
+// operand. On failure discard the pending address and value and run the
+// unmodified scalar loop from the current group, not past the first fault.
+fn checkedVectorSum(term: int) {
+    if vectorCheck[term].status == 1 {
+        emittedChecks += 1
+        vectorCheck[term].status = 2
+    }
+    let op = vTerm[term].op
+    let a = allocate(VECTOR_LOCAL)
+    let b = allocate(VECTOR_LOCAL)
+    let sum = allocate(VECTOR_LOCAL)
+    vectorValue(vTerm[term].x)
+    put(0x22)
+    unsigned(a)
+    vectorValue(vTerm[term].y)
+    put(0x22)
+    unsigned(b)
+    simdOp(vectorOpcode(op))
+    put(0x22)
+    unsigned(sum)
+    localGet(a)
+    localGet(op == 43 ? sum : b)
+    simdOp(81)
+    localGet(op == 43 ? b : a)
+    localGet(sum)
+    simdOp(81)
+    simdOp(78)
+    if checkedTerms > 1 {
+        if overflowMask < 0 {
+            overflowMask = allocate(VECTOR_LOCAL)
+        } else {
+            localGet(overflowMask)
+            simdOp(80)
+        }
+        localSet(overflowMask)
+    } else {
+        retryGroup()
+    }
+}
+
+fn retryGroup() {
+    simdOp(164)
+    put(0x0d)
+    put(1)
+}

@@ -176,6 +176,10 @@ fn vectorQuotient(d: int, k: int, remainder: bool) {
 }
 
 fn vectorValue(id: int) {
+    if checkedTerms != 0 && vectorCheck[id].status != 0 {
+        checkedVectorSum(id)
+        return
+    }
     let tag = vTerm[id].op
     let x = vTerm[id].x
     let y = vTerm[id].y
@@ -462,6 +466,10 @@ fn vectorPass(tail: int) {
                 vOptimizations |= OPT_SELECT
             }
             vectorValue(countMask ? vTerm[term].x : term)
+            if overflowMask >= 0 && (write || op != 0) {
+                localGet(overflowMask)
+                retryGroup()
+            }
             if tail != 0 && op != 0 {
                 let identity = op == MIN ? 2147483647 : op == MAX ? -2147483648 :
                 op == 38 ? -1 : op == 42 ? 1 : 0
@@ -521,8 +529,19 @@ fn vectorCode(stop: int) {
     }
     startHistory()
     preparePointers(false)
+    if checkedTerms != 0 {
+        put(2)
+        put(0x40)
+    }
     put(3)
     put(0x40)
+    if checkedTerms != 0 && prefixSlot >= 0 {
+        // Publish the carry entering this group for the scalar retry.
+        localGet(historyCarry)
+        simdOp(27)
+        put(3)
+        localSet(vStep[prefixSlot].dest)
+    }
     vectorPass(0)
     advancePointers()
     localGet(vIndex)
@@ -541,7 +560,7 @@ fn vectorCode(stop: int) {
     put(0x0b)
     if vExtent >= 0 && repeatableTail() {
         replayLast()
-    } else if stop != vEnd && vWrite < 0 && historyRead == 0 {
+    } else if stop != vEnd && vWrite < 0 && historyRead == 0 && checkedTerms == 0 {
         // The last full group overlaps the preceding one. Every scratch
         // variable is overwritten before use, no streaming store is live,
         // and only the previously unvisited lanes may update a reduction.
@@ -563,8 +582,17 @@ fn vectorCode(stop: int) {
         localSet(vIndex)
         vOptimizations |= OPT_TAIL
     }
+    // A reduction has yet to apply the current group. Publish only the
+    // preceding results on a retry. A prefix saved its input before the
+    // group, so branch past its speculative output instead.
+    if checkedTerms != 0 && vWrite < 0 {
+        put(0x0b)
+    }
     for i in 0..vSteps {
         vectorResult(i)
+    }
+    if checkedTerms != 0 && vWrite >= 0 {
+        put(0x0b)
     }
 }
 
@@ -584,6 +612,9 @@ fn vectorFinish() {
         }
         return
     }
+    if checkedBuild && !checkedMap() {
+        return
+    }
     if windowEdges && (windowStore == 0 && !directInterior() || used - start > 2048) {
         return
     }
@@ -595,14 +626,14 @@ fn vectorFinish() {
         runCode(start)
         return
     }
-    if indexFill(start) {
+    if !checkedBuild && indexFill(start) {
         return
     }
     if rowUpdate {
         rowCode(start)
         return
     }
-    if forwardPlan() {
+    if !checkedBuild && forwardPlan() {
         forwardCode(start)
         return
     }
@@ -641,7 +672,7 @@ fn vectorFinish() {
         if !vectorSafe() {
             return
         }
-        if halfCode(start) {
+        if !checkedBuild && halfCode(start) {
             return
         }
         if windowGuard >= 0 {
@@ -657,7 +688,7 @@ fn vectorFinish() {
             emitWarmup(start, scalarEnd)
         }
         vBlocks = 1
-        if !packedBits() {
+        if checkedBuild || !packedBits() {
             let span = vEnd - vFirst - int(windowEdges)
             if vSteps >= 6 {
                 for j in 0..vSteps {
@@ -682,9 +713,12 @@ fn vectorFinish() {
                 vTerms >= 8 && vTerms <= 40 && vSteps <= 4 {
                 vBlocks = span >= 128 ? 4 : 2
             }
+            if checkedTerms != 0 {
+                vBlocks = 1
+            }
             stop = vFirst + span - span % (4 * vBlocks)
             vectorCode(stop)
-            if vWrite < 0 && historyRead == 0 {
+            if vWrite < 0 && historyRead == 0 && checkedTerms == 0 {
                 stop = vEnd
             }
         }
@@ -693,7 +727,7 @@ fn vectorFinish() {
         put(0x0b)
     }
     let length = used - scalarEnd
-    if length > 4096 {
+    if length > 4096 || checkedTerms != emittedChecks {
         used = scalarEnd
         locals = savedLocals
         return
@@ -721,7 +755,7 @@ fn vectorFinish() {
             optKindsHigh[running] |= vExtended
         }
     }
-    if stop == vEnd && scoreGuards == 0 && windowGuard < 0 {
+    if stop == vEnd && scoreGuards == 0 && windowGuard < 0 && checkedTerms == 0 {
         for i in 0..length {
             output[start + i] = output[scalarEnd + i]
         }

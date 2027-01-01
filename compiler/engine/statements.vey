@@ -300,6 +300,10 @@ fn assignmentOrCall() {
     }
     if vectorDepth != 0 {
         vectorAssignment(q, op, rhs)
+        if checkedBuild && vectorDepth != 0 && vWrite >= 0 && tree[q].tag == LOAD &&
+            op != 61 && vSteps > 0 && vStep[vSteps - 1].dest == -1 {
+            vectorCheck[vStep[vSteps - 1].root].spot = operator
+        }
     }
     if tree[q].tag == MASK_BIT {
         changeBit(q, rhs)
@@ -332,7 +336,12 @@ fn assignmentOrCall() {
     if merge {
         rememberMerge(mark)
     }
-    value = updatedValue(op, operator, rhs, ty, prev, value)
+    if checkedBuild && (op == UPDATE + 43 || op == UPDATE + 45) &&
+        checksInteger(operator) && checkedCounter(q, op, rhs) {
+        value = binary(op - UPDATE, INT, prev, value)
+    } else {
+        value = updatedValue(op, operator, rhs, ty, prev, value)
+    }
     if cell && column[tree[q].y].shift == 0 {
         value = storedByte(value, tree[q].spot, operator)
     }
