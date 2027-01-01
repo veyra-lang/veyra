@@ -71,10 +71,15 @@ fn columnsAhead(first: int, open: int) -> bool {
         tok[next].kind == WORD && tok[next + 1].kind == 91
 }
 
+// A floating matrix product proves all endpoints, nonnegative strides
+// and the largest addressed row. Every multiply and add in its indices
+// then fits in int. Preserve the original order of each floating fold.
+fn checkedColumns() -> bool = checkedRanges() && wasmLevel >= 2 && !rangeBody
+
 fn lagReset(first: int, slot: int, q: int, external: bool) {
     if lagFrame < 0 || !tree[q].folded || failure != 0 ||
         (tree[q].ty != REAL && tree[q].ty != DOUBLE && tree[q].ty != INT) || loopDepth == 0 ||
-        !scalarProofs() || shortDepth > 0 {
+        (!scalarProofs() && (tree[q].ty == INT || !checkedColumns())) || shortDepth > 0 {
         return
     }
     let depth = loopDepth - 1
@@ -120,7 +125,7 @@ fn lagLower(first: int, idx: int, q: int) {
 fn lagRange(idx: int, first: int, end: int, inclusive: bool) {
     lagFrame = -1
     if checkingKernel || planning || shortDepth > 0 ||
-        optimizeLevel < 2 || inclusive || end < 1 {
+        (optimizeLevel < 2 && !checkedColumns()) || inclusive || end < 1 {
         return
     }
     if lagPhase == 2 && lagDepth != 0 && lagDepth + 1 == loopDepth && idx == lagInner {
@@ -267,7 +272,8 @@ fn lagAction(first: int, left: int, op: int, rhs: int) {
 
 fn finishOffsets() {
     lagDepth = 0
-    if lagPhase != 6 || cursor != lagNext + 1 || !scalarProofs() ||
+    if lagPhase != 6 || cursor != lagNext + 1 ||
+        (!scalarProofs() && (!fpMatrix || lagType == INT || !checkedColumns())) ||
         locals > LOCAL_LIMIT - 32 || used > outputRoom - 16384 {
         return
     }

@@ -27,6 +27,10 @@ fn checkedLoop(idx: int, first: int, end: int, inclusive: bool) {
     optLoop[depth].slot = idx
     optLoop[depth].low = low
     optLoop[depth].high = inclusive ? stop : stop - 1
+    if wasmLevel >= 2 {
+        optLoop[depth].head = following(cursor + 1)
+        lagRange(idx, first, end, inclusive)
+    }
     if wasmLevel >= 2 && first >= 0 && end != UNKNOWN_BOUND &&
         optLoop[depth].high < 2147483647 {
         vectorOpen(idx, first, optLoop[depth].high + 1)
@@ -131,6 +135,13 @@ fn checkedMap() -> bool {
         let op = vStep[last].reduce
         return vReductions == 1 && (op == MIN || op == MAX) && historyRead == 0 &&
             vStep[last].dest >= 0 && vStep[last].dest < vIndex && windowInputs(last)
+    }
+    // A proved counter can follow a store when no arithmetic retry
+    // remains. All visible changes then commit without an intervening fault.
+    if vReductions == 1 && last > 0 && checkedTerms == 0 && historyRead == 0 &&
+        vStep[last - 1].dest == -1 && vStep[last].dest >= 0 && vStep[last].dest < vIndex &&
+        (vStep[last].reduce == 43 || vStep[last].reduce == 45) {
+        return windowInputs(last - 1)
     }
     if vReductions != 0 || vStep[last].dest != -1 ||
         column[vWrite].ty != INT || column[vWrite].shift != 2 {

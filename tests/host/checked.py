@@ -383,6 +383,67 @@ pub fn bounded() -> int {
         checked(c, 0)
 
 
+def checked_columns(c):
+    """Compare every output including a partial row with an exact oracle."""
+    s = c.store
+    checked(c, 1)
+    calls = 0
+    for ty, code, label in (("real", "f", "f32x4-columns"), ("double", "d", "f64x2-columns")):
+        for width in (4, 5, 7, 8, 11, 16, 17, 32, 67):
+            rows, depth = 5, 7
+            program = f"""buffer x: {ty}[{rows*depth}]
+buffer y: {ty}[{width*depth}]
+buffer z: {ty}[{rows*width}]
+pub fn product() {{
+    for i in 0..{rows} {{
+        for j in 0..{width} {{
+            var sum:{ty} = 1.0
+            for k in 0..{depth} {{
+                sum += x[{depth}*i+k] * y[k*{width}+j]
+            }}
+            z[i*{width}+j] = sum
+        }}
+    }}
+}}
+pub fn badColumn() {{
+    for j in 0..{width} {{
+        var sum:{ty} = 0.0
+        for k in 0..{depth} {{
+            sum += x[k]*y[k*{width+1}+j]
+        }}
+        z[j] = sum
+    }}
+}}
+"""
+            meta = json.loads(c.build(program, 2, target=4))
+            ensure({a['fn'] for a in meta["optimizations"] if a["kind"] == label} == {"product"},
+                   (ty, width, meta["optimizations"]))
+            hosts = [c.instance(c.build(program, level)) for level in range(3)]
+            at = {entry['name']:entry['offset'] for entry in meta["arrays"]}
+            pack = lambda a: struct.pack("<" + str(len(a)) + code, *a)
+            x = [(i % 11 - 5)/16 for i in range(rows*depth)]
+            y = [(i % 17 - 8)/32 for i in range(width*depth)]
+            want = pack([1 + sum(x[i*depth+k]*y[k*width+j] for k in range(depth))
+                         for i in range(rows) for j in range(width)])
+            for vm in hosts:
+                memory = vm["memory"]
+                memory.write(s, pack(x), at["x"])
+                memory.write(s, pack(y), at["y"])
+                vm["product"](s)
+                ensure(memory.read(s, at["z"], at["z"]+len(want)) == want, (ty, width))
+                try:
+                    vm["badColumn"](s)
+                except wasm.Trap as err:
+                    ensure(err.trap_code == wasm.TrapCode.UNREACHABLE, err)
+                else:
+                    raise AssertionError("Bad matrix stride was accepted")
+            images = [vm["memory"].read(s) for vm in hosts]
+            ensure(images[0] == images[1] == images[2], (ty, width, "partial matrix"))
+            calls += 2
+    checked(c, 0)
+    print("Checked matrix calls per profile", calls)
+
+
 def ordinary_builds(c):
     """Without the option, +% is + and nothing else changes."""
     tests = (ROOT / "tests/wrapping.vey").read_text()
@@ -512,6 +573,7 @@ def main():
     web(c)
     checked_ranges(c)
     checked_rows(c)
+    checked_columns(c)
     ordinary_builds(c)
     with tempfile.TemporaryDirectory(dir=base) as temp:
         constants(c, driver, Path(temp))

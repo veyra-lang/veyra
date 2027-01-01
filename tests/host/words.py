@@ -398,6 +398,80 @@ pub fn badEnd() {{
     print(f"{calls} exact wide reductions per profile, {faults} expected faults.")
 
 
+def shifted_folds(c):
+    """An offset must be bounded by an immutable outer induction slot."""
+    total = faults = 0
+    s = c.store
+    for ty in ("i64", "u64"):
+        program = f"""buffer a: int[96]
+buffer b: int[96]
+buffer out: {ty}[8]
+pub fn forward() {{
+    for k in 0..8 {{
+        var sum = {ty}(0)
+        for i in 0..89 {{ sum += {ty}(a[i]) * {ty}(b[i+k]) }}
+        out[k] = sum
+    }}
+}}
+pub fn reverse() {{
+    for k in 0..=7 {{
+        var sum = {ty}(0)
+        for i in 7..=95 {{ sum += {ty}(a[i-k]) * {ty}(b[i]) }}
+        out[k] = sum
+    }}
+}}
+pub fn pastEnd() {{
+    for k in 0..8 {{
+        var sum = {ty}(0)
+        for i in 0..90 {{ sum += {ty}(a[k+i]) }}
+        out[k] = sum
+    }}
+}}
+pub fn beforeStart() {{
+    for k in 0..8 {{
+        var sum = {ty}(0)
+        for i in 6..95 {{ sum += {ty}(b[i-k]) }}
+        out[k] = sum
+    }}
+}}
+"""
+        for checked in (False, True):
+            c.vm["integerChecks"](s, int(checked))
+            plans = json.loads(c.build(program, 2, target=4))
+            found = {p["fn"] for p in plans["optimizations"] if p["kind"] == "i64x2-reduction"}
+            ensure(found == {"forward", "reverse"}, (ty, found))
+            hosts = [c.instance(c.build(program, l, target=3)) for l in range(3)]
+            for case in ("forward", "reverse", "beforeStart", "pastEnd"):
+                for offset in range(-1, 96):
+                    a, b = list(range(1,97)), list(range(57,153))
+                    if offset >= 0:
+                        a[offset] = -2147483648
+                        b[offset] = 2147483647
+                    data = struct.pack("<192i8Q", *a, *b, *([17]*8))
+                    answers = []
+                    for vm in hosts:
+                        vm["memory"].write(s, data)
+                        try:
+                            vm[case](s)
+                            result = 0
+                        except wasmtime.Trap as exc:
+                            ensure(exc.trap_code == wasmtime.TrapCode.UNREACHABLE, exc)
+                            result = 1
+                        answers.append((result, vm["memory"].read(s)))
+                    ensure(answers[0] == answers[1] == answers[2], (ty, checked, case, offset))
+                    if case in ("beforeStart", "pastEnd"):
+                        ensure(answers[0][0] == 1, "unsafe shift")
+                    elif not answers[0][0]:
+                        expected = [sum(a[i]*b[i+k] for i in range(89)) if case == "forward"
+                                    else sum(a[i-k]*b[i] for i in range(7,96)) for k in range(8)]
+                        ensure(answers[0][1][768:832] == struct.pack("<8Q", *(v % 2**64 for v in expected)),
+                               (case, offset, "full output"))
+                    total += 1
+                    faults += answers[0][0]
+    c.vm["integerChecks"](s, 0)
+    print(f"{total} shifted reductions per profile, {faults} faults.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--build-dir', type=Path, default=Path('build'))
@@ -408,6 +482,7 @@ def main():
     separate_kernels(c)
     mixed_calls(c)
     wide_folds(c)
+    shifted_folds(c)
     count = failures = ranges = 0
     for ty, checked in itertools.product(['u32','i64','u64'], [False,True]):
         with tempfile.TemporaryDirectory() as temp:

@@ -22,8 +22,15 @@ fn wordPass() -> bool =
     !checkingTrial && !planning && !checkingKernel && failure == 0
 
 fn wordRange(idx: int, first: int, end: int, inclusive: bool) {
-    if first < 0 || end <= first || end == 2147483647 || end - first < 16 ||
+    if first < 0 || end <= first || end == 2147483647 ||
         peek() != 123 || cursor + 1 >= total {
+        return
+    }
+    let depth = loopDepth - 1
+    optLoop[depth].slot = idx
+    optLoop[depth].low = first
+    optLoop[depth].high = inclusive ? end : end - 1
+    if end - first < 16 {
         return
     }
     wordDepth = loopDepth
@@ -40,6 +47,43 @@ fn wordInterval(id: int, low: int, high: int) -> int {
         vTerm[id].high = high
     }
     return id
+}
+
+// A second immutable induction slot can shift an input window. Prove
+// the entire rectangle, including both extremes, before sharing loads.
+fn wordWindow(q: int, col: int) -> int {
+    let op = tree[q].tag
+    if loopDepth < 2 || tree[q].action != 0 || (op != 43 && op != 45) {
+        return 0
+    }
+    let a = tree[q].x
+    let b = tree[q].y
+    let other = vectorCounter(a) ? b : op == 43 && vectorCounter(b) ? a : 0
+    if other == 0 || !sweepLocal(other) || symbol[tree[other].x].mutable {
+        return 0
+    }
+    let slot = symbol[tree[other].x].home
+    for depth in 0..loopDepth - 1 {
+        if optLoop[depth].slot == slot {
+            let low = optLoop[depth].low
+            let high = optLoop[depth].high
+            let lo = double(vFirst) + (op == 43 ? double(low) : -double(high))
+            let hi = double(vEnd) + (op == 43 ? double(high) : -double(low))
+            if lo < 0 || hi > double(column[col].count) {
+                return 0
+            }
+            let index = vectorNode(V_INDEX, 0, 0, 0)
+            let shift = vectorNode(READ, slot, INT, 0)
+            let pos = vectorOperator(op, index, shift)
+            if pos == 0 {
+                return 0
+            }
+            let id = vectorNode(V_AFFINE, col, pos, 1)
+            pointerTerm[id].group = 0
+            return id
+        }
+    }
+    return 0
 }
 
 // Restrict input trees to bounded, pure integer expressions. A byte
@@ -64,11 +108,13 @@ fn wordInput(q: int) -> int {
     }
     if tag == LOAD && tree[q].z == 0 && column[y].flex == 0 && column[y].ty == INT {
         let delta = vectorOffset(x)
-        if delta == UNKNOWN_BOUND || double(vFirst) + double(delta) < 0 ||
-            double(vEnd) + double(delta) > double(column[y].count) {
-            return 0
+        var id = 0
+        if delta == UNKNOWN_BOUND {
+            id = wordWindow(x, y)
+        } else if double(vFirst) + double(delta) >= 0 &&
+            double(vEnd) + double(delta) <= double(column[y].count) {
+            id = vectorNode(LOAD, y, delta, 0)
         }
-        let id = vectorNode(LOAD, y, delta, 0)
         return column[y].shift == 0 ? wordInterval(id, 0, 255) :
         wordInterval(id, -2147483648, 2147483647)
     }
