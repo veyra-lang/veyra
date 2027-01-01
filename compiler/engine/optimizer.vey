@@ -26,6 +26,18 @@ state proofBudget = 0
 fn scalarProofs() -> bool =
     optimizeLevel > 0 && meterBudget == 0 && !checkingTrial && failure == 0
 
+// Checked Wasm can omit a provably redundant check after evaluating the
+// operands. This does not enable loop rewrites, hoisting or cached loads.
+// Keep tracing, fuel accounting and extended integer code on their own paths.
+fn checkedRanges() -> bool =
+    checkedBuild && !nativeCode && wasmLevel > 0 && meterBudget == 0 &&
+    !checkingTrial && !planning && !checkingKernel && failure == 0
+
+fn checkedRange(q: int) -> bool {
+    proofBudget = 64
+    return checkedRanges() && proofTree(q)
+}
+
 // Whole-row updates preserve statement order. Close speculative loop
 // plans without resetting short-range expansion or earlier proof reports.
 fn stopLoopPlans() {
@@ -102,6 +114,11 @@ fn proofLocal(s: int) -> bool {
         if optLoop[i].slot == id {
             return proofSpan(optLoop[i].low, optLoop[i].high)
         }
+    }
+    // In checked builds use only immutable induction variables. No
+    // assignment facts are recorded or inherited from a previous build.
+    if checkedBuild {
+        return false
     }
     let slot = id & 63
     if optEpoch != 0 && optCache[slot].epoch == optEpoch && optCache[slot].slot == id &&
@@ -312,6 +329,16 @@ fn optimizerOpen() {
 }
 
 fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
+    if checkedRanges() {
+        if first != UNKNOWN_BOUND && end != UNKNOWN_BOUND &&
+            (first < end || inclusive && first == end) {
+            let depth = loopDepth - 1
+            optLoop[depth].slot = idx
+            optLoop[depth].low = first
+            optLoop[depth].high = inclusive ? end : end - 1
+        }
+        return
+    }
     if !scalarProofs() {
         return
     }
@@ -533,7 +560,9 @@ fn describeExtendedOptimization(kind: int) {
 }
 
 fn proofIndex(q: int, size: int) -> bool {
-    if !canProveIndex(q, size) {
+    let proved = checkedBuild ? checkedRange(q) && proofLow >= 0 && proofHigh < size :
+    canProveIndex(q, size)
+    if !proved {
         if rememberChecks {
             checkedRead(q, size)
         }

@@ -106,7 +106,7 @@ pub fn main() -> int = pick(7, 100)
 
 This prints `58` with and without `--checked`. [Both functions with their tests](../examples/checked.vey) are in one example.
 
-Checked builds skip source rewrites that could move a trap. The WebAssembly pass over finished functions still runs when the optimizer is enabled and the build is unmetered. Use `--no-opt` to compare. In an unchecked build `+%` and `+` produce the same bytes. The 0.3.0 downloads do not have this option or the wrapping operators. Build from source to use them.
+Checked builds skip source rewrites that could move a trap. Optimized, unmetered WebAssembly can omit an index or arithmetic check when its operands prove the result fits. In a loop over `0..8`, for example, `i * 2 + 1` always fits in a 16-element array. A call or a failing subexpression used to compute an index still runs in order. The final pass works on the remaining checked instructions. Use `--no-opt` to compare. In an unchecked build `+%` and `+` produce the same bytes. The 0.3.0 downloads do not have this option or the wrapping operators. Build from source to use them.
 
 ## Keep time and angles apart
 

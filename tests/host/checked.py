@@ -128,6 +128,116 @@ def web(c):
     checked(c, 0)
 
 
+def checked_ranges(c):
+    """Checked Wasm drops only the final proved check. Keep every effect and fault."""
+    safe = """buffer cells: int[16]
+pub fn safe(n: int) -> int {
+    for i in 0..8 { cells[i * 2 + 1] = (n & 255) + i }
+    return cells[n]
+}
+"""
+    program = safe + """
+state visits = 0
+fn hit(n: int) -> int { visits += 1 return n + 1 }
+pub fn nested(n: int) -> int {
+    for i in 0..=3 {
+        for j in 0..4 {
+            if j == 1 && n < 0 { continue }
+            cells[i * 4 + j] = (hit(n) & 255) + j
+        }
+    }
+    return cells[15]
+}
+pub fn inner(n: int) -> int = cells[(hit(n) & 7) * 2 + 1]
+pub fn shadow(n: int) -> int {
+    for i in 0..8 {
+        cells[i] = i
+        if n != 0 {
+            let i = n
+            cells[i] = n
+        }
+    }
+    return cells[7]
+}
+pub fn dynamic(n: int) -> int {
+    var extent = min(n, 18)
+    for i in 0..extent {
+        extent = 0
+        cells[i] = i
+    }
+    return extent
+}
+pub fn edge(n: int) -> int {
+    for i in 2147483646..=2147483647 {
+        cells[i - 2147483646] = i + n
+    }
+    return cells[1]
+}
+pub fn below(n: int) -> int {
+    for i in -2147483648..-2147483646 {
+        cells[i + 2147483647 + 1] = i - n
+    }
+    return cells[0]
+}
+pub fn watch(n: int) -> int {
+    var k = 0
+    for i in 0..8 {
+        k = i
+        if i == 4 { k = n }
+        cells[k] = i
+    }
+    return k
+}
+pub fn unsigned(n: int) -> int = cells[(n >>> 29) + 8]
+pub fn doubled(n: int) -> int = cells[(n & 15) * 2]
+pub fn spill(n: int) -> int = cells[(n + 1) & 15]
+pub fn threshold(n: int) -> int = (n & 32767) * 65539
+"""
+    s = c.store
+    checked(c, 1)
+    try:
+        plain, fast, metered = [json.loads(c.build(safe, level, budget, 4))
+                                for level, budget in ((0, 0), (2, 0), (2, 500))]
+        for meta, budget_checks in ((plain, []), (metered, ["V3004", "V3004"])):
+            ensure([site["operation"] for site in meta["integerFaults"]] == ["mul", "add", "add"], meta)
+            ensure([site["code"] for site in meta["runtimeFaults"]] == budget_checks + ["V3001", "V3001"], meta)
+        ensure(not fast.get("integerFaults") and len(fast["runtimeFaults"]) == 1, fast)
+        ensure(fast["runtimeFaults"][0]["line"] == 4, fast)
+        ensure(any(x["kind"] == "proved-bounds" for x in fast["optimizations"]), fast)
+        profiles = [(c.instance(c.build(program, level, target=3)),
+                     json.loads(c.build(program, level, target=4))) for level in (0, 1, 2)]
+        traps = set()
+        calls = 0
+        for name in ("safe", "nested", "inner", "shadow", "dynamic", "edge", "below",
+                     "watch", "unsigned", "doubled", "spill", "threshold"):
+            for n in (HIGH, LOW, LOW+1, HIGH-1, -20, -1, 0, 1, 2, 7, 8, 14, 15,
+                      16, 17, 18, 255, 32766, 32767, 32768, 65535):
+                outputs = []
+                for vm, meta in profiles:
+                    for key in ("$integerFault", "$runtimeFault"):
+                        vm[key].set_value(s, 0)
+                    try:
+                        answer = vm[name](s, n)
+                    except wasm.Trap as trap:
+                        ensure(trap.trap_code == wasm.TrapCode.UNREACHABLE, trap)
+                        flag = vm["$integerFault"].value(s)
+                        sites = meta["integerFaults" if flag else "runtimeFaults"]
+                        index = flag or vm["$runtimeFault"].value(s)
+                        ensure(0 < index <= len(sites), (name, n, index))
+                        site = sites[index - 1]
+                        kind = site.get("operation", site.get("code"))
+                        traps.add(kind)
+                        answer = kind, site["line"], site["column"], vm["$faultLeft"].value(s), vm["$faultRight"].value(s)
+                    outputs.append((answer, vm["visits"].value(s), vm["memory"].read(s)))
+                ensure(outputs[0] == outputs[1] == outputs[2],
+                       (name, n, [(a, v) for a, v, _ in outputs]))
+                calls += 1
+        ensure(traps == {"add", "sub", "mul", "V3001"}, traps)
+        print("Checked range proofs", calls, "calls per profile, including live operands and memory")
+    finally:
+        checked(c, 0)
+
+
 def ordinary_builds(c):
     """Without the option, +% is + and nothing else changes."""
     tests = (ROOT / "tests/wrapping.vey").read_text()
@@ -255,6 +365,7 @@ def main():
     driver = base / "veyra"
     c = Compiler(base / "veyra.wasm")
     web(c)
+    checked_ranges(c)
     ordinary_builds(c)
     with tempfile.TemporaryDirectory(dir=base) as temp:
         constants(c, driver, Path(temp))
