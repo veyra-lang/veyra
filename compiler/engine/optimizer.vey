@@ -43,6 +43,7 @@ fn checkedRange(q: int) -> bool {
 // plans without resetting short-range expansion or earlier proof reports.
 fn stopLoopPlans() {
     wordDepth = 0
+    rankDepth = 0
     fpDepth = 0
     repeatHeader = 0
     repeatPhase = 0
@@ -74,6 +75,7 @@ fn optimizerStart() {
     stopLoopPlans()
     cellRegister = -1
     if reportOptimizations {
+        rankedRows[running] = false
         wideFolds[running] = false
         changedColumns[running] = 0
         liftedFloats[running] = false
@@ -695,6 +697,13 @@ fn describeOptimizations() {
     var count = 0
     if reportOptimizations {
         for i in 0..functions {
+            if rankedRows[i] {
+                comma(count)
+                append(writeText(output, used, "{\"fn\":"))
+                jsonName(routine[i].key)
+                append(writeText(output, used, ",\"kind\":\"ranked-rows\"}"))
+                count += 1
+            }
             if wideFolds[i] {
                 comma(count)
                 append(writeText(output, used, "{\"fn\":"))

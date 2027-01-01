@@ -1,0 +1,475 @@
+// Compare each row with a fixed range of candidates. Rows run in parallel
+// while each lane visits the candidates in source order. Preserve strict
+// and non-strict ties, NaNs, the initial score and the initial index.
+const RANK_TERMS = 40
+const RANK_BINDINGS = 12
+const RANK_ROW = 1
+const RANK_CANDIDATE = 2
+const RANK_PAIR = 3
+field rankTerm[RANK_TERMS] {
+    op: int, x: int, y: int, mode: int, reg: int, literal: double
+}
+field rankLocal[RANK_BINDINGS] { slot: int, term: int }
+field rankGroup[4] { score: int, position: int }
+mask rankedRows[FUNCTION_LIMIT]
+
+state rankDepth = 0
+state rankNext = 0
+// Two initializers (0, 1), candidate loop (2), score bindings (3),
+// two winning assignments (4, 5), output stores (6, 7), complete (8).
+state rankPhase = 0
+state rankRow = 0
+state rankFirst = 0
+state rankEnd = 0
+state rankItem = 0
+state rankLow = 0
+state rankHigh = 0
+state rankScore = -1
+state rankIndex = -1
+state rankType = 0
+state rankInitial = 0.0f64
+state rankDefault = 0
+state rankTerms = 0
+state rankLocals = 0
+state rankCompare = 0
+state rankSelected = 0
+state rankValue = 0
+state rankWrites = 0
+state rankValues = -1
+state rankIndices = -1
+
+// Every callback must account for the next statement. Unrecognized
+// statements leave the cursor behind and the plan cannot be committed.
+fn rankRange(key: int, idx: int, first: int, end: int, inclusive: bool) {
+    let inner = rankDepth == loopDepth - 1 && rankDepth != 0 &&
+        rankPhase == 2 && rankNext + 1 == key && tok[rankNext].kind == FOR
+    rankDepth = 0
+    if (!scalarProofs() && !checkedRanges()) || shortDepth != 0 || planning ||
+        checkingKernel || rangeBody || first < 0 || first >= end ||
+        end == 2147483647 || peek() != 123 || cursor + 1 >= total {
+        return
+    }
+    let stop = end + int(inclusive)
+    let head = following(cursor + 1)
+    if inner {
+        if rankIndex < 0 || rankScore < 0 || tok[head].kind != LET {
+            return
+        }
+        rankDepth = loopDepth - 1
+        rankPhase = 3
+        rankNext = head
+        rankItem = idx
+        rankLow = first
+        rankHigh = stop
+        rankTerms = 0
+        rankLocals = 0
+        return
+    }
+    if stop - first < 16 || tok[head].kind != VAR {
+        return
+    }
+    rankDepth = loopDepth
+    rankPhase = 0
+    rankNext = head
+    rankRow = idx
+    rankFirst = first
+    rankEnd = stop
+    rankIndex = -1
+    rankScore = -1
+    rankValues = -1
+    rankIndices = -1
+}
+
+fn rankNode(op: int, x: int, y: int, mode: int) -> int {
+    if rankTerms + 1 >= RANK_TERMS {
+        return 0
+    }
+    rankTerms += 1
+    rankTerm[rankTerms].op = op
+    rankTerm[rankTerms].x = x
+    rankTerm[rankTerms].y = y
+    rankTerm[rankTerms].mode = mode
+    return rankTerms
+}
+
+fn rankAddress(pos: int, idx: int) -> int {
+    if lagLocal(pos, idx) {
+        return 0
+    }
+    let op = tree[pos].tag
+    let a = tree[pos].x
+    let b = tree[pos].y
+    if tree[pos].action != 0 || (op != 43 && op != 45) {
+        return UNKNOWN_BOUND
+    }
+    let term = lagLocal(a, idx) ? b : op == 43 && lagLocal(b, idx) ? a : 0
+    if term == 0 || !tree[term].folded || tree[term].ty != INT {
+        return UNKNOWN_BOUND
+    }
+    let delta = int(tree[term].value)
+    return op == 43 ? delta : -delta
+}
+
+fn rankRead(q: int) -> int {
+    let pos = tree[q].x
+    let col = tree[q].y
+    if tree[q].z != 0 || column[col].flex != 0 || column[col].ty != rankType {
+        return 0
+    }
+    let delta = rankAddress(pos, rankRow)
+    let row = delta != UNKNOWN_BOUND
+    let offset = row ? delta : rankAddress(pos, rankItem)
+    let first = row ? rankFirst : rankLow
+    let end = row ? rankEnd : rankHigh
+    if offset == UNKNOWN_BOUND || double(first) + double(offset) < 0 ||
+        double(end) + double(offset) > double(column[col].count) {
+        return 0
+    }
+    return rankNode(LOAD, col, offset, row ? RANK_ROW : RANK_CANDIDATE)
+}
+
+fn rankExpression(q: int) -> int {
+    if q == 0 || tree[q].ty != rankType || tree[q].action != 0 {
+        return 0
+    }
+    if tree[q].folded {
+        let id = rankNode(NUM, 0, 0, 0)
+        rankTerm[id].literal = tree[q].value
+        return id
+    }
+    let op = tree[q].tag
+    if op == READ {
+        for i in 0..rankLocals {
+            if lagLocal(q, rankLocal[i].slot) {
+                return rankLocal[i].term
+            }
+        }
+        return 0
+    }
+    if op == LOAD {
+        return rankRead(q)
+    }
+    if op != 43 && op != 45 && op != 42 && op != 47 && op != ABS &&
+        op != NEG && op != SQRT && op != SQR {
+        return 0
+    }
+    let a = rankExpression(tree[q].x)
+    if a == 0 {
+        return 0
+    }
+    if op == ABS || op == NEG || op == SQRT {
+        return rankNode(op, a, 0, rankTerm[a].mode)
+    }
+    let b = op == SQR ? a : rankExpression(tree[q].y)
+    if b == 0 {
+        return 0
+    }
+    return rankNode(op == SQR ? 42 : op, a, b, rankTerm[a].mode | rankTerm[b].mode)
+}
+
+fn rankBinding(id: int, q: int, mutable: bool) {
+    if failure != 0 {
+        rankDepth = 0
+        return
+    }
+    if rankPhase < 2 && loopDepth == rankDepth && mutable && tree[q].folded {
+        let ty = tree[q].ty
+        if ty == INT && rankIndex < 0 {
+            rankIndex = id
+            rankDefault = int(tree[q].value)
+        } else if (ty == REAL || ty == DOUBLE) && rankScore < 0 {
+            rankScore = id
+            rankType = ty
+            rankInitial = tree[q].value
+        } else {
+            rankDepth = 0
+            return
+        }
+        rankPhase += 1
+    } else if rankPhase == 3 && loopDepth == rankDepth + 1 && !mutable && rankLocals < RANK_BINDINGS {
+        let root = rankExpression(q)
+        if root == 0 {
+            rankDepth = 0
+            return
+        }
+        rankLocal[rankLocals].slot = id
+        rankLocal[rankLocals].term = root
+        rankLocals += 1
+    } else {
+        rankDepth = 0
+        return
+    }
+    rankNext = following(cursor)
+}
+
+fn rankCondition(q: int) {
+    let op = tree[q].tag
+    if failure != 0 || rankPhase != 3 || loopDepth != rankDepth + 1 ||
+        (op != 60 && op != 62 && op != LE && op != GE) ||
+        tree[q].folded || tree[q].action != 0 || peek() != 123 {
+        rankDepth = 0
+        return
+    }
+    let reverse = lagLocal(tree[q].x, rankScore)
+    let item = reverse ? tree[q].y : tree[q].x
+    if !reverse && !lagLocal(tree[q].y, rankScore) {
+        rankDepth = 0
+        return
+    }
+    for i in 0..rankLocals {
+        if lagLocal(item, rankLocal[i].slot) && rankTerm[rankLocal[i].term].mode == RANK_PAIR {
+            rankSelected = rankLocal[i].slot
+            rankValue = rankLocal[i].term
+            rankCompare = !reverse ? op : op == 60 ? 62 : op == 62 ? 60 : op == LE ? GE : LE
+            rankNext = following(cursor + 1)
+            rankPhase = 4
+            rankWrites = 0
+            return
+        }
+    }
+    rankDepth = 0
+}
+
+fn rankOverlap(a: int, b: int) -> bool =
+    column[a].offset < column[b].offset + (column[b].count << column[b].shift) &&
+    column[b].offset < column[a].offset + (column[a].count << column[a].shift)
+
+fn rankOutput(left: int, rhs: int) -> bool {
+    if tree[left].tag != LOAD || tree[left].z != 0 || tree[left].action != 0 ||
+        !lagLocal(tree[left].x, rankRow) {
+        return false
+    }
+    let col = tree[left].y
+    if column[col].flex != 0 || column[col].count < rankEnd ||
+        column[col].shift == 0 || rankIndices >= 0 && rankOverlap(col, rankIndices) ||
+        rankValues >= 0 && rankOverlap(col, rankValues) {
+        return false
+    }
+    for i in 1..=rankTerms {
+        if rankTerm[i].op == LOAD && rankOverlap(col, rankTerm[i].x) {
+            return false
+        }
+    }
+    if column[col].ty == INT && lagLocal(rhs, rankIndex) && rankIndices < 0 {
+        rankIndices = col
+        return true
+    }
+    if column[col].ty == rankType && lagLocal(rhs, rankScore) && rankValues < 0 {
+        rankValues = col
+        return true
+    }
+    return false
+}
+
+fn rankAssignment(left: int, op: int, rhs: int) {
+    if op != 61 || failure != 0 {
+        rankDepth = 0
+        return
+    }
+    let next = following(cursor)
+    if (rankPhase == 4 || rankPhase == 5) && loopDepth == rankDepth + 1 {
+        if lagLocal(left, rankScore) && lagLocal(rhs, rankSelected) {
+            rankWrites |= 1
+        } else if lagLocal(left, rankIndex) && lagLocal(rhs, rankItem) {
+            rankWrites |= 2
+        } else {
+            rankDepth = 0
+            return
+        }
+        rankPhase += 1
+        if rankPhase == 5 {
+            rankNext = next
+            return
+        }
+        if next + 1 >= total || rankWrites != 3 || tok[next].kind != 125 {
+            rankDepth = 0
+            return
+        }
+        let close = following(next + 1)
+        if close + 1 >= total || tok[close].kind != 125 {
+            rankDepth = 0
+            return
+        }
+        rankNext = following(close + 1)
+        return
+    }
+    if (rankPhase == 6 || rankPhase == 7) && loopDepth == rankDepth && rankOutput(left, rhs) {
+        rankNext = next
+        rankPhase = tok[next].kind == 125 ? 8 : rankPhase + 1
+        if rankPhase == 8 && tok[next].kind != 125 {
+            rankDepth = 0
+        }
+        return
+    }
+    rankDepth = 0
+}
+
+// A row term has its own register in each independent group. Candidate
+// loads and immutable constants are shared, and pair temporaries die as
+// soon as the corresponding score and index have been selected.
+fn rankReg(id: int, group: int) -> int =
+    rankTerm[id].reg + (rankTerm[id].mode == RANK_ROW ? group : 0)
+
+fn rankEmit(mode: int, group: int) {
+    let single = rankType == REAL
+    for i in 1..=rankTerms {
+        if rankTerm[i].mode != mode {
+            continue
+        }
+        let op = rankTerm[i].op
+        let x = rankTerm[i].x
+        let y = rankTerm[i].y
+        if op == NUM {
+            wasmLiteral(rankType, rankTerm[i].literal)
+            simdOp(single ? 19 : 20)
+        } else if op == LOAD {
+            let row = mode == RANK_ROW
+            let shift = column[x].shift
+            localGet(row ? rankRow : rankItem)
+            if y < 0 {
+                intLiteral(y)
+                put(0x6a)
+            }
+            intLiteral(shift)
+            put(0x74)
+            simdOp(row ? 0 : single ? 9 : 10)
+            put(shift)
+            unsigned(column[x].offset + (max(y, 0) << shift) + group * 16)
+        } else {
+            localGet(rankReg(x, group))
+            if y != 0 {
+                localGet(rankReg(y, group))
+            }
+            simdOp(fpCode(op, single))
+        }
+        localSet(rankReg(i, group))
+    }
+}
+
+fn rankStore(group: int, lanes: int) {
+    if rankValues >= 0 {
+        let shift = column[rankValues].shift
+        localGet(rankRow)
+        intLiteral(shift)
+        put(0x74)
+        localGet(rankGroup[group].score)
+        simdOp(11)
+        put(shift)
+        unsigned(column[rankValues].offset + group * 16)
+    }
+    if rankIndices < 0 {
+        return
+    }
+    localGet(rankRow)
+    intLiteral(2)
+    put(0x74)
+    localGet(rankGroup[group].position)
+    if lanes == 2 {
+        // A double comparison selects two identical i32 copies per lane.
+        localGet(rankGroup[group].position)
+        simdOp(13)
+        for k in 0..16 {
+            put(k < 4 ? k : k < 8 ? k + 4 : 0)
+        }
+        simdOp(91)
+        put(2)
+        unsigned(column[rankIndices].offset + group * 8)
+        put(0)
+    } else {
+        simdOp(11)
+        put(2)
+        unsigned(column[rankIndices].offset + group * 16)
+    }
+}
+
+fn rankContinue(slot: int, amount: int, end: int) {
+    lagAdvance(slot, amount, true)
+    intLiteral(end)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+}
+
+fn finishRanking() {
+    rankDepth = 0
+    if rankPhase != 8 || failure != 0 || cursor != rankNext + 1 ||
+        used > outputRoom - 16384 || locals > LOCAL_LIMIT - 4 * RANK_TERMS - 16 {
+        return
+    }
+    let start = optLoop[loopDepth - 1].mark
+    let finish = used
+    let before = locals
+    let single = rankType == REAL
+    let lanes = single ? 4 : 2
+    let blocks = (rankEnd - rankFirst) / lanes
+    let groups = blocks % 4 == 0 ? 4 : blocks % 2 == 0 ? 2 : 1
+    let limit = rankFirst + blocks * lanes
+    let maskSlot = allocate(VECTOR_LOCAL)
+    let number = allocate(VECTOR_LOCAL)
+    for i in 1..=rankTerms {
+        rankTerm[i].reg = locals
+        let copies = rankTerm[i].mode == RANK_ROW ? groups : 1
+        repeat copies {
+            allocate(VECTOR_LOCAL)
+        }
+    }
+    rankEmit(0, 0)
+    put(3)
+    put(0x40)
+    for g in 0..groups {
+        rankGroup[g].score = allocate(VECTOR_LOCAL)
+        rankGroup[g].position = allocate(VECTOR_LOCAL)
+        rankEmit(RANK_ROW, g)
+        wasmLiteral(rankType, rankInitial)
+        simdOp(single ? 19 : 20)
+        localSet(rankGroup[g].score)
+        vectorConstant(rankDefault)
+        localSet(rankGroup[g].position)
+    }
+    intLiteral(rankLow)
+    localSet(rankItem)
+    put(3)
+    put(0x40)
+    rankEmit(RANK_CANDIDATE, 0)
+    if rankIndices >= 0 {
+        localGet(rankItem)
+        simdOp(17)
+        localSet(number)
+    }
+    for g in 0..groups {
+        rankEmit(RANK_PAIR, g)
+        let score = rankGroup[g].score
+        let item = rankGroup[g].position
+        let candidate = rankReg(rankValue, g)
+        localGet(candidate)
+        localGet(score)
+        simdOp(fpCode(rankCompare, single))
+        localSet(maskSlot)
+        localGet(candidate)
+        localGet(score)
+        localGet(maskSlot)
+        simdOp(82)
+        localSet(score)
+        if rankIndices >= 0 {
+            localGet(number)
+            localGet(item)
+            localGet(maskSlot)
+            simdOp(82)
+            localSet(item)
+        }
+    }
+    rankContinue(rankItem, 1, rankHigh)
+    for g in 0..groups {
+        rankStore(g, lanes)
+    }
+    rankContinue(rankRow, groups * lanes, limit)
+    if used - finish > 4096 {
+        used = finish
+        locals = before
+        return
+    }
+    if fpReplace(start, finish, before, limit != rankEnd) && reportOptimizations {
+        rankedRows[running] = true
+    }
+}

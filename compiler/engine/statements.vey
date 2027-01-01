@@ -10,6 +10,9 @@ fn checkedExpression(want: int, openWhile: bool = false) -> int {
     nodes = 0
     let q = expression(0)
     checkValue(q, want)
+    if rankDepth != 0 && token == rankNext && tok[token].kind == IF {
+        rankCondition(q)
+    }
     if guardDepth != 0 && guardBranches == 1 &&
         token == filterToken && tok[token].kind == IF {
         filterCondition(q)
@@ -93,6 +96,9 @@ fn binding(mutable: bool) {
     let ty = checkValue(q, want)
     let measure = hasMeasures[0] && !mutable ? nodeMeasure[q] : 0
     let id = allocate(ty)
+    if rankDepth != 0 && key - 1 == rankNext {
+        rankBinding(id, q, mutable)
+    }
     if checkingKernel && failure == 0 {
         shaderBinding(key, q)
     }
@@ -261,6 +267,9 @@ fn assignmentOrCall() {
     }
     if failure != 0 {
         return
+    }
+    if rankDepth != 0 && first == rankNext {
+        rankAssignment(q, op, rhs)
     }
     if wordDepth != 0 && first == wordHead {
         planWordFold(q, op, operator, rhs)
@@ -587,6 +596,9 @@ fn loopClose() {
     if lagDepth == loopDepth {
         finishOffsets()
     }
+    if rankDepth == loopDepth {
+        finishRanking()
+    }
     finishRangeFacts()
     if repeatSummary == loopDepth {
         finishRepeatSummary()
@@ -731,6 +743,9 @@ fn loop(tag: int) {
         }
         loopOpen()
         optimizerRange(idx, firstValue, endValue, inclusive)
+        if tag == FOR && wasmLevel >= 2 && !nativeCode {
+            rankRange(key, idx, firstValue, endValue, inclusive)
+        }
         if witness != 0 {
             openSpanRange(idx, witness)
         }

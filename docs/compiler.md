@@ -91,6 +91,12 @@ A [separate Wasm plan](../compiler/engine/wordfolds.vey) recognizes a single add
 
 In checked mode the plan reserves headroom for the initial sum and every partial result. It checks a group's operand bounds before adding any lane. For unsigned computations, a negative `int` converts to a large unsigned value. An unproved conversion or a value outside the bound returns to scalar evaluation at the current group. [Exact Python arithmetic](../tests/host/words.py) checks the whole result, discarded partial products, deliberate wrap and fault locations. Inspect a module for `i64x2-reduction` to see whether the compiler applied this plan.
 
+### Search across rows
+
+When each row compares a score against the same candidate range, the [row search](../compiler/engine/ranking.vey) can keep the best index and score for several rows in parallel. Each lane still sees candidates in order. Strict comparisons select the first winning tie. Inclusive comparisons replace an earlier tie. If none wins, the initial score and index survive. An unordered floating comparison leaves the previous result intact.
+
+The plan requires bounded reads, private temporaries and one or two disjoint output columns. A shared write, an unproved offset, a call with observable effects or an extra branch leaves the scalar implementation in place. Look for `ranked-rows` in the manifest. The [independent tie oracle](../tests/host/ranking.py) checks both index and score, including a partial final group.
+
 ## Design choices
 
 | Question | Current decision | Cost to check | How to check it |
