@@ -1,0 +1,180 @@
+// A single contiguous store can also start at an affine address, such
+// as an inner loop over part of a row. Group reads by coefficients, not
+// by the spelling of the local holding the index. The store must be the
+// last statement. Never assume that neighbouring rows are disjoint.
+state windowStore = 0
+state windowEdges = false
+state windowRhs = false
+state windowGuard = -1
+state windowFirst = 0
+
+// Return -1 when the predicate is not constant on the open interior.
+// Keep both endpoints in the original scalar loop, including their traps.
+fn interiorTest(id: int) -> int {
+    let op = vTerm[id].op
+    let left = vTerm[id].x
+    let right = vTerm[id].y
+    if !compare(op) || vTerm[left].op != V_INDEX || vTerm[right].op != NUM {
+        return -1
+    }
+    let n = vTerm[right].x
+    let low = vFirst + 1
+    let high = vEnd - 2
+    if op == EQ || op == NE {
+        return n < low || n > high ? int(op == NE) : -1
+    }
+    if op == 60 || op == GE {
+        return high < n ? int(op == 60) : low >= n ? int(op == GE) : -1
+    }
+    if op == 62 || op == LE {
+        return low > n ? int(op == 62) : high <= n ? int(op == LE) : -1
+    }
+    return -1
+}
+
+// Create a new subscript for this load only. Another use of the original
+// conditional expression may still need its result as a vector.
+fn interiorAddress(pos: int, col: int) -> int {
+    if !warmAllowed || vExtent >= 0 || vEnd - vFirst < 16 || vArms != 0 ||
+        warmEnd >= 0 || pos == 0 ||
+        (vTerm[pos].op != 43 && vTerm[pos].op != 45) {
+        return 0
+    }
+    let offset = vTerm[pos].y
+    let op = vTerm[offset].op
+    if op != CHOOSE && op != CAST_INT {
+        return 0
+    }
+    let testValue = interiorTest(vTerm[offset].x)
+    if testValue < 0 {
+        return 0
+    }
+    let amount = op == CAST_INT ? vectorNode(NUM, testValue, 0, 0) :
+    testValue != 0 ? vTerm[offset].y : vTerm[offset].z
+    if amount == 0 || vTerm[amount].op != NUM {
+        return 0
+    }
+    let index = vectorNode(vTerm[pos].op, vTerm[pos].x, amount, 0)
+    proofBudget = 80
+    vFirst += 1
+    vEnd -= 1
+    let ok = vectorAffine(index) && vStride == 1 && proofLow >= 0 &&
+        proofHigh < column[col].count
+    vFirst -= 1
+    vEnd += 1
+    if !ok {
+        return 0
+    }
+    let item = vectorNode(V_AFFINE, col, index, 1)
+    if item != 0 {
+        planPointer(item, col, index, 1)
+        windowEdges = true
+        vLoads += 1
+    }
+    return item
+}
+
+// The outer induction variable is immutable. If it selects a special
+// cell in the first row, keep that entire row scalar and narrow its
+// interval for the remaining rows. All selected loads still need proofs.
+fn windowChoice(testValue: int, yes: int, no: int) -> int {
+    if loopDepth < 2 || tree[testValue].folded || tree[testValue].action != 0 ||
+        (tree[testValue].tag != EQ && tree[testValue].tag != NE) {
+        return 0
+    }
+    let depth = loopDepth - 2
+    let slot = optLoop[depth].slot
+    let from = optLoop[depth].low
+    let b = tree[testValue].y
+    if slot < 0 || optLoop[depth].high <= from || !lagLocal(tree[testValue].x, slot) ||
+        !tree[b].folded || tree[b].ty != INT || tree[b].value != double(from) {
+        return 0
+    }
+    let selected = tree[testValue].tag == EQ ? no : yes
+    if tree[selected].tag != LOAD || tree[selected].action != 0 {
+        return 0
+    }
+    windowGuard = slot
+    windowFirst = from
+    return selected
+}
+
+// All steps before a prefix must compute per-iteration temporaries.
+// Their values are dead after the loop and are overwritten before use.
+fn windowInputs(end: int) -> bool {
+    for i in 0..end {
+        if vStep[i].dest <= vIndex || vStep[i].dest >= LOCAL_LIMIT ||
+            vStep[i].exchange || vStep[i].reduce != 0 {
+            return false
+        }
+    }
+    return true
+}
+
+fn windowPlan(left: int, op: int, rhs: int) -> bool {
+    if nativeCode || op != 61 || vWrite != -1 || vExtent >= 0 || vArms != 0 ||
+        vCells != 0 || vReductions > 1 || historyRead != 0 || scoreGuards != 0 ||
+        warmEnd >= 0 || vEnd - vFirst < 16 || !sweepCell(left) {
+        return false
+    }
+    if !windowInputs(vSteps - vReductions) ||
+        (vReductions == 1 && (vSteps == 0 || vStep[vSteps - 1].reduce == 0 ||
+                vStep[vSteps - 1].dest >= vIndex)) {
+        return false
+    }
+    let col = tree[left].y
+    let pos = vectorExpression(tree[left].x)
+    proofBudget = 80
+    if !vectorAffine(pos) || vStride != 1 || proofLow < 0 || proofHigh >= column[col].count {
+        return false
+    }
+    let address = vectorNode(V_AFFINE, col, pos, 1)
+    if address == 0 {
+        return false
+    }
+    planPointer(address, col, pos, 1)
+    if pointerTerm[address].group == 0 {
+        return false
+    }
+    windowRhs = true
+    let root = vectorExpression(rhs)
+    windowRhs = false
+    if root == 0 || vReductions != 0 || (historyRead != 0 && prefixSlot < 0) ||
+        (windowGuard >= 0 && windowEdges) {
+        return false
+    }
+    // Prepare each contiguous pointer once. Index temporaries local to the
+    // loop need no vector registers unless an actual value consumes them.
+    for group in 1..=pointerCount {
+        if pointerGroup[group].stride == 1 {
+            pointerGroup[group].uses = max(2, pointerGroup[group].uses)
+        }
+    }
+    windowStore = address
+    vWrite = col
+    vectorAppend(-1, root, 0)
+    return true
+}
+
+// The simple map emitter already writes at the counter itself. Permit
+// boundary peeling there under the same one-store, no-carry contract.
+fn directInterior() -> bool =
+    vWrite >= 0 && vBulk == 0 && !rowUpdate && forwardSecond < 0 && !vCorrected &&
+    vReductions == 0 && historyRead == 0 && vCells == 0 && scoreGuards == 0 &&
+    bestIndex < 0 && warmEnd < 0 && vSteps > 0 && vStep[vSteps - 1].dest == -1 &&
+    windowInputs(vSteps - 1)
+
+// A read may use the same cell or a future one. A backwards dependence
+// must span at least one entire SIMD group. Each group stores before the
+// next begins, even in the unrolled loop. This also covers previous rows.
+fn windowAccess(id: int) -> bool {
+    if windowStore == 0 {
+        return vTerm[id].op == LOAD && vTerm[id].y == 0
+    }
+    if vTerm[id].op != V_AFFINE ||
+        pointerTerm[id].group != pointerTerm[windowStore].group {
+        return false
+    }
+    let distance = pointerTerm[id].delta - pointerTerm[windowStore].delta
+    return distance >= 0 || distance <= -4
+}

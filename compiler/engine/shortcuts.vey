@@ -345,6 +345,24 @@ fn unitStep(k: int) -> bool {
         code[p + 2].op == 0x6a
 }
 
+// Earlier stores may feed a nested selection. If all of them are private
+// to their own arm, both final values can stay on the stack until one
+// select commits the visible write. Neither arm then reads a masked write
+// to the destination from the other arm.
+fn sharedDestination(split: int) -> bool {
+    if split <= 0 || split >= arms ||
+        arm[split - 1].slot != arm[arms - 1].slot ||
+        arm[split - 1].scratch || arm[arms - 1].scratch {
+        return false
+    }
+    for i in 0..arms - 1 {
+        if i != split - 1 && !arm[i].scratch {
+            return false
+        }
+    }
+    return true
+}
+
 // The condition is on the stack. Its value moves to a fresh local because
 // an assignment in the arm may overwrite an operand of the test.
 fn placeSelection(c: int, yesFrom: int, yesTo: int, noFrom: int, noTo: int) -> bool {
@@ -373,13 +391,12 @@ fn placeSelection(c: int, yesFrom: int, yesTo: int, noFrom: int, noTo: int) -> b
     let chosen = allocate(INT)
     localUses[chosen] = 0
     place(CODE_SET, chosen, 0, 0)
-    if split == 1 && arms == 2 && arm[0].slot == arm[1].slot &&
-        !arm[0].scratch && !arm[1].scratch {
-        placeRange(arm[0].first, arm[0].last)
-        placeRange(arm[1].first, arm[1].last)
+    if sharedDestination(split) {
+        placeRange(arm[0].first, arm[split - 1].last)
+        placeRange(arm[split].first, arm[arms - 1].last)
         place(CODE_GET, chosen, 0, 0)
         place(0x1b, 0, 0, 0)
-        place(CODE_SET, arm[0].slot, 0, 0)
+        place(CODE_SET, arm[arms - 1].slot, 0, 0)
         return true
     }
     for k in 0..arms {

@@ -302,7 +302,7 @@ fn vectorValue(id: int) {
 
 fn vectorResult(i: int) {
     let id = vStep[i].dest
-    if id < 0 || id == CURRENT_ROW {
+    if id < 0 || id == CURRENT_ROW || (windowStore != 0 && id > vIndex) {
         return
     }
     let reg = vStep[i].reg
@@ -404,8 +404,8 @@ fn vectorInputs(id: int, live: int) {
 fn vectorLiveness(tail: bool) {
     for i in 0..vSteps {
         let dest = vStep[i].dest
-        let always = dest < 0 || vStep[i].reduce != 0
-        vStep[i].live = always ? 3 : vectorSlot(dest) == i ? (tail ? 2 : 1) : 0
+        let always = dest < 0 || vStep[i].reduce != 0 || (windowStore != 0 && dest < vIndex)
+        vStep[i].live = always ? 3 : windowStore == 0 && vectorSlot(dest) == i ? (tail ? 2 : 1) : 0
     }
     var i = vSteps
     while i > 0 {
@@ -445,8 +445,14 @@ fn vectorPass(tail: int) {
                 emitPrefixStep(reg)
                 continue
             }
+            var offset = 0
             if write {
-                vectorPointer(vWrite, 0)
+                if windowStore != 0 {
+                    offset = vectorBase(windowStore, vWrite, vTerm[windowStore].y)
+                } else {
+                    vectorPointer(vWrite, 0)
+                    offset = column[vWrite].offset + group * 16
+                }
             } else if op != 0 {
                 localGet(reg)
             }
@@ -471,7 +477,7 @@ fn vectorPass(tail: int) {
             if write {
                 simdOp(11)
                 put(2)
-                unsigned(column[vWrite].offset + group * 16)
+                unsigned(offset)
             } else {
                 if countMask {
                     simdOp(op == 43 ? 177 : 174)
@@ -578,6 +584,9 @@ fn vectorFinish() {
         }
         return
     }
+    if windowEdges && (windowStore == 0 && !directInterior() || used - start > 2048) {
+        return
+    }
     if warmEnd >= 0 && (prefixSlot < 0 || vExtent >= 0 || bestIndex >= 0 ||
             scoreGuards != 0 || vBulk != 0 || used - start > 2048) {
         return
@@ -635,12 +644,21 @@ fn vectorFinish() {
         if halfCode(start) {
             return
         }
+        if windowGuard >= 0 {
+            localGet(windowGuard)
+            intLiteral(windowFirst)
+            put(0x47)
+            beginIf(0, VOID)
+        }
+        if windowEdges {
+            warmEnd = vFirst + 1
+        }
         if warmEnd >= 0 {
             emitWarmup(start, scalarEnd)
         }
         vBlocks = 1
         if !packedBits() {
-            let span = vEnd - vFirst
+            let span = vEnd - vFirst - int(windowEdges)
             if vSteps >= 6 {
                 for j in 0..vSteps {
                     balanceStep(j)
@@ -664,14 +682,14 @@ fn vectorFinish() {
                 vTerms >= 8 && vTerms <= 40 && vSteps <= 4 {
                 vBlocks = span >= 128 ? 4 : 2
             }
-            stop = vEnd - span % (4 * vBlocks)
+            stop = vFirst + span - span % (4 * vBlocks)
             vectorCode(stop)
             if vWrite < 0 && historyRead == 0 {
                 stop = vEnd
             }
         }
     }
-    if scoreGuards != 0 {
+    if scoreGuards != 0 || windowGuard >= 0 {
         put(0x0b)
     }
     let length = used - scalarEnd
@@ -703,7 +721,7 @@ fn vectorFinish() {
             optKindsHigh[running] |= vExtended
         }
     }
-    if stop == vEnd && scoreGuards == 0 {
+    if stop == vEnd && scoreGuards == 0 && windowGuard < 0 {
         for i in 0..length {
             output[start + i] = output[scalarEnd + i]
         }

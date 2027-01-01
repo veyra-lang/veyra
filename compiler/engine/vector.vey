@@ -45,6 +45,10 @@ fn vectorOpen(id: int, first: int, end: int) {
     }
     vectorDepth = loopDepth
     rowUpdate = false
+    windowStore = 0
+    windowEdges = false
+    windowRhs = false
+    windowGuard = -1
     forwardSecond = -1
     runPhase = 0
     warmAllowed = false
@@ -83,7 +87,7 @@ fn vectorStatement(tag: int) {
         vectorDepth = 0
         return
     }
-    if forwardSecond >= 0 || runPhase == 3 || rowUpdate || activePredicate != 0 || vCorrected || vAnchor >= 0 || bestIndex >= 0 || edgeSlot >= 0 || vectorDepth != loopDepth ||
+    if windowStore != 0 || forwardSecond >= 0 || runPhase == 3 || rowUpdate || activePredicate != 0 || vCorrected || vAnchor >= 0 || bestIndex >= 0 || edgeSlot >= 0 || vectorDepth != loopDepth ||
         vPending || vBulk != 0 || vSteps == VECTOR_ACTIONS {
         vectorDepth = 0
         return
@@ -253,7 +257,8 @@ fn vectorAffine(id: int) -> bool {
         return proofSpan(vFirst, vEnd - 1)
     }
     if tag == READ {
-        return vTerm[id].low <= vTerm[id].high && proofSpan(vTerm[id].low, vTerm[id].high)
+        let low = windowGuard == x ? max(windowFirst + 1, vTerm[id].low) : vTerm[id].low
+        return low <= vTerm[id].high && proofSpan(low, vTerm[id].high)
     }
     if tag == V_SLOT {
         // A prefix value is not bounded by one single-row increment.
@@ -312,7 +317,8 @@ fn vectorAddress(q: int, col: int) -> int {
     let pos = vectorExpression(q)
     proofBudget = 80
     if !vectorAffine(pos) {
-        return guardedBroadcast(pos, col)
+        let inside = interiorAddress(pos, col)
+        return inside != 0 ? inside : guardedBroadcast(pos, col)
     }
     if proofLow < 0 || proofHigh >= column[col].count ||
         vStride > 65536 || ((vStride < 0 || vStride > 1) && column[col].shift != 2) {
@@ -436,6 +442,12 @@ fn vectorExpression(q: int) -> int {
         return vectorNode(tag, item, 0, 0)
     }
     if tag == CHOOSE {
+        if windowRhs {
+            let selected = windowChoice(x, y, tree[q].z)
+            if selected != 0 {
+                return vectorExpression(selected)
+            }
+        }
         let testValue = vectorExpression(x)
         let yes = vectorExpression(y)
         let no = vectorExpression(tree[q].z)
@@ -571,7 +583,7 @@ fn vectorAssignment(left: int, op: int, rhs: int) {
             vectorAppend(-1, vectorExpression(rhs), 0)
             return
         }
-        if !vectorCounter(tree[left].x) && rowPlan(left, op, rhs) {
+        if !vectorCounter(tree[left].x) && (rowPlan(left, op, rhs) || windowPlan(left, op, rhs)) {
             return
         }
         if (vWrite != -1 && !correctionStore(col)) || !vectorCounter(tree[left].x) ||

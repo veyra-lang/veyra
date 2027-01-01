@@ -91,6 +91,56 @@ def raw_memory(width, seed):
     return data
 
 
+def check_window(memory, seed, name, observed):
+    # A separate integer model checks the dataflow and visible prefix.
+    def word(n):
+        return (n + 2**31) % 2**32 - 2**31
+    n = 195
+    offset = 784
+    cost = struct.unpack_from("<195i", memory)
+    out = list(struct.unpack_from("<195i", memory, offset))
+    if name == "neighbours":
+        for r in range(1, 5):
+            for x in range(39):
+                i = r * 39 + x
+                window = out[i - 39 - int(x > 0):i - 38 + int(x < 38)]
+                out[i] = word(cost[i] + min(window) + seed)
+    elif name == "gradient":
+        out = [word(cost[min(i+1, n-1)] - cost[max(i-1, 0)] + seed) for i in range(n)]
+    elif name in {"firstTrap", "finalTrap", "changedGuard"}:
+        ensure(observed[0] == ("trap", wasm.TrapCode.UNREACHABLE), (name, seed))
+        if name == "finalTrap":
+            for i in range(n - 1):
+                out[i] = word(cost[i] + seed)
+    elif name in {"lagThree", "lagFour"}:
+        lag = 3 if name == "lagThree" else 4
+        for i in range(128):
+            out[i + lag] = word(out[i] + seed)
+    elif name == "summedArea":
+        total = seed
+        for i in range(n):
+            total = word(total + memory[2 * offset + i])
+            out[i] = word(total + (seed if i < 39 else out[i-39]))
+        ensure(observed[1]["last"] == total, (name, seed, "exposed prefix"))
+    elif name == "startRow":
+        for r in range(1, 5):
+            total = seed
+            for x in range(2, 34):
+                i = r * 39 + x
+                total = word(total - cost[i])
+                out[i] = (cost[seed & 31] if r == 1 else out[i-39]) ^ total
+        ensure(observed[1]["last"] == total, (name, seed, "exposed difference"))
+    elif name == "chain":
+        total, prior = seed, 0
+        for power in memory[2*offset:2*offset+n]:
+            total = 0 if not power else 1 if power < prior else word(total + 1)
+            prior = power
+        ensure(observed[0] == ("return", total), (name, seed, "nested conditions"))
+    else:
+        return
+    ensure(observed[2][offset:offset + n*4] == struct.pack("<195i", *out), (name, seed, "cells"))
+
+
 def comparison(compiler, path, scalar_engine, native_driver):
     source = path.read_text()
     codes = [compiler.build(source, level) for level in range(3)]
@@ -187,6 +237,8 @@ def comparison(compiler, path, scalar_engine, native_driver):
                             cells[end] = max(cells[end], candidate)
                     ensure(expected[0] == ("return", cells[end]), (case, "accumulator"))
                     ensure(expected[2][:640] == struct.pack("<160i", *cells), (case, "prefix"))
+                if budget == 0 and path.stem == "row-stores":
+                    check_window(memory, seed, name, expected)
                 if budget == 0 and name == "emptySigned":
                     ensure(expected[0] == ("return", 0), (case, "empty signed range"))
                 if budget == 0 and (name == "changedPair" or name == "changedBound" and seed > 0):
@@ -408,6 +460,15 @@ def optimizations(compiler):
             ensure(prefix == {"schedule", "window"}, ("prefix", prefix))
             ensure(("switched", "i32x4-history") in pairs, "Missing conditional toggle")
             ensure(("repeatedSwitch", "i32x4-history") not in pairs, "Ignored second write")
+    maps = (HERE / "optimizer" / "row-stores.vey").read_text()
+    entries = json.loads(compiler.build(maps, 2, target=4))["optimizations"]
+    for kind, names in {
+        "i32x4-rows": {"neighbours", "gradient", "summedArea", "startRow", "firstTrap",
+                       "finalTrap", "lagFour"},
+        "i32x4-prefix": {"summedArea", "startRow"},
+    }.items():
+        actual = {e["fn"] for e in entries if e["kind"] == kind}
+        ensure(actual == names, (kind, names, actual))
     rows = (HERE / "optimizer" / "rows.vey").read_text()
     entries = json.loads(compiler.build(rows, 2, target=4))["optimizations"]
     expected = {
