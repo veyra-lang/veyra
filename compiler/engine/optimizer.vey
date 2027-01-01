@@ -28,9 +28,10 @@ fn scalarProofs() -> bool =
 
 // Checked Wasm can omit a provably redundant check after evaluating the
 // operands. A separate guard admits checked row maps with scalar replay.
-// Keep tracing, fuel accounting and extended integer code on their own paths.
+// The same i32 facts apply to indices inside word functions. Keep lane
+// rewrites separate, and never skip a traced or metered operation.
 fn checkedRanges() -> bool =
-    checkedBuild && !nativeCode && wasmLevel > 0 && meterBudget == 0 &&
+    checkedBuild && !nativeCode && (wasmLevel > 0 || wordPass()) && meterBudget == 0 &&
     !checkingTrial && !planning && !checkingKernel && failure == 0
 
 fn checkedRange(q: int) -> bool {
@@ -41,6 +42,7 @@ fn checkedRange(q: int) -> bool {
 // Whole-row updates preserve statement order. Close speculative loop
 // plans without resetting short-range expansion or earlier proof reports.
 fn stopLoopPlans() {
+    wordDepth = 0
     fpDepth = 0
     repeatHeader = 0
     repeatPhase = 0
@@ -72,6 +74,7 @@ fn optimizerStart() {
     stopLoopPlans()
     cellRegister = -1
     if reportOptimizations {
+        wideFolds[running] = false
         changedColumns[running] = 0
         liftedFloats[running] = false
         optKinds[running] = 0
@@ -332,6 +335,7 @@ fn rangeBound(id: int) -> int {
 }
 
 fn optimizerOpen() {
+    wordDepth = 0
     if trajStage != 1 && trajStage != FP_TILE_HEADER {
         fpDepth = 0
     }
@@ -345,6 +349,9 @@ fn optimizerOpen() {
 }
 
 fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
+    if wasmLevel == 0 && requestedLevel >= 2 && wordPass() {
+        wordRange(idx, first, end, inclusive)
+    }
     if checkedRanges() {
         checkedLoop(idx, first, end, inclusive)
         return
@@ -688,6 +695,13 @@ fn describeOptimizations() {
     var count = 0
     if reportOptimizations {
         for i in 0..functions {
+            if wideFolds[i] {
+                comma(count)
+                append(writeText(output, used, "{\"fn\":"))
+                jsonName(routine[i].key)
+                append(writeText(output, used, ",\"kind\":\"i64x2-reduction\"}"))
+                count += 1
+            }
             if liftedFloats[i] {
                 comma(count)
                 append(writeText(output, used, "{\"fn\":"))

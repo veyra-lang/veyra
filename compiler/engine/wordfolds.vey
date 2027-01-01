@@ -1,0 +1,284 @@
+// Sum one or two widened i32 factors. A sign-extended i32 product fits
+// in i64. Its low bits are also the exact product for wrapping u64,
+// including a negative operand. Checked u64 must first rule out that
+// conversion or fall back to the original operations in scalar order.
+mask wideFolds[FUNCTION_LIMIT]
+state wordDepth = 0
+state wordHead = 0
+state wordLower = 0
+state wordUpper = 0
+state wordIndex = 0
+state wordSlot = -1
+state wordSigned = false
+state wordSumCheck = false
+state wordA = 0
+state wordB = 0
+state wordLimitA = -1
+state wordLimitB = -1
+
+fn wordPass() -> bool =
+    extendedProgram && requestedLevel > 0 && !nativeCode && !nativeLines &&
+    traceMode == 0 && meterBudget == 0 && !rangeBody &&
+    !checkingTrial && !planning && !checkingKernel && failure == 0
+
+fn wordRange(idx: int, first: int, end: int, inclusive: bool) {
+    if first < 0 || end <= first || end == 2147483647 || end - first < 16 ||
+        peek() != 123 || cursor + 1 >= total {
+        return
+    }
+    wordDepth = loopDepth
+    wordHead = following(cursor + 1)
+    wordIndex = idx
+    wordLower = first
+    wordUpper = end + int(inclusive)
+    wordSlot = -1
+}
+
+fn wordInterval(id: int, low: int, high: int) -> int {
+    if id != 0 {
+        vTerm[id].low = low
+        vTerm[id].high = high
+    }
+    return id
+}
+
+// Restrict input trees to bounded, pure integer expressions. A byte
+// load is unsigned. All memory ranges and i32 arithmetic including
+// intermediate operations must be safe before entering this loop.
+fn wordInput(q: int) -> int {
+    if q == 0 || tree[q].ty != INT || tree[q].action != 0 || vTerms >= 32 {
+        return 0
+    }
+    let tag = tree[q].tag
+    let x = tree[q].x
+    let y = tree[q].y
+    if tree[q].folded {
+        let n = int(tree[q].value)
+        return wordInterval(vectorNode(NUM, n, 0, 0), n, n)
+    }
+    if tag == READ && symbol[x].kind == LOCAL {
+        if vectorCounter(q) {
+            return wordInterval(vectorNode(V_INDEX, 0, 0, 0), vFirst, vEnd - 1)
+        }
+        return wordInterval(vectorNode(READ, symbol[x].home, INT, 0), -2147483648, 2147483647)
+    }
+    if tag == LOAD && tree[q].z == 0 && column[y].flex == 0 && column[y].ty == INT {
+        let delta = vectorOffset(x)
+        if delta == UNKNOWN_BOUND || double(vFirst) + double(delta) < 0 ||
+            double(vEnd) + double(delta) > double(column[y].count) {
+            return 0
+        }
+        let id = vectorNode(LOAD, y, delta, 0)
+        return column[y].shift == 0 ? wordInterval(id, 0, 255) :
+        wordInterval(id, -2147483648, 2147483647)
+    }
+    if tag != 38 && tag != USHR && tag != 43 && tag != 45 {
+        return 0
+    }
+    let a = wordInput(x)
+    let b = wordInput(y)
+    if a == 0 || b == 0 {
+        return 0
+    }
+    let id = vectorOperator(tag, a, b)
+    if tag == 38 || tag == USHR {
+        if vTerm[b].op != NUM {
+            return 0
+        }
+        let n = vTerm[b].x
+        if tag == 38 {
+            return n >= 0 ? wordInterval(id, 0, n) : 0
+        }
+        return (n & 31) != 0 ? wordInterval(id, 0, -1 >>> n) : 0
+    }
+    let low = double(vTerm[a].low)
+    let high = double(vTerm[a].high)
+    let lo = double(vTerm[b].low)
+    let hi = double(vTerm[b].high)
+    if !(tag == 43 ? proofExact(low + lo, high + hi) : proofExact(low - hi, high - lo)) {
+        return 0
+    }
+    return wordInterval(id, proofLow, proofHigh)
+}
+
+fn wordFactor(q: int, ty: int) -> int {
+    if tree[q].ty != ty || tree[q].action != 0 {
+        return 0
+    }
+    if tree[q].folded {
+        let n = integerLow(ty, tree[q].value)
+        if integerHigh(ty, tree[q].value) == n >> 31 && (ty == I64 || n >= 0) {
+            return wordInterval(vectorNode(NUM, n, 0, 0), n, n)
+        }
+        return 0
+    }
+    return tree[q].tag == CAST_INTEGER ? wordInput(tree[q].x) : 0
+}
+
+fn wordMagnitude(i: int) -> double =
+    max(abs(double(vTerm[i].low)), abs(double(vTerm[i].high)))
+
+fn planWordFold(left: int, op: int, operator: int, rhs: int) {
+    let ty = tree[left].ty
+    if wordDepth != loopDepth || !longWord(ty) || op != UPDATE + 43 ||
+        tree[left].tag != READ || tree[left].action != 0 ||
+        symbol[tree[left].x].kind != LOCAL || !symbol[tree[left].x].mutable ||
+        tree[rhs].action != 0 || tree[rhs].folded || tok[following(cursor)].kind != 125 {
+        return
+    }
+    vectorOpen(wordIndex, wordLower, wordUpper)
+    vectorDepth = 0
+    let product = tree[rhs].tag == 42
+    wordA = wordFactor(product ? tree[rhs].x : rhs, ty)
+    wordB = product ? wordFactor(tree[rhs].y, ty) : 0
+    if wordA == 0 || product && wordB == 0 || vTerms > 32 {
+        return
+    }
+    wordSigned = ty == I64
+    wordSumCheck = checksInteger(operator)
+    let positive = !wordSigned && (wordSumCheck || product && checksInteger(tree[rhs].spot))
+    wordLimitA = positive && vTerm[wordA].low < 0 ? 2147483647 : -1
+    wordLimitB = positive && product && vTerm[wordB].low < 0 ? 2147483647 : -1
+    // Reserve a factor of two beyond the rounded binary64 estimate.
+    // The total change fits strictly inside 2^62 in either direction.
+    if wordSumCheck && product {
+        let count = double(vEnd - vFirst)
+        let a = wordMagnitude(wordA)
+        let b = wordMagnitude(wordB)
+        if a * b * count > 1152921504606846976.0f64 {
+            let limit = int(sqrt(1152921504606846976.0f64 / count))
+            if a > double(limit) {
+                wordLimitA = limit
+            }
+            if b > double(limit) {
+                wordLimitB = limit
+            }
+        }
+    }
+    wordSlot = symbol[tree[left].x].home
+}
+
+fn checkFactor(reg: int, limit: int) {
+    if limit < 0 {
+        return
+    }
+    localGet(reg)
+    if limit == 2147483647 {
+        simdOp(164)
+    } else {
+        if wordSigned {
+            simdOp(160)
+        }
+        vectorConstant(limit)
+        simdOp(60)
+        simdOp(83)
+    }
+    put(0x0d)
+    put(1)
+}
+
+fn wordLanes(low: int, high: int, a: int, b: int) {
+    vectorValue(wordA)
+    localSet(a)
+    checkFactor(a, wordLimitA)
+    if wordB != 0 {
+        vectorValue(wordB)
+        localSet(b)
+        checkFactor(b, wordLimitB)
+    }
+    for half in 0..2 {
+        let reg = half == 0 ? low : high
+        localGet(reg)
+        localGet(a)
+        if wordB == 0 {
+            simdOp(199 + half)
+        } else {
+            localGet(b)
+            simdOp(220 + half)
+        }
+        simdOp(206)
+        localSet(reg)
+    }
+}
+
+fn finishWordFold() {
+    let ready = wordSlot >= 0 && wordDepth == loopDepth
+    wordDepth = 0
+    let start = optLoop[loopDepth - 1].mark
+    let end = used
+    if !ready || failure != 0 || locals > LOCAL_LIMIT - 5 ||
+        end > outputRoom - 4096 || end - start > 2048 {
+        return
+    }
+    let low = allocate(VECTOR_LOCAL)
+    let high = allocate(VECTOR_LOCAL)
+    let a = allocate(VECTOR_LOCAL)
+    let b = wordB == 0 ? -1 : allocate(VECTOR_LOCAL)
+    if wordSumCheck {
+        localGet(wordSlot)
+        if wordSigned {
+            wasmLong(0, 1073741824)
+            put(0x7c)
+        }
+        wasmLong(0, -2147483648)
+        put(0x54)
+        beginIf(0, VOID)
+    }
+    vectorConstant(0)
+    localSet(low)
+    vectorConstant(0)
+    localSet(high)
+    put(2)
+    put(0x40)
+    put(3)
+    put(0x40)
+    vBlock = 0
+    wordLanes(low, high, a, b)
+    let stop = vEnd - ((vEnd - vFirst) & 3)
+    localGet(vIndex)
+    intLiteral(4)
+    put(0x6a)
+    put(0x22)
+    unsigned(vIndex)
+    intLiteral(stop)
+    put(0x48)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    put(0x0b)
+    localGet(wordSlot)
+    localGet(low)
+    localGet(high)
+    simdOp(206)
+    localSet(low)
+    for half in 0..2 {
+        localGet(low)
+        simdOp(29)
+        put(half)
+        put(0x7c)
+    }
+    localSet(wordSlot)
+    if wordSumCheck {
+        endIf()
+    }
+    let length = used - end
+    if wordSumCheck || wordLimitA >= 0 || wordLimitB >= 0 || stop != vEnd {
+        for i in 0..length {
+            vTail[i] = output[end + i]
+        }
+        for i in 0..end - start {
+            output[used - i - 1] = output[end - i - 1]
+        }
+        for i in 0..length {
+            output[start + i] = vTail[i]
+        }
+    } else {
+        for i in 0..length {
+            output[start + i] = output[end + i]
+        }
+        used = start + length
+    }
+    if reportOptimizations {
+        wideFolds[running] = true
+    }
+}

@@ -85,6 +85,12 @@ The [checked emitter](../compiler/engine/checkedloops.vey) also accepts a straig
 
 The [integer tests](../tests/host/checked.py) exercise each fault position, untaken branches, private values, competing writes and partial stores. The [window examples](../tests/host/optimizer/row-stores.vey) also check boundaries, unaligned starts, and loads from an adjacent row.
 
+### Widened integer sums
+
+A [separate Wasm plan](../compiler/engine/wordfolds.vey) recognizes a single addition to an `i64` or `u64` local. Each term is an integer widened from `int`, or a product of two such values. Two pairs of 64-bit lanes retain both halves of each product. The plan only reads fixed, bounded arrays and pure values. It leaves a short suffix on the original scalar path.
+
+In checked mode the plan reserves headroom for the initial sum and every partial result. It checks a group's operand bounds before adding any lane. For unsigned computations, a negative `int` converts to a large unsigned value. An unproved conversion or a value outside the bound returns to scalar evaluation at the current group. [Exact Python arithmetic](../tests/host/words.py) checks the whole result, discarded partial products, deliberate wrap and fault locations. Inspect a module for `i64x2-reduction` to see whether the compiler applied this plan.
+
 ## Design choices
 
 | Question | Current decision | Cost to check | How to check it |

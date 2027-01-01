@@ -200,7 +200,11 @@ def separate_kernels(c):
             return c.build(MIXED, level, target=target)
         report = json.loads(compile_level(2, target=4))
         changes = report["optimizations"]
-        ensure(not any(row["fn"] != "moved" for row in changes), changes)
+        # The two bounded induction variables are i32. Proving them
+        # never licenses a 32-bit rewrite of the word operations.
+        others = {(row["fn"], row["kind"]) for row in changes if row["fn"] != "moved"}
+        required = {("force", "proved-bounds"), ("bump", "proved-bounds")} if checked else set()
+        ensure(others == required, changes)
         if not checked:
             ensure(any(row["kind"] == "f32x4-rows" for row in changes), changes)
         a, b = (c.instance(compile_level(level)) for level in (0, 2))
@@ -227,6 +231,128 @@ def separate_kernels(c):
                 ensure(left[0] == "trap", method)
 
 
+def wide_folds(c):
+    """Prove every bit of widened sums and products and the scalar retries."""
+    s = c.store
+    rng = random.Random(180712)
+    n = 80
+    cases = [
+        ("sum", "+", "", 0, 64),
+        ("dotTotal", "+", "*", 2, 69),
+        ("scaled", "+", "*", 3, 76),
+        ("masked", "+", "*", 0, 80),
+        ("wrapAdd", "+%", "*", 0, 67),
+        ("wrapMul", "+", "*%", 0, 67),
+        ("wrapBoth", "+%", "*%", 0, 67),
+        ("one", "+", "", 4, 77),
+    ]
+    calls, faults = 0, 0
+    for ty in ("u64", "i64"):
+        signed = ty == "i64"
+        unit = 1 << 64
+        low, high = (-unit//2, unit//2-1) if signed else (0, unit-1)
+        def convert(v):
+            return (v-low) % unit + low
+        text = f"""buffer a: int[{n}]
+buffer b: int[{n}]
+buffer codes: byte[{n}]
+buffer sample: {ty}[2]
+state called = 0
+fn read(i: int) -> int {{ called += 1 return a[i] }}
+"""
+        for name, add, mul, start, stop in cases:
+            rhs = f"{ty}(a[i])"
+            if name == "one":
+                rhs = f"{ty}(a[i-1])"
+            if mul:
+                value = {"scaled": "(codes[i] & 15) + 1", "masked": "b[i] >>> 17"}.get(name, "b[i]")
+                rhs += f" {mul} {ty}({value})"
+            end = f"..{stop}" if start % 2 == 0 else f"..={stop - 1}"
+            text += f"""pub fn {name}() {{
+    var total = sample[0]
+    for i in {start}{end} {{ total {add}= {rhs} }}
+    sample[1] = total
+}}
+"""
+        text += f"""pub fn effects() {{
+    var total = sample[0]
+    for i in 0..64 {{ total += {ty}(read(i)) }}
+    sample[1] = total
+}}
+pub fn writeAfter() {{
+    var total = sample[0]
+    for i in 0..64 {{ total += {ty}(a[i]) called += 1 }}
+    sample[1] = total
+}}
+pub fn badEnd() {{
+    var total = sample[0]
+    for i in 0..81 {{ total += {ty}(a[i]) }}
+    sample[1] = total
+}}
+"""
+        for checked in (False, True):
+            ensure(c.vm["integerChecks"](s, int(checked)) == 0, "integer mode")
+            plans = json.loads(c.build(text, 2, target=4))
+            found = {e["fn"] for e in plans["optimizations"] if e["kind"] == "i64x2-reduction"}
+            ensure(found == {q[0] for q in cases}, (ty, checked, found))
+            metered = c.build(text, 2, 64)
+            ensure(metered == c.build(text, 0, 64), "metered wide fold")
+            hosts = [(c.instance(c.build(text, level, target=3)),
+                      json.loads(c.build(text, level, target=4))) for level in range(3)]
+            for name, add, mul, first, stop in cases:
+                for k in range(100):
+                    initial = [0, 13, high, low, 1 << 62, (1 << 62)-1, -1, -(1 << 62),
+                               -(1 << 62)-1, (1 << 53)+1][k % 10] if k >= 80 else 0
+                    a = [rng.randrange(0, 1 << 18) for _ in range(n)]
+                    b = [rng.randrange(1, 1 << 14) for _ in range(n)]
+                    codes = [rng.randrange(256) for _ in range(n)]
+                    a[k % n] = -(1 << 31) if k % 2 else (1 << 31) - 1
+                    b[k % n] = (1 << 31) - 1 if k % 3 else -(1 << 31)
+                    if k >= 90:
+                        a = [rng.randrange(-2**31, 2**31) for _ in range(n)]
+                        b = [rng.randrange(-2**31, 2**31) for _ in range(n)]
+                    data = struct.pack(f"<{n}i{n}i{n}BQQ", *a, *b, *codes, initial % unit, 17)
+                    total, error = convert(initial), None
+                    for i in range(first, stop):
+                        v = convert(a[i - int(name == "one")])
+                        if mul:
+                            w = ((codes[i] & 15) + 1 if name == "scaled" else
+                                 (b[i] & 0xffffffff) >> 17 if name == "masked" else convert(b[i]))
+                            if checked and mul == "*" and not low <= v*w <= high:
+                                error = "mul"
+                                break
+                            v = convert(v*w)
+                        if checked and add == "+" and not low <= total+v <= high:
+                            error = "add"
+                            break
+                        total = convert(total+v)
+                    expected = data[:-8] + struct.pack("<Q", 17 if error else total % unit)
+                    control = []
+                    for vm, meta in hosts:
+                        vm["memory"].write(s, data)
+                        try:
+                            vm[name](s)
+                            observed = None
+                        except wasmtime.Trap as exc:
+                            ensure(exc.trap_code == wasmtime.TrapCode.UNREACHABLE, exc)
+                            site = vm["$integerFault"].value(s)
+                            ensure(0 < site <= len(meta["integerFaults"]), (ty, name, site))
+                            event = meta["integerFaults"][site-1]
+                            observed = event["operation"]
+                            control.append((event["line"], event["column"], {
+                                key: val.value(s) for key, val in vm.items()
+                                if isinstance(val, wasmtime.Global) and key.startswith("$fault")}))
+                        detail = ty, checked, name, k, error, observed
+                        ensure(observed == error, detail)
+                        ensure(vm["memory"].read(s, 0, len(data)) == expected, detail)
+                    if error:
+                        ensure(control[0] == control[1] == control[2], (name, k, control))
+                        faults += 1
+                    calls += 1
+    c.vm["integerChecks"](s, 0)
+    print(f"{calls} exact wide reductions per profile, {faults} expected faults.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--build-dir', type=Path, default=Path('build'))
@@ -235,6 +361,7 @@ def main():
     root = args.build_dir.resolve()
     c = Compiler(root/'veyra.wasm')
     separate_kernels(c)
+    wide_folds(c)
     count = failures = ranges = 0
     for ty, checked in itertools.product(['u32','i64','u64'], [False,True]):
         with tempfile.TemporaryDirectory() as temp:
