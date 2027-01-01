@@ -38,11 +38,13 @@ fn hasExtendedNames() -> bool {
 // separate wide counter must not disable them in an unrelated leaf.
 // Look at the resolved symbols too: an inferred local, an imported
 // constant or a buffer read can introduce words without a type spelling.
-// Leave calls (including forward calls) and generated bodies conservative.
-fn ordinaryLeaf(id: int) -> bool {
-    if nativeCode || afActive != 0 || routine[id].reserve != 0 || routine[id].motion != 0 ||
-        tok[routine[id].key].start >= originalSize || routine[id].end > sourceTokens ||
-        extended(routine[id].result) {
+// A call can be optimized by its caller if all slots crossing that
+// boundary have ordinary types. A callee that uses wider locals still
+// runs its original body and cannot be copied by the bytecode pass.
+mask ordinaryBodies[FUNCTION_LIMIT]
+
+fn ordinarySignature(id: int) -> bool {
+    if id < 0 || id >= functions || extended(routine[id].result) {
         return false
     }
     for p in 0..routine[id].arity {
@@ -50,6 +52,15 @@ fn ordinaryLeaf(id: int) -> bool {
         if extended(ty) || ty < 0 && extended(-spanElement(ty)) {
             return false
         }
+    }
+    return true
+}
+
+fn ordinaryBody(id: int) -> bool {
+    if nativeCode || afActive != 0 || routine[id].reserve != 0 || routine[id].motion != 0 ||
+        tok[routine[id].key].start >= originalSize || routine[id].end > sourceTokens ||
+        !ordinarySignature(id) {
+        return false
     }
     for t in routine[id].body..routine[id].end {
         if tok[t].kind == COPY_CALL || tok[t].kind == OP_CALL {
@@ -62,7 +73,8 @@ fn ordinaryLeaf(id: int) -> bool {
             return false
         }
         let s = lookup(t)
-        if s != 0 && (symbol[s].kind == FN || extended(symbol[s].ty)) {
+        if s != 0 && (extended(symbol[s].ty) ||
+                symbol[s].kind == FN && !ordinarySignature(symbol[s].home)) {
             return false
         }
     }

@@ -231,6 +231,51 @@ def separate_kernels(c):
                 ensure(left[0] == "trap", method)
 
 
+def mixed_calls(c):
+    # A word-using implementation can have a narrow interface. It must
+    # not enter the 32-bit inliner, even for forward and imported calls.
+    program = """module Pool {
+    pub fn offset(v: int) -> int = v ^ 7
+    pub fn wide(v: int) -> int = int(u64(v) >>> 32)
+}
+import Pool { offset as move, wide as upper }
+buffer src: int[257]
+buffer out: int[257]
+buffer hidden: u64[1]
+fn previous(n: int) -> int = n & 255
+pub fn sweep() {
+    for i in 0..257 { out[i] = previous(move(src[i])) }
+}
+pub fn before() {
+    for i in 0..257 { out[i] = following(src[i]) }
+}
+fn following(n: int) -> int = n ^ 31
+pub fn callsWide() {
+    for i in 0..257 { out[i] = helper(src[i]) + upper(src[i]) }
+}
+fn helper(n: int) -> int = int(hidden[0] >>> 32) ^ n
+"""
+    s = c.store
+    for checked in (False, True):
+        ensure(c.vm['integerChecks'](s, int(checked)) == 0, "integer mode")
+        report = json.loads(c.build(program, 2, target=4))
+        inlined = {e["fn"] for e in report["optimizations"] if e["kind"] == "inlined-call"}
+        ensure(inlined == {"sweep", "before"}, inlined)
+        ptr = {r["name"]:r["offset"] for r in report["arrays"]}
+        hosts = [c.instance(c.build(program, level)) for level in range(3)]
+        values = list(range(-128, 129))
+        for vm in hosts:
+            vm["memory"].write(s, struct.pack("<257i", *values), ptr["src"])
+            vm["memory"].write(s, struct.pack("<Q", 0x13579753abcedf00), ptr["hidden"])
+        for name, want in [("sweep", lambda n: (n ^ 7) & 255), ("before", lambda n: n ^ 31),
+                           ("callsWide", lambda n: (n ^ 0x13579753) - int(n < 0))]:
+            for vm in hosts:
+                vm[name](s)
+                result = vm["memory"].read(s, ptr["out"], ptr["out"]+257*4)
+                ensure(struct.unpack("<257i", result) == tuple(map(want, values)), name)
+    c.vm["integerChecks"](s, 0)
+
+
 def wide_folds(c):
     """Prove every bit of widened sums and products and the scalar retries."""
     s = c.store
@@ -361,6 +406,7 @@ def main():
     root = args.build_dir.resolve()
     c = Compiler(root/'veyra.wasm')
     separate_kernels(c)
+    mixed_calls(c)
     wide_folds(c)
     count = failures = ranges = 0
     for ty, checked in itertools.product(['u32','i64','u64'], [False,True]):
