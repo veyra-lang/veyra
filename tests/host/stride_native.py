@@ -35,6 +35,60 @@ pub fn diagonal(seed: int) -> int {
     }
     return out[seed & 511]
 }
+pub fn beforeMap(seed: int) -> int {
+    for r in 1..15 {
+        a[r*32] = r == 4 ? 2147483647 : seed
+        for j in 1..31 {
+            let i = r*32+j
+            out[i] = (a[i-1] + 7) + a[i] + a[i+1]
+        }
+    }
+    return out[seed & 511]
+}
+pub fn afterMap(seed: int) -> int {
+    for r in 1..15 {
+        for j in 1..31 {
+            let i = r*32+j
+            out[i] = (a[i-1] + 7) + a[i] + a[i+1]
+        }
+        a[r*32+32] = r == 3 ? 2147483647 : seed
+    }
+    return out[seed & 511]
+}
+pub fn moveUp(seed: int) -> int {
+    for r in 1..15 {
+        for j in 1..31 {
+            let i = r*32+j
+            a[i] = a[i-32] * 9 + a[i] + a[i+1]
+        }
+    }
+    return a[seed & 511]
+}
+pub fn mixedInput(seed: int) -> int {
+    for r in 1..15 {
+        for j in 1..31 {
+            let i = r*32+j
+            out[i] = b[i] + 1 + a[i-1] + a[i] + a[i+1]
+        }
+    }
+    return out[seed & 511]
+}
+pub fn twoStages(seed: int) -> int {
+    for r in 1..15 {
+        for j in 1..31 {
+            let i = r*32+j
+            out[i] = a[i-1] - 2*a[i] + a[i+1]
+        }
+    }
+    out[32] = seed
+    for r in 1..15 {
+        for j in 1..31 {
+            let i = r*32+j
+            b[i] = out[i-1] + 2 + out[i] + out[i+1]
+        }
+    }
+    return b[seed & 511]
+}
 pub fn mixed(seed: int) -> int {
     for i in 1..508 {
         let u = a[i] - b[i+1]
@@ -128,7 +182,8 @@ pub fn counts(seed: int) -> int {
 }
 """
 NAMES = ['combine', 'diagonal', 'mixed', 'unsafeOverlap', 'discarded', 'add',
-         'addUneven', 'read', 'ranged', 'randomRead', 'drag', 'innerUpdates', 'counts']
+         'addUneven', 'read', 'ranged', 'randomRead', 'drag', 'innerUpdates', 'counts',
+         'beforeMap', 'afterMap', 'moveUp', 'mixedInput', 'twoStages']
 
 CLIENT = r"""
 typedef int (*op)(vy_state *,int32_t,int32_t *);
@@ -206,6 +261,10 @@ def test(c, cc, flags=None):
             unit = c.build(PROGRAM, level, target=6)
             if level and checked:
                 ensure(unit.count(b'V cap') >= 3, 'missing input proof')
+                fields = {obj['fn'] for obj in profiles[1][1]['optimizations']
+                          if obj['kind'] == 'checked-plane'}
+                ensure(fields == {'diagonal', 'twoStages'}, ('grid proof', fields))
+                ensure(unit.count(b'U planeBits') == 3, 'unexpected native plane guard')
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp)
                 (path/'run.c').write_bytes(unit + b'\n' + client.encode())

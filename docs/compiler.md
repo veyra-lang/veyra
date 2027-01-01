@@ -101,6 +101,12 @@ The plan requires bounded reads, private temporaries and one or two disjoint out
 
 A [byte scan](../compiler/engine/bytescan.vey) can bypass sixteen iterations of a classifier if none of the bytes match a branch and any pending local flag is inactive. For example, a quote parser must still consume the byte following an escape at the end of the previous block. A classifier with an unconditional `else`, observable work before the test, or an unproved load keeps its original loop. A block with possible matches also takes the original path. The [scanner tests](../tests/host/byte_scan.py) cover dense data, early returns, escapes, writes to upcoming input and traps. The manifest label is `byte-scan`.
 
+The [native emitter](../compiler/engine/wordnative.vey) can also accumulate a checked result in a private temporary. It verifies the operand bounds and initial headroom before committing. A failed guard keeps the original accumulator and runs the scalar loop. It cannot perform a visible write or call during this tentative pass. On both targets, multiplying two signed 32-bit values after widening to 64 bits fits by construction. The same reasoning does not apply to the signed product of two unsigned 32-bit values.
+
+### Shared grid checks
+
+A grid that computes one output from several neighbouring values can [check an input plane](../compiler/engine/checkedplanes.vey) once before its outer range. The decision requires immutable input storage, bounded dimensions and exactly one inner loop per row. A value beyond the guard threshold restores the original group checks. The [grid controls](../tests/host/stride_native.py) include writes to the input between rows, a shared input and output, and a second pass after mutation.
+
 ### Native list ranges
 
 The [range planner](../compiler/engine/listranges.vey) records every access to a single integer list. It checks the live length once for indexed reads and writes, or the remaining capacity for appends. A cursor may stay still on a skipped row. Every possible increment counts toward the bound, including increments on mutually exclusive branches. Insufficient space, a change of stride or a call that might change the list can require the original loop. A failed append still leaves earlier items in place. A loop that discards the last items down to a valid length can change the length directly. Discarding items preserves their storage.

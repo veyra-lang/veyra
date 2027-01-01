@@ -276,7 +276,67 @@ fn helper(n: int) -> int = int(hidden[0] >>> 32) ^ n
     c.vm["integerChecks"](s, 0)
 
 
-def wide_folds(c):
+
+def native_reductions(c, text, cc, buffers, requests, cases, checked):
+    """Replay the entire reduction tape in a library and compare every plane."""
+    client = r'''
+int main(void) {
+    vy_state *s=vy_new();
+    int (*calls[])(vy_state*)={NAMES};
+    const char *keys[]={BUFFERS};
+    size_t n=sizeof keys/sizeof keys[0], sizes[8];
+    void *data[8];
+    if(!s || n>8)return 11;
+    for(size_t i=0;i<n;i++)if(!(data[i]=vy_buffer(s,keys[i],sizes+i)))return 12;
+    int32_t f;
+    while(fread(&f,sizeof f,1,stdin)==1){
+        for(size_t i=0;i<n;i++)if(fread(data[i],sizes[i],1,stdin)!=1)return 13;
+        int code=calls[f](s);
+        int32_t h[3]={code,code==10?vy_error_line(s):0,code==10?vy_error_column(s):0};
+        if(fwrite(h,sizeof h,1,stdout)!=1)return 14;
+        for(size_t i=0;i<n;i++)if(fwrite(data[i],sizes[i],1,stdout)!=1)return 15;
+    }
+    vy_free(s);
+    return 0;
+}
+'''
+    client = client.replace('NAMES', ','.join('vy_call_'+n for n in cases))
+    client = client.replace('BUFFERS', ','.join(json.dumps(n) for n in buffers))
+    tape = b''.join(struct.pack('<i', cases.index(name)) + data
+                    for name, data, *_ in requests)
+    heads = []
+    for level in (0, 2):
+        code = c.build(text, level, target=6)
+        ensure((b'partialWide' in code) == bool(level and checked), 'missing native reduction')
+        if not level:
+            # Exercise the portable multiply implementation alongside the
+            # optimized compiler's host overflow intrinsic.
+            code = code.replace(b'#if __has_builtin(__builtin_mul_overflow)', b'#if 0')
+        if level and checked:
+            ensure(b'partialWide' not in c.build(text, level, 64, target=6), 'metered reduction')
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            (folder/'check.c').write_bytes(code + client.encode())
+            subprocess.run([cc, '-std=c11', '-ffp-contract=off', '-O3', 'check.c', '-lm', '-o', 'check'],
+                           cwd=d, check=True)
+            results = subprocess.check_output([folder/'check'], input=tape, timeout=30)
+        offset = 0
+        errors = []
+        for name, raw, fault, expected, location in requests:
+            e, line, col = struct.unpack_from('<3i', results, offset)
+            ensure(bool(e) == bool(fault), (level, name, fault, e, line, col))
+            if location:
+                ensure((e, line, col) == (10, *location), (name, e, line, col, location))
+            errors.append((e, line, col))
+            offset += 12
+            ensure(results[offset:offset+len(raw)] == expected, (name, 'memory', offset))
+            offset += len(raw)
+        ensure(offset == len(results), 'wide output length')
+        heads.append(errors)
+    ensure(heads[0] == heads[1], 'native fault order and source locations')
+
+
+def wide_folds(c, cc=None):
     """Prove every bit of widened sums and products and the scalar retries."""
     s = c.store
     rng = random.Random(180712)
@@ -344,6 +404,7 @@ pub fn badEnd() {{
             ensure(metered == c.build(text, 0, 64), "metered wide fold")
             hosts = [(c.instance(c.build(text, level, target=3)),
                       json.loads(c.build(text, level, target=4))) for level in range(3)]
+            requests = []
             for name, add, mul, first, stop in cases:
                 for k in range(100):
                     initial = [0, 13, high, low, 1 << 62, (1 << 62)-1, -1, -(1 << 62),
@@ -393,12 +454,16 @@ pub fn badEnd() {{
                     if error:
                         ensure(control[0] == control[1] == control[2], (name, k, control))
                         faults += 1
+                    requests.append((name, data, error, expected, control[0][:2] if error else None))
                     calls += 1
+            if cc:
+                native_reductions(c, text, cc, ['a','b','codes','sample'], requests,
+                                  [q[0] for q in cases], checked)
     c.vm["integerChecks"](s, 0)
     print(f"{calls} exact wide reductions per profile, {faults} expected faults.")
 
 
-def shifted_folds(c):
+def shifted_folds(c, cc=None):
     """An offset must be bounded by an immutable outer induction slot."""
     total = faults = 0
     s = c.store
@@ -441,7 +506,9 @@ pub fn beforeStart() {{
             found = {p["fn"] for p in plans["optimizations"] if p["kind"] == "i64x2-reduction"}
             ensure(found == {"forward", "reverse"}, (ty, found))
             hosts = [c.instance(c.build(program, l, target=3)) for l in range(3)]
-            for case in ("forward", "reverse", "beforeStart", "pastEnd"):
+            cases = ["forward", "reverse", "beforeStart", "pastEnd"]
+            requests = []
+            for case in cases:
                 for offset in range(-1, 96):
                     a, b = list(range(1,97)), list(range(57,153))
                     if offset >= 0:
@@ -466,10 +533,114 @@ pub fn beforeStart() {{
                                     else sum(a[i-k]*b[i] for i in range(7,96)) for k in range(8)]
                         ensure(answers[0][1][768:832] == struct.pack("<8Q", *(v % 2**64 for v in expected)),
                                (case, offset, "full output"))
+                    requests.append((case, data, answers[0][0], answers[0][1][:len(data)], None))
                     total += 1
                     faults += answers[0][0]
+            if cc:
+                native_reductions(c, program, cc, ['a','b','out'], requests, cases, checked)
     c.vm["integerChecks"](s, 0)
     print(f"{total} shifted reductions per profile, {faults} faults.")
+
+
+
+def difference_folds(c, cc):
+    """Force a check at every position, including an incomplete vector tail."""
+    program = """buffer a: int[99]
+buffer b: int[99]
+buffer sample: i64[2]
+"""
+    names = ['distance', 'widen', 'mixed', 'sumProduct']
+    for name, expr, rhs in [
+        ('distance', 'a[i] - b[i]', 'i64(d) * i64(d)'),
+        ('widen', 'a[i] + b[i]', 'i64(d)'),
+        ('mixed', 'a[i] -% b[i]', 'i64(d) * i64(a[i])'),
+        ('sumProduct', 'a[i] + b[i]', 'i64(d) * i64(b[i])')
+    ]:
+        program += f"""pub fn {name}() {{
+    var n = sample[0]
+    for i in 2..98 {{
+        let d = {expr}
+        n += {rhs}
+    }}
+    sample[1] = n
+}}
+"""
+    # Use a 95-entry loop in the second half to cover a scalar suffix.
+    program = program.replace('for i in 2..98 {', 'for i in 3..98 {', 2)
+    s = c.store
+    edges = [-(1 << 31), -(1 << 31)+1, -(1 << 20)-1, -(1 << 20),
+             -(1 << 20)+1, 0, (1 << 20)-1, 1 << 20, (1 << 31)-1]
+    initial = [0, -1, (1 << 62)-1, 1 << 62, -(1 << 62), -(1 << 62)-1,
+               -(1 << 63), (1 << 63)-1]
+    limit = 1 << 63
+    unit = limit*2
+    faults = 0
+    count = 0
+    for checked in (False, True):
+        c.vm['integerChecks'](s, int(checked))
+        profiles = [(c.instance(c.build(program, level, target=3)),
+                     json.loads(c.build(program, level, target=4))) for level in (0, 2)]
+        for _, meta in profiles:
+            ensure([row['offset'] for row in meta['arrays']] == [0, 400, 800], 'alignment')
+        requests = []
+        rng = random.Random(771)
+        for k in range(310):
+            a = [rng.randrange(-80000, 80000) for _ in range(99)]
+            b = [rng.randrange(-80000, 80000) for _ in range(99)]
+            if k < 198:
+                j = k % 99
+                a[j], b[j] = edges[0], 1 if k < 99 else -1
+            else:
+                j = rng.randrange(3, 97)
+                a[j], b[j] = edges[k % len(edges)], rng.choice(edges)
+                if k >= 260:
+                    for j in range(5, 64, 4):
+                        a[j], b[j] = rng.choice(edges), rng.choice(edges)
+            start = 0 if k < 198 else initial[k % len(initial)]
+            raw = struct.pack('<198iQQ', *a, *b, start % unit, 17)
+            for name in names:
+                total = start
+                problem = None
+                for i in range(3 if name in ('distance', 'widen') else 2, 98):
+                    sub = name in ('distance', 'mixed')
+                    x = a[i] - b[i] if sub else a[i] + b[i]
+                    if checked and name != 'mixed' and not -(1 << 31) <= x < (1 << 31):
+                        problem = 'sub' if sub else 'add'
+                        break
+                    x = (x+(1 << 31)) % (1 << 32) - (1 << 31)
+                    term = x * {'distance': x, 'widen': 1, 'mixed': a[i], 'sumProduct': b[i]}[name]
+                    if checked and not -limit <= total+term < limit:
+                        problem = 'add'
+                        break
+                    total = (total+term+limit) % unit - limit
+                expected = raw[:-8] + struct.pack('<Q', 17 if problem else total % unit)
+                sites = []
+                for vm, info in profiles:
+                    # Both arrays have a four-byte alignment gap in Wasm.
+                    # The native host reads each through a separate pointer.
+                    vm['memory'].write(s, struct.pack('<99i4x99i4xQQ', *a, *b, start % unit, 17))
+                    actual = None
+                    try:
+                        vm[name](s)
+                    except wasmtime.Trap as trap:
+                        ensure(checked and trap.trap_code == wasmtime.TrapCode.UNREACHABLE, trap)
+                        site = vm['$integerFault'].value(s)
+                        ensure(site > 0, (k, name, site))
+                        event = info['integerFaults'][site-1]
+                        actual = event['operation']
+                        sites.append((event['line'], event['column']))
+                    ensure(actual == problem, (name, k, problem, actual))
+                    image = struct.pack('<99i4x99i4xQQ', *a, *b, start % unit,
+                                        17 if problem else total % unit)
+                    ensure(vm['memory'].read(s, 0, len(image)) == image, (name, k, 'data'))
+                if problem:
+                    ensure(sites[0] == sites[1], (name, k, sites))
+                    faults += 1
+                count += 1
+                requests.append((name, raw, problem, expected, sites[0] if problem else None))
+        native_reductions(c, program, cc, ['a','b','sample'], requests, names, checked)
+    c.vm['integerChecks'](s, 0)
+    print(f'{count} widened differences and sums per profile, {faults} expected faults.')
 
 
 def main():
@@ -481,8 +652,9 @@ def main():
     c = Compiler(root/'veyra.wasm')
     separate_kernels(c)
     mixed_calls(c)
-    wide_folds(c)
-    shifted_folds(c)
+    wide_folds(c, args.cc)
+    shifted_folds(c, args.cc)
+    difference_folds(c, args.cc)
     count = failures = ranges = 0
     for ty, checked in itertools.product(['u32','i64','u64'], [False,True]):
         with tempfile.TemporaryDirectory() as temp:

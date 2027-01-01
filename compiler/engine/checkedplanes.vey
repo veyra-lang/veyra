@@ -1,0 +1,176 @@
+// Repeated neighbouring reads can share a single range check for an
+// immutable plane. A rejected scan chooses the original group checks,
+// so one outlier does not force a whole grid through the scalar loop.
+field mapRange[DEPTH_LIMIT] { token: int, first: int, trips: int }
+mask checkedPlanes[FUNCTION_LIMIT]
+field mapCheck[18] { begin: int, end: int }
+state collectingChecks = false
+state mapChecks = 0
+
+fn fixedMapRange(t: int, first: int, stop: int, inclusive: bool) {
+    if inclusive || shortDepth > 0 || first < 0 || stop <= first ||
+        t <= 0 || tok[t].kind != FOR || peek() != 123 || cursor >= total {
+        return
+    }
+    let frame = loopDepth - 1
+    mapRange[frame].token = t
+    mapRange[frame].first = following(cursor + 1)
+    mapRange[frame].trips = stop - first
+}
+
+fn checkedPlane() -> int {
+    if inputLimit == 0 || guardInputs < 3 || guardInputs > 16 ||
+        vWrite < 0 || vExtent >= 0 || windowEdges || windowGuard >= 0 ||
+        !directInterior() || scratchSyntax || checkingKernel || rangeBody ||
+        planning || traceActive || currentFlow >= 0 || afActive != 0 ||
+        vectorSpan() != 0 || loopDepth < 2 || tok[following(cursor)].kind != 125 {
+        return -1
+    }
+    let inner = loopDepth - 1
+    let outer = inner - 1
+    // The inner range must be the only statement in its enclosing range.
+    // The endpoints are already proved constant. Neither a neighbouring
+    // call nor a per-row store can modify a protected input between rows.
+    if mapRange[inner].token < 0 || mapRange[outer].token < 0 ||
+        mapRange[inner].token != mapRange[outer].first ||
+        mapRange[inner].trips != vEnd - vFirst || mapRange[outer].trips < 4 {
+        return -1
+    }
+    var col = -1
+    for i in 1..=vTerms {
+        if !protectedInput[i] {
+            continue
+        }
+        let x = vTerm[i].x
+        if vTerm[i].op != LOAD && vTerm[i].op != V_AFFINE ||
+            x == vWrite || col >= 0 && x != col {
+            return -1
+        }
+        col = x
+    }
+    if col < 0 || column[col].ty != INT || column[col].shift != 2 ||
+        column[col].flex != 0 || column[vWrite].flex != 0 ||
+        column[col].count < 256 || column[col].count > 536870896 ||
+        (column[col].count & 15) != 0 ||
+        double(column[col].count) > 2.0f64 * double(mapRange[outer].trips) *
+        double(mapRange[inner].trips) {
+        return -1
+    }
+    let last = double(column[col].offset) + 4.0f64 * double(column[col].count)
+    let written = double(column[vWrite].offset) + 4.0f64 * double(column[vWrite].count)
+    if last > double(column[vWrite].offset) && written > double(column[col].offset) {
+        return -1
+    }
+    return col
+}
+
+fn mapName() {
+    append(writeText(output, used, "planeBits"))
+    decimal(vIndex)
+}
+
+fn nativePlane(col: int) {
+    let previous = used
+    append(writeText(output, used, "\n#if defined(__clang__) || defined(__GNUC__)\nU "))
+    mapName()
+    append(writeText(output, used, "=0;for(U at=0;at<"))
+    decimal(column[col].count)
+    append(writeText(output, used, ";++at)"))
+    mapName()
+    append(writeText(output, used, "|=(U)a"))
+    decimal(col)
+    append(writeText(output, used, "[at]+"))
+    decimal((inputLimit + 1) >> 1)
+    append(writeText(output, used, "u;\n#endif\n"))
+    cLoopPrefix(optLoop[loopDepth - 2].mark, previous, 0)
+    if reportOptimizations {
+        checkedPlanes[running] = true
+    }
+}
+
+fn rememberMapCheck(at: int) {
+    if mapChecks == 18 || mapChecks > 0 && at < mapCheck[mapChecks - 1].end {
+        collectingChecks = false
+        return
+    }
+    mapCheck[mapChecks].begin = at
+    mapCheck[mapChecks].end = used
+    mapChecks += 1
+}
+
+// Both arms use the same instructions to calculate and commit each row.
+// The successful arm omits only the recorded input tests and their retry.
+fn guardedMap(start: int) -> int {
+    let end = used
+    if !collectingChecks || mapChecks < 4 || mapCheck[0].begin < start ||
+        mapCheck[mapChecks - 1].end > end || end - start > 1970 ||
+        locals > LOCAL_LIMIT - 4 || end + 8192 >= outputRoom {
+        return -1
+    }
+    let pass = allocate(BOOL)
+    localGet(pass)
+    beginIf(0, VOID)
+    var from = start
+    for i in 0..mapChecks {
+        for j in from..mapCheck[i].begin {
+            put(output[j])
+        }
+        from = mapCheck[i].end
+    }
+    for j in from..end {
+        put(output[j])
+    }
+    otherwise()
+    for j in start..end {
+        put(output[j])
+    }
+    endIf()
+    let length = used - end
+    for i in 0..length {
+        output[start + i] = output[end + i]
+    }
+    used = start + length
+    return pass
+}
+
+fn wasmPlane(col: int, pass: int) {
+    let previous = used
+    let pos = allocate(INT)
+    let acc = allocate(VECTOR_LOCAL)
+    intLiteral(0)
+    localSet(pos)
+    vectorConstant(0)
+    localSet(acc)
+    put(3)
+    put(0x40)
+    localGet(acc)
+    for k in 0..4 {
+        localGet(pos)
+        simdOp(0)
+        put(2)
+        unsigned(column[col].offset + k * 16)
+        simdOp(160)
+        simdOp(80)
+    }
+    localSet(acc)
+    localGet(pos)
+    intLiteral(64)
+    put(0x6a)
+    put(0x22)
+    unsigned(pos)
+    intLiteral(column[col].count * 4)
+    put(0x49)
+    put(0x0d)
+    put(0)
+    put(0x0b)
+    localGet(acc)
+    vectorConstant(inputLimit)
+    simdOp(60)
+    simdOp(83)
+    put(0x45)
+    localSet(pass)
+    cLoopPrefix(optLoop[loopDepth - 2].mark, previous, 0)
+    if reportOptimizations {
+        checkedPlanes[running] = true
+    }
+}

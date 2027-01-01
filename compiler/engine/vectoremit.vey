@@ -180,9 +180,13 @@ fn vectorValue(id: int) {
         protectedInput[id] = false
         guardInputs -= 1
         vectorValue(id)
+        let at = used
         duplicate(VECTOR_LOCAL)
         simdOp(160)
         appendOverflowMask()
+        if collectingChecks {
+            rememberMapCheck(at)
+        }
         return
     }
     if checkedTerms != 0 && vectorCheck[id].status != 0 {
@@ -492,6 +496,7 @@ fn vectorPass(tail: int) {
             }
             vectorValue(countMask ? vTerm[term].x : term)
             if overflowMask >= 0 && (write || op != 0) {
+                let at = used
                 localGet(overflowMask)
                 if inputLimit != 0 {
                     vectorConstant(inputLimit)
@@ -501,6 +506,9 @@ fn vectorPass(tail: int) {
                     put(1)
                 } else {
                     retryGroup()
+                }
+                if collectingChecks {
+                    rememberMapCheck(at)
                 }
             }
             if tail != 0 && op != 0 {
@@ -681,6 +689,8 @@ fn vectorFinish() {
     let scalarEnd = used
     let savedLocals = locals
     var stop = vEnd
+    var plane = -1
+    var passSlot = -1
     if scoreGuards != 0 {
         if bestIndex < 0 || bestScratch < 0 || vExtent >= 0 {
             return
@@ -754,9 +764,16 @@ fn vectorFinish() {
             if checkedTerms != 0 {
                 vBlocks = 1
                 planInputGuard()
+                plane = checkedPlane()
             }
             stop = vFirst + span - span % (4 * vBlocks)
+            collectingChecks = plane >= 0
+            mapChecks = 0
             vectorCode(stop)
+            if collectingChecks {
+                passSlot = guardedMap(scalarEnd)
+            }
+            collectingChecks = false
             if vWrite < 0 && historyRead == 0 && checkedTerms == 0 {
                 stop = vEnd
             }
@@ -811,5 +828,8 @@ fn vectorFinish() {
     }
     for i in 0..length {
         output[start + i] = vTail[i]
+    }
+    if passSlot >= 0 {
+        wasmPlane(plane, passSlot)
     }
 }

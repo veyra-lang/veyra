@@ -82,12 +82,15 @@ fn stopLoopPlans() {
 
 fn optimizerStart() {
     stopLoopPlans()
+    collectingChecks = false
     cellRegister = -1
     if reportOptimizations {
         skippedBytes[running] = false
         rankedRows[running] = false
         listRanges[running] = false
         wideFolds[running] = false
+        checkedWideNative[running] = false
+        checkedPlanes[running] = false
         changedColumns[running] = 0
         liftedFloats[running] = false
         optKinds[running] = 0
@@ -356,6 +359,7 @@ fn optimizerOpen() {
     rangeFactDepth = 0
     forgetFlow()
     vectorDepth = 0
+    mapRange[loopDepth].token = -1
     optLoop[loopDepth].slot = -1
     optLoop[loopDepth].head = -1
     optLoop[loopDepth].input = -1
@@ -364,6 +368,10 @@ fn optimizerOpen() {
 
 fn optimizerRange(idx: int, first: int, end: int, inclusive: bool) {
     if wasmLevel == 0 && requestedLevel >= 2 && wordPass() {
+        wordRange(idx, first, end, inclusive)
+    }
+    if nativeCheckFacts() && requestedLevel >= 2 && extendedProgram && !rangeBody &&
+        !traceActive && shortDepth == 0 && afActive == 0 && currentFlow < 0 {
         wordRange(idx, first, end, inclusive)
     }
     if checkedRanges() || nativeCheckFacts() {
@@ -728,6 +736,20 @@ fn describeOptimizations() {
                 append(writeText(output, used, "{\"fn\":"))
                 jsonName(routine[i].key)
                 append(writeText(output, used, ",\"kind\":\"ranked-rows\"}"))
+                count += 1
+            }
+            if checkedPlanes[i] {
+                comma(count)
+                append(writeText(output, used, "{\"fn\":"))
+                jsonName(routine[i].key)
+                append(writeText(output, used, ",\"kind\":\"checked-plane\"}"))
+                count += 1
+            }
+            if checkedWideNative[i] {
+                comma(count)
+                append(writeText(output, used, "{\"fn\":"))
+                jsonName(routine[i].key)
+                append(writeText(output, used, ",\"kind\":\"native-wide-reduction\"}"))
                 count += 1
             }
             if wideFolds[i] {

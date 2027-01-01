@@ -13,6 +13,24 @@ fn extended(ty: int) -> bool = ty >= U32 && ty <= U64
 fn longWord(ty: int) -> bool = ty == I64 || ty == U64
 fn storageShift(ty: int) -> int = ty == DOUBLE || longWord(ty) ? 3 : 2
 
+// Widen both operands before the operation. A signed 32-bit factor
+// times any 32-bit factor fits in i64. Two u32 factors may need u64.
+// A negative int converted to u64 can be as large as UINT64_MAX.
+fn widenedArithmetic(ty: int, op: int, x: int, y: int) -> bool {
+    if (op != 43 && op != 45 && op != 42) ||
+        tree[x].tag != CAST_INTEGER || tree[y].tag != CAST_INTEGER ||
+        tree[x].ty != ty || tree[y].ty != ty {
+        return false
+    }
+    let a = tree[tree[x].x].ty
+    let b = tree[tree[y].x].ty
+    if ty == U64 {
+        return a == U32 && b == U32 && op != 45
+    }
+    return (a == INT || a == U32) && (b == INT || b == U32) &&
+        (op != 42 || a == INT || b == INT)
+}
+
 fn integerName(t: int) -> int {
     if tok[t].kind != WORD || tokenLength(t) != 3 {
         return 0

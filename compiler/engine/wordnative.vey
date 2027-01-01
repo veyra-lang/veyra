@@ -1,0 +1,177 @@
+// A checked widened reduction has no visible stores. Compute a tentative
+// sum using defined modular arithmetic. A bad lane discards the entire
+// tentative result. The original loop then reports the first actual error.
+mask checkedWideNative[FUNCTION_LIMIT]
+
+fn cwName(id: int) {
+    append(writeText(output, used, "wd"))
+    decimal(id)
+}
+
+fn cwTerm(id: int, bound: int) -> bool {
+    let op = vTerm[id].op
+    let x = vTerm[id].x
+    let y = vTerm[id].y
+    append(writeText(output, used, "U "))
+    cwName(id)
+    put(61)
+    if op == NUM {
+        append(writeText(output, used, "(U)"))
+        decimal(x)
+    } else if op == V_INDEX {
+        append(writeText(output, used, "wi"))
+    } else if op == READ && x >= 0 && x < vIndex && y == INT {
+        append(writeText(output, used, "(U)"))
+        reg(x)
+    } else if op == LOAD || op == V_AFFINE {
+        if column[x].ty != INT || column[x].flex != 0 {
+            return false
+        }
+        append(writeText(output, used, "(U)a"))
+        decimal(x)
+        put(91)
+        if op == LOAD {
+            if double(vFirst) + double(y) < 0 ||
+                double(vEnd) + double(y) > double(column[x].count) {
+                return false
+            }
+            append(writeText(output, used, "wi+(U)"))
+            decimal(y)
+        } else {
+            if y < 1 || y >= id || vTerm[id].z != 1 || pointerTerm[id].group != 0 {
+                return false
+            }
+            cwName(y)
+        }
+        put(93)
+    } else if (op == 43 || op == 45 || op == 38 || op == USHR) &&
+        x > 0 && x < id && y > 0 && y < id {
+        cwName(x)
+        if op == USHR {
+            append(writeText(output, used, ">>("))
+            cwName(y)
+            append(writeText(output, used, "&31)"))
+        } else {
+            put(op)
+            cwName(y)
+        }
+    } else {
+        return false
+    }
+    put(59)
+    if bound > 0 {
+        if protectedInput[id] {
+            append(writeText(output, used, "badWide|="))
+            cwName(id)
+            put(43)
+            decimal(bound)
+            append(writeText(output, used, "u;"))
+        }
+    } else if vectorCheck[id].status != 0 {
+        if (op != 43 && op != 45) || vectorCheck[id].status != 1 {
+            return false
+        }
+        // For subtraction, operands must differ in sign. In both cases
+        // the sign of the left operand must differ from the result.
+        append(writeText(output, used, "badWide|=(("))
+        cwName(x)
+        put(94)
+        cwName(id)
+        append(writeText(output, used, ")&("))
+        cwName(y)
+        put(94)
+        cwName(op == 43 ? id : x)
+        append(writeText(output, used, "))&0x80000000u;"))
+    }
+    return true
+}
+
+fn cwLimit(id: int, limit: int) {
+    if limit < 0 {
+        return
+    }
+    append(writeText(output, used, "badWide|="))
+    if limit == 2147483647 {
+        cwName(id)
+        append(writeText(output, used, "&0x80000000u;"))
+    } else if wordSigned {
+        append(writeText(output, used, "("))
+        cwName(id)
+        put(43)
+        decimal(limit)
+        append(writeText(output, used, "u)>"))
+        decimal(limit * 2)
+        append(writeText(output, used, "u;"))
+    } else {
+        cwName(id)
+        put(62)
+        decimal(limit)
+        append(writeText(output, used, "u;"))
+    }
+}
+
+fn cwOperand(id: int) {
+    append(writeText(output, used, "(uint64_t)(int64_t)(I)"))
+    cwName(id)
+}
+
+fn nativeWordFold(start: int, end: int) {
+    if wordSlot >= vIndex || vTerms > 32 || vFirst < 0 || vEnd <= vFirst ||
+        !textAt(output, start, "for(;;){") || end + 8192 >= outputRoom {
+        return
+    }
+    put(123)
+    if wordSumCheck {
+        append(writeText(output, used, "if((uint64_t)"))
+        reg(wordSlot)
+        if wordSigned {
+            append(writeText(output, used, "+0x4000000000000000ULL"))
+        }
+        append(writeText(output, used, "<0x8000000000000000ULL)"))
+    }
+    append(writeText(output, used, "{U badWide=0;uint64_t partialWide=0;for(U wi="))
+    decimal(vFirst)
+    append(writeText(output, used, ";wi<"))
+    decimal(vEnd)
+    append(writeText(output, used, ";++wi){"))
+    let bound = wideInputBound(1048576) ? 1048576 : wideInputBound(32768) ? 32768 : 0
+    for i in 1..vTerms + 1 {
+        if !cwTerm(i, bound) {
+            used = end
+            return
+        }
+    }
+    if bound == 0 {
+        cwLimit(wordA, wordLimitA)
+        if wordB != 0 && wordB != wordA {
+            cwLimit(wordB, wordLimitB)
+        }
+    }
+    append(writeText(output, used, "partialWide+="))
+    cwOperand(wordA)
+    if wordB != 0 {
+        put(42)
+        cwOperand(wordB)
+    }
+    append(writeText(output, used, ";}if(badWide<"))
+    decimal(bound > 0 ? bound * 2 : 1)
+    append(writeText(output, used, "u){"))
+    assign(wordSlot)
+    if wordSigned {
+        append(writeText(output, used, "(int64_t)"))
+    }
+    append(writeText(output, used, "((uint64_t)"))
+    reg(wordSlot)
+    append(writeText(output, used, "+partialWide);"))
+    assign(vIndex)
+    decimal(vEnd)
+    append(writeText(output, used, ";}}}\n"))
+    if used - end > vTail.len {
+        used = end
+        return
+    }
+    cLoopPrefix(start, end, 0)
+    if reportOptimizations {
+        checkedWideNative[running] = true
+    }
+}

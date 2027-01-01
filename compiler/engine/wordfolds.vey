@@ -172,6 +172,15 @@ fn wordBinding(slot: int, q: int, mutable: bool) {
         wordDepth = 0
         return
     }
+    // Avoid touching a different C loop plan for an ordinary binding.
+    if nativeCode {
+        let after = following(cursor)
+        if after + 1 > total || tok[after].kind != WORD || tok[after + 1].kind != UPDATE + 43 ||
+            !longWord(symbol[lookup(after)].ty) {
+            wordDepth = 0
+            return
+        }
+    }
     vectorOpen(wordIndex, wordLower, wordUpper)
     vectorDepth = 0
     wordValue = wordInput(q)
@@ -290,8 +299,12 @@ fn finishWordFold() {
     wordDepth = 0
     let start = optLoop[loopDepth - 1].mark
     let end = used
-    if !ready || failure != 0 || locals > LOCAL_LIMIT - 5 ||
+    if !ready || failure != 0 || locals > LOCAL_LIMIT - 24 ||
         end > outputRoom - 4096 || end - start > 2048 {
+        return
+    }
+    if nativeCode {
+        nativeWordFold(start, end)
         return
     }
     let low = allocate(VECTOR_LOCAL)
@@ -365,4 +378,38 @@ fn finishWordFold() {
     if reportOptimizations {
         wideFolds[running] = true
     }
+}
+
+// A narrow, signed input stream often makes both the i32 intermediate
+// and the final i64 product safe. Protect every input actually used by
+// the proof. Unknown locals, a negative unsigned conversion or a possible
+// wrap in an intermediate expression retain the individual tests.
+fn wideInputBound(bound: int) -> bool {
+    if !wordSigned || (checkedTerms == 0 && wordLimitA < 0 && wordLimitB < 0) {
+        return false
+    }
+    if checkedTerms > 0 {
+        if !inputGuard(bound) {
+            return false
+        }
+    } else {
+        guardInputs = 0
+        proofBudget = 512
+        for i in 1..=vTerms {
+            protectedInput[i] = false
+        }
+    }
+    if wordLimitA >= 0 {
+        let a = termMagnitude(wordA, bound)
+        if a < 0 || a > double(wordLimitA) {
+            return false
+        }
+    }
+    if wordLimitB >= 0 && wordA != wordB {
+        let b = termMagnitude(wordB, bound)
+        if b < 0 || b > double(wordLimitB) {
+            return false
+        }
+    }
+    return guardInputs > 0 && guardInputs <= 8
 }

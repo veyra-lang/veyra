@@ -207,6 +207,7 @@ fn nativeCheckedRows(start: int) {
     if inputLimit == 0 {
         return
     }
+    let plane = checkedPlane()
     let previous = used
     gridPrologue()
     append(writeText(output, used, "for(;"))
@@ -236,6 +237,13 @@ fn nativeCheckedRows(start: int) {
         used = previous
         return
     }
+    if plane >= 0 {
+        append(writeText(output, used, "if("))
+        mapName()
+        put(62)
+        decimal(inputLimit)
+        append(writeText(output, used, "u){"))
+    }
     append(writeText(output, used, "V cap={0};\n"))
     for i in 1..=vTerms {
         if !cvSeen[i] && (protectedInput[i] || vectorCheck[i].status != 0) {
@@ -254,7 +262,11 @@ fn nativeCheckedRows(start: int) {
     }
     append(writeText(output, used, "if((cap[0]|cap[1]|cap[2]|cap[3])>"))
     decimal(inputLimit)
-    append(writeText(output, used, ")break;\nmemcpy(a"))
+    append(writeText(output, used, ")break;\n"))
+    if plane >= 0 {
+        put(125)
+    }
+    append(writeText(output, used, "memcpy(a"))
     decimal(vWrite)
     put(43)
     if pos == 0 {
@@ -268,6 +280,9 @@ fn nativeCheckedRows(start: int) {
     append(writeText(output, used, ",16);\n}}\n#endif\n"))
     if !fpReplace(start, previous, locals, true) {
         return
+    }
+    if plane >= 0 {
+        nativePlane(plane)
     }
 }
 

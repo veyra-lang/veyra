@@ -113,6 +113,20 @@ fn cWordArithmetic(op: int, ty: int, a: int, b: int, t: int) -> int {
         }
         cWordFailure(2, t, op, ty, a, b)
     }
+    // Most hosts can test the high part of a word product directly.
+    // Keep the portable quotient test for C compilers without the builtin.
+    let product = op == 42 && checksInteger(t)
+    if product {
+        append(writeText(output, used, "\n#if __has_builtin(__builtin_mul_overflow)\nif(__builtin_mul_overflow("))
+        reg(a)
+        put(44)
+        reg(b)
+        append(writeText(output, used, ",&"))
+        reg(dst)
+        put(41)
+        cWordFailure(10, t, op, ty, a, b)
+        append(writeText(output, used, "\n#else\n"))
+    }
     assign(dst)
     if op == MIN || op == MAX {
         reg(a)
@@ -151,6 +165,9 @@ fn cWordArithmetic(op: int, ty: int, a: int, b: int, t: int) -> int {
     put(59)
     if arithmetic && checksInteger(t) {
         cWordCheck(op, ty, a, b, dst, t)
+    }
+    if product {
+        append(writeText(output, used, "\n#endif\n"))
     }
     return dst
 }
